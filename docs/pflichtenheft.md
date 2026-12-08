@@ -370,6 +370,12 @@ Abnahmekriterium: Import und anschliessender B5-Export von 228 1111 00 ergeben i
 
 Bauherr/MTE lädt eine B5-Mastervorlage hoch. InfraLink liest «Definition AT Funktionen», B2, B3, B4 und «Abgleich\_Hierarchie B4», zeigt die Unterschiede zur aktuellen Version (neue, geänderte, entfernte Vorlagen und Kombinationen) und veröffentlicht sie als neue Katalogversion. Entfernte B4-Einträge werden auslaufend, nicht gelöscht.
 
+Regeln beim Lesen (Entscheid 8.12.2026):
+
+- Die Kategorie einer Vorlage ist der Apparat aus B4 (z. B. «Pumpe» für AaaPueNN); danach filtert die Vorlagen-Bibliothek (FA-555).
+- Die Einheit analoger Objekte (AI, AO, AV) wird aus der Bemerkungsspalte übernommen, wenn die Zelle nur eine Einheit enthält (°C, %, lux, m3/h …). Alles andere bleibt Bemerkung (FA-408).
+- Der Import erzeugt zuerst einen Entwurf mit Prüfbericht; veröffentlicht wird er in einem zweiten, bewussten Schritt (FA-403). Unveränderte Vorlagen behalten ihre Versionsnummer, geänderte zählen um eins hoch.
+
 ### 6.4 Export B5-Excel
 
 Eine Datei pro Schaltschrank, ein Blatt pro SPS-Controller (bzw. MS/TP-Gerät), dazu die verwendeten Beilagen B2, B3, B4 und die Vorlagen der gebundenen Katalogversion. Im MVP als .xlsx ohne Makros. Später optional als .xlsm mit dem Makro-Paket der Mastervorlage, falls das ohne grossen Aufwand geht. Dateiname nach Nummerierungskatalog, Dokumentart 42: `E_228_1111_42_GA-Objektliste_2026_12_07.xlsx`.
