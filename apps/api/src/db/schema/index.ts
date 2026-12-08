@@ -1,0 +1,56 @@
+import {
+  b4Combinations,
+  catalogVersions,
+  notificationClasses,
+  objectDataTemplates,
+  plantCodeRanges,
+  stateTexts,
+} from "./catalog.ts";
+import { auditLog, domainEvents } from "./events.ts";
+import { bacnetObjects, fieldDevices } from "./objects.ts";
+import { projectControlCabinets, projects } from "./projects.ts";
+import {
+  buildingGroupIwsCodes,
+  buildingGroups,
+  controlCabinets,
+  controllerPlants,
+  iwsCodes,
+  mstpDevices,
+  plants,
+  rooms,
+  spsControllers,
+} from "./structure.ts";
+import { tenants } from "./tenancy.ts";
+
+export * from "./catalog.ts";
+export * from "./events.ts";
+export * from "./objects.ts";
+export * from "./projects.ts";
+export * from "./structure.ts";
+export * from "./tenancy.ts";
+
+/** Alle Tabellen für Drizzle (Abfragen und drizzle-kit). */
+export const schema = {
+  tenants,
+  buildingGroups,
+  iwsCodes,
+  buildingGroupIwsCodes,
+  controlCabinets,
+  plants,
+  rooms,
+  spsControllers,
+  controllerPlants,
+  mstpDevices,
+  fieldDevices,
+  bacnetObjects,
+  catalogVersions,
+  objectDataTemplates,
+  stateTexts,
+  notificationClasses,
+  plantCodeRanges,
+  b4Combinations,
+  projects,
+  projectControlCabinets,
+  domainEvents,
+  auditLog,
+};

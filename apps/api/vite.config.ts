@@ -4,12 +4,17 @@ import { defineConfig } from "vite-plus";
 // (experimentalDecorators, emitDecoratorMetadata); Oxc liest sie für Tests und Build (ADR 0002).
 export default defineConfig({
   pack: {
-    entry: ["src/main.ts"],
+    entry: ["src/main.ts", "src/migrate-cli.ts"],
     platform: "node",
     format: "esm",
     dts: false,
+    // Die Fachlogik wird aus dem Quellcode mitgebündelt.
+    deps: { alwaysBundle: ["@infralink/domain"] },
   },
   test: {
     environment: "node",
+    // Datenbanktests starten PostgreSQL in Docker (Testcontainers).
+    testTimeout: 30_000,
+    hookTimeout: 120_000,
   },
 });

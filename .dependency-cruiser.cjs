@@ -58,7 +58,7 @@ module.exports = {
         pathNot: [
           String.raw`(^|/)\.[^/]+\.(js|cjs|mjs|ts|json)$`,
           String.raw`\.d\.ts$`,
-          String.raw`(^|/)(vite|vitest)\.config\.ts$`,
+          String.raw`(^|/)(vite|vitest|drizzle)\.config\.ts$`,
           String.raw`\.test\.tsx?$`,
           "/tests/",
           String.raw`/main\.tsx?$`,

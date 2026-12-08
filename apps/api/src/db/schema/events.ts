@@ -1,0 +1,78 @@
+import { sql } from "drizzle-orm";
+import {
+  bigserial,
+  index,
+  integer,
+  jsonb,
+  pgPolicy,
+  pgTable,
+  text,
+  timestamp,
+  uuid,
+  varchar,
+} from "drizzle-orm/pg-core";
+import { currentTenant, tenantPolicy } from "./columns.ts";
+import type { AuditValues } from "./audit-values.ts";
+import { tenants } from "./tenancy.ts";
+
+/**
+ * Outbox für Live-Updates (ADR 0001 Abschnitt 5, FA-707): jede schreibende Transaktion legt ihr Ereignis
+ * in derselben Transaktion ab; ein Trigger meldet es nach dem Commit per NOTIFY. Aufbewahrung 7 Tage (ADR 0002).
+ */
+export const domainEvents = pgTable(
+  "domain_event",
+  {
+    seq: bigserial("seq", { mode: "number" }).primaryKey(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id"),
+    entity: varchar("entity", { length: 32 }).notNull(),
+    entityId: uuid("entity_id"),
+    operation: varchar("operation", { length: 16 }).notNull(),
+    version: integer("version"),
+    changedFields: text("changed_fields").array(),
+    /** Geltungsbereich einer Massenänderung, z. B. alle Objekte einer Gebäudegruppe. */
+    scope: jsonb("scope").$type<Readonly<Record<string, string>>>(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("domain_event_tenant_seq_ix").on(t.tenantId, t.seq),
+    index("domain_event_created_ix").on(t.createdAt),
+    tenantPolicy("domain_event"),
+  ],
+).enableRLS();
+
+/**
+ * Audit-Log jeder Änderung mit Wer, Wann, Alt, Neu (FA-704). Unveränderlich: die Anwendung darf nur einfügen
+ * und lesen; ein Trigger in der Migration verhindert UPDATE und DELETE.
+ */
+export const auditLog = pgTable(
+  "audit_log",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    actorId: uuid("actor_id"),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    entity: varchar("entity", { length: 32 }).notNull(),
+    entityId: uuid("entity_id").notNull(),
+    operation: varchar("operation", { length: 16 }).notNull(),
+    oldValues: jsonb("old_values").$type<AuditValues>(),
+    newValues: jsonb("new_values").$type<AuditValues>(),
+  },
+  (t) => [
+    index("audit_log_entity_ix").on(t.tenantId, t.entity, t.entityId, t.at),
+    pgPolicy("audit_log_read", {
+      as: "permissive",
+      for: "select",
+      using: sql`tenant_id = ${currentTenant}`,
+    }),
+    pgPolicy("audit_log_insert", {
+      as: "permissive",
+      for: "insert",
+      withCheck: sql`tenant_id = ${currentTenant}`,
+    }),
+  ],
+).enableRLS();

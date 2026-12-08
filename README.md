@@ -22,6 +22,9 @@ Voraussetzungen: [Vite+](https://viteplus.dev) (`vp`), Docker.
 vp install                 # Abhängigkeiten
 cp .env.example .env       # Werte setzen, v. a. POSTGRES_PASSWORD
 docker compose up -d       # PostgreSQL
+vp run --filter @infralink/api db:migrate   # Migrationen als Eigentümer
+# einmalig: Passwort der Anwendungsrolle setzen (Row Level Security greift nur für sie)
+docker compose exec db psql -U infralink -c "alter role infralink_app login password 'APP_PASSWORT'"
 vp run dev                 # Frontend und Backend
 vp run ready               # Format, Lint, Typen, Tests und Build wie in der CI
 ```
