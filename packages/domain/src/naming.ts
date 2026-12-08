@@ -1,11 +1,6 @@
+import type { IwsCode } from "./model.ts";
 import type { Result } from "./result.ts";
 import { err, ok } from "./result.ts";
-
-/** IWS-Code einer Gebäudegruppe, z. B. B15 (Pflichtenheft 3.4). */
-export type IwsCode = {
-  readonly letter: string;
-  readonly number: number;
-};
 
 export type IwsSegmentError =
   | { readonly code: "IWS_LETTER_INVALID"; readonly letter: string }
