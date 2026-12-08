@@ -1,0 +1,30 @@
+import type { INestApplication } from "@nestjs/common";
+import { StandardSchemaValidationPipe } from "@nestjs/common";
+import type { OpenAPIObject } from "@nestjs/swagger";
+import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
+import { ApiExceptionFilter } from "./api-exception.filter.ts";
+
+/** Validierung über Standard Schema (Zod) und einheitliches Fehlerformat für jede App-Instanz und jeden Test. */
+export function configureApp(app: INestApplication): void {
+  app.useGlobalPipes(new StandardSchemaValidationPipe());
+  app.useGlobalFilters(new ApiExceptionFilter());
+}
+
+/** OpenAPI-Beschreibung aller Endpunkte, die dokumentierte Schnittstelle nach Kapitel 7.6. */
+export function createOpenApiDocument(app: INestApplication): OpenAPIObject {
+  const config = new DocumentBuilder()
+    .setTitle("InfraLink API")
+    .setDescription(
+      "GA-Objektliste: Struktur, Feldgeräte und BACnet-Objekte (Pflichtenheft Kapitel 7.6)",
+    )
+    .setVersion("0.0.0")
+    .build();
+  return SwaggerModule.createDocument(app, config);
+}
+
+/** `/openapi.json` und die Ansicht unter `/docs`. */
+export function serveOpenApi(app: INestApplication): void {
+  SwaggerModule.setup("docs", app, () => createOpenApiDocument(app), {
+    jsonDocumentUrl: "openapi.json",
+  });
+}

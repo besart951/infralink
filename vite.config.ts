@@ -1,8 +1,10 @@
 import cloudflare from "@cloudflare/oxlint-config/vite-plus";
 import { defineConfig } from "vite-plus";
 
-// Dokumentation, Design-System-Kopie und Agent-Skills werden nicht formatiert oder gelintet.
+// Generierte Dateien, Dokumentation, Design-System-Kopie und Agent-Skills werden nicht formatiert oder gelintet.
 const ignorePatterns = [
+  "packages/api-client/src/schema.ts",
+  "packages/api-client/openapi.json",
   "docs/**",
   ".agents/**",
   ".claude/**",

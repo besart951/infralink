@@ -37,7 +37,9 @@ docs/
 ### 3. API: REST mit OpenAPI
 
 - REST-Endpunkte in NestJS mit Validierung der Eingaben; die OpenAPI-Beschreibung wird aus dem Code erzeugt und ist die dokumentierte Schnittstelle nach Kapitel 7.6.
-- `packages/api-client` wird aus der OpenAPI-Beschreibung generiert. Das Frontend nutzt nur diesen Client.
+- Eingaben werden mit Zod 4 über Standard Schema validiert (`@Body({ schema })`, globale `StandardSchemaValidationPipe` von NestJS); `@nestjs/swagger` übernimmt die Schemas in die OpenAPI-Beschreibung.
+- `packages/api-client` wird aus der OpenAPI-Beschreibung generiert: Typen mit `openapi-typescript`, Aufrufe mit `openapi-fetch` (wenige KB, keine generierten Hooks). TanStack-Query-Hooks schreibt das Frontend selbst mit diesem Client. Das Frontend nutzt nur diesen Client.
+- Aktualität: Ein Test in `apps/api` vergleicht die Endpunkte mit `packages/api-client/openapi.json`, ein Test im Client prüft, dass `src/schema.ts` aus genau dieser Datei generiert ist.
 - Fachliche Fehler kommen als einheitliche Fehlerobjekte mit Code (z. B. `PR-01`) zurück, passend zu den Discriminated-Union-Resultaten im Code.
 - Die Echtzeit-Nachrichten über WebSocket haben eigene, ebenfalls gemeinsam typisierte Nachrichtentypen.
 

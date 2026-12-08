@@ -21,7 +21,7 @@ Stand: Requirements abgeschlossen, Architektur in [ADR 0001](docs/adr/0001-backe
 - **Hosting: Infomaniak VPS** (Schweiz), Docker Compose. Kein Code, der an einen bestimmten Cloud-Anbieter bindet.
 - **Monorepo** (pnpm-Workspaces, Tasks über `vp`): `apps/web` (React), `apps/api` (NestJS), `packages/domain` (reine Fachlogik ohne React/NestJS/Drizzle), `packages/api-client` (aus OpenAPI generiert). Abhängigkeiten nur `apps/*` → `packages/*`.
 - **Datenzugriff: Drizzle** mit Migrationen (drizzle-kit). Pro Aggregat eine Repository-Klasse; Services greifen nie direkt auf Drizzle zu. Jede Anfrage setzt in ihrer Transaktion zuerst die Mandanten-ID für RLS.
-- **API: REST + OpenAPI**, das Frontend nutzt nur den generierten Client. Outbox-Ereignisse bleiben 7 Tage.
+- **API: REST + OpenAPI**, Validierung mit Zod über `@Body({ schema })`, Fehler als `ApiErrorBody` (`apiError()` in Controllern, nie in Services). Das Frontend nutzt nur den generierten Client `@infralink/api-client`; nach API-Änderungen `vp run --filter @infralink/api openapi:export` und `vp run --filter @infralink/api-client generate`. Outbox-Ereignisse bleiben 7 Tage.
 - **Frontend-Bibliotheken:** TanStack Query (Serverdaten, Live-Ereignisse), TanStack Router, TanStack Table + Virtual (headless, Markup aus dem Design System). Entwürfe als lokaler State, getrennt vom Query-Cache. Keine fertigen UI-Kits oder Grids einführen.
 - **Tests:** Fachlogik mit Vitest ohne Datenbank; Backend-Integrationstests gegen echtes PostgreSQL mit Testcontainers.
 - Neue Architekturentscheide als weiteres ADR unter `docs/adr/`, nicht stillschweigend im Code.

@@ -4,7 +4,7 @@ import { defineConfig } from "vite-plus";
 // (experimentalDecorators, emitDecoratorMetadata); Oxc liest sie für Tests und Build (ADR 0002).
 export default defineConfig({
   pack: {
-    entry: ["src/main.ts", "src/migrate-cli.ts"],
+    entry: ["src/main.ts", "src/migrate-cli.ts", "src/openapi-export.ts"],
     platform: "node",
     format: "esm",
     dts: false,
