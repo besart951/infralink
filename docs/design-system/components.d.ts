@@ -38,8 +38,9 @@ export interface PanelHeaderProps { label?: string; title?: React.ReactNode; sub
 export declare function PanelHeader(props: PanelHeaderProps): React.ReactElement;
 export interface FieldDeviceRowProps { code: string; name: string; subtitle?: string; objectCount?: number; open?: boolean; defaultOpen?: boolean; onToggle?: (open: boolean) => void; onSpec?: () => void; onDuplicate?: () => void; onDelete?: () => void; children?: React.ReactNode }
 export declare function FieldDeviceRow(props: FieldDeviceRowProps): React.ReactElement;
-export interface ObjectRow { type: BacnetType; address: string; name: string; description: string; stateText?: string; nc?: number; hw?: Partial<Record<'DO'|'AO'|'DI'|'AI', number>>; alarm?: boolean; role?: 'P'|'U'; deviation?: boolean; optional?: boolean; active?: boolean }
-export interface ObjectTableProps { rows: ObjectRow[]; onToggle?: (row: ObjectRow, active: boolean) => void }
+export interface ObjectRow { /** Schlüssel der Zeile; ohne Angabe der Object Name. */ id?: string; type: BacnetType; address: string; name: string; description: string; stateText?: string; nc?: number; hw?: Partial<Record<'DO'|'AO'|'DI'|'AI', number>>; alarm?: boolean; role?: 'P'|'U'; deviation?: boolean; optional?: boolean; active?: boolean }
+export type ObjectEditColumn = 'description' | 'stateText' | 'nc';
+export interface ObjectTableProps { rows: ObjectRow[]; onToggle?: (row: ObjectRow, active: boolean) => void; /** Bearbeitbare Zelle, z. B. ein InlineInput mit Entwurfsstand (FA-554); undefined/null zeigt den Wert lesend. */ renderEdit?: (row: ObjectRow, column: ObjectEditColumn) => React.ReactNode }
 export declare function ObjectTable(props: ObjectTableProps): React.ReactElement;
 export interface TemplateObject { type: BacnetType; address: string; text: string; optional?: boolean }
 export interface TemplateCardProps { category: string; pattern: string; title: string; objects: TemplateObject[]; defaultOpen?: boolean; /** Ohne Handler kein Knopf «Kopieren & Erstellen» (reine Bibliothek). */ onCreate?: () => void }

@@ -34,7 +34,7 @@ const placeholderValues = z.record(
 );
 
 /** Werte eines Objekts; fehlende Felder: aus Vorlage bzw. gespeichertem Stand, `null`: leer (FA-506). */
-export const objectValuesSchema = z.strictObject({
+const objectValuesSchema = z.strictObject({
   textFix: text(120).optional(),
   textIndividual: nullableText(120).optional(),
   stateText: nullableText(2000).optional(),
@@ -130,7 +130,7 @@ export type BulkBody = z.infer<typeof bulkBody>;
 
 // ── Antworten ────────────────────────────────────────────────────────────────
 
-export const findingSchema = z.object({
+const findingSchema = z.object({
   rule: z.enum(RULE_IDS),
   severity: z.enum(SEVERITIES),
   message: z.string(),
@@ -145,7 +145,7 @@ export const findingSchema = z.object({
   }),
 });
 
-export const objectRowSchema = z.object({
+const objectRowSchema = z.object({
   id: z.uuid(),
   fieldDeviceId: z.uuid(),
   type: z.enum(BACNET_OBJECT_TYPES),
@@ -175,7 +175,7 @@ const counters = z.object({
   hw: z.object({ DO: z.int(), AO: z.int(), DI: z.int(), AI: z.int() }),
 });
 
-export const deviceSummarySchema = z.object({
+const deviceSummarySchema = z.object({
   id: z.uuid(),
   name: z.string(),
   plantId: z.uuid(),

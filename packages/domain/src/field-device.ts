@@ -55,24 +55,33 @@ function systemPartRank(templatePart: string, devicePart: string): number | unde
  * Vorlagen für Anlageteil + Apparat (FA-501): zuerst genau passende (SekVtlNN), dann für Räume und Zonen RNN/ZNN,
  * zuletzt die allgemeinen «Aaa» (AaaVtlNN). Varianten wie AaaVtl02 erscheinen nach dem Grundmuster.
  */
+function variantRank(pattern: string): number {
+  return pattern.endsWith("NN") ? 0 : 1;
+}
+
 export function templateCandidates<T extends PatternTemplate>(
   templates: ReadonlyArray<T>,
   systemPart: string,
   apparatus: string,
 ): ReadonlyArray<T> {
-  return templates
-    .flatMap((template) => {
-      const rank =
-        template.apparatus === apparatus
-          ? systemPartRank(template.systemPart, systemPart)
-          : undefined;
-      return rank === undefined ? [] : [{ template, rank }];
-    })
-    .toSorted(
-      (left, right) =>
-        left.rank - right.rank || left.template.pattern.localeCompare(right.template.pattern),
-    )
-    .map((entry) => entry.template);
+  return (
+    templates
+      .flatMap((template) => {
+        const rank =
+          template.apparatus === apparatus
+            ? systemPartRank(template.systemPart, systemPart)
+            : undefined;
+        return rank === undefined ? [] : [{ template, rank }];
+      })
+      // Die allgemeine Vorlage «…NN» vor Varianten wie AaaVtl01, sonst nach Muster.
+      .toSorted(
+        (left, right) =>
+          left.rank - right.rank ||
+          variantRank(left.template.pattern) - variantRank(right.template.pattern) ||
+          left.template.pattern.localeCompare(right.template.pattern),
+      )
+      .map((entry) => entry.template)
+  );
 }
 
 type Designation = { readonly code: string; readonly name: string };

@@ -1,6 +1,11 @@
 import { describe, expect, test } from "vite-plus/test";
 import type { FieldDeviceNameParts } from "../src/index.ts";
-import { expandFieldDevice, fillPlaceholders, isObjectActive } from "../src/index.ts";
+import {
+  expandFieldDevice,
+  fillPlaceholders,
+  isObjectActive,
+  resolveReference,
+} from "../src/index.ts";
 import { aaaPueNN, aaaTemNN } from "./fixtures/templates.ts";
 
 const pump: FieldDeviceNameParts = {
@@ -118,5 +123,15 @@ describe("Fehler", () => {
       placeholderValues: {},
     });
     expect(result.ok ? undefined : result.error).toMatchObject({ code: "PR-03", address: "BO01" });
+  });
+});
+
+describe("Ref.Obj. mit Alternativen (PR-13)", () => {
+  test("TL01 «AO01/BO01» zeigt beim Ventil mit AO01 auf AO01 wie in der Referenzliste 228 1111 00", () => {
+    expect(resolveReference("AO01/BO01", new Set(["AO01", "TL01"]))).toBe("AO01");
+    expect(resolveReference("AO01/BO01", new Set(["AO01", "BO01"]))).toBe("AO01/BO01");
+    expect(resolveReference("AO01/BO01", new Set(["TL01"]))).toBe("AO01/BO01");
+    expect(resolveReference("AI01", new Set())).toBe("AI01");
+    expect(resolveReference(undefined, new Set())).toBeUndefined();
   });
 });

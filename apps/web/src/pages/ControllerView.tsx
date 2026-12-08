@@ -1,21 +1,78 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { BACNET_TYPES, Breadcrumb, Chip, EmptyState, SearchInput } from "../design-system/index.ts";
+import { api, tenantHeader, unwrap } from "../api/client.ts";
+import type { DeviceDetailDto, DeviceSummaryDto } from "../api/device-queries.ts";
+import { deviceDetailQuery, deviceListQuery, objectPageQuery } from "../api/device-queries.ts";
+import { problemOf } from "../api/problem.ts";
+import { structureKey } from "../api/structure-queries.ts";
+import {
+  BACNET_TYPES,
+  Breadcrumb,
+  Button,
+  Chip,
+  EmptyState,
+  MetaBar,
+  PanelHeader,
+  SearchInput,
+  TypeRail,
+} from "../design-system/index.ts";
+import { UnsavedChangesGuard } from "../drafts/UnsavedChangesGuard.tsx";
+import { useListDraft } from "../drafts/use-list-draft.ts";
+import { LoadError } from "../feedback/LoadError.tsx";
+import { useNotify } from "../feedback/toaster.tsx";
+import { expectOk } from "./catalog/shared.ts";
+import { CreateDeviceDialog } from "./controller/CreateDeviceDialog.tsx";
+import type { DraftField } from "./controller/device-draft.ts";
+import { deviceOfKey, parseNc, saveBodyOf } from "./controller/device-draft.ts";
+import type { BulkChange, SpecificationKey } from "./controller/DeviceDialogs.tsx";
+import {
+  BulkDialog,
+  DeleteDeviceDialog,
+  SpecificationDialog,
+} from "./controller/DeviceDialogs.tsx";
+import type { DeviceActions, DeviceIssue } from "./controller/DeviceList.tsx";
+import { DeviceList } from "./controller/DeviceList.tsx";
+import { ObjectList } from "./controller/ObjectList.tsx";
+import { useController } from "./controller/use-controller.ts";
 
 const controllerRoute = getRouteApi("/m/$tenantId/anlagen/$group/$cabinet/$controller");
 const URL_DELAY_MS = 250;
+const BULK_PAGE = 500;
+
+type Overlay =
+  | { readonly kind: "create" }
+  | { readonly kind: "delete"; readonly device: DeviceSummaryDto }
+  | { readonly kind: "spec"; readonly detail: DeviceDetailDto }
+  | { readonly kind: "bulk"; readonly total: number };
+
+function failureText(error: unknown): string {
+  return problemOf(error)?.message ?? "Keine Verbindung. Bitte erneut versuchen.";
+}
 
 /**
- * Hauptspalte eines Controllers. Pfad Gruppe → Schaltschrank → Controller und Filter stehen typisiert in der URL
- * und überleben ein Neuladen (#32). Das Suchfeld hält seinen Wert lokal und schreibt ihn verzögert in die URL,
- * damit der Cursor beim Tippen nicht springt. Die Feldgeräte folgen mit den Strukturdaten (M5).
+ * Hauptspalte eines Controllers: Feldgeräte mit aufklappbaren Objekten, Zähler, Filter und Entwurf mit «Alle
+ * speichern» (Pflichtenheft 4.5, 4.6, FA-552 bis FA-554). Pfad und Filter stehen in der URL (#32); mit Filter
+ * zeigt die Ansicht die flache, seitenweise Objektliste (NFA-102).
  */
 export function ControllerView() {
-  const { group, cabinet, controller } = controllerRoute.useParams();
+  const { tenantId, group, cabinet, controller: gaDevice } = controllerRoute.useParams();
   const search = controllerRoute.useSearch();
   const navigate = useNavigate({ from: "/m/$tenantId/anlagen/$group/$cabinet/$controller" });
+  const queryClient = useQueryClient();
+  const notify = useNotify();
   const [text, setText] = useState(search.q ?? "");
   const [seenQuery, setSeenQuery] = useState(search.q);
+  const [overlay, setOverlay] = useState<Overlay>();
+  const draft = useListDraft<DraftField>();
+  const [bases, setBases] = useState<ReadonlyMap<string, number>>(new Map());
+  const [issues, setIssues] = useState<ReadonlyMap<string, DeviceIssue>>(new Map());
+  const resolved = useController(tenantId, group, cabinet, gaDevice);
+  const controllerId = resolved.controller?.id;
+  const list = useQuery({
+    ...deviceListQuery(tenantId, controllerId ?? ""),
+    enabled: controllerId !== undefined,
+  });
 
   // Neue URL von aussen (Zurück, Link): Suchfeld während des Renderns nachführen (React «adjusting state»).
   if (search.q !== seenQuery) {
@@ -38,22 +95,265 @@ export function ControllerView() {
     return () => clearTimeout(timer);
   }, [text, search.q, navigate]);
 
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: structureKey(tenantId) });
+  const forget = (deviceId: string) =>
+    setIssues((current) => {
+      const updated = new Map(current);
+      updated.delete(deviceId);
+      return updated;
+    });
+  const detailOf = (deviceId: string) =>
+    queryClient.fetchQuery(deviceDetailQuery(tenantId, controllerId ?? "", deviceId));
+
+  const saveAll = useMutation({
+    mutationFn: async () => {
+      const byDevice = new Map<string, Map<string, ReadonlyMap<DraftField, string>>>();
+      const found = new Map<string, DeviceIssue>();
+      for (const [key, row] of draft.changes) {
+        const deviceId = deviceOfKey(key);
+        const nc = row.fields.get("nc");
+        if (nc !== undefined && parseNc(nc) === undefined) {
+          found.set(deviceId, {
+            kind: "error",
+            message: "Meldeklasse leer lassen oder 0–255 eingeben (PR-14).",
+          });
+        }
+        const entries =
+          byDevice.get(deviceId) ?? new Map<string, ReadonlyMap<DraftField, string>>();
+        entries.set(key, row.fields);
+        byDevice.set(deviceId, entries);
+      }
+      // Sammelspeichern prüft zuerst alles und sendet nur, wenn alles gültig ist (FA-554).
+      if (found.size > 0) {
+        return { saved: [], devices: 0, issues: found };
+      }
+      const saved: Array<string> = [];
+      let devices = 0;
+      for (const [deviceId, changes] of byDevice) {
+        try {
+          const detail = await detailOf(deviceId);
+          const base = bases.get(deviceId) ?? detail.device.version;
+          unwrap(
+            await api.PUT("/field-devices/{id}", {
+              params: { path: { id: deviceId }, header: tenantHeader(tenantId) },
+              body: saveBodyOf(detail, base, changes),
+            }),
+          );
+          saved.push(...changes.keys());
+          devices += 1;
+          setBases((current) => {
+            const updated = new Map(current);
+            updated.delete(deviceId);
+            return updated;
+          });
+        } catch (error: unknown) {
+          const problem = problemOf(error);
+          if (problem?.status === 401) {
+            throw error;
+          }
+          found.set(
+            deviceId,
+            problem?.code === "VERSION_CONFLICT"
+              ? { kind: "conflict" }
+              : {
+                  kind: "error",
+                  message: problem?.message ?? "Keine Verbindung. Bitte erneut speichern.",
+                },
+          );
+        }
+      }
+      return { saved, devices, issues: found };
+    },
+    onSuccess: async ({ saved, devices, issues: found }) => {
+      draft.settle(saved);
+      setIssues(found);
+      await invalidate();
+      if (devices > 0) {
+        notify(`${devices} Feldgerät${devices === 1 ? "" : "e"} gespeichert`, "ok");
+      }
+      if (found.size > 0) {
+        notify(
+          `${found.size} Feldgerät${found.size === 1 ? "" : "e"} nicht gespeichert, siehe Markierung`,
+          "bad",
+        );
+      }
+    },
+    onError: () => notify("Speichern fehlgeschlagen. Ihre Änderungen sind noch da.", "bad"),
+  });
+
+  const discardDevice = (deviceId: string) => {
+    for (const key of draft.changes.keys()) {
+      if (deviceOfKey(key) === deviceId) {
+        draft.discardRow(key);
+      }
+    }
+    setBases((current) => {
+      const updated = new Map(current);
+      updated.delete(deviceId);
+      return updated;
+    });
+    forget(deviceId);
+  };
+
+  const run = async (action: () => Promise<void>, success: string) => {
+    try {
+      await action();
+      await invalidate();
+      notify(success, "ok");
+    } catch (error: unknown) {
+      notify(failureText(error), "bad");
+    }
+  };
+
+  const actions: DeviceActions = {
+    onEdit: (detail, key, row, field, value) => {
+      const deviceId = detail.device.id;
+      if (!bases.has(deviceId)) {
+        setBases((current) => new Map(current).set(deviceId, detail.device.version));
+      }
+      draft.set(key, row, field, value);
+    },
+    onDuplicate: (device) =>
+      void run(async () => {
+        unwrap(
+          await api.POST("/field-devices/{id}/duplicate", {
+            params: { path: { id: device.id }, header: tenantHeader(tenantId) },
+          }),
+        );
+      }, `${device.name} dupliziert`),
+    onDelete: (device) => setOverlay({ kind: "delete", device }),
+    onSpec: (device) =>
+      void detailOf(device.id).then(
+        (detail) => setOverlay({ kind: "spec", detail }),
+        (error: unknown) => notify(failureText(error), "bad"),
+      ),
+    onTemplateUpdate: (detail) =>
+      void run(async () => {
+        unwrap(
+          await api.POST("/field-devices/{id}/template-update", {
+            params: { path: { id: detail.device.id }, header: tenantHeader(tenantId) },
+            body: { version: detail.device.version },
+          }),
+        );
+      }, `${detail.device.name} auf neue Vorlage gesetzt`),
+    onKeepOwn: (deviceId, version) => {
+      setBases((current) => new Map(current).set(deviceId, version));
+      forget(deviceId);
+    },
+    onDiscardDevice: discardDevice,
+  };
+
+  const applyBulk = async (change: BulkChange): Promise<number> => {
+    const id = controllerId ?? "";
+    const filter = { type: search.typ, q: search.q };
+    const ids: Array<string> = [];
+    for (let offset = 0; ; offset += BULK_PAGE) {
+      const page = await queryClient.fetchQuery(
+        objectPageQuery(tenantId, id, { ...filter, offset, limit: BULK_PAGE }),
+      );
+      ids.push(...page.rows.map((row) => row.id));
+      if (offset + BULK_PAGE >= page.total) {
+        break;
+      }
+    }
+    const result = unwrap(
+      await api.POST("/controllers/{id}/objects/bulk", {
+        params: { path: { id }, header: tenantHeader(tenantId) },
+        body: { ids, ...change },
+      }),
+    );
+    await invalidate();
+    notify(`${result.updated} Objekte geändert`, "ok");
+    return result.updated;
+  };
+
+  const data = list.data;
+  const filtered = search.q !== undefined || search.typ !== undefined;
+  const canCreate = data?.canEdit.includes("structure") === true;
+  const counters = data?.counters;
+
   return (
     <section className="app-view" aria-labelledby="controller-title">
-      <h1 id="controller-title" className="il-visually-hidden">
-        Controller {controller}
-      </h1>
+      <PanelHeader
+        title={<span id="controller-title">Controller {gaDevice}</span>}
+        subtitle={resolved.cabinet?.name}
+        actions={
+          <div className="app-actions">
+            {draft.dirtyCount > 0 ? (
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  draft.discard();
+                  setBases(new Map());
+                  setIssues(new Map());
+                }}
+              >
+                Verwerfen
+              </Button>
+            ) : null}
+            <Button
+              variant="primary"
+              disabled={draft.dirtyCount === 0 || saveAll.isPending}
+              onClick={() => saveAll.mutate()}
+            >
+              Alle speichern{draft.dirtyCount > 0 ? ` (${draft.dirtyCount})` : ""}
+            </Button>
+            {canCreate ? (
+              <Button variant="accent" onClick={() => setOverlay({ kind: "create" })}>
+                Feldgerät anlegen
+              </Button>
+            ) : null}
+          </div>
+        }
+      />
+      <UnsavedChangesGuard
+        dirty={draft.dirtyCount > 0}
+        onDiscard={() => {
+          draft.discard();
+          setBases(new Map());
+        }}
+      />
       <Breadcrumb
         items={[
           { label: group, kind: "code" },
           { label: cabinet, kind: "code" },
-          { label: controller, kind: "sps" },
+          { label: gaDevice, kind: "sps" },
         ]}
       />
+      {counters === undefined ? null : (
+        <>
+          <MetaBar
+            items={[
+              { label: "Feldgeräte", value: String(data?.devices.length ?? 0) },
+              {
+                label: "Objekte",
+                value: String(Object.values(counters.types).reduce((sum, count) => sum + count, 0)),
+              },
+              ...(["DO", "AO", "DI", "AI"] as const).map((point) => ({
+                label: point,
+                value: String(counters.hw[point]),
+              })),
+            ]}
+          />
+          <TypeRail
+            counts={counters.types}
+            active={search.typ}
+            onSelect={(type) =>
+              void navigate({
+                search: (previous) => ({
+                  ...previous,
+                  typ: previous.typ === type ? undefined : type,
+                }),
+                replace: true,
+              })
+            }
+          />
+        </>
+      )}
       <div className="app-filterbar" role="search">
         <SearchInput
-          label="Feldgeräte und Objekte filtern"
-          placeholder="Filtern …"
+          label="Objekte filtern"
+          placeholder="Object Name oder Description …"
           value={text}
           onChange={(event) => setText(event.target.value)}
         />
@@ -77,10 +377,108 @@ export function ControllerView() {
           ))}
         </div>
       </div>
-      <EmptyState
-        title="Keine Feldgeräte"
-        text="Feldgeräte erscheinen hier, sobald der Controller Daten hat."
-      />
+      {resolved.state === "error" ? (
+        <LoadError error={undefined} onRetry={resolved.retry} />
+      ) : resolved.state === "missing" ? (
+        <EmptyState title="Controller nicht gefunden" text="Der Pfad passt zu keinem Controller." />
+      ) : list.isError ? (
+        <LoadError error={list.error} onRetry={() => void list.refetch()} />
+      ) : controllerId === undefined || data === undefined ? (
+        <EmptyState title="Wird geladen …" />
+      ) : filtered ? (
+        <ObjectList
+          tenantId={tenantId}
+          controllerId={controllerId}
+          filter={{ type: search.typ, q: search.q }}
+          onBulk={
+            data.canEdit.includes("p-object")
+              ? (total) => setOverlay({ kind: "bulk", total })
+              : undefined
+          }
+        />
+      ) : data.devices.length === 0 ? (
+        <EmptyState
+          title="Keine Feldgeräte"
+          text={
+            canCreate
+              ? "Legen Sie das erste Feldgerät aus einer Vorlage an."
+              : "Dieser Controller hat noch keine Feldgeräte."
+          }
+          action={
+            canCreate ? (
+              <Button variant="accent" onClick={() => setOverlay({ kind: "create" })}>
+                Feldgerät anlegen
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : (
+        <DeviceList
+          tenantId={tenantId}
+          controllerId={controllerId}
+          devices={data.devices}
+          canEdit={data.canEdit}
+          draft={draft}
+          issues={issues}
+          actions={actions}
+        />
+      )}
+      {overlay?.kind === "create" && controllerId !== undefined ? (
+        <CreateDeviceDialog
+          tenantId={tenantId}
+          controllerId={controllerId}
+          onClose={() => setOverlay(undefined)}
+          onCreated={() => undefined}
+        />
+      ) : null}
+      {overlay?.kind === "delete" ? (
+        <DeleteDeviceDialog
+          device={overlay.device}
+          onClose={() => setOverlay(undefined)}
+          onConfirm={async () => {
+            expectOk(
+              await api.DELETE("/field-devices/{id}", {
+                params: {
+                  path: { id: overlay.device.id },
+                  header: tenantHeader(tenantId),
+                  query: { version: overlay.device.version },
+                },
+              }),
+            );
+            discardDevice(overlay.device.id);
+            await invalidate();
+            notify(`${overlay.device.name} gelöscht`, "ok");
+          }}
+        />
+      ) : null}
+      {overlay?.kind === "spec" ? (
+        <SpecificationDialog
+          detail={overlay.detail}
+          editable={
+            overlay.detail.canEdit.includes("execution-data") ||
+            overlay.detail.canEdit.includes("structure")
+          }
+          onClose={() => setOverlay(undefined)}
+          onSave={async (specification: Partial<Record<SpecificationKey, string>>) => {
+            const detail = overlay.detail;
+            unwrap(
+              await api.PUT("/field-devices/{id}", {
+                params: { path: { id: detail.device.id }, header: tenantHeader(tenantId) },
+                body: { ...saveBodyOf(detail, detail.device.version, new Map()), specification },
+              }),
+            );
+            await invalidate();
+            notify("Spezifikation gespeichert", "ok");
+          }}
+        />
+      ) : null}
+      {overlay?.kind === "bulk" ? (
+        <BulkDialog
+          total={overlay.total}
+          onApply={applyBulk}
+          onClose={() => setOverlay(undefined)}
+        />
+      ) : null}
     </section>
   );
 }

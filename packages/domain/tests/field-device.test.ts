@@ -84,13 +84,13 @@ describe("Vorlage wählen (FA-501)", () => {
   test("genau passend vor Raum-Vorlage vor allgemeiner «Aaa»; Varianten nach dem Grundmuster", () => {
     expect(templateCandidates(catalogTemplates, "Sek", "Vtl").map((t) => t.pattern)).toEqual([
       "SekVtlNN",
-      "AaaVtl02",
       "AaaVtlNN",
+      "AaaVtl02",
     ]);
     expect(templateCandidates(catalogTemplates, "R03", "Vtl").map((t) => t.pattern)).toEqual([
       "RNNVtlNN",
-      "AaaVtl02",
       "AaaVtlNN",
+      "AaaVtl02",
     ]);
     expect(templateCandidates(catalogTemplates, "Zul", "Pue").map((t) => t.pattern)).toEqual([
       "AaaPueNN",

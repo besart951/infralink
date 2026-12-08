@@ -36,7 +36,7 @@ class RecordingMailer implements Mailer {
   }
 }
 
-export type Json =
+type Json =
   | string
   | number
   | boolean
