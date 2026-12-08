@@ -9,9 +9,16 @@ export type PlantNumberError =
   | { readonly code: "PR-08"; readonly reason: "zero-digit"; readonly value: string }
   | { readonly code: "PR-08"; readonly reason: "plant-type-range"; readonly plantCode: number };
 
+/** Anlage der Medienschränke «UV Mieter/Partner»: alle tragen xxx 6500 (Nummerierungskatalog 2.2.6, 3.2). */
+export const MEDIA_PLANT_CODE = 6500;
+
+/** Schrank «xxx 0000 00» für Anlagen ohne Elektroschema im Archiv FZAG (Nummerierungskatalog 3.1). */
+export const NO_SCHEMA_CABINET = 0;
+
 /**
  * Anlagenummer: Gebäudegruppe (3) + Anlageart (2) + Laufnummer (2), keine Stelle 0,
  * Anlagecode in einem gültigen Anlageart-Bereich des Mandanten, z. B. 1111–1399 (PR-08). 228 2111 ist gültig.
+ * Einzige Ausnahme ist 6500, die Anlage der Medienschränke.
  */
 export function validatePlantNumber(
   buildingGroup: number,
@@ -21,6 +28,9 @@ export function validatePlantNumber(
   const value = `${String(buildingGroup).padStart(3, "0")}${code}`;
   if (!/^\d{7}$/.test(value)) {
     return err({ code: "PR-08", reason: "format", value });
+  }
+  if (code === MEDIA_PLANT_CODE) {
+    return ok(`${value.slice(0, 3)} ${value.slice(3)}`);
   }
   if (value.includes("0")) {
     return err({ code: "PR-08", reason: "zero-digit", value });
@@ -32,10 +42,28 @@ export function validatePlantNumber(
   return ok(`${value.slice(0, 3)} ${value.slice(3)}`);
 }
 
+export type SpecialNumberError =
+  | { readonly code: "SPECIAL_NUMBER"; readonly reason: "media-plant" }
+  | { readonly code: "SPECIAL_NUMBER"; readonly reason: "no-schema" };
+
+/**
+ * Passt eine Anlagenummer in den Schrank? 6500 gehört nur in Medienschränke, und ein Medienschrank führt nur die
+ * Anlage 6500 (Nummerierungskatalog 2.3.1, 4). Der Schrank «0000 00» nimmt normale Anlagen auf.
+ */
+export function checkPlantInCabinet(
+  cabinetFirstPlant: number,
+  plantCode: number,
+): Result<undefined, SpecialNumberError> {
+  const media = cabinetFirstPlant === MEDIA_PLANT_CODE;
+  return media === (plantCode === MEDIA_PLANT_CODE)
+    ? ok(undefined)
+    : err({ code: "SPECIAL_NUMBER", reason: "media-plant" });
+}
+
 export type CabinetNumber = {
   readonly buildingGroup: number;
   readonly firstPlant: number;
-  /** 0 für «00», 1–99 für Medienschränke «.01». */
+  /** 0 für «00», 1–99 für Medienschränke «.01». `firstPlant` 0: Schrank ohne Elektroschema «xxx 0000 00». */
   readonly suffix: number;
 };
 
@@ -57,7 +85,7 @@ export function parseCabinetNumber(value: string): Result<CabinetNumber, Cabinet
   ) {
     return ok({ buildingGroup: Number(media[1]), firstPlant: 6500, suffix: Number(media[3]) });
   }
-  const normal = /^(\d{3})[\s_]?([1-9]\d{3})[\s_]?00$/.exec(trimmed);
+  const normal = /^(\d{3})[\s_]?([1-9]\d{3}|0000)[\s_]?00$/.exec(trimmed);
   if (normal?.[1] !== undefined && normal[2] !== undefined) {
     return ok({ buildingGroup: Number(normal[1]), firstPlant: Number(normal[2]), suffix: 0 });
   }
@@ -67,7 +95,7 @@ export function parseCabinetNumber(value: string): Result<CabinetNumber, Cabinet
 /** Anzeigeform: `228 1111 00` bzw. Medienschrank `228 6500.01`. */
 export function formatCabinetNumber(cabinet: CabinetNumber): string {
   const group = String(cabinet.buildingGroup).padStart(3, "0");
-  // Vierstellig, damit der Import-Sonderfall «228 0000 00» lesbar bleibt (Pflichtenheft 6.1).
+  // Vierstellig, damit der Schrank ohne Elektroschema «228 0000 00» lesbar bleibt.
   const plant = String(cabinet.firstPlant).padStart(4, "0");
   return cabinet.suffix === 0
     ? `${group} ${plant} 00`

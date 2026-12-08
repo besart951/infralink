@@ -42,7 +42,7 @@ export interface ObjectRow { type: BacnetType; address: string; name: string; de
 export interface ObjectTableProps { rows: ObjectRow[]; onToggle?: (row: ObjectRow, active: boolean) => void }
 export declare function ObjectTable(props: ObjectTableProps): React.ReactElement;
 export interface TemplateObject { type: BacnetType; address: string; text: string; optional?: boolean }
-export interface TemplateCardProps { category: string; pattern: string; title: string; objects: TemplateObject[]; defaultOpen?: boolean; onCreate?: () => void }
+export interface TemplateCardProps { category: string; pattern: string; title: string; objects: TemplateObject[]; defaultOpen?: boolean; /** Ohne Handler kein Knopf «Kopieren & Erstellen» (reine Bibliothek). */ onCreate?: () => void }
 export declare function TemplateCard(props: TemplateCardProps): React.ReactElement;
 export interface DialogProps { open: boolean; title: string; wide?: boolean; inline?: boolean; onClose?: () => void; footer?: React.ReactNode; children?: React.ReactNode }
 export declare function Dialog(props: DialogProps): React.ReactElement;

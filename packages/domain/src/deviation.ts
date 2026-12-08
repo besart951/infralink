@@ -73,6 +73,7 @@ const COMPARED_TEMPLATE_FIELDS = [
   "remark",
   "gmsVisible",
   "optional",
+  "optionalGroup",
   "responsibility",
 ] as const satisfies ReadonlyArray<keyof TemplateObject>;
 type ComparedTemplateField = (typeof COMPARED_TEMPLATE_FIELDS)[number];

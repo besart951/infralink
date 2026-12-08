@@ -46,7 +46,8 @@ function hasNoZeroDigit(value: number): boolean {
 }
 
 /**
- * Nächste Anlage pro Gebäudegruppe und Anlageart: Laufnummer ohne 0 und ohne Endziffer 9 (Spezialfälle).
+ * Nächste Anlage pro Gebäudegruppe und Anlageart: Laufnummer ohne 0 (Nummerierungskatalog 3.1). Anlagearten mit
+ * 9 am Ende (19, 39, 59 …) sind Spezialfälle; das entscheidet die Wahl der Anlageart, nicht die Laufnummer.
  * Bestehende 1111 ergibt 1112 (FA-203).
  * @param plantType Anlageart, zweistellig, z. B. 11
  * @param existingCodes vorhandene Codes der Gebäudegruppe (Anlageart + Laufnummer), z. B. 1111
@@ -75,9 +76,9 @@ export function suggestPlantCode(
   const run = nextAfterHighest(
     runs.filter(inRange),
     11,
-    98,
+    99,
     scope,
-    (value) => hasNoZeroDigit(value) && value % 10 !== 9 && inRange(value),
+    (value) => hasNoZeroDigit(value) && inRange(value),
   );
   return run.ok ? ok(plantType * 100 + run.value) : run;
 }

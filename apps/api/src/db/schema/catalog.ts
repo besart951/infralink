@@ -1,4 +1,4 @@
-import type { B4EntryStatus, TemplateObject } from "@infralink/domain";
+import type { B4EntryOrigin, B4EntryStatus, TemplateObject } from "@infralink/domain";
 import { sql } from "drizzle-orm";
 import {
   check,
@@ -35,6 +35,8 @@ export const catalogVersions = pgTable(
       .notNull()
       .default("draft"),
     publishedAt: timestamp("published_at", { withTimezone: true }),
+    /** Nummer der veröffentlichten Version, von der ein Entwurf ausgeht; veröffentlicht wird nur auf ihr (FA-403). */
+    baseNumber: integer("base_number"),
   },
   (t) => [
     unique("catalog_version_tenant_key").on(t.tenantId, t.id),
@@ -71,6 +73,8 @@ export const objectDataTemplates = pgTable(
     ...catalogEntryColumns(),
     pattern: varchar("pattern", { length: 16 }).notNull(),
     title: text("title").notNull(),
+    /** Kategorie der Bibliothek: Apparat aus B4, z. B. «Pumpe» (FA-555, geklärt am 8.12.2026). */
+    category: text("category").notNull().default(""),
     templateVersion: integer("template_version").notNull(),
     objects: jsonb("objects").$type<ReadonlyArray<TemplateObject>>().notNull(),
   },
@@ -97,7 +101,13 @@ export const stateTexts = pgTable(
 /** B3: Meldeklassen. */
 export const notificationClasses = pgTable(
   "notification_class",
-  { ...catalogEntryColumns(), number: smallint("number").notNull(), name: text("name").notNull() },
+  {
+    ...catalogEntryColumns(),
+    number: smallint("number").notNull(),
+    name: text("name").notNull(),
+    /** Ereigniskategorie aus B3, z. B. «Personenalarme». */
+    category: text("category").notNull().default(""),
+  },
   (t) => [
     unique("notification_class_uq").on(t.tenantId, t.catalogVersionId, t.number),
     ...catalogEntryKey("notification_class", t),
@@ -132,6 +142,8 @@ export const b4Combinations = pgTable(
     systemPart: varchar("system_part", { length: 3 }).notNull(),
     apparatus: varchar("apparatus", { length: 3 }).notNull(),
     status: varchar("status", { length: 16 }).$type<B4EntryStatus>().notNull().default("active"),
+    /** Aus der Mastervorlage oder aus einem freigegebenen Antrag; Letztere überstehen einen Import (FA-407). */
+    origin: varchar("origin", { length: 16 }).$type<B4EntryOrigin>().notNull().default("master"),
   },
   (t) => [
     unique("b4_combination_uq").on(
@@ -144,6 +156,64 @@ export const b4Combinations = pgTable(
     ),
     check("b4_combination_range_ck", sql`${t.fromCode} <= ${t.toCode}`),
     check("b4_combination_status_ck", sql`${t.status} in ('active', 'retiring')`),
+    check("b4_combination_origin_ck", sql`${t.origin} in ('master', 'request')`),
     ...catalogEntryKey("b4_combination", t),
+  ],
+).enableRLS();
+
+export const DESIGNATION_KINDS = ["system-part", "apparatus"] as const;
+export type DesignationKind = (typeof DESIGNATION_KINDS)[number];
+
+/** B4 Bezeichnung: Text zu Anlageteil und Apparat, z. B. Pue = «Pumpe» (Description, Pflichtenheft 3.4). */
+export const designations = pgTable(
+  "designation",
+  {
+    ...catalogEntryColumns(),
+    kind: varchar("kind", { length: 16 }).$type<DesignationKind>().notNull(),
+    code: varchar("code", { length: 3 }).notNull(),
+    name: text("name").notNull(),
+  },
+  (t) => [
+    unique("designation_uq").on(t.tenantId, t.catalogVersionId, t.kind, t.code),
+    check("designation_kind_ck", sql`${t.kind} in ('system-part', 'apparatus')`),
+    ...catalogEntryKey("designation", t),
+  ],
+).enableRLS();
+
+export const B4_REQUEST_STATUSES = ["open", "approved", "rejected"] as const;
+export type B4RequestStatus = (typeof B4_REQUEST_STATUSES)[number];
+
+/**
+ * B4-Antrag für eine fehlende Kombination (FA-406). Freigabe erzeugt eine neue B4-Version, Ablehnung verlangt die
+ * Umstellung betroffener Geräte (FA-407).
+ */
+export const b4Requests = pgTable(
+  "b4_request",
+  {
+    ...tenantColumns(),
+    plantCode: smallint("plant_code").notNull(),
+    systemPart: varchar("system_part", { length: 3 }).notNull(),
+    apparatus: varchar("apparatus", { length: 3 }).notNull(),
+    reason: text("reason").notNull(),
+    requestedBy: uuid("requested_by"),
+    fieldDeviceId: uuid("field_device_id"),
+    status: varchar("status", { length: 16 }).$type<B4RequestStatus>().notNull().default("open"),
+    decidedBy: uuid("decided_by"),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    decisionNote: text("decision_note"),
+    catalogVersionId: uuid("catalog_version_id"),
+  },
+  (t) => [
+    unique("b4_request_tenant_key").on(t.tenantId, t.id),
+    foreignKey({
+      name: "b4_request_catalog_version_fk",
+      columns: [t.tenantId, t.catalogVersionId],
+      foreignColumns: [catalogVersions.tenantId, catalogVersions.id],
+    }),
+    check("b4_request_status_ck", sql`${t.status} in ('open', 'approved', 'rejected')`),
+    check("b4_request_plant_code_ck", sql`${t.plantCode} between 1000 and 9999`),
+    index("b4_request_status_ix").on(t.tenantId, t.status),
+    index("b4_request_catalog_version_ix").on(t.catalogVersionId),
+    tenantPolicy("b4_request"),
   ],
 ).enableRLS();

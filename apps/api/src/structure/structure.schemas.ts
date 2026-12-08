@@ -113,6 +113,15 @@ export const createCabinetBody = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("media"),
     name: singleLine(40),
+    plantName: singleLine(40).optional(),
+    roomNumber: optionalText.default(null),
+    iwsCodeId: z.uuid().nullable().default(null),
+    projectId: z.uuid().optional(),
+  }),
+  /** Schrank «xxx 0000 00» für Anlagen ohne Elektroschema im Archiv FZAG (Nummerierungskatalog 3.1). */
+  z.strictObject({
+    kind: z.literal("no-schema"),
+    name: singleLine(40),
     roomNumber: optionalText.default(null),
     iwsCodeId: z.uuid().nullable().default(null),
     projectId: z.uuid().optional(),
@@ -281,6 +290,8 @@ export const projectSchema = z.object({
   endDate: z.string(),
   status: z.enum(PROJECT_STATUSES),
   closedAt: z.string().nullable(),
+  /** Gebundene Katalogversion; ohne Bindung gilt die neueste veröffentlichte (FA-402). */
+  catalogVersionId: z.uuid().nullable(),
   cabinetIds: z.array(z.uuid()),
   version: z.int(),
 });

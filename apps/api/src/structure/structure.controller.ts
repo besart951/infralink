@@ -194,6 +194,14 @@ function httpError(error: StructureError): never {
         "MEDIA_CABINET",
         "Ein Medienschrank behält die Nummer 6500 mit seinem Zusatz.",
       );
+    case "SPECIAL_NUMBER":
+      throw apiError(
+        409,
+        "SPECIAL_NUMBER",
+        error.reason === "media-plant"
+          ? "Die Anlage 6500 gehört nur in einen Medienschrank, und ein Medienschrank führt nur die Anlage 6500 (Nummerierungskatalog 4)."
+          : "Der Schrank ohne Elektroschema behält die Nummer 0000 00.",
+      );
     case "PLANT_ELSEWHERE":
       throw apiError(
         409,

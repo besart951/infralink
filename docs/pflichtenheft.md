@@ -79,6 +79,8 @@ Dieses Pflichtenheft stützt sich auf:
 - Beilage B5 GA-Masterobjektliste FZAG V2.2.3 (Mastervorlage)
 - Beispiel einer fertigen Objektliste: 228 1111 00, Stand April 2025
 - Nummerierungskatalog Elektro 2023 v2.0, MTE, genehmigt 22.06.2023
+- Übersichtsplan Sektoren und Bereiche Gebäudetechnik, E 000 0009 25
+- KBOB-Empfehlung BACnet Anwendung, Ausgabe Juli 2021, V2.0 (die FZAG richtet sich nach KBOB)
 - Anlagedatenbank «SK und Anlagen» (Blatt «Anlagen aktiv»)
 - Elektroschema AUSFÜHRUNG 228 1111 00 (swisspro, 16.03.2023)
 - Anforderungsaufnahme, Sprintprotokolle 01/02 und Sitzungstranskript vom 26.02.2025
@@ -186,9 +188,9 @@ Die Spezifikation darf leer bleiben, bis sie in Phase 5 Pflicht wird. Felder wie
 
 | Nummer | Aufbau | Beispiel | Regel |
 | --- | --- | --- | --- |
-| Anlagenummer | Gebäudegruppe + Anlageart + Laufnummer | 228 1111 | Keine Stelle mit 0 (111 1111 bis 999 9999); Endziffer 9 nur für Spezialfälle |
-| Schaltschrank-Nr. | Gebäudegruppe + erste Anlage im Schrank + 00 | 228 1111 00 | Medienschränke Anlageart 6500 mit .01, .02 …; eindeutig pro Gebäudegruppe; zweite Lüftung im gleichen Gebäude = 228 1112 00 |
-| GA-Gerät | Controller A–Z + MS/TP-Gerät A–Z + Geräteart A–Z | AAA, BAA, CAA | Controller-Buchstabe fortlaufend pro Schaltschrank; ohne MS/TP-Geräte «A» |
+| Anlagenummer | Gebäudegruppe + Anlageart + Laufnummer | 228 1111 | Keine Stelle mit 0 (111 1111 bis 999 9999). Anlagearten mit 9 am Ende (19, 39, 59, 69 …) sind für Spezialfälle; Laufnummern mit Endziffer 9 sind gültig. Einzige Ausnahme: xxx 6500, die Anlage der Medienschränke («UV Mieter/Partner»), eine pro Medienschrank (Katalog 2.2.6, 3.1, 3.2) |
+| Schaltschrank-Nr. | Gebäudegruppe + erste Anlage im Schrank + 00 | 228 1111 00 | Medienschränke 6500 mit zweistelligem Zusatz .01–.99 und nur der Anlage 6500; Schrank «xxx 0000 00» für Anlagen ohne Elektroschema im Archiv FZAG, einer pro Gebäudegruppe, mit normalen Anlagen; eindeutig pro Gebäudegruppe; zweite Lüftung im gleichen Gebäude = 228 1112 00 (Katalog 2.3.1, 3.1, 4; geklärt am 8.12.2026) |
+| GA-Gerät | Controller A–Z + MS/TP-Gerät A–Z + Geräteart A–Z | AAA, BAA, CAA | Controller-Buchstabe fortlaufend pro Schaltschrank, auch wenn die Controller verschiedene Anlagen steuern (wie Liste B015; geklärt am 8.12.2026, Katalog 1.2 formuliert «pro Anlage»); ohne MS/TP-Geräte «A» |
 | Device Instance | IWS-Nummer + Controller-Index + Gebäudegruppe | 15 00 228, 15 01 228 | Vorschlag, änderbar; eindeutig im Mandanten |
 | Position NN | 01–99 | ZulPue01 | Vorschlag: nächste freie Nummer pro Apparat, Anlage und Controller; änderbar |
 | Raum/Zone | R01–R99, Z01–Z99 | R03 | automatisch pro Anlage |
@@ -252,7 +254,7 @@ Priorität: **M** = Muss (MVP), **S** = Soll (nach MVP), **K** = Kann. Jede Anfo
 
 | ID | Anforderung | Prio | Akzeptanzkriterium |
 | --- | --- | --- | --- |
-| FA-401 | Vorlagen der «Definition AT Funktionen» pflegen: Basis- und optionale Objekte, Platzhalter | M | Vorlage AaaPueNN zeigt 9 Basis- und 4 optionale Objekte |
+| FA-401 | Vorlagen der «Definition AT Funktionen» pflegen: Basis- und optionale Objekte, Platzhalter | M | Vorlage AaaPueNN zeigt 9 Basis- und 5 optionale Objekte (Master V2.2.3, geklärt am 8.12.2026) |
 | FA-402 | Kataloge versionieren: Vorlagen, B2, B3, B4, Anlageart-Bereiche | M | Master V2.2.3 ist die aktuelle Version; der Stand aus Projekt B015 ist als ältere Version vorhanden |
 | FA-403 | Neue Katalogversion veröffentlichen | M | Nur Bauherr/MTE; veröffentlichte Versionen sind unveränderlich |
 | FA-404 | B4-Einträge als «auslaufend» markieren | M | Auslaufende Einträge sind für neue Geräte nicht wählbar; bestehende Geräte erscheinen in der Liste «Ersatz nötig» |
@@ -316,7 +318,7 @@ Das System prüft bei jedem Speichern und zeigt Fehler direkt am betroffenen Fel
 | PR-05 | Bezeichnung ohne Punkt und Komma | Warnung | Nummerierungskatalog 3.1 («wenn möglich») |
 | PR-06 | Kombination Anlageteil + Apparat ist in B4 für den Anlageart-Bereich definiert | Nicht wählbar; bei Import oder offenem Antrag: blockiert Einreichen | Abgleich\_Hierarchie B4, RE-Entscheid |
 | PR-07 | Verwendeter B4-Eintrag ist auslaufend | Warnung, Eintrag in Liste «Ersatz nötig» | RE-Entscheid |
-| PR-08 | Anlagenummer 7-stellig, keine Stelle 0, Anlageart in einem gültigen Bereich | Blockiert Speichern | Nummerierungskatalog 3.1 |
+| PR-08 | Anlagenummer 7-stellig, keine Stelle 0 (ausser Medienschrank-Anlage xxx 6500), Anlageart in einem gültigen Bereich | Blockiert Speichern | Nummerierungskatalog 3.1, 4 |
 | PR-09 | Schaltschrank-Nr. eindeutig pro Gebäudegruppe; Device Instance eindeutig im Mandanten | Blockiert Speichern | Nummerierungskatalog 2.3, RE-Entscheid |
 | PR-10 | IP-Adresse, Subnetz und Gateway sind gültige IPv4-Adressen; Gateway liegt im Subnetz | Ungültig: blockiert; Gateway ausserhalb: Warnung | MTE |
 | PR-11 | IP-Adresse eindeutig im Mandanten | Warnung | MTE |
@@ -362,6 +364,7 @@ Pro Datei werden alle Blätter «Projekt Controller …» gelesen:
 - Anlageteil, Apparat und Position aus den Rohspalten N, O, P, nicht aus Formelergebnissen; Anlagecode aus dem Objektnamen
 - Zuordnung zur Vorlage über Apparat, Variante und Objektadressen; Objekte ohne Vorlage werden «eigene Objekte», abweichende Felder werden Abweichungen
 - Die Datei bindet sich an die passende Katalogversion; für B015 ist das der Stand der fertigen Liste
+- Unbekannte B4-Kombinationen prüft der Import gegen die Katalogversion des Projekts (gebunden, sonst die neueste veröffentlichte; geklärt am 8.12.2026)
 - Ungültige B4-Kombinationen, leere Anlagecodes und `#N/A` erscheinen im Prüfbericht und werden markiert übernommen
 
 Abnahmekriterium: Import und anschliessender B5-Export von 228 1111 00 ergeben inhaltlich dieselben Werte in allen Spalten B–BG (abgesehen von normierten IP-Adressen, korrigierten Optional-Kopfzeilen und dem Format von Datumswerten).
@@ -369,6 +372,15 @@ Abnahmekriterium: Import und anschliessender B5-Export von 228 1111 00 ergeben i
 ### 6.3 Import von Katalogen
 
 Bauherr/MTE lädt eine B5-Mastervorlage hoch. InfraLink liest «Definition AT Funktionen», B2, B3, B4 und «Abgleich\_Hierarchie B4», zeigt die Unterschiede zur aktuellen Version (neue, geänderte, entfernte Vorlagen und Kombinationen) und veröffentlicht sie als neue Katalogversion. Entfernte B4-Einträge werden auslaufend, nicht gelöscht.
+
+Regeln beim Lesen (Entscheid 8.12.2026):
+
+- Die Kategorie einer Vorlage ist der Apparat aus B4 (z. B. «Pumpe» für AaaPueNN); danach filtert die Vorlagen-Bibliothek (FA-555).
+- Die Einheit analoger Objekte (AI, AO, AV) wird aus der Bemerkungsspalte übernommen, wenn die Zelle nur eine Einheit enthält (°C, %, lux, m3/h …). Alles andere bleibt Bemerkung (FA-408).
+- Der Import erzeugt zuerst einen Entwurf mit Prüfbericht; veröffentlicht wird er in einem zweiten, bewussten Schritt (FA-403). Unveränderte Vorlagen behalten ihre Versionsnummer, geänderte zählen um eins hoch.
+- B4-Kombinationen aus freigegebenen Anträgen bleiben aktiv, auch wenn sie in der Datei fehlen; der Prüfbericht führt sie separat auf.
+- Veröffentlicht wird nur ein Entwurf, der auf der neuesten veröffentlichten Version beruht. Eine B4-Freigabe übernimmt die Kombination in offene Entwürfe und hebt sie auf die neue Version an.
+- «Veraltet» und «Ersatz nötig» vergleichen immer mit der neuesten veröffentlichten Version, auch in Projekten mit gebundener Version. Fehlt die Vorlage eines Geräts in der neuesten Version, steht es in «Ersatz nötig».
 
 ### 6.4 Export B5-Excel
 
@@ -399,7 +411,7 @@ Zeile 14 enthält die Zähler pro Objekttyp und HW-Punkt. IP-Adressen werden ohn
 
 ### 6.6 Export EDE
 
-Annahme bis zur Klärung mit dem GMS-Integrator: EDE 2.x nach BACnet Interest Group Europe, CSV mit Semikolon, vier Dateien pro Controller.
+Nach KBOB-Empfehlung BACnet Anwendung 2021 (Kapitel 3.9): EDE der BACnet Interest Group Europe, mindestens Version 2.3, vier Tabellen, UTF-8, Einheiten als BACnet Engineering Units. InfraLink schreibt CSV mit Semikolon, vier Dateien pro Controller; die Aufteilung pro Controller bestätigt der GMS-Integrator noch (OP-02).
 
 | Datei | Inhalt aus InfraLink |
 | --- | --- |
@@ -481,7 +493,7 @@ Referenz für alle Tests ist Schaltschrank 228 1111 00 «Klimazentrale Busgate S
 | Test | Ablauf | Erwartetes Ergebnis | Deckt |
 | --- | --- | --- | --- |
 | T-01 | Anlagedatenbank importieren | 228 1111 00 mit Raum-Nr. 1-125 und 18 Anlagen (1111 bis 5712); B15 ist Gebäudegruppe 228 zugeordnet | FA-201, FA-202 |
-| T-02 | Fertige Objektliste B015 importieren | 3 Controller (AAA, BAA, CAA), 1'890 BACnet-Objekte; Prüfbericht nennt 34 unbekannte B4-Kombinationen und 1 Feldgerät ohne Anlagecode | Kapitel 6.2, PR-02, PR-06 |
+| T-02 | Fertige Objektliste B015 importieren | 3 Controller (AAA, BAA, CAA), 1'890 BACnet-Objekte; Prüfbericht nennt 34 Feldgeräte mit unbekannter B4-Kombination (23 Kombinationen pro Anlageart-Bereich, u. a. Anl + Sol in 4211) und 1 Feldgerät ohne Anlagecode; «Optional»-Kopfzeilen zählen nicht als Feldgerät | Kapitel 6.2, PR-02, PR-06 |
 | T-03 | Import, dann B5-Export | Spalten B–BG inhaltlich gleich wie Original, ausser IP-Format, Optional-Kopfzeilen und Datumsformat | Kapitel 6.4 |
 | T-04 | Neues Ventil in Anlage 2111, Raum R03, Controller BAA anlegen | Vorschlag Position 32 (höchste vorhandene: R07Vtl31); Name `B015_228_2111_BAA_R03Vtl32_AO01` | FA-501, FA-502 |
 | T-05 | In Anlage 4211 Anlageteil Anl + Apparat Sol wählen | Nicht wählbar; Antrag möglich; nach Freigabe wählbar, neue B4-Version vorhanden | FA-406, FA-407, PR-06 |
@@ -528,7 +540,7 @@ Ein Pilotprojekt der FZAG läuft vollständig in InfraLink, parallel zur bisheri
 
 | Nr. | Punkt | Klären mit |
 | --- | --- | --- |
-| OP-02 | EDE-Version, Pflichtspalten, Einheitencodes. Bis dahin gilt die Annahme EDE 2.x (Kapitel 6.6) | GMS-Integrator |
+| OP-02 | EDE: Datei pro Controller oder pro Projekt, Pflichtspalten des GMS. Version, Zeichensatz und Einheiten folgen der KBOB-Empfehlung BACnet (Kapitel 6.6) | GMS-Integrator |
 
 Geklärt am 8.12.2026:
 
@@ -553,5 +565,6 @@ Geklärt am 8.12.2026:
 - [Sitzungszusammenfassung 26.02.2025](https://drive.google.com/file/d/1PGk-JFOgDKBbWJog25iVPERuo_OkDVas/view?usp=drivesdk), [Transkript](https://drive.google.com/file/d/12zfli3R9J9COFzEYFTbiigXKgohGXdzH/view?usp=drivesdk)
 - [Pflichtenheft-Vorlage](https://drive.google.com/file/d/1LVBoTe1koHze4E5EiQu6HL-fxKP1uh-n/view?usp=drivesdk)
 - Beilage B5 GA-Masterobjektliste FZAG V2.2.3 (Mastervorlage, im Chat übergeben)
+- [KBOB-Empfehlung BACnet Anwendung 2021 V2.0](https://www.kbob.admin.ch/dam/it/sd-web/znxVmQA1JG7b/20211130_KBOB-Empfehlung_BACnet_2021_V2.0_Publikation_DE.pdf)
 - ADR 0001 Backend, Datenbank, Anmeldung, Hosting und Echtzeit (`docs/adr/0001-backend-datenbank-auth-hosting.md`)
 - ADR 0002 Monorepo, Datenzugriff, API und Frontend-Bibliotheken (`docs/adr/0002-monorepo-datenzugriff-api-frontend.md`)

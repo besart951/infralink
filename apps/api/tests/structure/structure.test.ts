@@ -247,6 +247,57 @@ describe("Schaltschränke und Anlagen (FA-203, FA-204, PR-08)", () => {
     expect(duplicate.status).toBe(409);
   });
 
+  test("Medienschränke führen je die Anlage 6500; 6500 nur dort (Nummerierungskatalog 4)", async () => {
+    const numbers: Array<string> = [];
+    for (const name of ["UV Mieter A", "UV Mieter B"]) {
+      const created = await call(owner, "post", `/building-groups/${ids.group}/cabinets`, {
+        kind: "media",
+        name,
+        iwsCodeId: ids.iws,
+      });
+      expect(created.status).toBe(201);
+      const cabinet = cabinetSchema.parse(created.body);
+      numbers.push(cabinet.number);
+      const detail = cabinetDetailSchema.parse(
+        (await call(owner, "get", `/cabinets/${cabinet.id}`)).body,
+      );
+      expect(detail.plants.map((plant) => plant.number)).toEqual(["228 6500"]);
+      const other = await call(owner, "post", `/cabinets/${cabinet.id}/plants`, {
+        code: 6511,
+        name: "UV Zusatz",
+      });
+      expect(other.body).toMatchObject({ code: "SPECIAL_NUMBER" });
+    }
+    expect(numbers).toEqual(["228 6500.01", "228 6500.02"]);
+    const misplaced = await call(owner, "post", `/cabinets/${ids.cabinet}/plants`, {
+      code: 6500,
+      name: "Falsch",
+    });
+    expect(misplaced.body).toMatchObject({ code: "SPECIAL_NUMBER" });
+  });
+
+  test("Schrank ohne Elektroschema 228 0000 00 nimmt normale Anlagen auf (Nummerierungskatalog 3.1)", async () => {
+    const created = await call(owner, "post", `/building-groups/${ids.group}/cabinets`, {
+      kind: "no-schema",
+      name: "Kein Elektroschema im Archiv FZAG",
+      iwsCodeId: ids.iws,
+    });
+    expect(created.status).toBe(201);
+    const cabinet = cabinetSchema.parse(created.body);
+    expect(cabinet.number).toBe("228 0000 00");
+    const plant = await call(owner, "post", `/cabinets/${cabinet.id}/plants`, {
+      code: 5911,
+      name: "IV-WC B20-0-415",
+    });
+    expect(plant.status).toBe(201);
+    const second = await call(owner, "post", `/building-groups/${ids.group}/cabinets`, {
+      kind: "no-schema",
+      name: "Zweiter",
+      iwsCodeId: ids.iws,
+    });
+    expect(second.status).toBe(409);
+  });
+
   test("Bauherr bestätigt; danach ändert nur er die Nummer", async () => {
     const detail = cabinetDetailSchema.parse(
       (await call(owner, "get", `/cabinets/${ids.cabinet}`)).body,
@@ -436,7 +487,7 @@ describe("Umbenennen der Objektnamen (FA-201, FA-204)", () => {
     const groups = z
       .array(buildingGroupSummarySchema)
       .parse((await call(owner, "get", "/building-groups")).body);
-    expect(groups[0]).toMatchObject({ cabinetCount: 2, counts: { fieldDevices: 1, objects: 1 } });
+    expect(groups[0]).toMatchObject({ cabinetCount: 5, counts: { fieldDevices: 1, objects: 1 } });
   });
 });
 

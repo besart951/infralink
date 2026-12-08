@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import type { FormEvent } from "react";
 import { useState } from "react";
+import { catalogVersionsQuery } from "../api/catalog-queries.ts";
 import { api, tenantHeader, unwrap } from "../api/client.ts";
 import { problemOf } from "../api/problem.ts";
 import {
@@ -120,6 +121,7 @@ export function ProjectsPage() {
                 <th scope="col">Phase</th>
                 <th scope="col">Status</th>
                 <th scope="col">Schaltschränke</th>
+                <th scope="col">Katalog</th>
                 {manage ? (
                   <th scope="col">
                     <span className="il-visually-hidden">Aktionen</span>
@@ -139,6 +141,13 @@ export function ProjectsPage() {
                     <Tag>{project.status === "open" ? "aktiv" : "abgeschlossen"}</Tag>
                   </td>
                   <td>{project.cabinetIds.length}</td>
+                  <td>
+                    <CatalogBinding
+                      tenantId={tenantId}
+                      project={project}
+                      editable={manage && project.status === "open"}
+                    />
+                  </td>
                   {manage ? (
                     <td>
                       <div className="app-actions">
@@ -424,5 +433,64 @@ function CabinetsDialog({ tenantId, project, onClose }: CabinetsDialogProps) {
         )}
       </div>
     </Dialog>
+  );
+}
+
+/**
+ * Katalogversion eines Projekts (Issue #48): ohne Bindung gilt die neueste veröffentlichte. Binden darf nur der
+ * Bauherr, und nur an veröffentlichte Versionen; der Server prüft beides.
+ */
+function CatalogBinding({
+  tenantId,
+  project,
+  editable,
+}: {
+  readonly tenantId: string;
+  readonly project: Project;
+  readonly editable: boolean;
+}) {
+  const queryClient = useQueryClient();
+  const notify = useNotify();
+  const versions = useQuery(catalogVersionsQuery(tenantId));
+  const published = (versions.data ?? []).filter((entry) => entry.status === "published");
+  const bound = published.find((entry) => entry.id === project.catalogVersionId);
+  const bind = useMutation({
+    mutationFn: async (catalogVersionId: string) => {
+      const outcome = await api.PUT("/projects/{id}/catalog-version", {
+        params: { path: { id: project.id }, header: tenantHeader(tenantId) },
+        body: { catalogVersionId, version: project.version },
+      });
+      if (!outcome.response.ok) {
+        unwrap({ ...outcome, data: undefined });
+      }
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: structureKey(tenantId) });
+      notify(`«${project.name}» an die Katalogversion gebunden`, "ok");
+    },
+    onError: (failure) => notify(message(failure), "bad"),
+  });
+  if (!editable || published.length === 0) {
+    return <>{bound?.label ?? "neueste"}</>;
+  }
+  return (
+    <select
+      className="il-select"
+      aria-label={`Katalogversion für «${project.name}»`}
+      value={project.catalogVersionId ?? ""}
+      disabled={bind.isPending}
+      onChange={(event) => {
+        if (event.target.value !== "") {
+          bind.mutate(event.target.value);
+        }
+      }}
+    >
+      {project.catalogVersionId === null ? <option value="">neueste veröffentlichte</option> : null}
+      {published.map((entry) => (
+        <option key={entry.id} value={entry.id}>
+          {entry.label}
+        </option>
+      ))}
+    </select>
   );
 }

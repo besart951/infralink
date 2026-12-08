@@ -1,4 +1,4 @@
-import { formatCabinetNumber, parseCabinetNumber } from "./formats.ts";
+import { formatCabinetNumber, MEDIA_PLANT_CODE, parseCabinetNumber } from "./formats.ts";
 import type { IwsCode } from "./model.ts";
 import type { Result } from "./result.ts";
 import { err, ok } from "./result.ts";
@@ -110,7 +110,7 @@ export type ImportedPlant = {
 export type ImportedCabinet = {
   readonly row: number;
   readonly buildingGroup: number;
-  /** 0 bei «xxx 0000 00 Kein Elektroschema im Archiv FZAG». */
+  /** 0 bei «xxx 0000 00 Kein Elektroschema im Archiv FZAG» (Sonderschrank, geklärt am 8.12.2026). */
   readonly firstPlant: number;
   readonly suffix: number;
   readonly name: string;
@@ -158,25 +158,21 @@ type CabinetKey = {
 function parseCabinet(
   value: string,
 ): (CabinetKey & { readonly issue: string | undefined }) | undefined {
+  // «xxx 0000 00» (ohne Elektroschema) liest parseCabinetNumber als regulären Sonderschrank.
   const parsed = parseCabinetNumber(value);
-  if (parsed.ok) {
-    return { ...parsed.value, issue: undefined };
-  }
-  // Sonderfall «xxx 0000 00 Kein Elektroschema im Archiv FZAG» (Pflichtenheft 6.1).
-  const special = /^(\d{3})[\s_]?0000[\s_]?00$/.exec(value.trim());
-  return special?.[1] === undefined
-    ? undefined
-    : {
-        buildingGroup: Number(special[1]),
-        firstPlant: 0,
-        suffix: 0,
-        issue: "Kein Elektroschema (Schaltschrank-Nr. 0000)",
-      };
+  return parsed.ok ? { ...parsed.value, issue: undefined } : undefined;
 }
 
 /** Anzeigeform einer Schaltschrank-Nr., auch für den Sonderfall 0000. */
 export function cabinetLabel(key: CabinetKey): string {
   return formatCabinetNumber(key);
+}
+
+/** Anlage im Import: eindeutig pro Gebäudegruppe, 6500 (Medienschränke) pro Schrank (Nummerierungskatalog 4). */
+function plantKey(buildingGroup: number, code: number, cabinet: string): string {
+  return code === MEDIA_PLANT_CODE
+    ? `${buildingGroup}|${code}|${cabinet}`
+    : `${buildingGroup}|${code}`;
 }
 
 function plantLabel(buildingGroup: number, code: number): string {
@@ -274,9 +270,12 @@ export function groupPlantDatabase(rows: ReadonlyArray<PlantDatabaseRow>): Group
       roomNumber: text(row.plantRoom),
       remark: text(row.plantRemarks.join("; ")),
       issue: joinIssues([
-        `${plantMatch[1]}${plantMatch[2]}`.includes("0")
+        code !== MEDIA_PLANT_CODE && `${plantMatch[1]}${plantMatch[2]}`.includes("0")
           ? "PR-08: Anlagenummer mit Stelle 0"
           : undefined,
+        (cabinetKey.firstPlant === MEDIA_PLANT_CODE) === (code === MEDIA_PLANT_CODE)
+          ? undefined
+          : "Anlage 6500 gehört nur in einen Medienschrank (Nummerierungskatalog 4)",
         name.issue,
       ]),
     });
@@ -405,7 +404,14 @@ export function planPlantDatabaseImport(
   const plantByKey = new Map<string, ExistingStructure["plants"][number]>(
     existing.plants.flatMap((plant) => {
       const group = groupNumberById.get(plant.buildingGroupId);
-      return group === undefined ? [] : [[`${group}|${plant.code}`, plant] as const];
+      return group === undefined
+        ? []
+        : [
+            [
+              plantKey(group, plant.code, cabinetLabelById.get(plant.controlCabinetId) ?? ""),
+              plant,
+            ] as const,
+          ];
     }),
   );
 
@@ -459,7 +465,7 @@ export function planPlantDatabaseImport(
       );
     }
     for (const plant of cabinet.plants) {
-      const key = `${cabinet.buildingGroup}|${plant.code}`;
+      const key = plantKey(cabinet.buildingGroup, plant.code, label);
       const firstMention = seenPlants.get(key);
       if (firstMention !== undefined) {
         errors.push({

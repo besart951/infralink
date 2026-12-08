@@ -34,6 +34,16 @@ export function canEditMasterData(member: Member): boolean {
   return isOwner(member);
 }
 
+/** Kataloge pflegen, Mastervorlage importieren, veröffentlichen, B4-Anträge entscheiden (FA-403, FA-407). */
+export function canManageCatalog(member: Member): boolean {
+  return isOwner(member);
+}
+
+/** B4-Anträge stellen Planer und Bauherr (FA-406); Unternehmer arbeiten in Phase 5 ohne neue Kombinationen. */
+export function canRequestB4(member: Member): boolean {
+  return member.companyType !== "contractor";
+}
+
 /** Projekte anlegen, Schaltschränke zuweisen, abschliessen (FA-301, FA-302). */
 export function canManageProjects(member: Member): boolean {
   return isOwner(member);

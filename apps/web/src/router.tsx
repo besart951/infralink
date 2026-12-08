@@ -13,6 +13,7 @@ import { EmptyState } from "./design-system/index.ts";
 import { Toaster } from "./feedback/toaster.tsx";
 import { AdministrationPage } from "./pages/AdministrationPage.tsx";
 import { CabinetPage } from "./pages/CabinetPage.tsx";
+import { CatalogPage } from "./pages/CatalogPage.tsx";
 import { ControllerView } from "./pages/ControllerView.tsx";
 import { ProjectsPage } from "./pages/ProjectsPage.tsx";
 import { SignInPage } from "./pages/SignInPage.tsx";
@@ -97,6 +98,12 @@ const projectsRoute = createRoute({
   component: ProjectsPage,
 });
 
+const catalogRoute = createRoute({
+  getParentRoute: () => tenantRoute,
+  path: "/katalog",
+  component: CatalogPage,
+});
+
 const cabinetRoute = createRoute({
   getParentRoute: () => tenantRoute,
   path: "/schraenke/$cabinetId",
@@ -136,6 +143,7 @@ export const routeTree = rootRoute.addChildren([
     administrationRoute,
     structureRoute,
     projectsRoute,
+    catalogRoute,
     cabinetRoute,
     controllerRoute,
   ]),

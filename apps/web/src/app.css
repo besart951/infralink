@@ -481,3 +481,53 @@ body {
 .app-view > .app-table-scroll {
   margin-inline: 0;
 }
+
+/* Kataloge (M6): Filter-Chips, Vorlagenliste, Aktionen in Tabellenzeilen. */
+.app-chip-row {
+  display: flex;
+  flex: none;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  overflow-x: auto;
+  border-block-end: 1px solid var(--line);
+  scrollbar-width: thin;
+}
+
+.app-chip-row .il-chip {
+  flex: none;
+}
+
+.app-chip-row-page {
+  flex-wrap: wrap;
+  padding-inline: 0;
+  border-block-end: 0;
+}
+
+.app-panel-count {
+  margin: 0;
+  padding: var(--space-1) var(--space-3);
+  color: var(--ink-faint);
+  font-size: 11px;
+}
+
+.app-template-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.app-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.app-form-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-3);
+}
+
+.app-table tr[aria-current="true"] > td {
+  background: var(--bg-hover);
+}

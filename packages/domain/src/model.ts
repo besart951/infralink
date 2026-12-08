@@ -126,6 +126,8 @@ export type TemplateObject = {
   readonly remark?: string;
   readonly gmsVisible: boolean;
   readonly optional: boolean;
+  /** Gruppe optionaler Objekte aus der Kopfzeile, z. B. «(Bei 2 Pumpen)». */
+  readonly optionalGroup?: string;
   readonly responsibility: Responsibility;
 };
 

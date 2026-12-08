@@ -3,8 +3,9 @@ import { Link, Outlet, getRouteApi, useNavigate, useRouter } from "@tanstack/rea
 import { useCallback, useId, useRef, useState } from "react";
 import { sessionQuery, tenantsQuery } from "../api/queries.ts";
 import { authClient } from "../auth/auth-client.ts";
-import { EmptyState, Icon, IconButton, PanelHeader } from "../design-system/index.ts";
+import { Icon, IconButton } from "../design-system/index.ts";
 import { ColorSchemeSetting } from "../theme/ColorSchemeSetting.tsx";
+import { CatalogPanel } from "./CatalogPanel.tsx";
 import { Drawer } from "./Drawer.tsx";
 import { Explorer } from "./Explorer.tsx";
 
@@ -102,6 +103,9 @@ export function AppShell() {
           <Link to="/m/$tenantId/projekte" params={{ tenantId }} className="il-btn il-btn-ghost">
             Projekte
           </Link>
+          <Link to="/m/$tenantId/katalog" params={{ tenantId }} className="il-btn il-btn-ghost">
+            Kataloge
+          </Link>
           <Link to="/m/$tenantId/verwaltung" params={{ tenantId }} className="il-btn il-btn-ghost">
             Firmen und Benutzer
           </Link>
@@ -172,11 +176,7 @@ export function AppShell() {
         onClose={closeCatalog}
         trigger={catalogTrigger}
       >
-        <PanelHeader label="AT Funktionen" />
-        <EmptyState
-          title="Keine Vorlagen"
-          text="Der Katalog erscheint, sobald eine Katalogversion veröffentlicht ist."
-        />
+        <CatalogPanel tenantId={tenantId} />
       </Drawer>
     </div>
   );
