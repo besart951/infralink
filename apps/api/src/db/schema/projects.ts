@@ -1,5 +1,17 @@
+import type { ProjectPhase } from "@infralink/domain";
 import { sql } from "drizzle-orm";
-import { check, date, pgTable, primaryKey, text, uuid, varchar } from "drizzle-orm/pg-core";
+import {
+  check,
+  date,
+  foreignKey,
+  index,
+  pgTable,
+  primaryKey,
+  text,
+  unique,
+  uuid,
+  varchar,
+} from "drizzle-orm/pg-core";
 import { catalogVersions } from "./catalog.ts";
 import { tenantColumns, tenantPolicy } from "./columns.ts";
 import { controlCabinets } from "./structure.ts";
@@ -11,14 +23,21 @@ export const projects = pgTable(
   {
     ...tenantColumns(),
     name: text("name").notNull(),
-    phase: varchar("phase", { length: 16 }).notNull().default("phase-3"),
+    phase: varchar("phase", { length: 16 }).$type<ProjectPhase>().notNull().default("phase-3"),
     startDate: date("start_date").notNull(),
     endDate: date("end_date").notNull(),
-    catalogVersionId: uuid("catalog_version_id").references(() => catalogVersions.id),
+    catalogVersionId: uuid("catalog_version_id"),
   },
   (t) => [
+    unique("project_tenant_key").on(t.tenantId, t.id),
+    foreignKey({
+      name: "project_catalog_version_fk",
+      columns: [t.tenantId, t.catalogVersionId],
+      foreignColumns: [catalogVersions.tenantId, catalogVersions.id],
+    }),
     check("project_dates_ck", sql`${t.endDate} >= ${t.startDate}`),
     check("project_phase_ck", sql`${t.phase} in ('phase-3', 'phase-5')`),
+    index("project_catalog_version_ix").on(t.catalogVersionId),
     tenantPolicy("project"),
   ],
 ).enableRLS();
@@ -28,16 +47,23 @@ export const projectControlCabinets = pgTable(
   {
     tenantId: uuid("tenant_id")
       .notNull()
-      .references(() => tenants.id, { onDelete: "cascade" }),
-    projectId: uuid("project_id")
-      .notNull()
-      .references(() => projects.id, { onDelete: "cascade" }),
-    controlCabinetId: uuid("control_cabinet_id")
-      .notNull()
-      .references(() => controlCabinets.id),
+      .references(() => tenants.id),
+    projectId: uuid("project_id").notNull(),
+    controlCabinetId: uuid("control_cabinet_id").notNull(),
   },
   (t) => [
-    primaryKey({ columns: [t.projectId, t.controlCabinetId] }),
+    primaryKey({ columns: [t.tenantId, t.projectId, t.controlCabinetId] }),
+    foreignKey({
+      name: "project_cabinet_project_fk",
+      columns: [t.tenantId, t.projectId],
+      foreignColumns: [projects.tenantId, projects.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "project_cabinet_control_cabinet_fk",
+      columns: [t.tenantId, t.controlCabinetId],
+      foreignColumns: [controlCabinets.tenantId, controlCabinets.id],
+    }),
+    index("project_cabinet_control_cabinet_ix").on(t.controlCabinetId),
     tenantPolicy("project_control_cabinet"),
   ],
 ).enableRLS();

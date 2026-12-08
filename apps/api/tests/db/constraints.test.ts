@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
 import type { TestDatabase } from "./database.fixture.ts";
-import { startTestDatabase } from "./database.fixture.ts";
+import { seedFieldDevice, seedStructure, startTestDatabase } from "./database.fixture.ts";
 
 let database: TestDatabase;
 
@@ -12,34 +12,11 @@ afterAll(async () => {
   await database.stop();
 });
 
-/** Legt Gebäudegruppe, Schaltschrank, Anlage, Controller und Feldgerät als Eigentümer an. */
-async function seedFieldDevice(): Promise<{ controllerId: string; fieldDeviceId: string }> {
-  const q = database.admin;
-  const tenant = database.tenantA;
-  const bg = await q.query<{ id: string }>(
-    "insert into building_group (tenant_id, number, name) values ($1, 228, 'Busgate Süd') returning id",
-    [tenant],
-  );
-  const bgId = bg.rows[0]?.id;
-  const cabinet = await q.query<{ id: string }>(
-    "insert into control_cabinet (tenant_id, building_group_id, first_plant, name) values ($1, $2, 1111, 'Klimazentrale') returning id",
-    [tenant, bgId],
-  );
-  const cabinetId = cabinet.rows[0]?.id;
-  const plant = await q.query<{ id: string }>(
-    "insert into plant (tenant_id, building_group_id, control_cabinet_id, code, name) values ($1, $2, $3, 3614, 'Heizgruppe') returning id",
-    [tenant, bgId, cabinetId],
-  );
-  const controller = await q.query<{ id: string }>(
-    "insert into sps_controller (tenant_id, control_cabinet_id, letter, device_instance) values ($1, $2, 'A', 1500228) returning id",
-    [tenant, cabinetId],
-  );
-  const controllerId = controller.rows[0]?.id ?? "";
-  const device = await q.query<{ id: string }>(
-    "insert into field_device (tenant_id, controller_id, plant_id, system_part, apparatus, position, template_pattern, template_version) values ($1, $2, $3, 'Vrl', 'Pue', 1, 'AaaPueNN', 1) returning id",
-    [tenant, controllerId, plant.rows[0]?.id],
-  );
-  return { controllerId, fieldDeviceId: device.rows[0]?.id ?? "" };
+/** Legt die Struktur bis zum Feldgerät als Eigentümer an. */
+async function seedObjects(): Promise<{ controllerId: string; fieldDeviceId: string }> {
+  const structure = await seedStructure(database.admin, database.tenantA);
+  const fieldDeviceId = await seedFieldDevice(database.admin, database.tenantA, structure);
+  return { controllerId: structure.controllerId, fieldDeviceId };
 }
 
 function insertObject(
@@ -66,7 +43,7 @@ describe("Invarianten als Datenbank-Constraints (AGENTS.md)", () => {
   let ids: { controllerId: string; fieldDeviceId: string };
 
   beforeAll(async () => {
-    ids = await seedFieldDevice();
+    ids = await seedObjects();
   });
 
   test("SPS-Controller ohne Schaltschrank ist unmöglich (PR-21)", async () => {
@@ -115,7 +92,7 @@ describe("Veröffentlichte Katalogversionen sind unveränderlich (FA-403)", () =
   test("Einträge lassen sich nach dem Veröffentlichen nicht mehr ändern", async () => {
     const q = database.admin;
     const version = await q.query<{ id: string }>(
-      "insert into catalog_version (tenant_id, number, label) values ($1, 1, 'Master V2.2.3') returning id",
+      "insert into catalog_version (tenant_id, number, label) values ($1, 9001, 'Master V2.2.3') returning id",
       [database.tenantA],
     );
     const versionId = version.rows[0]?.id;

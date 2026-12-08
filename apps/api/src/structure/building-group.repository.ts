@@ -45,10 +45,13 @@ export class BuildingGroupRepository {
     values: { readonly number: number; readonly name: string },
   ): Promise<Result<BuildingGroupRow, RepositoryError>> {
     try {
-      const [row] = await tx
-        .insert(buildingGroups)
-        .values({ tenantId: actor.tenantId, number: values.number, name: values.name })
-        .returning();
+      // Savepoint: ein Unique-Fehler bricht nur diesen Schritt ab, frühere Schreibvorgänge der Transaktion bleiben.
+      const [row] = await tx.transaction((savepoint) =>
+        savepoint
+          .insert(buildingGroups)
+          .values({ tenantId: actor.tenantId, number: values.number, name: values.name })
+          .returning(),
+      );
       if (row === undefined) {
         return err({ code: "DUPLICATE", constraint: "building_group_number_uq" });
       }
@@ -81,6 +84,12 @@ export class BuildingGroupRepository {
     const [before] = await tx.select().from(buildingGroups).where(eq(buildingGroups.id, id));
     if (before === undefined) {
       return err({ code: "NOT_FOUND", id });
+    }
+    if (before.version !== expectedVersion) {
+      return err({ code: "VERSION_CONFLICT", id, expected: expectedVersion });
+    }
+    if (before.name === name) {
+      return ok(before);
     }
     const [row] = await tx
       .update(buildingGroups)

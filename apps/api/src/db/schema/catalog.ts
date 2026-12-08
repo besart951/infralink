@@ -1,7 +1,9 @@
-import type { TemplateObject } from "@infralink/domain";
+import type { B4EntryStatus, TemplateObject } from "@infralink/domain";
 import { sql } from "drizzle-orm";
 import {
   check,
+  foreignKey,
+  index,
   integer,
   jsonb,
   pgTable,
@@ -12,11 +14,15 @@ import {
   uuid,
   varchar,
 } from "drizzle-orm/pg-core";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { tenantColumns, tenantPolicy } from "./columns.ts";
+
+export const CATALOG_VERSION_STATUSES = ["draft", "published"] as const;
+export type CatalogVersionStatus = (typeof CATALOG_VERSION_STATUSES)[number];
 
 /**
  * Katalogversion für Vorlagen, B2, B3, B4 und Anlageart-Bereiche. Veröffentlichte Versionen sind unveränderlich;
- * ein Trigger in der Migration verhindert Änderungen an ihnen und ihren Einträgen (FA-402, FA-403).
+ * Trigger in der Migration verhindern Änderungen an ihnen und ihren Einträgen (FA-402, FA-403).
  */
 export const catalogVersions = pgTable(
   "catalog_version",
@@ -24,36 +30,53 @@ export const catalogVersions = pgTable(
     ...tenantColumns(),
     number: integer("number").notNull(),
     label: text("label").notNull(),
-    status: varchar("status", { length: 16 }).notNull().default("draft"),
+    status: varchar("status", { length: 16 })
+      .$type<CatalogVersionStatus>()
+      .notNull()
+      .default("draft"),
     publishedAt: timestamp("published_at", { withTimezone: true }),
   },
   (t) => [
+    unique("catalog_version_tenant_key").on(t.tenantId, t.id),
     unique("catalog_version_number_uq").on(t.tenantId, t.number),
     check("catalog_version_status_ck", sql`${t.status} in ('draft', 'published')`),
     tenantPolicy("catalog_version"),
   ],
 ).enableRLS();
 
-function catalogVersionId() {
-  return uuid("catalog_version_id")
-    .notNull()
-    .references(() => catalogVersions.id, { onDelete: "cascade" });
+/** Gemeinsame Spalten und Fremdschlüssel der Katalogeinträge. */
+function catalogEntryColumns() {
+  return { ...tenantColumns(), catalogVersionId: uuid("catalog_version_id").notNull() };
+}
+
+function catalogEntryKey(
+  table: string,
+  t: { readonly tenantId: AnyPgColumn; readonly catalogVersionId: AnyPgColumn },
+) {
+  return [
+    foreignKey({
+      name: `${table}_catalog_version_fk`,
+      columns: [t.tenantId, t.catalogVersionId],
+      foreignColumns: [catalogVersions.tenantId, catalogVersions.id],
+    }).onDelete("cascade"),
+    index(`${table}_catalog_version_ix`).on(t.catalogVersionId),
+    tenantPolicy(table),
+  ];
 }
 
 /** Vorlage der «Definition AT Funktionen» mit Basis- und optionalen Objekten (FA-401). */
 export const objectDataTemplates = pgTable(
   "object_data_template",
   {
-    ...tenantColumns(),
-    catalogVersionId: catalogVersionId(),
+    ...catalogEntryColumns(),
     pattern: varchar("pattern", { length: 16 }).notNull(),
     title: text("title").notNull(),
     templateVersion: integer("template_version").notNull(),
     objects: jsonb("objects").$type<ReadonlyArray<TemplateObject>>().notNull(),
   },
   (t) => [
-    unique("template_pattern_uq").on(t.catalogVersionId, t.pattern),
-    tenantPolicy("object_data_template"),
+    unique("object_data_template_uq").on(t.tenantId, t.catalogVersionId, t.pattern),
+    ...catalogEntryKey("object_data_template", t),
   ],
 ).enableRLS();
 
@@ -61,42 +84,41 @@ export const objectDataTemplates = pgTable(
 export const stateTexts = pgTable(
   "state_text",
   {
-    ...tenantColumns(),
-    catalogVersionId: catalogVersionId(),
+    ...catalogEntryColumns(),
     reference: integer("reference").notNull(),
     text: text("text").notNull(),
   },
-  (t) => [unique("state_text_uq").on(t.catalogVersionId, t.reference), tenantPolicy("state_text")],
+  (t) => [
+    unique("state_text_uq").on(t.tenantId, t.catalogVersionId, t.reference),
+    ...catalogEntryKey("state_text", t),
+  ],
 ).enableRLS();
 
 /** B3: Meldeklassen. */
 export const notificationClasses = pgTable(
   "notification_class",
-  {
-    ...tenantColumns(),
-    catalogVersionId: catalogVersionId(),
-    number: smallint("number").notNull(),
-    name: text("name").notNull(),
-  },
+  { ...catalogEntryColumns(), number: smallint("number").notNull(), name: text("name").notNull() },
   (t) => [
-    unique("notification_class_uq").on(t.catalogVersionId, t.number),
-    tenantPolicy("notification_class"),
+    unique("notification_class_uq").on(t.tenantId, t.catalogVersionId, t.number),
+    ...catalogEntryKey("notification_class", t),
   ],
 ).enableRLS();
 
-/** Anlageart-Bereiche, z. B. 1111–1399 Klima- und Lüftungsanlagen (PR-08). */
+/**
+ * Anlageart-Bereiche, z. B. 1111–1399 Klima- und Lüftungsanlagen (PR-08). Bereiche dürfen sich überlappen,
+ * weil B4 Teilbereiche führt (5411–5499 mit 5411–5449).
+ */
 export const plantCodeRanges = pgTable(
   "plant_code_range",
   {
-    ...tenantColumns(),
-    catalogVersionId: catalogVersionId(),
+    ...catalogEntryColumns(),
     fromCode: smallint("from_code").notNull(),
     toCode: smallint("to_code").notNull(),
     name: text("name").notNull(),
   },
   (t) => [
     check("plant_code_range_ck", sql`${t.fromCode} <= ${t.toCode}`),
-    tenantPolicy("plant_code_range"),
+    ...catalogEntryKey("plant_code_range", t),
   ],
 ).enableRLS();
 
@@ -104,23 +126,24 @@ export const plantCodeRanges = pgTable(
 export const b4Combinations = pgTable(
   "b4_combination",
   {
-    ...tenantColumns(),
-    catalogVersionId: catalogVersionId(),
+    ...catalogEntryColumns(),
     fromCode: smallint("from_code").notNull(),
     toCode: smallint("to_code").notNull(),
     systemPart: varchar("system_part", { length: 3 }).notNull(),
     apparatus: varchar("apparatus", { length: 3 }).notNull(),
-    status: varchar("status", { length: 16 }).notNull().default("active"),
+    status: varchar("status", { length: 16 }).$type<B4EntryStatus>().notNull().default("active"),
   },
   (t) => [
     unique("b4_combination_uq").on(
+      t.tenantId,
       t.catalogVersionId,
       t.fromCode,
       t.toCode,
       t.systemPart,
       t.apparatus,
     ),
+    check("b4_combination_range_ck", sql`${t.fromCode} <= ${t.toCode}`),
     check("b4_combination_status_ck", sql`${t.status} in ('active', 'retiring')`),
-    tenantPolicy("b4_combination"),
+    ...catalogEntryKey("b4_combination", t),
   ],
 ).enableRLS();

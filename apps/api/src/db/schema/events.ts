@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   bigserial,
+  customType,
   index,
   integer,
   jsonb,
@@ -11,21 +12,31 @@ import {
   uuid,
   varchar,
 } from "drizzle-orm/pg-core";
-import { currentTenant, tenantPolicy } from "./columns.ts";
 import type { AuditValues } from "./audit-values.ts";
+import { currentTenant, tenantPolicy } from "./columns.ts";
 import { tenants } from "./tenancy.ts";
+
+/** Transaktions-ID (`xid8`) als Text, wie PostgreSQL sie liefert. */
+const xid8 = customType<{ data: string; driverData: string }>({ dataType: () => "xid8" });
 
 /**
  * Outbox für Live-Updates (ADR 0001 Abschnitt 5, FA-707): jede schreibende Transaktion legt ihr Ereignis
- * in derselben Transaktion ab; ein Trigger meldet es nach dem Commit per NOTIFY. Aufbewahrung 7 Tage (ADR 0002).
+ * in derselben Transaktion ab; ein Trigger meldet es nach dem Commit per NOTIFY. Aufbewahrung 7 Tage.
+ *
+ * `seq` hat Lücken, solange ältere Transaktionen noch offen sind. Nachholen liefert deshalb nur Ereignisse,
+ * deren `tx_id` älter ist als die älteste noch laufende Transaktion (`pg_snapshot_xmin`), sonst ginge ein
+ * spät committetes Ereignis mit kleinerer Nummer verloren.
  */
 export const domainEvents = pgTable(
   "domain_event",
   {
     seq: bigserial("seq", { mode: "number" }).primaryKey(),
+    txId: xid8("tx_id")
+      .notNull()
+      .default(sql`pg_current_xact_id()`),
     tenantId: uuid("tenant_id")
       .notNull()
-      .references(() => tenants.id, { onDelete: "cascade" }),
+      .references(() => tenants.id),
     projectId: uuid("project_id"),
     entity: varchar("entity", { length: 32 }).notNull(),
     entityId: uuid("entity_id"),
@@ -44,20 +55,18 @@ export const domainEvents = pgTable(
 ).enableRLS();
 
 /**
- * Audit-Log jeder Änderung mit Wer, Wann, Alt, Neu (FA-704). Unveränderlich: die Anwendung darf nur einfügen
- * und lesen; ein Trigger in der Migration verhindert UPDATE und DELETE.
+ * Audit-Log jeder Änderung mit Wer, Wann, Alt, Neu (FA-704). Unveränderlich: kein Fremdschlüssel mit Kaskade,
+ * die Anwendung darf nur einfügen und lesen, Trigger verhindern UPDATE, DELETE und TRUNCATE.
  */
 export const auditLog = pgTable(
   "audit_log",
   {
     id: bigserial("id", { mode: "number" }).primaryKey(),
-    tenantId: uuid("tenant_id")
-      .notNull()
-      .references(() => tenants.id, { onDelete: "cascade" }),
+    tenantId: uuid("tenant_id").notNull(),
     actorId: uuid("actor_id"),
     at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
     entity: varchar("entity", { length: 32 }).notNull(),
-    entityId: uuid("entity_id").notNull(),
+    entityId: uuid("entity_id"),
     operation: varchar("operation", { length: 16 }).notNull(),
     oldValues: jsonb("old_values").$type<AuditValues>(),
     newValues: jsonb("new_values").$type<AuditValues>(),

@@ -1,8 +1,13 @@
+import type { NamingScheme } from "@infralink/domain";
 import { sql } from "drizzle-orm";
 import { integer, jsonb, pgPolicy, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
-import type { NamingScheme } from "@infralink/domain";
 
-/** Mandant mit eigenem Namensschema, eigenen Katalogen und Stammdaten (FA-101). */
+const ownTenant = sql`id = nullif(current_setting('app.tenant_id', true), '')::uuid`;
+
+/**
+ * Mandant mit eigenem Namensschema, eigenen Katalogen und Stammdaten (FA-101).
+ * Die Anwendung liest und ändert nur den eigenen Mandanten; anlegen und löschen nur der Betrieb.
+ */
 export const tenants = pgTable(
   "tenant",
   {
@@ -14,11 +19,12 @@ export const tenants = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   () => [
-    pgPolicy("tenant_self", {
+    pgPolicy("tenant_read_own", { as: "permissive", for: "select", using: ownTenant }),
+    pgPolicy("tenant_update_own", {
       as: "permissive",
-      for: "all",
-      using: sql`id = nullif(current_setting('app.tenant_id', true), '')::uuid`,
-      withCheck: sql`id = nullif(current_setting('app.tenant_id', true), '')::uuid`,
+      for: "update",
+      using: ownTenant,
+      withCheck: ownTenant,
     }),
   ],
 ).enableRLS();

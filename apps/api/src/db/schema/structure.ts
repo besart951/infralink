@@ -1,7 +1,9 @@
+import type { ControllerStatus, NumberStatus, RoomKind } from "@infralink/domain";
 import { sql } from "drizzle-orm";
 import {
   char,
   check,
+  foreignKey,
   index,
   integer,
   pgTable,
@@ -25,6 +27,7 @@ export const buildingGroups = pgTable(
     sector: text("sector"),
   },
   (t) => [
+    unique("building_group_tenant_key").on(t.tenantId, t.id),
     unique("building_group_number_uq").on(t.tenantId, t.number),
     check("building_group_number_ck", sql`${t.number} between 1 and 999`),
     tenantPolicy("building_group"),
@@ -40,6 +43,7 @@ export const iwsCodes = pgTable(
     number: smallint("number").notNull(),
   },
   (t) => [
+    unique("iws_code_tenant_key").on(t.tenantId, t.id),
     unique("iws_code_uq").on(t.tenantId, t.letter, t.number),
     check("iws_code_ck", sql`${t.letter} ~ '^[A-Z]$' and ${t.number} between 1 and 999`),
     tenantPolicy("iws_code"),
@@ -51,16 +55,23 @@ export const buildingGroupIwsCodes = pgTable(
   {
     tenantId: uuid("tenant_id")
       .notNull()
-      .references(() => tenants.id, { onDelete: "cascade" }),
-    buildingGroupId: uuid("building_group_id")
-      .notNull()
-      .references(() => buildingGroups.id, { onDelete: "cascade" }),
-    iwsCodeId: uuid("iws_code_id")
-      .notNull()
-      .references(() => iwsCodes.id, { onDelete: "cascade" }),
+      .references(() => tenants.id),
+    buildingGroupId: uuid("building_group_id").notNull(),
+    iwsCodeId: uuid("iws_code_id").notNull(),
   },
   (t) => [
-    primaryKey({ columns: [t.buildingGroupId, t.iwsCodeId] }),
+    primaryKey({ columns: [t.tenantId, t.buildingGroupId, t.iwsCodeId] }),
+    foreignKey({
+      name: "bg_iws_building_group_fk",
+      columns: [t.tenantId, t.buildingGroupId],
+      foreignColumns: [buildingGroups.tenantId, buildingGroups.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "bg_iws_iws_code_fk",
+      columns: [t.tenantId, t.iwsCodeId],
+      foreignColumns: [iwsCodes.tenantId, iwsCodes.id],
+    }).onDelete("cascade"),
+    index("bg_iws_iws_code_ix").on(t.iwsCodeId),
     tenantPolicy("building_group_iws_code"),
   ],
 ).enableRLS();
@@ -70,20 +81,38 @@ export const controlCabinets = pgTable(
   "control_cabinet",
   {
     ...tenantColumns(),
-    buildingGroupId: uuid("building_group_id")
-      .notNull()
-      .references(() => buildingGroups.id),
+    buildingGroupId: uuid("building_group_id").notNull(),
     firstPlant: smallint("first_plant").notNull(),
     suffix: smallint("suffix").notNull().default(0),
     name: varchar("name", { length: 40 }).notNull(),
     roomNumber: text("room_number"),
-    iwsCodeId: uuid("iws_code_id").references(() => iwsCodes.id),
-    numberStatus: varchar("number_status", { length: 16 }).notNull().default("provisional"),
+    iwsCodeId: uuid("iws_code_id"),
+    numberStatus: varchar("number_status", { length: 16 })
+      .$type<NumberStatus>()
+      .notNull()
+      .default("provisional"),
   },
   (t) => [
+    unique("control_cabinet_tenant_key").on(t.tenantId, t.id),
+    // Ziel für Anlagen: Anlage und Schaltschrank liegen in derselben Gebäudegruppe.
+    unique("control_cabinet_group_key").on(t.tenantId, t.id, t.buildingGroupId),
     unique("control_cabinet_number_uq").on(t.tenantId, t.buildingGroupId, t.firstPlant, t.suffix),
+    foreignKey({
+      name: "control_cabinet_building_group_fk",
+      columns: [t.tenantId, t.buildingGroupId],
+      foreignColumns: [buildingGroups.tenantId, buildingGroups.id],
+    }),
+    foreignKey({
+      name: "control_cabinet_iws_code_fk",
+      columns: [t.tenantId, t.iwsCodeId],
+      foreignColumns: [iwsCodes.tenantId, iwsCodes.id],
+    }),
+    check("control_cabinet_first_plant_ck", sql`${t.firstPlant} between 1000 and 9999`),
     check("control_cabinet_suffix_ck", sql`${t.suffix} between 0 and 99`),
     check("control_cabinet_status_ck", sql`${t.numberStatus} in ('provisional', 'confirmed')`),
+    check("control_cabinet_name_ck", sql`${t.name} !~ '[\\r\\n]'`),
+    index("control_cabinet_building_group_ix").on(t.buildingGroupId),
+    index("control_cabinet_iws_code_ix").on(t.iwsCodeId),
     tenantPolicy("control_cabinet"),
   ],
 ).enableRLS();
@@ -93,22 +122,33 @@ export const plants = pgTable(
   "plant",
   {
     ...tenantColumns(),
-    buildingGroupId: uuid("building_group_id")
-      .notNull()
-      .references(() => buildingGroups.id),
-    controlCabinetId: uuid("control_cabinet_id")
-      .notNull()
-      .references(() => controlCabinets.id),
+    buildingGroupId: uuid("building_group_id").notNull(),
+    controlCabinetId: uuid("control_cabinet_id").notNull(),
     code: smallint("code").notNull(),
     name: varchar("name", { length: 40 }).notNull(),
     roomNumber: text("room_number"),
-    numberStatus: varchar("number_status", { length: 16 }).notNull().default("provisional"),
+    numberStatus: varchar("number_status", { length: 16 })
+      .$type<NumberStatus>()
+      .notNull()
+      .default("provisional"),
   },
   (t) => [
+    unique("plant_tenant_key").on(t.tenantId, t.id),
     unique("plant_code_uq").on(t.tenantId, t.buildingGroupId, t.code),
+    foreignKey({
+      name: "plant_control_cabinet_fk",
+      columns: [t.tenantId, t.controlCabinetId, t.buildingGroupId],
+      foreignColumns: [
+        controlCabinets.tenantId,
+        controlCabinets.id,
+        controlCabinets.buildingGroupId,
+      ],
+    }),
     check("plant_code_ck", sql`${t.code} between 1000 and 9999`),
     check("plant_status_ck", sql`${t.numberStatus} in ('provisional', 'confirmed')`),
-    index("plant_cabinet_ix").on(t.controlCabinetId),
+    check("plant_name_ck", sql`${t.name} !~ '[\\r\\n]'`),
+    index("plant_control_cabinet_ix").on(t.controlCabinetId),
+    index("plant_building_group_ix").on(t.buildingGroupId),
     tenantPolicy("plant"),
   ],
 ).enableRLS();
@@ -118,16 +158,19 @@ export const rooms = pgTable(
   "room",
   {
     ...tenantColumns(),
-    plantId: uuid("plant_id")
-      .notNull()
-      .references(() => plants.id, { onDelete: "cascade" }),
-    kind: char("kind", { length: 1 }).notNull(),
+    plantId: uuid("plant_id").notNull(),
+    kind: char("kind", { length: 1 }).$type<RoomKind>().notNull(),
     index: smallint("index").notNull(),
     roomNumber: text("room_number").notNull(),
     name: text("name").notNull(),
   },
   (t) => [
-    unique("room_uq").on(t.plantId, t.kind, t.index),
+    unique("room_uq").on(t.tenantId, t.plantId, t.kind, t.index),
+    foreignKey({
+      name: "room_plant_fk",
+      columns: [t.tenantId, t.plantId],
+      foreignColumns: [plants.tenantId, plants.id],
+    }).onDelete("cascade"),
     check("room_ck", sql`${t.kind} in ('R', 'Z') and ${t.index} between 1 and 99`),
     tenantPolicy("room"),
   ],
@@ -138,9 +181,7 @@ export const spsControllers = pgTable(
   "sps_controller",
   {
     ...tenantColumns(),
-    controlCabinetId: uuid("control_cabinet_id")
-      .notNull()
-      .references(() => controlCabinets.id),
+    controlCabinetId: uuid("control_cabinet_id").notNull(),
     letter: char("letter", { length: 1 }).notNull(),
     deviceInstance: integer("device_instance").notNull(),
     description: text("description").notNull().default(""),
@@ -149,53 +190,78 @@ export const spsControllers = pgTable(
     subnetMask: text("subnet_mask").notNull().default(""),
     gateway: text("gateway").notNull().default(""),
     vlan: text("vlan"),
-    status: varchar("status", { length: 24 }).notNull().default("draft"),
+    status: varchar("status", { length: 24 }).$type<ControllerStatus>().notNull().default("draft"),
   },
   (t) => [
-    unique("sps_controller_letter_uq").on(t.controlCabinetId, t.letter),
+    unique("sps_controller_tenant_key").on(t.tenantId, t.id),
+    unique("sps_controller_letter_uq").on(t.tenantId, t.controlCabinetId, t.letter),
     unique("sps_controller_instance_uq").on(t.tenantId, t.deviceInstance),
+    foreignKey({
+      name: "sps_controller_control_cabinet_fk",
+      columns: [t.tenantId, t.controlCabinetId],
+      foreignColumns: [controlCabinets.tenantId, controlCabinets.id],
+    }),
     check("sps_controller_letter_ck", sql`${t.letter} ~ '^[A-Z]$'`),
     check("sps_controller_instance_ck", sql`${t.deviceInstance} between 0 and 4194302`),
     check(
       "sps_controller_status_ck",
       sql`${t.status} in ('draft', 'review-phase-3', 'released-phase-3', 'execution-phase-5', 'review-phase-5', 'accepted')`,
     ),
+    index("sps_controller_control_cabinet_ix").on(t.controlCabinetId),
     tenantPolicy("sps_controller"),
   ],
 ).enableRLS();
 
-/** Ein Controller steuert n Anlagen (FA-208). */
+/** Ein Controller steuert n Anlagen (FA-208). Feldgeräte gibt es nur für gesteuerte Anlagen. */
 export const controllerPlants = pgTable(
   "controller_plant",
   {
     tenantId: uuid("tenant_id")
       .notNull()
-      .references(() => tenants.id, { onDelete: "cascade" }),
-    controllerId: uuid("controller_id")
-      .notNull()
-      .references(() => spsControllers.id, { onDelete: "cascade" }),
-    plantId: uuid("plant_id")
-      .notNull()
-      .references(() => plants.id, { onDelete: "cascade" }),
+      .references(() => tenants.id),
+    controllerId: uuid("controller_id").notNull(),
+    plantId: uuid("plant_id").notNull(),
   },
-  (t) => [primaryKey({ columns: [t.controllerId, t.plantId] }), tenantPolicy("controller_plant")],
+  (t) => [
+    primaryKey({ columns: [t.tenantId, t.controllerId, t.plantId] }),
+    foreignKey({
+      name: "controller_plant_controller_fk",
+      columns: [t.tenantId, t.controllerId],
+      foreignColumns: [spsControllers.tenantId, spsControllers.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "controller_plant_plant_fk",
+      columns: [t.tenantId, t.plantId],
+      foreignColumns: [plants.tenantId, plants.id],
+    }).onDelete("cascade"),
+    index("controller_plant_plant_ix").on(t.plantId),
+    tenantPolicy("controller_plant"),
+  ],
 ).enableRLS();
 
-/** MS/TP-Gerät unter einem Controller mit eigener Objektliste (FA-209). */
+/**
+ * MS/TP-Gerät unter einem Controller mit eigener Objektliste (FA-209). Der 2. Buchstabe des GA-Geräts ist
+ * B–Z; «A» steht für «ohne MS/TP-Gerät» (Pflichtenheft 3.3).
+ */
 export const mstpDevices = pgTable(
   "mstp_device",
   {
     ...tenantColumns(),
-    controllerId: uuid("controller_id")
-      .notNull()
-      .references(() => spsControllers.id, { onDelete: "cascade" }),
+    controllerId: uuid("controller_id").notNull(),
     letter: char("letter", { length: 1 }).notNull(),
     deviceTypeLetter: char("device_type_letter", { length: 1 }).notNull().default("A"),
     name: text("name").notNull(),
   },
   (t) => [
-    unique("mstp_device_uq").on(t.controllerId, t.letter, t.deviceTypeLetter),
-    check("mstp_device_ck", sql`${t.letter} ~ '^[A-Z]$' and ${t.deviceTypeLetter} ~ '^[A-Z]$'`),
+    unique("mstp_device_tenant_key").on(t.tenantId, t.id),
+    unique("mstp_device_controller_key").on(t.tenantId, t.id, t.controllerId),
+    unique("mstp_device_uq").on(t.tenantId, t.controllerId, t.letter, t.deviceTypeLetter),
+    foreignKey({
+      name: "mstp_device_controller_fk",
+      columns: [t.tenantId, t.controllerId],
+      foreignColumns: [spsControllers.tenantId, spsControllers.id],
+    }).onDelete("cascade"),
+    check("mstp_device_ck", sql`${t.letter} ~ '^[B-Z]$' and ${t.deviceTypeLetter} ~ '^[A-Z]$'`),
     tenantPolicy("mstp_device"),
   ],
 ).enableRLS();

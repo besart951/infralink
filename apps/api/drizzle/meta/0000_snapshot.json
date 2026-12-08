@@ -1,5 +1,5 @@
 {
-  "id": "e01d75dd-796c-4f4d-91ea-3f8c930de48f",
+  "id": "f81d3668-f1ea-4782-a490-91e811e66df2",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -80,7 +80,23 @@
           "default": "'active'"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "b4_combination_catalog_version_ix": {
+          "name": "b4_combination_catalog_version_ix",
+          "columns": [
+            {
+              "expression": "catalog_version_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "b4_combination_tenant_id_tenant_id_fk": {
           "name": "b4_combination_tenant_id_tenant_id_fk",
@@ -88,15 +104,15 @@
           "tableTo": "tenant",
           "columnsFrom": ["tenant_id"],
           "columnsTo": ["id"],
-          "onDelete": "cascade",
+          "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "b4_combination_catalog_version_id_catalog_version_id_fk": {
-          "name": "b4_combination_catalog_version_id_catalog_version_id_fk",
+        "b4_combination_catalog_version_fk": {
+          "name": "b4_combination_catalog_version_fk",
           "tableFrom": "b4_combination",
           "tableTo": "catalog_version",
-          "columnsFrom": ["catalog_version_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": ["tenant_id", "catalog_version_id"],
+          "columnsTo": ["tenant_id", "id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -106,7 +122,14 @@
         "b4_combination_uq": {
           "name": "b4_combination_uq",
           "nullsNotDistinct": false,
-          "columns": ["catalog_version_id", "from_code", "to_code", "system_part", "apparatus"]
+          "columns": [
+            "tenant_id",
+            "catalog_version_id",
+            "from_code",
+            "to_code",
+            "system_part",
+            "apparatus"
+          ]
         }
       },
       "policies": {
@@ -120,6 +143,10 @@
         }
       },
       "checkConstraints": {
+        "b4_combination_range_ck": {
+          "name": "b4_combination_range_ck",
+          "value": "\"b4_combination\".\"from_code\" <= \"b4_combination\".\"to_code\""
+        },
         "b4_combination_status_ck": {
           "name": "b4_combination_status_ck",
           "value": "\"b4_combination\".\"status\" in ('active', 'retiring')"
@@ -199,12 +226,17 @@
           "tableTo": "tenant",
           "columnsFrom": ["tenant_id"],
           "columnsTo": ["id"],
-          "onDelete": "cascade",
+          "onDelete": "no action",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
+        "catalog_version_tenant_key": {
+          "name": "catalog_version_tenant_key",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_id", "id"]
+        },
         "catalog_version_number_uq": {
           "name": "catalog_version_number_uq",
           "nullsNotDistinct": false,
@@ -286,7 +318,23 @@
           "notNull": true
         }
       },
-      "indexes": {},
+      "indexes": {
+        "notification_class_catalog_version_ix": {
+          "name": "notification_class_catalog_version_ix",
+          "columns": [
+            {
+              "expression": "catalog_version_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "notification_class_tenant_id_tenant_id_fk": {
           "name": "notification_class_tenant_id_tenant_id_fk",
@@ -294,15 +342,15 @@
           "tableTo": "tenant",
           "columnsFrom": ["tenant_id"],
           "columnsTo": ["id"],
-          "onDelete": "cascade",
+          "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "notification_class_catalog_version_id_catalog_version_id_fk": {
-          "name": "notification_class_catalog_version_id_catalog_version_id_fk",
+        "notification_class_catalog_version_fk": {
+          "name": "notification_class_catalog_version_fk",
           "tableFrom": "notification_class",
           "tableTo": "catalog_version",
-          "columnsFrom": ["catalog_version_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": ["tenant_id", "catalog_version_id"],
+          "columnsTo": ["tenant_id", "id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -312,7 +360,7 @@
         "notification_class_uq": {
           "name": "notification_class_uq",
           "nullsNotDistinct": false,
-          "columns": ["catalog_version_id", "number"]
+          "columns": ["tenant_id", "catalog_version_id", "number"]
         }
       },
       "policies": {
@@ -397,7 +445,23 @@
           "notNull": true
         }
       },
-      "indexes": {},
+      "indexes": {
+        "object_data_template_catalog_version_ix": {
+          "name": "object_data_template_catalog_version_ix",
+          "columns": [
+            {
+              "expression": "catalog_version_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "object_data_template_tenant_id_tenant_id_fk": {
           "name": "object_data_template_tenant_id_tenant_id_fk",
@@ -405,25 +469,25 @@
           "tableTo": "tenant",
           "columnsFrom": ["tenant_id"],
           "columnsTo": ["id"],
-          "onDelete": "cascade",
+          "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "object_data_template_catalog_version_id_catalog_version_id_fk": {
-          "name": "object_data_template_catalog_version_id_catalog_version_id_fk",
+        "object_data_template_catalog_version_fk": {
+          "name": "object_data_template_catalog_version_fk",
           "tableFrom": "object_data_template",
           "tableTo": "catalog_version",
-          "columnsFrom": ["catalog_version_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": ["tenant_id", "catalog_version_id"],
+          "columnsTo": ["tenant_id", "id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
-        "template_pattern_uq": {
-          "name": "template_pattern_uq",
+        "object_data_template_uq": {
+          "name": "object_data_template_uq",
           "nullsNotDistinct": false,
-          "columns": ["catalog_version_id", "pattern"]
+          "columns": ["tenant_id", "catalog_version_id", "pattern"]
         }
       },
       "policies": {
@@ -502,7 +566,23 @@
           "notNull": true
         }
       },
-      "indexes": {},
+      "indexes": {
+        "plant_code_range_catalog_version_ix": {
+          "name": "plant_code_range_catalog_version_ix",
+          "columns": [
+            {
+              "expression": "catalog_version_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "plant_code_range_tenant_id_tenant_id_fk": {
           "name": "plant_code_range_tenant_id_tenant_id_fk",
@@ -510,15 +590,15 @@
           "tableTo": "tenant",
           "columnsFrom": ["tenant_id"],
           "columnsTo": ["id"],
-          "onDelete": "cascade",
+          "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "plant_code_range_catalog_version_id_catalog_version_id_fk": {
-          "name": "plant_code_range_catalog_version_id_catalog_version_id_fk",
+        "plant_code_range_catalog_version_fk": {
+          "name": "plant_code_range_catalog_version_fk",
           "tableFrom": "plant_code_range",
           "tableTo": "catalog_version",
-          "columnsFrom": ["catalog_version_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": ["tenant_id", "catalog_version_id"],
+          "columnsTo": ["tenant_id", "id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -600,7 +680,23 @@
           "notNull": true
         }
       },
-      "indexes": {},
+      "indexes": {
+        "state_text_catalog_version_ix": {
+          "name": "state_text_catalog_version_ix",
+          "columns": [
+            {
+              "expression": "catalog_version_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "state_text_tenant_id_tenant_id_fk": {
           "name": "state_text_tenant_id_tenant_id_fk",
@@ -608,15 +704,15 @@
           "tableTo": "tenant",
           "columnsFrom": ["tenant_id"],
           "columnsTo": ["id"],
-          "onDelete": "cascade",
+          "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "state_text_catalog_version_id_catalog_version_id_fk": {
-          "name": "state_text_catalog_version_id_catalog_version_id_fk",
+        "state_text_catalog_version_fk": {
+          "name": "state_text_catalog_version_fk",
           "tableFrom": "state_text",
           "tableTo": "catalog_version",
-          "columnsFrom": ["catalog_version_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": ["tenant_id", "catalog_version_id"],
+          "columnsTo": ["tenant_id", "id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -626,7 +722,7 @@
         "state_text_uq": {
           "name": "state_text_uq",
           "nullsNotDistinct": false,
-          "columns": ["catalog_version_id", "reference"]
+          "columns": ["tenant_id", "catalog_version_id", "reference"]
         }
       },
       "policies": {
@@ -681,7 +777,7 @@
           "name": "entity_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "operation": {
           "name": "operation",
@@ -737,17 +833,7 @@
           "with": {}
         }
       },
-      "foreignKeys": {
-        "audit_log_tenant_id_tenant_id_fk": {
-          "name": "audit_log_tenant_id_tenant_id_fk",
-          "tableFrom": "audit_log",
-          "tableTo": "tenant",
-          "columnsFrom": ["tenant_id"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
+      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {
@@ -778,6 +864,13 @@
           "type": "bigserial",
           "primaryKey": true,
           "notNull": true
+        },
+        "tx_id": {
+          "name": "tx_id",
+          "type": "xid8",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "pg_current_xact_id()"
         },
         "tenant_id": {
           "name": "tenant_id",
@@ -880,7 +973,7 @@
           "tableTo": "tenant",
           "columnsFrom": ["tenant_id"],
           "columnsTo": ["id"],
-          "onDelete": "cascade",
+          "onDelete": "no action",
           "onUpdate": "no action"
         }
       },
@@ -1129,26 +1222,17 @@
           "tableTo": "tenant",
           "columnsFrom": ["tenant_id"],
           "columnsTo": ["id"],
-          "onDelete": "cascade",
+          "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "bacnet_object_field_device_id_field_device_id_fk": {
-          "name": "bacnet_object_field_device_id_field_device_id_fk",
+        "bacnet_object_field_device_fk": {
+          "name": "bacnet_object_field_device_fk",
           "tableFrom": "bacnet_object",
           "tableTo": "field_device",
-          "columnsFrom": ["field_device_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": ["tenant_id", "field_device_id", "controller_id"],
+          "columnsTo": ["tenant_id", "id", "controller_id"],
           "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "bacnet_object_controller_id_sps_controller_id_fk": {
-          "name": "bacnet_object_controller_id_sps_controller_id_fk",
-          "tableFrom": "bacnet_object",
-          "tableTo": "sps_controller",
-          "columnsFrom": ["controller_id"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -1156,17 +1240,17 @@
         "bacnet_object_address_uq": {
           "name": "bacnet_object_address_uq",
           "nullsNotDistinct": false,
-          "columns": ["field_device_id", "type", "address"]
+          "columns": ["tenant_id", "field_device_id", "type", "address"]
         },
         "bacnet_object_name_uq": {
           "name": "bacnet_object_name_uq",
           "nullsNotDistinct": false,
-          "columns": ["controller_id", "object_name"]
+          "columns": ["tenant_id", "controller_id", "object_name"]
         },
         "bacnet_object_instance_uq": {
           "name": "bacnet_object_instance_uq",
           "nullsNotDistinct": false,
-          "columns": ["controller_id", "type", "instance_number"]
+          "columns": ["tenant_id", "controller_id", "type", "instance_number"]
         }
       },
       "policies": {
@@ -1191,6 +1275,10 @@
         "bacnet_object_hw_ck": {
           "name": "bacnet_object_hw_ck",
           "value": "\"bacnet_object\".\"hw_do\" >= 0 and \"bacnet_object\".\"hw_ao\" >= 0 and \"bacnet_object\".\"hw_di\" >= 0 and \"bacnet_object\".\"hw_ai\" >= 0"
+        },
+        "bacnet_object_description_ck": {
+          "name": "bacnet_object_description_ck",
+          "value": "\"bacnet_object\".\"description\" !~ '[\\r\\n]'"
         },
         "bacnet_object_responsibility_ck": {
           "name": "bacnet_object_responsibility_ck",
@@ -1302,6 +1390,12 @@
           "notNull": true,
           "default": "'P'"
         },
+        "catalog_version_id": {
+          "name": "catalog_version_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
         "template_pattern": {
           "name": "template_pattern",
           "type": "varchar(16)",
@@ -1351,6 +1445,51 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "field_device_plant_ix": {
+          "name": "field_device_plant_ix",
+          "columns": [
+            {
+              "expression": "plant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "field_device_mstp_device_ix": {
+          "name": "field_device_mstp_device_ix",
+          "columns": [
+            {
+              "expression": "mstp_device_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "field_device_catalog_version_ix": {
+          "name": "field_device_catalog_version_ix",
+          "columns": [
+            {
+              "expression": "catalog_version_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -1360,43 +1499,63 @@
           "tableTo": "tenant",
           "columnsFrom": ["tenant_id"],
           "columnsTo": ["id"],
-          "onDelete": "cascade",
+          "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "field_device_controller_id_sps_controller_id_fk": {
-          "name": "field_device_controller_id_sps_controller_id_fk",
+        "field_device_controller_plant_fk": {
+          "name": "field_device_controller_plant_fk",
+          "tableFrom": "field_device",
+          "tableTo": "controller_plant",
+          "columnsFrom": ["tenant_id", "controller_id", "plant_id"],
+          "columnsTo": ["tenant_id", "controller_id", "plant_id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "field_device_controller_fk": {
+          "name": "field_device_controller_fk",
           "tableFrom": "field_device",
           "tableTo": "sps_controller",
-          "columnsFrom": ["controller_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": ["tenant_id", "controller_id"],
+          "columnsTo": ["tenant_id", "id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "field_device_mstp_device_id_mstp_device_id_fk": {
-          "name": "field_device_mstp_device_id_mstp_device_id_fk",
+        "field_device_mstp_device_fk": {
+          "name": "field_device_mstp_device_fk",
           "tableFrom": "field_device",
           "tableTo": "mstp_device",
-          "columnsFrom": ["mstp_device_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": ["tenant_id", "mstp_device_id", "controller_id"],
+          "columnsTo": ["tenant_id", "id", "controller_id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "field_device_plant_id_plant_id_fk": {
-          "name": "field_device_plant_id_plant_id_fk",
+        "field_device_catalog_version_fk": {
+          "name": "field_device_catalog_version_fk",
           "tableFrom": "field_device",
-          "tableTo": "plant",
-          "columnsFrom": ["plant_id"],
-          "columnsTo": ["id"],
+          "tableTo": "catalog_version",
+          "columnsFrom": ["tenant_id", "catalog_version_id"],
+          "columnsTo": ["tenant_id", "id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
+        "field_device_tenant_key": {
+          "name": "field_device_tenant_key",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_id", "id"]
+        },
+        "field_device_controller_key": {
+          "name": "field_device_controller_key",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_id", "id", "controller_id"]
+        },
         "field_device_name_uq": {
           "name": "field_device_name_uq",
           "nullsNotDistinct": true,
           "columns": [
+            "tenant_id",
             "controller_id",
             "mstp_device_id",
             "plant_id",
@@ -1451,7 +1610,23 @@
           "notNull": true
         }
       },
-      "indexes": {},
+      "indexes": {
+        "project_cabinet_control_cabinet_ix": {
+          "name": "project_cabinet_control_cabinet_ix",
+          "columns": [
+            {
+              "expression": "control_cabinet_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "project_control_cabinet_tenant_id_tenant_id_fk": {
           "name": "project_control_cabinet_tenant_id_tenant_id_fk",
@@ -1459,32 +1634,32 @@
           "tableTo": "tenant",
           "columnsFrom": ["tenant_id"],
           "columnsTo": ["id"],
-          "onDelete": "cascade",
+          "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "project_control_cabinet_project_id_project_id_fk": {
-          "name": "project_control_cabinet_project_id_project_id_fk",
+        "project_cabinet_project_fk": {
+          "name": "project_cabinet_project_fk",
           "tableFrom": "project_control_cabinet",
           "tableTo": "project",
-          "columnsFrom": ["project_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": ["tenant_id", "project_id"],
+          "columnsTo": ["tenant_id", "id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "project_control_cabinet_control_cabinet_id_control_cabinet_id_fk": {
-          "name": "project_control_cabinet_control_cabinet_id_control_cabinet_id_fk",
+        "project_cabinet_control_cabinet_fk": {
+          "name": "project_cabinet_control_cabinet_fk",
           "tableFrom": "project_control_cabinet",
           "tableTo": "control_cabinet",
-          "columnsFrom": ["control_cabinet_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": ["tenant_id", "control_cabinet_id"],
+          "columnsTo": ["tenant_id", "id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
-        "project_control_cabinet_project_id_control_cabinet_id_pk": {
-          "name": "project_control_cabinet_project_id_control_cabinet_id_pk",
-          "columns": ["project_id", "control_cabinet_id"]
+        "project_control_cabinet_tenant_id_project_id_control_cabinet_id_pk": {
+          "name": "project_control_cabinet_tenant_id_project_id_control_cabinet_id_pk",
+          "columns": ["tenant_id", "project_id", "control_cabinet_id"]
         }
       },
       "uniqueConstraints": {},
@@ -1571,7 +1746,23 @@
           "notNull": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "project_catalog_version_ix": {
+          "name": "project_catalog_version_ix",
+          "columns": [
+            {
+              "expression": "catalog_version_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "project_tenant_id_tenant_id_fk": {
           "name": "project_tenant_id_tenant_id_fk",
@@ -1579,21 +1770,27 @@
           "tableTo": "tenant",
           "columnsFrom": ["tenant_id"],
           "columnsTo": ["id"],
-          "onDelete": "cascade",
+          "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "project_catalog_version_id_catalog_version_id_fk": {
-          "name": "project_catalog_version_id_catalog_version_id_fk",
+        "project_catalog_version_fk": {
+          "name": "project_catalog_version_fk",
           "tableFrom": "project",
           "tableTo": "catalog_version",
-          "columnsFrom": ["catalog_version_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": ["tenant_id", "catalog_version_id"],
+          "columnsTo": ["tenant_id", "id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "project_tenant_key": {
+          "name": "project_tenant_key",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_id", "id"]
+        }
+      },
       "policies": {
         "project_tenant_isolation": {
           "name": "project_tenant_isolation",
@@ -1639,7 +1836,23 @@
           "notNull": true
         }
       },
-      "indexes": {},
+      "indexes": {
+        "bg_iws_iws_code_ix": {
+          "name": "bg_iws_iws_code_ix",
+          "columns": [
+            {
+              "expression": "iws_code_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "building_group_iws_code_tenant_id_tenant_id_fk": {
           "name": "building_group_iws_code_tenant_id_tenant_id_fk",
@@ -1647,32 +1860,32 @@
           "tableTo": "tenant",
           "columnsFrom": ["tenant_id"],
           "columnsTo": ["id"],
-          "onDelete": "cascade",
+          "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "building_group_iws_code_building_group_id_building_group_id_fk": {
-          "name": "building_group_iws_code_building_group_id_building_group_id_fk",
+        "bg_iws_building_group_fk": {
+          "name": "bg_iws_building_group_fk",
           "tableFrom": "building_group_iws_code",
           "tableTo": "building_group",
-          "columnsFrom": ["building_group_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": ["tenant_id", "building_group_id"],
+          "columnsTo": ["tenant_id", "id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "building_group_iws_code_iws_code_id_iws_code_id_fk": {
-          "name": "building_group_iws_code_iws_code_id_iws_code_id_fk",
+        "bg_iws_iws_code_fk": {
+          "name": "bg_iws_iws_code_fk",
           "tableFrom": "building_group_iws_code",
           "tableTo": "iws_code",
-          "columnsFrom": ["iws_code_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": ["tenant_id", "iws_code_id"],
+          "columnsTo": ["tenant_id", "id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
-        "building_group_iws_code_building_group_id_iws_code_id_pk": {
-          "name": "building_group_iws_code_building_group_id_iws_code_id_pk",
-          "columns": ["building_group_id", "iws_code_id"]
+        "building_group_iws_code_tenant_id_building_group_id_iws_code_id_pk": {
+          "name": "building_group_iws_code_tenant_id_building_group_id_iws_code_id_pk",
+          "columns": ["tenant_id", "building_group_id", "iws_code_id"]
         }
       },
       "uniqueConstraints": {},
@@ -1754,12 +1967,17 @@
           "tableTo": "tenant",
           "columnsFrom": ["tenant_id"],
           "columnsTo": ["id"],
-          "onDelete": "cascade",
+          "onDelete": "no action",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
+        "building_group_tenant_key": {
+          "name": "building_group_tenant_key",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_id", "id"]
+        },
         "building_group_number_uq": {
           "name": "building_group_number_uq",
           "nullsNotDistinct": false,
@@ -1867,7 +2085,38 @@
           "default": "'provisional'"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "control_cabinet_building_group_ix": {
+          "name": "control_cabinet_building_group_ix",
+          "columns": [
+            {
+              "expression": "building_group_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "control_cabinet_iws_code_ix": {
+          "name": "control_cabinet_iws_code_ix",
+          "columns": [
+            {
+              "expression": "iws_code_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "control_cabinet_tenant_id_tenant_id_fk": {
           "name": "control_cabinet_tenant_id_tenant_id_fk",
@@ -1875,30 +2124,40 @@
           "tableTo": "tenant",
           "columnsFrom": ["tenant_id"],
           "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "control_cabinet_building_group_id_building_group_id_fk": {
-          "name": "control_cabinet_building_group_id_building_group_id_fk",
-          "tableFrom": "control_cabinet",
-          "tableTo": "building_group",
-          "columnsFrom": ["building_group_id"],
-          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "control_cabinet_iws_code_id_iws_code_id_fk": {
-          "name": "control_cabinet_iws_code_id_iws_code_id_fk",
+        "control_cabinet_building_group_fk": {
+          "name": "control_cabinet_building_group_fk",
+          "tableFrom": "control_cabinet",
+          "tableTo": "building_group",
+          "columnsFrom": ["tenant_id", "building_group_id"],
+          "columnsTo": ["tenant_id", "id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "control_cabinet_iws_code_fk": {
+          "name": "control_cabinet_iws_code_fk",
           "tableFrom": "control_cabinet",
           "tableTo": "iws_code",
-          "columnsFrom": ["iws_code_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": ["tenant_id", "iws_code_id"],
+          "columnsTo": ["tenant_id", "id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
+        "control_cabinet_tenant_key": {
+          "name": "control_cabinet_tenant_key",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_id", "id"]
+        },
+        "control_cabinet_group_key": {
+          "name": "control_cabinet_group_key",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_id", "id", "building_group_id"]
+        },
         "control_cabinet_number_uq": {
           "name": "control_cabinet_number_uq",
           "nullsNotDistinct": false,
@@ -1916,6 +2175,10 @@
         }
       },
       "checkConstraints": {
+        "control_cabinet_first_plant_ck": {
+          "name": "control_cabinet_first_plant_ck",
+          "value": "\"control_cabinet\".\"first_plant\" between 1000 and 9999"
+        },
         "control_cabinet_suffix_ck": {
           "name": "control_cabinet_suffix_ck",
           "value": "\"control_cabinet\".\"suffix\" between 0 and 99"
@@ -1923,6 +2186,10 @@
         "control_cabinet_status_ck": {
           "name": "control_cabinet_status_ck",
           "value": "\"control_cabinet\".\"number_status\" in ('provisional', 'confirmed')"
+        },
+        "control_cabinet_name_ck": {
+          "name": "control_cabinet_name_ck",
+          "value": "\"control_cabinet\".\"name\" !~ '[\\r\\n]'"
         }
       },
       "isRLSEnabled": true
@@ -1950,7 +2217,23 @@
           "notNull": true
         }
       },
-      "indexes": {},
+      "indexes": {
+        "controller_plant_plant_ix": {
+          "name": "controller_plant_plant_ix",
+          "columns": [
+            {
+              "expression": "plant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "controller_plant_tenant_id_tenant_id_fk": {
           "name": "controller_plant_tenant_id_tenant_id_fk",
@@ -1958,32 +2241,32 @@
           "tableTo": "tenant",
           "columnsFrom": ["tenant_id"],
           "columnsTo": ["id"],
-          "onDelete": "cascade",
+          "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "controller_plant_controller_id_sps_controller_id_fk": {
-          "name": "controller_plant_controller_id_sps_controller_id_fk",
+        "controller_plant_controller_fk": {
+          "name": "controller_plant_controller_fk",
           "tableFrom": "controller_plant",
           "tableTo": "sps_controller",
-          "columnsFrom": ["controller_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": ["tenant_id", "controller_id"],
+          "columnsTo": ["tenant_id", "id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "controller_plant_plant_id_plant_id_fk": {
-          "name": "controller_plant_plant_id_plant_id_fk",
+        "controller_plant_plant_fk": {
+          "name": "controller_plant_plant_fk",
           "tableFrom": "controller_plant",
           "tableTo": "plant",
-          "columnsFrom": ["plant_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": ["tenant_id", "plant_id"],
+          "columnsTo": ["tenant_id", "id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
-        "controller_plant_controller_id_plant_id_pk": {
-          "name": "controller_plant_controller_id_plant_id_pk",
-          "columns": ["controller_id", "plant_id"]
+        "controller_plant_tenant_id_controller_id_plant_id_pk": {
+          "name": "controller_plant_tenant_id_controller_id_plant_id_pk",
+          "columns": ["tenant_id", "controller_id", "plant_id"]
         }
       },
       "uniqueConstraints": {},
@@ -2059,12 +2342,17 @@
           "tableTo": "tenant",
           "columnsFrom": ["tenant_id"],
           "columnsTo": ["id"],
-          "onDelete": "cascade",
+          "onDelete": "no action",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
+        "iws_code_tenant_key": {
+          "name": "iws_code_tenant_key",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_id", "id"]
+        },
         "iws_code_uq": {
           "name": "iws_code_uq",
           "nullsNotDistinct": false,
@@ -2161,25 +2449,35 @@
           "tableTo": "tenant",
           "columnsFrom": ["tenant_id"],
           "columnsTo": ["id"],
-          "onDelete": "cascade",
+          "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "mstp_device_controller_id_sps_controller_id_fk": {
-          "name": "mstp_device_controller_id_sps_controller_id_fk",
+        "mstp_device_controller_fk": {
+          "name": "mstp_device_controller_fk",
           "tableFrom": "mstp_device",
           "tableTo": "sps_controller",
-          "columnsFrom": ["controller_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": ["tenant_id", "controller_id"],
+          "columnsTo": ["tenant_id", "id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
+        "mstp_device_tenant_key": {
+          "name": "mstp_device_tenant_key",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_id", "id"]
+        },
+        "mstp_device_controller_key": {
+          "name": "mstp_device_controller_key",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_id", "id", "controller_id"]
+        },
         "mstp_device_uq": {
           "name": "mstp_device_uq",
           "nullsNotDistinct": false,
-          "columns": ["controller_id", "letter", "device_type_letter"]
+          "columns": ["tenant_id", "controller_id", "letter", "device_type_letter"]
         }
       },
       "policies": {
@@ -2195,7 +2493,7 @@
       "checkConstraints": {
         "mstp_device_ck": {
           "name": "mstp_device_ck",
-          "value": "\"mstp_device\".\"letter\" ~ '^[A-Z]$' and \"mstp_device\".\"device_type_letter\" ~ '^[A-Z]$'"
+          "value": "\"mstp_device\".\"letter\" ~ '^[B-Z]$' and \"mstp_device\".\"device_type_letter\" ~ '^[A-Z]$'"
         }
       },
       "isRLSEnabled": true
@@ -2277,11 +2575,26 @@
         }
       },
       "indexes": {
-        "plant_cabinet_ix": {
-          "name": "plant_cabinet_ix",
+        "plant_control_cabinet_ix": {
+          "name": "plant_control_cabinet_ix",
           "columns": [
             {
               "expression": "control_cabinet_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "plant_building_group_ix": {
+          "name": "plant_building_group_ix",
+          "columns": [
+            {
+              "expression": "building_group_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -2300,30 +2613,26 @@
           "tableTo": "tenant",
           "columnsFrom": ["tenant_id"],
           "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "plant_building_group_id_building_group_id_fk": {
-          "name": "plant_building_group_id_building_group_id_fk",
-          "tableFrom": "plant",
-          "tableTo": "building_group",
-          "columnsFrom": ["building_group_id"],
-          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "plant_control_cabinet_id_control_cabinet_id_fk": {
-          "name": "plant_control_cabinet_id_control_cabinet_id_fk",
+        "plant_control_cabinet_fk": {
+          "name": "plant_control_cabinet_fk",
           "tableFrom": "plant",
           "tableTo": "control_cabinet",
-          "columnsFrom": ["control_cabinet_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": ["tenant_id", "control_cabinet_id", "building_group_id"],
+          "columnsTo": ["tenant_id", "id", "building_group_id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
+        "plant_tenant_key": {
+          "name": "plant_tenant_key",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_id", "id"]
+        },
         "plant_code_uq": {
           "name": "plant_code_uq",
           "nullsNotDistinct": false,
@@ -2348,6 +2657,10 @@
         "plant_status_ck": {
           "name": "plant_status_ck",
           "value": "\"plant\".\"number_status\" in ('provisional', 'confirmed')"
+        },
+        "plant_name_ck": {
+          "name": "plant_name_ck",
+          "value": "\"plant\".\"name\" !~ '[\\r\\n]'"
         }
       },
       "isRLSEnabled": true
@@ -2429,15 +2742,15 @@
           "tableTo": "tenant",
           "columnsFrom": ["tenant_id"],
           "columnsTo": ["id"],
-          "onDelete": "cascade",
+          "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "room_plant_id_plant_id_fk": {
-          "name": "room_plant_id_plant_id_fk",
+        "room_plant_fk": {
+          "name": "room_plant_fk",
           "tableFrom": "room",
           "tableTo": "plant",
-          "columnsFrom": ["plant_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": ["tenant_id", "plant_id"],
+          "columnsTo": ["tenant_id", "id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -2447,7 +2760,7 @@
         "room_uq": {
           "name": "room_uq",
           "nullsNotDistinct": false,
-          "columns": ["plant_id", "kind", "index"]
+          "columns": ["tenant_id", "plant_id", "kind", "index"]
         }
       },
       "policies": {
@@ -2573,7 +2886,23 @@
           "default": "'draft'"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "sps_controller_control_cabinet_ix": {
+          "name": "sps_controller_control_cabinet_ix",
+          "columns": [
+            {
+              "expression": "control_cabinet_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "sps_controller_tenant_id_tenant_id_fk": {
           "name": "sps_controller_tenant_id_tenant_id_fk",
@@ -2581,25 +2910,30 @@
           "tableTo": "tenant",
           "columnsFrom": ["tenant_id"],
           "columnsTo": ["id"],
-          "onDelete": "cascade",
+          "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "sps_controller_control_cabinet_id_control_cabinet_id_fk": {
-          "name": "sps_controller_control_cabinet_id_control_cabinet_id_fk",
+        "sps_controller_control_cabinet_fk": {
+          "name": "sps_controller_control_cabinet_fk",
           "tableFrom": "sps_controller",
           "tableTo": "control_cabinet",
-          "columnsFrom": ["control_cabinet_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": ["tenant_id", "control_cabinet_id"],
+          "columnsTo": ["tenant_id", "id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
+        "sps_controller_tenant_key": {
+          "name": "sps_controller_tenant_key",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_id", "id"]
+        },
         "sps_controller_letter_uq": {
           "name": "sps_controller_letter_uq",
           "nullsNotDistinct": false,
-          "columns": ["control_cabinet_id", "letter"]
+          "columns": ["tenant_id", "control_cabinet_id", "letter"]
         },
         "sps_controller_instance_uq": {
           "name": "sps_controller_instance_uq",
@@ -2683,10 +3017,17 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {
-        "tenant_self": {
-          "name": "tenant_self",
+        "tenant_read_own": {
+          "name": "tenant_read_own",
           "as": "PERMISSIVE",
-          "for": "ALL",
+          "for": "SELECT",
+          "to": ["public"],
+          "using": "id = nullif(current_setting('app.tenant_id', true), '')::uuid"
+        },
+        "tenant_update_own": {
+          "name": "tenant_update_own",
+          "as": "PERMISSIVE",
+          "for": "UPDATE",
           "to": ["public"],
           "using": "id = nullif(current_setting('app.tenant_id', true), '')::uuid",
           "withCheck": "id = nullif(current_setting('app.tenant_id', true), '')::uuid"
