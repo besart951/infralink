@@ -615,3 +615,20 @@ body {
 .app-form-grid > .app-form-alert {
   grid-column: 1 / -1;
 }
+
+.app-device-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+
+.app-device-field {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+}
+
+.app-template-value {
+  flex-basis: 100%;
+}

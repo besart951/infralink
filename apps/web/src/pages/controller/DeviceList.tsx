@@ -18,11 +18,15 @@ import { LoadError } from "../../feedback/LoadError.tsx";
 import type { DraftField, DraftRow } from "./device-draft.ts";
 import {
   addressOf,
+  deviceKey,
+  deviceRowOf,
   draftRowOf,
   inactiveOptionalRow,
   objectKey,
   optionalKey,
   parseNc,
+  placeholderKey,
+  placeholderRowOf,
 } from "./device-draft.ts";
 
 export type DeviceIssue =
@@ -41,6 +45,7 @@ export type DeviceActions = {
   readonly onDelete: (device: DeviceSummaryDto) => void;
   readonly onSpec: (device: DeviceSummaryDto) => void;
   readonly onTemplateUpdate: (detail: DeviceDetailDto) => void;
+  readonly onAddObject: (detail: DeviceDetailDto) => void;
   readonly onKeepOwn: (deviceId: string, version: number) => void;
   readonly onDiscardDevice: (deviceId: string) => void;
 };
@@ -251,8 +256,23 @@ function DeviceBody({
         onChange={(event) => actions.onEdit(data, key, entry.row, field, event.target.value)}
       />
     );
+    const templateField = field === "nc" ? "notificationClass" : field;
+    const templateValue = data.templateValues[addressOf(entry.object)]?.[templateField];
+    const hint =
+      templateValue === undefined ? null : (
+        <span className="il-field-hint app-template-value">
+          Vorlage: {templateValue === null || templateValue === "" ? "leer" : String(templateValue)}
+        </span>
+      );
     if (column !== "description") {
-      return input;
+      return hint === null ? (
+        input
+      ) : (
+        <span className="app-description-edit">
+          {input}
+          {hint}
+        </span>
+      );
     }
     const prefix = row.description.slice(
       0,
@@ -262,6 +282,7 @@ function DeviceBody({
       <span className="app-description-edit">
         <span className="il-td-meta">{prefix}</span>
         {input}
+        {hint}
       </span>
     );
   };
@@ -296,8 +317,8 @@ function DeviceBody({
             {data.findings.length} Hinweis{data.findings.length === 1 ? "" : "e"} der Prüfregeln
           </summary>
           <ul>
-            {data.findings.map((finding) => (
-              <li key={`${finding.rule}-${finding.message}`}>
+            {findingKeys(data.findings).map(({ key, finding }) => (
+              <li key={key}>
                 <span className="il-mono">{finding.rule}</span> {finding.message}
               </li>
             ))}
@@ -321,6 +342,7 @@ function DeviceBody({
           ) : null}
         </p>
       )}
+      <DeviceFields detail={data} draft={draft} actions={actions} />
       <ObjectTable
         rows={rows}
         renderEdit={renderEdit}
@@ -337,6 +359,110 @@ function DeviceBody({
       />
     </>
   );
+}
+
+/** Text individuell, BMK und Platzhalterwerte im selben Entwurf wie die Objekte (FA-505, FA-508, FA-511). */
+function DeviceFields({
+  detail,
+  draft,
+  actions,
+}: {
+  readonly detail: DeviceDetailDto;
+  readonly draft: ListDraft<DraftField>;
+  readonly actions: DeviceActions;
+}) {
+  const id = detail.device.id;
+  const key = deviceKey(id);
+  const row = deviceRowOf(detail);
+  const structure = detail.canEdit.includes("structure");
+  const execution = detail.canEdit.includes("execution-data");
+  const open = new Map(
+    detail.openPlaceholders.map((entry) => [`${entry.address}:${entry.field}`, entry]),
+  );
+  const stored = Object.entries(detail.device.placeholderValues).flatMap(([address, values]) =>
+    (["alarmDefinition", "remark"] as const).flatMap((field) =>
+      values[field] === undefined ? [] : [{ address, field }],
+    ),
+  );
+  const placeholders = [
+    ...detail.openPlaceholders.map((entry) => ({ address: entry.address, field: entry.field })),
+    ...stored.filter((entry) => !open.has(`${entry.address}:${entry.field}`)),
+  ];
+  const text = (field: "textIndividual" | "bmk", label: string, editable: boolean) => (
+    <label className="app-device-field">
+      <span className="il-meta-label">{label}:</span>
+      {editable ? (
+        <InlineInput
+          value={draft.value(key, row, field)}
+          dirty={draft.isDirty(key, field)}
+          size={Math.max(draft.value(key, row, field).length, 10)}
+          onChange={(event) => actions.onEdit(detail, key, row, field, event.target.value)}
+        />
+      ) : (
+        <span className="il-meta-value">{row[field] === "" ? "–" : row[field]}</span>
+      )}
+    </label>
+  );
+  return (
+    <div className="app-device-fields">
+      {text("textIndividual", "Text individuell", structure)}
+      {text("bmk", "BMK", execution)}
+      {placeholders.map(({ address, field }) => {
+        const entryKey = placeholderKey(id, address, field);
+        const entryRow = placeholderRowOf(detail, address, field);
+        const pending = open.get(`${address}:${field}`);
+        return (
+          <label key={entryKey} className="app-device-field">
+            <span className="il-meta-label">
+              {address} {field === "alarmDefinition" ? "Alarm" : "Bemerkung"} «???»:
+            </span>
+            {execution ? (
+              <InlineInput
+                value={draft.value(entryKey, entryRow, "placeholder")}
+                dirty={draft.isDirty(entryKey, "placeholder")}
+                placeholder={
+                  pending === undefined
+                    ? undefined
+                    : `${pending.open} Wert${pending.open === 1 ? "" : "e"}`
+                }
+                title={pending?.text}
+                size={Math.max(draft.value(entryKey, entryRow, "placeholder").length, 10)}
+                onChange={(event) =>
+                  actions.onEdit(detail, entryKey, entryRow, "placeholder", event.target.value)
+                }
+              />
+            ) : (
+              <span className="il-meta-value">
+                {entryRow.placeholder === "" ? "offen" : entryRow.placeholder}
+              </span>
+            )}
+          </label>
+        );
+      })}
+      {structure ? (
+        <Button size="sm" variant="ghost" onClick={() => actions.onAddObject(detail)}>
+          Eigenes Objekt …
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+/** Stabile Schlüssel auch für gleichlautende Meldungen, z. B. zwei offene «???» im selben Objekt (PR-15). */
+function findingKeys<
+  T extends {
+    readonly rule: string;
+    readonly message: string;
+    readonly target: { readonly objectName?: string };
+  },
+>(findings: ReadonlyArray<T>): ReadonlyArray<{ readonly key: string; readonly finding: T }> {
+  const seen = new Map<string, number>();
+  return findings.map((finding) => {
+    const base = `${finding.rule}|${finding.target.objectName ?? ""}|${finding.message}`;
+    const count = seen.get(base) ?? 0;
+    seen.set(base, count + 1);
+    return { key: `${base}|${count}`, finding };
+  });
 }
 
 function columnLabel(column: ObjectEditColumn): string {

@@ -1,3 +1,5 @@
+import type { BacnetObjectType } from "@infralink/domain";
+import { BACNET_OBJECT_TYPES } from "@infralink/domain";
 import { useMutation } from "@tanstack/react-query";
 import type { FormEvent } from "react";
 import { useState } from "react";
@@ -256,6 +258,104 @@ export function BulkDialog({
           />
         )}
       </div>
+    </Dialog>
+  );
+}
+
+export type CustomObject = {
+  readonly type: BacnetObjectType;
+  readonly address: number;
+  readonly textFix: string;
+};
+
+/** Eigenes Objekt ausserhalb der Vorlage; gilt als freigabepflichtige Abweichung (FA-507, PR-18). */
+export function CustomObjectDialog({
+  detail,
+  onSave,
+  onClose,
+}: {
+  readonly detail: DeviceDetailDto;
+  readonly onSave: (object: CustomObject) => Promise<void>;
+  readonly onClose: () => void;
+}) {
+  const [type, setType] = useState<BacnetObjectType>("BV");
+  const [address, setAddress] = useState("");
+  const [textFix, setTextFix] = useState("");
+  const [error, setError] = useState<string>();
+  const used = new Set(
+    detail.objects.filter((object) => object.type === type).map((object) => object.address),
+  );
+  const save = useMutation({
+    mutationFn: onSave,
+    onSuccess: onClose,
+    onError: (failed) => setError(failure(failed)),
+  });
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const number = Number(address);
+    const max = type === "NC" ? 999 : 99;
+    if (!Number.isInteger(number) || number < 1 || number > max) {
+      setError(`Adresse 1–${max} eingeben.`);
+      return;
+    }
+    if (used.has(number)) {
+      setError(`${type}${String(number).padStart(2, "0")} gibt es schon (PR-12).`);
+      return;
+    }
+    if (textFix.trim() === "") {
+      setError("Text fix eingeben.");
+      return;
+    }
+    save.mutate({ type, address: number, textFix: textFix.trim() });
+  }
+  return (
+    <Dialog
+      open
+      title={`Eigenes Objekt für ${detail.device.name}`}
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose}>Abbrechen</Button>
+          <Button type="submit" form="custom-form" variant="primary" disabled={save.isPending}>
+            Hinzufügen
+          </Button>
+        </>
+      }
+    >
+      <form id="custom-form" className="app-form" onSubmit={submit}>
+        <p className="il-field-error app-form-alert" role="alert">
+          {error ?? ""}
+        </p>
+        <p className="il-field-hint">
+          Eigene Objekte sind Abweichungen von der Vorlage und brauchen eine Freigabe (PR-18).
+        </p>
+        <div className="app-form-row">
+          <Field
+            label="Typ"
+            value={type}
+            options={BACNET_OBJECT_TYPES.map((entry) => ({ value: entry, label: entry }))}
+            onChange={(event) => {
+              const next = BACNET_OBJECT_TYPES.find((entry) => entry === event.target.value);
+              if (next !== undefined) {
+                setType(next);
+              }
+            }}
+          />
+          <Field
+            label="Adresse"
+            mono
+            inputMode="numeric"
+            hint={type === "NC" ? "Dreistellig = Meldeklasse" : "1–99"}
+            value={address}
+            onChange={(event) => setAddress(event.target.value)}
+          />
+        </div>
+        <Field
+          label="Text fix"
+          value={textFix}
+          onChange={(event) => setTextFix(event.target.value)}
+        />
+      </form>
     </Dialog>
   );
 }

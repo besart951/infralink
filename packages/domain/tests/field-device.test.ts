@@ -8,6 +8,7 @@ import type {
 import {
   cabinetRole,
   changedValues,
+  editScopesOf,
   designationText,
   materializeDevice,
   objectScope,
@@ -249,6 +250,49 @@ describe("Rechte am Feldgerät (Pflichtenheft 2.3)", () => {
     expect(cabinetRole(planner, [open])).toBe("planner");
     expect(cabinetRole(planner, [{ ...open, projectStatus: "closed" }])).toBeUndefined();
     expect(cabinetRole({ ...planner, companyType: "owner" }, [])).toBe("owner");
+  });
+
+  test("Platzhalter ausfüllen ist Ausführungsdaten, eine überschriebene Alarmdefinition ein P-Objekt", () => {
+    const alarmTemplate: ObjectDataTemplate = {
+      ...aaaVtlNN,
+      objects: aaaVtlNN.objects.map((object) => ({
+        ...object,
+        alarmDefinition: "High_Limit = ???",
+      })),
+    };
+    const state = {
+      plantId: "p",
+      systemPart: "R03",
+      apparatus: "Vtl",
+      position: 32,
+      roomNumber: "1-146",
+      textIndividual: "1-146",
+      responsibility: "P" as const,
+      enabledOptionals: [],
+      bmk: undefined,
+      placeholderValues: {},
+      specification: {},
+    };
+    const before = room({ template: alarmTemplate });
+    const filled = room({
+      template: alarmTemplate,
+      placeholderValues: { AO01: { alarmDefinition: ["150°C"] } },
+    });
+    const forced = room({
+      template: alarmTemplate,
+      placeholderValues: { AO01: { alarmDefinition: ["150°C"] } },
+      objectValues: { AO01: { alarmDefinition: "Alarm aus" } },
+    });
+    if (!before.ok || !filled.ok || !forced.ok) {
+      throw new Error("erwartet ok");
+    }
+    const after = { ...state, placeholderValues: { AO01: { alarmDefinition: ["150°C"] } } };
+    expect([...editScopesOf(state, after, before.value.objects, filled.value.objects)]).toEqual([
+      "execution-data",
+    ]);
+    expect([...editScopesOf(state, after, before.value.objects, forced.value.objects)]).toContain(
+      "p-object",
+    );
   });
 
   test("Zuständigkeit bestimmt den Bereich", () => {

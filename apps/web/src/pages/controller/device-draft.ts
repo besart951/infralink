@@ -5,7 +5,15 @@ import type { DeviceDetailDto, ObjectRowDto } from "../../api/device-queries.ts"
  * Entwurf der Controller-Ansicht (FA-554). Jede Zeile der Objekttabelle ist ein Entwurfseintrag mit dem Schlüssel
  * `Gerät/Objekt`; ausgeschaltete Optionen haben noch kein Objekt und heissen `Gerät/opt:AI01`.
  */
-const DRAFT_FIELDS = ["textFix", "stateText", "nc", "active"] as const;
+const DRAFT_FIELDS = [
+  "textFix",
+  "stateText",
+  "nc",
+  "active",
+  "textIndividual",
+  "bmk",
+  "placeholder",
+] as const;
 export type DraftField = (typeof DRAFT_FIELDS)[number];
 
 export type DraftRow = Readonly<Record<DraftField, string>> & { readonly version: number };
@@ -23,6 +31,20 @@ export function optionalKey(deviceId: string, address: string): string {
   return `${deviceId}/opt:${address}`;
 }
 
+/** Angaben am Feldgerät selbst: Text individuell und BMK (FA-505, FA-511). */
+export function deviceKey(deviceId: string): string {
+  return `${deviceId}/device`;
+}
+
+/** Werte für «???» eines Objektfelds, mit «;» getrennt (FA-508). */
+export function placeholderKey(
+  deviceId: string,
+  address: string,
+  field: "alarmDefinition" | "remark",
+): string {
+  return `${deviceId}/ph:${address}:${field}`;
+}
+
 export function deviceOfKey(key: string): string {
   return key.slice(0, key.indexOf("/"));
 }
@@ -34,6 +56,7 @@ export function addressOf(object: { readonly type: string; readonly address: num
 /** Gespeicherter Stand einer Objektzeile als Entwurfszeile. */
 export function draftRowOf(object: ObjectRowDto, optional: boolean): DraftRow {
   return {
+    ...EMPTY_ROW,
     textFix: object.textFix,
     stateText: object.stateText ?? "",
     nc: object.notificationClass === null ? "" : String(object.notificationClass),
@@ -42,9 +65,43 @@ export function draftRowOf(object: ObjectRowDto, optional: boolean): DraftRow {
   };
 }
 
+const EMPTY_ROW: DraftRow = {
+  textFix: "",
+  stateText: "",
+  nc: "",
+  active: "",
+  textIndividual: "",
+  bmk: "",
+  placeholder: "",
+  version: 0,
+};
+
 /** Ausgeschaltete Option: noch kein Objekt, nur der Schalter ist bearbeitbar. */
 export function inactiveOptionalRow(textFix: string): DraftRow {
-  return { textFix, stateText: "", nc: "", active: "false", version: 0 };
+  return { ...EMPTY_ROW, textFix, active: "false" };
+}
+
+/** Gespeicherter Stand der Geräteangaben als Entwurfszeile. */
+export function deviceRowOf(detail: DeviceDetailDto): DraftRow {
+  return {
+    ...EMPTY_ROW,
+    textIndividual: detail.device.textIndividual ?? "",
+    bmk: detail.device.bmk ?? "",
+    version: detail.device.version,
+  };
+}
+
+/** Gespeicherte Platzhalterwerte eines Objektfelds als Entwurfszeile. */
+export function placeholderRowOf(
+  detail: DeviceDetailDto,
+  address: string,
+  field: "alarmDefinition" | "remark",
+): DraftRow {
+  return {
+    ...EMPTY_ROW,
+    placeholder: (detail.device.placeholderValues[address]?.[field] ?? []).join("; "),
+    version: detail.device.version,
+  };
 }
 
 function valuesOfRow(object: ObjectRowDto): ObjectValues {
@@ -63,6 +120,11 @@ function valuesOfRow(object: ObjectRowDto): ObjectValues {
     responsibility: object.responsibility,
     instanceNumber: object.instanceNumber,
   };
+}
+
+/** Entwurfswert eines Textfelds: unverändert, geleert (`null`) oder neu. */
+function nullable(text: string | undefined, stored: string | null): string | null {
+  return text === undefined ? stored : text.trim() === "" ? null : text.trim();
 }
 
 /** Meldeklasse leer oder ganze Zahl 0–255 (PR-14 prüft der Server gegen B3). */
@@ -120,15 +182,36 @@ export function saveBodyOf(
       objectValues[address] = merged(object);
     }
   }
+  const own = changes.get(deviceKey(deviceId));
+  const textIndividual = own?.get("textIndividual");
+  const bmk = own?.get("bmk");
+  const placeholderValues: SaveBody["placeholderValues"] = { ...detail.device.placeholderValues };
+  for (const [key, fields] of changes) {
+    const match = /\/ph:([A-Z]{2}\d{2,3}):(alarmDefinition|remark)$/.exec(key);
+    const value = fields.get("placeholder");
+    const address = match?.[1];
+    const field = match?.[2];
+    if (
+      address === undefined ||
+      value === undefined ||
+      (field !== "alarmDefinition" && field !== "remark")
+    ) {
+      continue;
+    }
+    placeholderValues[address] = {
+      ...placeholderValues[address],
+      [field]: value.split(";").map((part) => part.trim()),
+    };
+  }
   return {
     version: baseVersion,
     position: detail.device.position,
-    textIndividual: detail.device.textIndividual,
+    textIndividual: nullable(textIndividual, detail.device.textIndividual),
     roomNumber: detail.device.roomNumber,
-    bmk: detail.device.bmk,
+    bmk: nullable(bmk, detail.device.bmk),
     responsibility: detail.device.responsibility,
     enabledOptionals: [...enabled],
-    placeholderValues: detail.device.placeholderValues,
+    placeholderValues,
     specification: detail.device.specification,
     objectValues,
     customObjects,

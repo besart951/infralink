@@ -372,6 +372,12 @@ function sameJson(left: unknown, right: unknown): boolean {
  * P- bzw. U-Objekte (Objektfelder nach Zuständigkeit) und Ausführungsdaten (Spezifikation, BMK, Bemerkungen,
  * Platzhalterwerte). Der Server prüft jeden Bereich mit `canEdit` (FA-104, T-07).
  */
+function overridden(object: BacnetObject, field: OverridableField): boolean {
+  return (
+    "overrides" in object && Array.isArray(object.overrides) && object.overrides.includes(field)
+  );
+}
+
 export function editScopesOf(
   before: DeviceState,
   after: DeviceState,
@@ -424,10 +430,19 @@ export function editScopesOf(
       "gmsVisible",
       "responsibility",
     ] as const;
+    // Platzhalterwerte (FA-508) sind Ausführungsdaten: eine Alarmdefinition, die sich nur durch ausgefüllte «???»
+    // ändert und nicht überschrieben ist, zählt nicht als Objektänderung (Pflichtenheft 2.3, Unternehmer Phase 5).
+    const address = objectAddress(object.type, object.address);
+    const filledOnly =
+      !sameJson(before.placeholderValues[address], after.placeholderValues[address]) &&
+      !overridden(object, "alarmDefinition");
     // Text-Individuell und Description folgen dem Gerät; nur eigene Abweichungen zählen als Objektänderung.
     if (
       changed.some(
-        (field) => field !== "textIndividual" && !sameJson(previous[field], object[field]),
+        (field) =>
+          field !== "textIndividual" &&
+          !(field === "alarmDefinition" && filledOnly) &&
+          !sameJson(previous[field], object[field]),
       )
     ) {
       scopes.add(objectScope(previous.responsibility));

@@ -25,9 +25,10 @@ import { expectOk } from "./catalog/shared.ts";
 import { CreateDeviceDialog } from "./controller/CreateDeviceDialog.tsx";
 import type { DraftField } from "./controller/device-draft.ts";
 import { deviceOfKey, parseNc, saveBodyOf } from "./controller/device-draft.ts";
-import type { BulkChange, SpecificationKey } from "./controller/DeviceDialogs.tsx";
+import type { BulkChange, CustomObject, SpecificationKey } from "./controller/DeviceDialogs.tsx";
 import {
   BulkDialog,
+  CustomObjectDialog,
   DeleteDeviceDialog,
   SpecificationDialog,
 } from "./controller/DeviceDialogs.tsx";
@@ -44,7 +45,8 @@ type Overlay =
   | { readonly kind: "create" }
   | { readonly kind: "delete"; readonly device: DeviceSummaryDto }
   | { readonly kind: "spec"; readonly detail: DeviceDetailDto }
-  | { readonly kind: "bulk"; readonly total: number };
+  | { readonly kind: "bulk"; readonly total: number }
+  | { readonly kind: "custom"; readonly detail: DeviceDetailDto };
 
 function failureText(error: unknown): string {
   return problemOf(error)?.message ?? "Keine Verbindung. Bitte erneut versuchen.";
@@ -236,6 +238,13 @@ export function ControllerView() {
           }),
         );
       }, `${detail.device.name} auf neue Vorlage gesetzt`),
+    onAddObject: (detail) => {
+      if ([...draft.changes.keys()].some((key) => deviceOfKey(key) === detail.device.id)) {
+        notify("Bitte zuerst die Änderungen an diesem Feldgerät speichern oder verwerfen.", "info");
+        return;
+      }
+      setOverlay({ kind: "custom", detail });
+    },
     onKeepOwn: (deviceId, version) => {
       setBases((current) => new Map(current).set(deviceId, version));
       forget(deviceId);
@@ -469,6 +478,24 @@ export function ControllerView() {
             );
             await invalidate();
             notify("Spezifikation gespeichert", "ok");
+          }}
+        />
+      ) : null}
+      {overlay?.kind === "custom" ? (
+        <CustomObjectDialog
+          detail={overlay.detail}
+          onClose={() => setOverlay(undefined)}
+          onSave={async (object: CustomObject) => {
+            const detail = overlay.detail;
+            const body = saveBodyOf(detail, detail.device.version, new Map());
+            unwrap(
+              await api.PUT("/field-devices/{id}", {
+                params: { path: { id: detail.device.id }, header: tenantHeader(tenantId) },
+                body: { ...body, customObjects: [...body.customObjects, object] },
+              }),
+            );
+            await invalidate();
+            notify(`${object.type}${String(object.address).padStart(2, "0")} hinzugefügt`, "ok");
           }}
         />
       ) : null}

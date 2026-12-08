@@ -1,7 +1,14 @@
 import { describe, expect, test } from "vite-plus/test";
 import type { DeviceDetailDto, ObjectRowDto } from "../../api/device-queries.ts";
 import type { DraftField } from "./device-draft.ts";
-import { objectKey, optionalKey, parseNc, saveBodyOf } from "./device-draft.ts";
+import {
+  deviceKey,
+  objectKey,
+  optionalKey,
+  parseNc,
+  placeholderKey,
+  saveBodyOf,
+} from "./device-draft.ts";
 
 const DEVICE = "00000000-0000-4000-8000-000000000001";
 
@@ -119,6 +126,28 @@ describe("Speicherstand aus dem Entwurf (FA-554)", () => {
       changes([[objectKey(DEVICE, "00000000-0000-4000-8000-0000000000a2"), [["active", "false"]]]]),
     );
     expect(body.customObjects).toEqual([]);
+  });
+
+  test("Text individuell, BMK und Platzhalterwerte aus dem Entwurf (FA-505, FA-508, FA-511)", () => {
+    const body = saveBodyOf(
+      detail,
+      4,
+      changes([
+        [
+          deviceKey(DEVICE),
+          [
+            ["textIndividual", " "],
+            ["bmk", "1020Y2"],
+          ],
+        ],
+        [placeholderKey(DEVICE, "AO01", "alarmDefinition"), [["placeholder", "150°C; 5 K"]]],
+      ]),
+    );
+    expect(body).toMatchObject({
+      textIndividual: null,
+      bmk: "1020Y2",
+      placeholderValues: { AO01: { alarmDefinition: ["150°C", "5 K"] } },
+    });
   });
 
   test("Meldeklasse: leer, Zahl oder ungültig", () => {
