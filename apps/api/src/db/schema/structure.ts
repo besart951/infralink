@@ -119,7 +119,11 @@ export const controlCabinets = pgTable(
         buildingGroupIwsCodes.iwsCodeId,
       ],
     }),
-    check("control_cabinet_first_plant_ck", sql`${t.firstPlant} between 1000 and 9999`),
+    // 0 nur für den markierten Sonderfall «xxx 0000 00 Kein Elektroschema im Archiv FZAG» (Pflichtenheft 6.1).
+    check(
+      "control_cabinet_first_plant_ck",
+      sql`${t.firstPlant} between 1000 and 9999 or (${t.firstPlant} = 0 and ${t.importIssue} is not null)`,
+    ),
     check("control_cabinet_suffix_ck", sql`${t.suffix} between 0 and 99`),
     check("control_cabinet_status_ck", sql`${t.numberStatus} in ('provisional', 'confirmed')`),
     check("control_cabinet_name_ck", sql`${t.name} !~ '[\\r\\n]'`),

@@ -43,6 +43,13 @@
       "when": 1796753056229,
       "tag": "0005_single_active_project",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796754179949,
+      "tag": "0006_cabinet_without_schema",
+      "breakpoints": true
     }
   ]
 }

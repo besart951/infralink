@@ -351,7 +351,7 @@ Quelle ist das Blatt «Anlagen aktiv» (aktuell 4'259 Schaltschränke, 7'263 Anl
 | Anlageteil, Bemerkung, Bemerkung\_AN | Bemerkungsfelder |
 | HWDP\_SK | Bemerkung; HW-Datenpunkte werden immer am BACnet-Objekt geführt |
 
-Importierte Datensätze sind «bestätigt». Ein erneuter Import gleicht ab: neue Anlagen werden ergänzt, geänderte Bezeichnungen übernommen, eine provisorische Nummer, die nun in der Anlagedatenbank steht, wird bestätigt. Datensätze, die in InfraLink verwendet werden und im Import fehlen, werden nicht gelöscht, sondern gemeldet. Sonderfälle wie «xxx 0000 00 Kein Elektroschema im Archiv FZAG» und «Pseudo SK» werden importiert und als solche markiert.
+Importierte Datensätze sind «bestätigt». Ein erneuter Import gleicht ab: neue Anlagen werden ergänzt, geänderte Bezeichnungen übernommen, eine provisorische Nummer, die nun in der Anlagedatenbank steht, wird bestätigt. Datensätze, die in InfraLink verwendet werden und im Import fehlen, werden nicht gelöscht, sondern gemeldet. Sonderfälle wie «xxx 0000 00 Kein Elektroschema im Archiv FZAG» und «Pseudo SK» werden importiert und als solche markiert. Eine Schaltschrank-Nr. mit 0000 ist nur als markierter Sonderfall zulässig. Eine Anlagenummer mit einer Stelle 0 wird mit Hinweis auf PR-08 markiert übernommen. Unlesbare Nummern und Anlagen einer fremden Gebäudegruppe erscheinen mit Zeilennummer als Fehler im Prüfbericht. Eine Anlage, die in InfraLink unter einem anderen Schaltschrank liegt, wird nicht verschoben, sondern gemeldet.
 
 ### 6.2 Import bestehender B5-Dateien
 

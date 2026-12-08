@@ -36,5 +36,6 @@ import { StructureService } from "./structure.service.ts";
     RoomRepository,
     StructureService,
   ],
+  exports: [ObjectNameRepository],
 })
 export class StructureModule {}
