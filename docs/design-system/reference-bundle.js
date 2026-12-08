@@ -1,4 +1,4 @@
-/* @ds-bundle: {"format":4,"namespace":"InfraLink","components":[{"name":"Icon"},{"name":"Button"},{"name":"IconButton"},{"name":"SearchInput"},{"name":"Field"},{"name":"InlineInput"},{"name":"Toggle"},{"name":"Chip"},{"name":"TypeBadge"},{"name":"Flag"},{"name":"Tag"},{"name":"TypeRail"},{"name":"MetaBar"},{"name":"TreeNode"},{"name":"Breadcrumb"},{"name":"PanelHeader"},{"name":"FieldDeviceRow"},{"name":"ObjectTable"},{"name":"TemplateCard"},{"name":"Dialog"},{"name":"Toast"},{"name":"EmptyState"}]} */
+/* @ds-bundle: {"format":4,"namespace":"InfraLink","components":[{"name":"Icon"},{"name":"Button"},{"name":"IconButton"},{"name":"SearchInput"},{"name":"Field"},{"name":"InlineInput"},{"name":"Toggle"},{"name":"Chip"},{"name":"TypeBadge"},{"name":"Flag"},{"name":"Tag"},{"name":"TypeRail"},{"name":"MetaBar"},{"name":"Tree"},{"name":"TreeNode"},{"name":"Breadcrumb"},{"name":"PanelHeader"},{"name":"FieldDeviceRow"},{"name":"ObjectTable"},{"name":"TemplateCard"},{"name":"Dialog"},{"name":"Toast"},{"name":"EmptyState"}]} */
 (function () {
   var React = window.React;
   var h = React.createElement;
@@ -45,14 +45,16 @@
   }
   function Field(p) {
     var id = p.id || ('il-f-' + String(p.label).replace(/\W+/g, '-').toLowerCase());
+    var describedBy = [p.hint ? id + '-hint' : null, p.error ? id + '-error' : null].filter(Boolean).join(' ') || undefined;
     var control = p.options
-      ? h('select', { id: id, className: 'il-select', value: p.value, defaultValue: p.defaultValue, onChange: p.onChange, required: p.required },
+      ? h('select', { id: id, name: p.name, className: 'il-select', value: p.value, defaultValue: p.defaultValue, onChange: p.onChange, required: p.required, 'aria-invalid': p.error ? 'true' : 'false', 'aria-describedby': describedBy },
           p.options.map(function (o) { return h('option', { key: o.value, value: o.value }, o.label); }))
-      : h('input', { id: id, className: cx('il-input', p.mono && 'il-mono'), value: p.value, defaultValue: p.defaultValue, onChange: p.onChange, placeholder: p.placeholder, required: p.required, inputMode: p.inputMode, maxLength: p.maxLength, 'aria-invalid': p.error ? 'true' : undefined, 'aria-describedby': p.error || p.hint ? id + '-msg' : undefined });
+      : h('input', { id: id, name: p.name, type: p.type || 'text', autoComplete: p.autoComplete, className: cx('il-input', p.mono && 'il-mono'), value: p.value, defaultValue: p.defaultValue, onChange: p.onChange, placeholder: p.placeholder, required: p.required, inputMode: p.inputMode, maxLength: p.maxLength, 'aria-invalid': p.error ? 'true' : 'false', 'aria-describedby': describedBy });
     return h('div', { className: 'il-field' },
       h('label', { htmlFor: id }, p.label, p.required ? ' *' : ''),
       control,
-      p.error ? h('span', { id: id + '-msg', className: 'il-field-error' }, p.error) : p.hint ? h('span', { id: id + '-msg', className: 'il-field-hint' }, p.hint) : null);
+      p.hint ? h('span', { id: id + '-hint', className: 'il-field-hint' }, p.hint) : null,
+      p.error ? h('span', { id: id + '-error', className: 'il-field-error' }, p.error) : null);
   }
   function InlineInput(p) {
     var rest = omit(p, ['dirty', 'className']);
@@ -60,7 +62,7 @@
   }
   function Toggle(p) {
     var rest = omit(p, ['label', 'className']);
-    return h('input', Object.assign({ type: 'checkbox', role: 'switch', 'aria-label': p.label }, rest, { className: cx('il-toggle', p.className) }));
+    return h('input', Object.assign({ type: 'checkbox', role: 'switch', 'aria-label': p.label }, rest, { 'switch': '', className: cx('il-toggle', p.className) }));
   }
   function Chip(p) {
     var rest = omit(p, ['active', 'className', 'children']);
@@ -101,17 +103,42 @@
   function TreeNode(p) {
     var level = { building: 0, cabinet: 1, sps: 2, system: 3 }[p.kind] || 0;
     var leaf = p.kind === 'system';
-    return h('button', { type: 'button', className: cx('il-tree-node', 'il-tree-l' + level), 'aria-selected': p.selected ? 'true' : undefined, 'aria-expanded': leaf ? undefined : !!p.open, onClick: p.onClick },
+    return h('div', { role: 'treeitem', tabIndex: -1, 'aria-level': level + 1, className: cx('il-tree-node', 'il-tree-l' + level), 'aria-selected': p.selected ? 'true' : 'false', 'aria-expanded': leaf ? undefined : !!p.open, onClick: p.onClick },
       leaf ? null : h(Icon, { name: 'chevron', className: 'il-tree-chev' }),
       h(Icon, { name: LEVEL_ICON[p.kind], className: 'il-icon-' + p.kind }),
       p.code ? h('span', { className: 'il-tree-code' }, p.code) : null,
       h('span', { className: 'il-tree-name' }, p.name),
       p.count ? h('span', { className: 'il-tree-count' }, p.count) : null);
   }
+  function Tree(p) {
+    var ref = React.useRef(null);
+    function items() { return Array.prototype.slice.call(ref.current.querySelectorAll('[role="treeitem"]')); }
+    function focus(target) { if (!target) return; items().forEach(function (i) { i.tabIndex = i === target ? 0 : -1; }); target.focus(); }
+    React.useEffect(function () {
+      var all = items(); if (all.some(function (i) { return i.tabIndex === 0; })) return;
+      var start = all.filter(function (i) { return i.getAttribute('aria-selected') === 'true'; })[0] || all[0]; if (start) start.tabIndex = 0;
+    }, [p.children]);
+    function onKeyDown(e) {
+      var all = items(), index = all.indexOf(e.target), cur = all[index]; if (!cur) return;
+      var level = Number(cur.getAttribute('aria-level')), expanded = cur.getAttribute('aria-expanded');
+      switch (e.key) {
+        case 'ArrowDown': focus(all[index + 1]); break;
+        case 'ArrowUp': focus(all[index - 1]); break;
+        case 'Home': focus(all[0]); break;
+        case 'End': focus(all[all.length - 1]); break;
+        case 'ArrowRight': if (expanded === 'false') cur.click(); else if (expanded === 'true') focus(all[index + 1]); break;
+        case 'ArrowLeft': if (expanded === 'true') cur.click(); else focus(all.slice(0, index).filter(function (i) { return Number(i.getAttribute('aria-level')) < level; }).pop()); break;
+        case 'Enter': case ' ': cur.click(); break;
+        default: return;
+      }
+      e.preventDefault();
+    }
+    return h('div', { ref: ref, role: 'tree', 'aria-label': p.label, className: 'il-tree', onKeyDown: onKeyDown }, p.children);
+  }
   function Breadcrumb(p) {
-    return h('ol', { className: 'il-crumbs', 'aria-label': 'Pfad' }, (p.items || []).map(function (it, i) {
-      return h('li', { key: i, className: it.kind ? 'il-crumb-' + it.kind : undefined }, it.label);
-    }));
+    return h('nav', { 'aria-label': 'Pfad' }, h('ol', { className: 'il-crumbs' }, (p.items || []).map(function (it, i) {
+      return h('li', { key: i, className: it.kind ? 'il-crumb-' + it.kind : undefined, 'aria-current': it.kind === 'current' ? 'location' : undefined }, it.label);
+    })));
   }
   function PanelHeader(p) {
     return h('div', { className: 'il-panel-header' },
@@ -126,15 +153,14 @@
     return h('div', { className: 'il-fd' },
       h('div', { className: 'il-fd-head', onClick: toggle },
         h('div', { className: 'il-fd-left' },
-          h('span', { 'aria-hidden': true, style: { display: 'inline-flex' } }, h(Icon, { name: 'chevron', className: 'il-tree-chev' })),
-          h('button', { type: 'button', className: 'il-tree-node', style: { width: 'auto', padding: 0, border: 0 }, 'aria-expanded': open, onClick: function (e) { e.stopPropagation(); toggle(); } }, h(Tag, null, p.code)),
-          h('span', { className: 'il-fd-name' }, p.name),
+          h('span', { 'aria-hidden': true, className: 'il-fd-chev' }, h(Icon, { name: 'chevron', className: 'il-tree-chev' })),
+          h('button', { type: 'button', className: 'il-fd-toggle', 'aria-expanded': open, onClick: function (e) { e.stopPropagation(); toggle(); } }, h(Tag, null, p.code), h('span', { className: 'il-fd-name' }, p.name)),
           p.subtitle ? h('span', { className: 'il-fd-sub' }, '· ' + p.subtitle) : null),
         h('div', { className: 'il-fd-right', onClick: function (e) { e.stopPropagation(); } },
           h('div', { className: 'il-fd-actions' },
-            h(IconButton, { icon: 'spec', label: 'Feldgeräte-Spezifikation', size: 'sm', onClick: p.onSpec }),
-            h(IconButton, { icon: 'copy', label: 'Duplizieren (nächste Position)', size: 'sm', onClick: p.onDuplicate }),
-            h(IconButton, { icon: 'trash', label: 'Feldgerät löschen', size: 'sm', danger: true, onClick: p.onDelete })),
+            h(IconButton, { icon: 'spec', label: 'Spezifikation ' + p.code, size: 'sm', onClick: p.onSpec }),
+            h(IconButton, { icon: 'copy', label: p.code + ' duplizieren (nächste Position)', size: 'sm', onClick: p.onDuplicate }),
+            h(IconButton, { icon: 'trash', label: p.code + ' löschen', size: 'sm', danger: true, onClick: p.onDelete })),
           h(Tag, { variant: 'count' }, (p.objectCount != null ? p.objectCount : 0) + ' Obj.'))),
       open ? h('div', { className: 'il-fd-body' }, p.children) : null);
   }
@@ -152,7 +178,7 @@
           h('td', { className: 'il-td-meta' }, r.stateText || '–'),
           h('td', { className: 'il-td-addr' }, r.nc != null ? r.nc : '–'),
           h('td', null, h('span', { className: 'il-td-flags' },
-            r.hw ? h(Flag, { kind: 'hw' }, r.hw) : null,
+            ['DO', 'AO', 'DI', 'AI'].filter(function (t) { return r.hw && r.hw[t] > 0; }).map(function (t) { return h(Flag, { key: t, kind: 'hw' }, t + ' ' + r.hw[t]); }),
             r.alarm ? h(Flag, { kind: 'alarm' }, 'ALM') : null,
             r.role === 'U' ? h(Flag, { kind: 'u' }, 'U') : null,
             r.deviation ? h(Flag, { kind: 'deviation' }, 'Abw.') : null)),
@@ -178,26 +204,29 @@
         h(Button, { variant: 'accent', size: 'sm', icon: 'copy', onClick: p.onCreate }, 'Kopieren & Erstellen')));
   }
 
+  var dialogIds = 0;
   function Dialog(p) {
     var ref = React.useRef(null);
+    var titleId = React.useState(function () { dialogIds += 1; return 'il-dlg-title-' + dialogIds; })[0];
     React.useEffect(function () {
       var d = ref.current; if (!d) return;
       if (p.open && !d.open) { if (p.inline) d.show(); else d.showModal(); }
       if (!p.open && d.open) d.close();
     }, [p.open, p.inline]);
-    return h('dialog', { ref: ref, className: cx('il-dialog', p.wide && 'il-dialog-wide'), onClose: p.onClose, 'aria-labelledby': 'il-dlg-title', style: p.inline ? { position: 'static', margin: 0 } : undefined },
-      h('div', { className: 'il-dialog-head' }, h('h3', { id: 'il-dlg-title', className: 'il-dialog-title' }, p.title), h(IconButton, { icon: 'close', label: 'Schliessen', onClick: p.onClose })),
+    return h('dialog', { ref: ref, className: cx('il-dialog', p.wide && 'il-dialog-wide', p.inline && 'il-dialog-inline'), onClose: p.onClose, 'aria-labelledby': titleId },
+      h('div', { className: 'il-dialog-head' }, h('h1', { id: titleId, className: 'il-dialog-title' }, p.title), h(IconButton, { icon: 'close', label: 'Schliessen', onClick: function () { if (ref.current) ref.current.close(); } })),
       h('div', { className: 'il-dialog-body' }, p.children),
       p.footer ? h('div', { className: 'il-dialog-foot' }, p.footer) : null);
   }
   function Toast(p) {
-    return h('div', { className: cx('il-toast', p.tone && 'il-toast-' + p.tone), role: p.tone === 'bad' ? 'alert' : 'status' },
-      h('span', { className: 'il-toast-dot', 'aria-hidden': true }), h('span', null, p.children));
+    return h('div', { className: cx('il-toast', p.tone && p.tone !== 'info' && 'il-toast-' + p.tone) },
+      h('span', { className: 'il-toast-dot', 'aria-hidden': true }), h('span', { className: 'il-toast-text' }, p.children),
+      p.onClose ? h(IconButton, { icon: 'close', label: 'Meldung schliessen', size: 'sm', onClick: p.onClose }) : null);
   }
   function EmptyState(p) {
     return h('div', { className: 'il-empty' }, h('p', { className: 'il-empty-title' }, p.title), p.text ? h('p', { className: 'il-empty-text' }, p.text) : null, p.action || null);
   }
 
-  var api = { Icon: Icon, Button: Button, IconButton: IconButton, SearchInput: SearchInput, Field: Field, InlineInput: InlineInput, Toggle: Toggle, Chip: Chip, TypeBadge: TypeBadge, Flag: Flag, Tag: Tag, TypeRail: TypeRail, MetaBar: MetaBar, TreeNode: TreeNode, Breadcrumb: Breadcrumb, PanelHeader: PanelHeader, FieldDeviceRow: FieldDeviceRow, ObjectTable: ObjectTable, TemplateCard: TemplateCard, Dialog: Dialog, Toast: Toast, EmptyState: EmptyState };
+  var api = { Icon: Icon, Button: Button, IconButton: IconButton, SearchInput: SearchInput, Field: Field, InlineInput: InlineInput, Toggle: Toggle, Chip: Chip, TypeBadge: TypeBadge, Flag: Flag, Tag: Tag, TypeRail: TypeRail, MetaBar: MetaBar, Tree: Tree, TreeNode: TreeNode, Breadcrumb: Breadcrumb, PanelHeader: PanelHeader, FieldDeviceRow: FieldDeviceRow, ObjectTable: ObjectTable, TemplateCard: TemplateCard, Dialog: Dialog, Toast: Toast, EmptyState: EmptyState };
   window.InfraLink = Object.assign(window.InfraLink || {}, api);
 })();

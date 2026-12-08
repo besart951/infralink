@@ -3,13 +3,15 @@ body { margin: 0; font-family: var(--font-sans); font-size: 13px; line-height: 1
 .il-mono { font-family: var(--font-mono); }
 .il-stage { padding: var(--space-4); display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
 .il-stack { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-4); }
-:where(.il-btn, .il-iconbtn, .il-chip, .il-input, .il-select, .il-toggle, .il-tree-node):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.il-visually-hidden:where(:not(:focus-within, :active)) { position: absolute !important; clip-path: inset(50%) !important; overflow: hidden !important; width: 1px !important; height: 1px !important; margin: -1px !important; padding: 0 !important; border: 0 !important; white-space: nowrap !important; }
+:where(.il-btn, .il-iconbtn, .il-chip, .il-input, .il-select, .il-toggle, .il-tree-node, .il-fd-toggle, .il-tpl-head, .il-rail-seg):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* Icon */
 .il-icon { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
 /* Button */
 .il-btn { display: inline-flex; align-items: center; gap: 6px; height: var(--size-control); padding: 0 10px; border-radius: var(--radius-md); border: 1px solid var(--line); background: var(--bg-hover); color: var(--ink-soft); font: inherit; font-size: 12px; font-weight: 500; white-space: nowrap; cursor: pointer; transition: background .15s, border-color .15s; }
+a.il-btn { text-decoration: none; }
 .il-btn:hover { background: var(--line); }
 .il-btn:disabled { opacity: .5; cursor: not-allowed; }
 .il-btn-primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
@@ -115,6 +117,9 @@ body { margin: 0; font-family: var(--font-sans); font-size: 13px; line-height: 1
 .il-fd-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px var(--space-4); cursor: pointer; }
 .il-fd-head:hover { background: var(--bg-panel); }
 .il-fd-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.il-fd-chev { display: inline-flex; }
+.il-fd-toggle { display: inline-flex; align-items: center; gap: 10px; min-width: 0; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.il-fd-head:has(.il-fd-toggle[aria-expanded="true"]) .il-tree-chev { transform: rotate(90deg); }
 .il-fd-name { font-weight: 500; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .il-fd-sub { font-size: 11px; color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .il-fd-right { display: flex; align-items: center; gap: var(--space-2); flex: none; }
@@ -152,7 +157,9 @@ body { margin: 0; font-family: var(--font-sans); font-size: 13px; line-height: 1
 
 /* Dialog */
 .il-dialog { width: min(560px, 94vw); max-height: 90dvh; padding: 0; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--bg-panel); color: var(--ink-soft); box-shadow: var(--shadow-dialog); }
-.il-dialog::backdrop { background: rgb(0 0 0 / .6); backdrop-filter: blur(3px); }
+.il-dialog::backdrop { background: rgb(0 0 0 / .6); backdrop-filter: blur(3px); overflow: hidden; overscroll-behavior: contain; }
+.il-dialog:modal { overscroll-behavior: contain; }
+.il-dialog-inline { position: static; margin: 0; }
 .il-dialog-wide { width: min(860px, 96vw); }
 .il-dialog-head { display: flex; justify-content: space-between; align-items: center; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line); }
 .il-dialog-title { margin: 0; font-size: 13px; font-weight: 600; color: var(--ink); }
@@ -163,6 +170,9 @@ body { margin: 0; font-family: var(--font-sans); font-size: 13px; line-height: 1
 
 /* Toast */
 .il-toasts { display: flex; flex-direction: column; gap: var(--space-2); }
+.il-toasts[popover] { position: fixed; inset: auto var(--space-4) var(--space-4) auto; margin: 0; padding: 0; border: 0; background: none; overflow: visible; max-inline-size: min(420px, calc(100vw - 2 * var(--space-4))); }
+.il-toasts[popover]:not(:is(:popover-open, .\:popover-open)) { display: none; }
+.il-toast-text { flex: 1; }
 .il-toast { display: flex; align-items: center; gap: 9px; padding: 9px 13px; border-radius: var(--radius-md); border: 1px solid var(--line-strong); background: var(--bg-panel); color: var(--ink-soft); font-size: 12px; box-shadow: var(--shadow-toast); }
 .il-toast-dot { width: 6px; height: 6px; border-radius: var(--radius-pill); background: var(--accent-ink); flex: none; }
 .il-toast-ok { background: var(--ok-soft); border-color: var(--ok); } .il-toast-ok .il-toast-dot { background: var(--ok); }

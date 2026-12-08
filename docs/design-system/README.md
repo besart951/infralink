@@ -1,5 +1,7 @@
 # InfraLink Design System
 
+> `tokens.css` wird mit `node docs/design-system/build-tokens.mjs` aus `tokens.json` erzeugt: jede Farbe als `--name-light`, `--name-dark` und `--name: light-dark(…)`. Das Farbschema steht in `<meta name="color-scheme">` (`light dark`, `light` oder `dark`).
+>
 > Kopie des Artefakts [InfraLink Design System](https://claude.ai/artifact/Qzcse3RZzKFwNVmUAZdLeN) für dieses Repository. Dateien hier: `tokens.json` (Quelle), `tokens.css` (daraus erzeugt), `components.css` (Referenz-Styles, Präfix `il-`), `components.d.ts` (Props), `reference-bundle.js` (Referenzumsetzung ohne Build, nur zum Nachschlagen). Änderungen zuerst im Artefakt, dann hierher kopieren.
 
 InfraLink ist ein Engineering-Werkzeug für GA-Objektlisten: dicht, ruhig und präzise wie ein Code-Editor. Feldgeräte sind die «Dateien», BACnet-Objekte ihre «Zeilen». Dieses System hält die Tokens, Styles und Komponenten des Prototyps fest, damit jede neue Ansicht gleich aussieht.
@@ -8,7 +10,7 @@ Quelle ist der HTML-Prototyp «BACnet Studio – GA-Objektliste» (Dezember 2026
 
 ## Grundsätze
 
-- **Dunkel zuerst.** `dark` ist das Haupt-Theme und der Fallback; `light` existiert für helle Umgebungen und Ausdrucke.
+- **Dunkel und hell gleichwertig.** Das Theme folgt der Systemeinstellung; im Benutzermenü lässt sich «Hell» oder «Dunkel» festlegen. Der Prototyp ist dunkel entworfen, das helle Theme daraus abgeleitet.
 - **Dichte vor Luft.** 12–13px Text, 30px Bedienelemente, Hairlines statt Karten. Keine Karte in einer Karte: Feldgeräte sind flache Zeilen mit Trennlinie.
 - **Farbe heisst etwas.** Akzentblau nur für Aktion und Auswahl. Die Typfarben (`type-*`) kennzeichnen BACnet-Objekttypen, Amber steht für Hardware-Datenpunkte und SPS, Rot für Alarm und Löschen, Violett für Unternehmer-Felder. Keine dekorativen Farben, keine Verläufe.
 - **Codes sind Mono.** Alles, was eine Nummer oder ein Kürzel ist (Anlage 2111, R03Vtl14, IP, Object Name), steht in JetBrains Mono; Fliesstext in Inter.
@@ -56,7 +58,7 @@ Inter für die Oberfläche, JetBrains Mono für Codes, beide von Google Fonts.
 ## Aufbau einer Ansicht
 
 1. **Header**: Logo-Schriftzug, globale Zähler in Mono, rechts «CSV kopieren» (secondary) und «AT Funktionen» (accent).
-2. **Explorer** (`PanelHeader` + `SearchInput` + `TreeNode`): Gebäudegruppe → Schaltschrank → SPS → Anlage; nur Anlagen sind auswählbar.
+2. **Explorer** (`PanelHeader` + `SearchInput` + `Tree` mit `TreeNode`): Gebäudegruppe → Schaltschrank → SPS → Anlage; nur Anlagen sind auswählbar.
 3. **Hauptspalte**: `Breadcrumb` + primärer Button, `MetaBar`, `TypeRail`; darunter Filterleiste (`SearchInput` + `Chip`) und die Liste der `FieldDeviceRow`s mit `ObjectTable`.
 4. **Katalog** (`PanelHeader` + `SearchInput` + `Chip`-Kategorien + `TemplateCard`s).
 5. **Dialoge** (`Dialog` + `Field`) und **Toasts** (`Toast`) unten rechts.
@@ -70,7 +72,7 @@ Inter für die Oberfläche, JetBrains Mono für Codes, beide von Google Fonts.
 | Actions | `Icon`, `Button`, `IconButton` |
 | Inputs | `SearchInput`, `Field`, `InlineInput`, `Toggle`, `Chip` |
 | Data | `TypeBadge`, `Flag`, `Tag`, `TypeRail`, `MetaBar` |
-| Navigation | `TreeNode`, `Breadcrumb` |
+| Navigation | `Tree`, `TreeNode`, `Breadcrumb` |
 | Layout | `PanelHeader` |
 | Domain | `FieldDeviceRow`, `ObjectTable`, `TemplateCard` |
 | Feedback | `Dialog`, `Toast`, `EmptyState` |

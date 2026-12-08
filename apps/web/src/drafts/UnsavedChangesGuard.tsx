@@ -1,0 +1,36 @@
+import { useBlocker } from "@tanstack/react-router";
+import { Button, Dialog } from "../design-system/index.ts";
+
+/**
+ * Fragt beim Verlassen einer Ansicht mit ungespeicherten Änderungen nach (#35). Innerhalb der App mit einem
+ * Dialog, beim Schliessen oder Neuladen des Tabs über die Rückfrage des Browsers.
+ */
+export function UnsavedChangesGuard({ dirty }: { readonly dirty: boolean }) {
+  const blocker = useBlocker({
+    shouldBlockFn: () => dirty,
+    enableBeforeUnload: () => dirty,
+    withResolver: true,
+  });
+  const open = blocker.status === "blocked";
+  return (
+    <Dialog
+      open={open}
+      title="Ungespeicherte Änderungen"
+      onClose={() => blocker.reset?.()}
+      footer={
+        <>
+          <Button variant="danger" onClick={() => blocker.proceed?.()}>
+            Änderungen verwerfen
+          </Button>
+          <Button variant="primary" autoFocus onClick={() => blocker.reset?.()}>
+            Weiter bearbeiten
+          </Button>
+        </>
+      }
+    >
+      <p>
+        Sie haben Änderungen, die noch nicht gespeichert sind. Beim Verlassen gehen sie verloren.
+      </p>
+    </Dialog>
+  );
+}

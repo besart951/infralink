@@ -127,7 +127,7 @@ Regeln:
 - **Vorhandene Komponenten verwenden** statt neue zu erfinden: `Button`, `IconButton`, `SearchInput`, `Field`, `InlineInput`, `Toggle`, `Chip`, `TypeBadge`, `Flag`, `Tag`, `TypeRail`, `MetaBar`, `TreeNode`, `Breadcrumb`, `PanelHeader`, `FieldDeviceRow`, `ObjectTable`, `TemplateCard`, `Dialog`, `Toast`, `EmptyState`, `Icon`.
 - In der App werden sie als React-Komponenten in TypeScript umgesetzt, mit **denselben Namen, Props** (`docs/design-system/components.d.ts`) und **denselben Klassen** (Präfix `il-`, `docs/design-system/components.css`). `reference-bundle.js` dient nur zum Nachschlagen.
 - Fehlt eine Komponente: zuerst im Design System ergänzen (Artefakt, dann Repo-Kopie), danach in der App.
-- Dunkles Theme ist Standard (`data-theme="dark"`), helles Theme über `data-theme="light"`.
+- Theme folgt der Systemeinstellung (`color-scheme: light dark`, Farben über `light-dark()`). Die Wahl «System / Hell / Dunkel» im Benutzermenü steht in `<meta name="color-scheme">` und in `localStorage` (Modern Web Guidance «dark-mode-toggle», geklärt am 8.12.2026). Kein `data-theme`.
 - Layout wie im Prototyp: Header 48px, Explorer links 288px, Hauptspalte, Katalog rechts 360px; Feldgeräte als flache Zeilen mit aufklappbarer Objekttabelle, keine Karten in Karten.
 
 ## UI-Arbeit

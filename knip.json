@@ -3,7 +3,7 @@
   "workspaces": {
     ".": {},
     "apps/web": {
-      "entry": ["src/main.tsx", "src/**/*.test.tsx"],
+      "entry": ["src/main.tsx", "src/design-system/index.ts", "src/**/*.test.{ts,tsx}"],
       "project": ["src/**/*.{ts,tsx}"]
     },
     "apps/api": {

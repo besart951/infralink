@@ -10,16 +10,24 @@
     "preview": "vp preview"
   },
   "dependencies": {
+    "@infralink/api-client": "workspace:*",
+    "@infralink/domain": "workspace:*",
+    "@oddbird/popover-polyfill": "catalog:",
+    "@tanstack/react-query": "catalog:",
+    "@tanstack/react-router": "catalog:",
+    "better-auth": "catalog:",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@testing-library/dom": "catalog:",
     "@testing-library/react": "catalog:",
+    "@testing-library/user-event": "catalog:",
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
+    "axe-core": "catalog:",
     "jsdom": "catalog:",
     "typescript": "~7.0.2",
     "vite": "catalog:",

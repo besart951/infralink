@@ -1,0 +1,84 @@
+import type { ReactNode } from "react";
+import { useEffect, useId, useRef } from "react";
+import { IconButton } from "./actions.tsx";
+import { cx } from "./cx.ts";
+
+export type DialogProps = {
+  open: boolean;
+  title: string;
+  wide?: boolean;
+  /** Nicht modal im Seitenfluss (Vorschau), sonst modal über der Seite. */
+  inline?: boolean;
+  onClose?: () => void;
+  footer?: ReactNode;
+  children?: ReactNode;
+};
+
+/**
+ * InfraLink Design System: Dialog auf Basis von `<dialog>` (Modern Web Guidance «dialog»): `showModal()` macht die
+ * Seite inert, hält den Fokus und schliesst mit Esc; den Fokus gibt der Browser an den Auslöser zurück.
+ */
+export function Dialog({ open, title, wide, inline, onClose, footer, children }: DialogProps) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+
+  useEffect(() => {
+    const dialog = ref.current;
+    if (dialog === null) {
+      return;
+    }
+    if (open && !dialog.open) {
+      if (inline === true) {
+        dialog.show();
+      } else {
+        dialog.showModal();
+      }
+    } else if (!open && dialog.open) {
+      dialog.close();
+    }
+  }, [open, inline]);
+
+  return (
+    <dialog
+      ref={ref}
+      className={cx(
+        "il-dialog",
+        wide === true && "il-dialog-wide",
+        inline === true && "il-dialog-inline",
+      )}
+      aria-labelledby={titleId}
+      onClose={onClose}
+    >
+      <div className="il-dialog-head">
+        <h1 id={titleId} className="il-dialog-title">
+          {title}
+        </h1>
+        <IconButton icon="close" label="Schliessen" onClick={() => ref.current?.close()} />
+      </div>
+      <div className="il-dialog-body">{children}</div>
+      {footer === undefined ? null : <div className="il-dialog-foot">{footer}</div>}
+    </dialog>
+  );
+}
+
+export type ToastProps = {
+  tone?: "info" | "ok" | "bad";
+  onClose?: () => void;
+  children?: ReactNode;
+};
+
+/**
+ * InfraLink Design System: Toast. Eine Meldung in der Meldungsregion der App; angesagt wird sie dort einmal über
+ * eine Live-Region, nicht über das Element selbst (Modern Web Guidance «persistent-toast-notifications»).
+ */
+export function Toast({ tone, onClose, children }: ToastProps) {
+  return (
+    <div className={cx("il-toast", tone !== undefined && tone !== "info" && `il-toast-${tone}`)}>
+      <span className="il-toast-dot" aria-hidden="true" />
+      <span className="il-toast-text">{children}</span>
+      {onClose === undefined ? null : (
+        <IconButton icon="close" label="Meldung schliessen" size="sm" onClick={onClose} />
+      )}
+    </div>
+  );
+}

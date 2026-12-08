@@ -1,0 +1,266 @@
+import type { ReactNode } from "react";
+import { useState } from "react";
+import { Button, IconButton } from "./actions.tsx";
+import type { BacnetType } from "./data.tsx";
+import { Flag, Tag, TypeBadge } from "./data.tsx";
+import { Icon } from "./Icon.tsx";
+import { Toggle } from "./inputs.tsx";
+
+export type FieldDeviceRowProps = {
+  code: string;
+  name: string;
+  subtitle?: string;
+  objectCount?: number;
+  open?: boolean;
+  defaultOpen?: boolean;
+  onToggle?: (open: boolean) => void;
+  onSpec?: () => void;
+  onDuplicate?: () => void;
+  onDelete?: () => void;
+  children?: ReactNode;
+};
+
+/** InfraLink Design System: FieldDeviceRow. Flache Zeile mit aufklappbarer Objekttabelle, keine Karte. */
+export function FieldDeviceRow(props: FieldDeviceRowProps) {
+  const [ownOpen, setOwnOpen] = useState(props.defaultOpen === true);
+  const open = props.open ?? ownOpen;
+  function toggle() {
+    if (props.onToggle === undefined) {
+      setOwnOpen(!open);
+    } else {
+      props.onToggle(!open);
+    }
+  }
+  return (
+    <div className="il-fd">
+      {/* Die ganze Zeile klappt per Maus auf; für Tastatur und Screenreader ist der Knopf mit aria-expanded da. */}
+      {}
+      <div className="il-fd-head" onClick={toggle}>
+        <div className="il-fd-left">
+          <span aria-hidden="true" className="il-fd-chev">
+            <Icon name="chevron" className="il-tree-chev" />
+          </span>
+          <button
+            type="button"
+            className="il-fd-toggle"
+            aria-expanded={open}
+            onClick={(event) => {
+              event.stopPropagation();
+              toggle();
+            }}
+          >
+            <Tag>{props.code}</Tag>
+            <span className="il-fd-name">{props.name}</span>
+          </button>
+          {props.subtitle === undefined ? null : (
+            <span className="il-fd-sub">· {props.subtitle}</span>
+          )}
+        </div>
+        {}
+        <div className="il-fd-right" onClick={(event) => event.stopPropagation()}>
+          <div className="il-fd-actions">
+            <IconButton
+              icon="spec"
+              label={`Spezifikation ${props.code}`}
+              size="sm"
+              onClick={props.onSpec}
+            />
+            <IconButton
+              icon="copy"
+              label={`${props.code} duplizieren (nächste Position)`}
+              size="sm"
+              onClick={props.onDuplicate}
+            />
+            <IconButton
+              icon="trash"
+              label={`${props.code} löschen`}
+              size="sm"
+              danger
+              onClick={props.onDelete}
+            />
+          </div>
+          <Tag variant="count">{props.objectCount ?? 0} Obj.</Tag>
+        </div>
+      </div>
+      {open ? <div className="il-fd-body">{props.children}</div> : null}
+    </div>
+  );
+}
+
+export const HW_POINT_TYPES = ["DO", "AO", "DI", "AI"] as const;
+export type HwPointType = (typeof HW_POINT_TYPES)[number];
+
+export type ObjectRow = {
+  type: BacnetType;
+  address: string;
+  name: string;
+  description: string;
+  stateText?: string;
+  nc?: number;
+  /** HW-Punkte als Anzahl pro Typ wie Excel-Spalten AP–AS, z. B. MI01 DI 3 (PR-20). */
+  hw?: Partial<Record<HwPointType, number>>;
+  alarm?: boolean;
+  role?: "P" | "U";
+  deviation?: boolean;
+  optional?: boolean;
+  active?: boolean;
+};
+export type ObjectTableProps = {
+  rows: ReadonlyArray<ObjectRow>;
+  onToggle?: (row: ObjectRow, active: boolean) => void;
+};
+
+const COLUMNS = [
+  "Typ",
+  "Adr.",
+  "BACnet Object Name",
+  "Description",
+  "Zustandstext",
+  "NC",
+  "Flags",
+  "Aktiv",
+];
+
+/** InfraLink Design System: ObjectTable. Native Tabelle mit Spaltenköpfen; Bedienelemente per Tab erreichbar. */
+export function ObjectTable({ rows, onToggle }: ObjectTableProps) {
+  return (
+    <table className="il-table">
+      <thead>
+        <tr>
+          {COLUMNS.map((column) => (
+            <th key={column} scope="col">
+              {column}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row) => {
+          const on = row.optional !== true || row.active === true;
+          return (
+            <tr key={row.name} data-off={on ? undefined : "true"}>
+              <td>
+                <TypeBadge type={row.type} />
+              </td>
+              <td className="il-td-addr">{row.address}</td>
+              <td className="il-td-name">{row.name}</td>
+              <td>{row.description}</td>
+              <td className="il-td-meta">{row.stateText ?? "–"}</td>
+              <td className="il-td-addr">{row.nc ?? "–"}</td>
+              <td>
+                <span className="il-td-flags">
+                  {HW_POINT_TYPES.flatMap((point) => {
+                    const count = row.hw?.[point] ?? 0;
+                    return count > 0
+                      ? [<Flag key={point} kind="hw">{`${point} ${count}`}</Flag>]
+                      : [];
+                  })}
+                  {row.alarm === true ? <Flag kind="alarm">ALM</Flag> : null}
+                  {row.role === "U" ? <Flag kind="u">U</Flag> : null}
+                  {row.deviation === true ? <Flag kind="deviation">Abw.</Flag> : null}
+                </span>
+              </td>
+              <td>
+                {row.optional === true ? (
+                  <Toggle
+                    label={`Optionales Objekt ${row.address}`}
+                    checked={row.active === true}
+                    readOnly={onToggle === undefined}
+                    onChange={
+                      onToggle === undefined
+                        ? undefined
+                        : (event) => onToggle(row, event.target.checked)
+                    }
+                  />
+                ) : (
+                  <span className="il-td-base">Basis</span>
+                )}
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+export type TemplateObject = {
+  type: BacnetType;
+  address: string;
+  text: string;
+  optional?: boolean;
+};
+export type TemplateCardProps = {
+  category: string;
+  pattern: string;
+  title: string;
+  objects: ReadonlyArray<TemplateObject>;
+  defaultOpen?: boolean;
+  onCreate?: () => void;
+};
+
+/** InfraLink Design System: TemplateCard (Eintrag im Katalog der AT-Funktionen). */
+export function TemplateCard({
+  category,
+  pattern,
+  title,
+  objects,
+  defaultOpen,
+  onCreate,
+}: TemplateCardProps) {
+  const [open, setOpen] = useState(defaultOpen === true);
+  const base = objects.filter((object) => object.optional !== true);
+  const counts = new Map<BacnetType, number>();
+  for (const object of base) {
+    counts.set(object.type, (counts.get(object.type) ?? 0) + 1);
+  }
+  return (
+    <div className="il-tpl">
+      <button
+        type="button"
+        className="il-tpl-head"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <div>
+          <div className="il-tpl-cat">
+            {category} · <span className="il-tpl-pattern">{pattern}</span>
+          </div>
+          <div className="il-tpl-name">{title}</div>
+        </div>
+        <Icon name="chevron" className="il-tree-chev" />
+      </button>
+      <div className="il-tpl-pills">
+        {[...counts].map(([type, count]) => (
+          <TypeBadge key={type} type={type} count={count} />
+        ))}
+      </div>
+      {open ? (
+        <div className="il-tpl-objs">
+          {objects.map((object) => (
+            <div
+              key={`${object.type}${object.address}`}
+              className="il-tpl-obj"
+              data-optional={object.optional === true ? "true" : undefined}
+            >
+              <TypeBadge type={object.type} />
+              <span className="il-tpl-addr">_{object.address}</span>
+              <span className="il-tpl-text">
+                {object.text}
+                {object.optional === true ? " (optional)" : ""}
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      <div className="il-tpl-foot">
+        <span>
+          {base.length} Basis · {objects.length - base.length} optional
+        </span>
+        <Button variant="accent" size="sm" icon="copy" onClick={onCreate}>
+          Kopieren & Erstellen
+        </Button>
+      </div>
+    </div>
+  );
+}
