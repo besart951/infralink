@@ -8,7 +8,7 @@ InfraLink ersetzt die Excel-Datei «Beilage B5 GA-Masterobjektliste FZAG» durch
 
 **Massgebend ist das Pflichtenheft: [`docs/pflichtenheft.md`](docs/pflichtenheft.md).** Bei Widerspruch zwischen Code, Prototyp und Pflichtenheft gilt das Pflichtenheft. Bei fachlichen Regeln ist die fertige Excel-Referenzliste 228 1111 00 führend: Widerspricht ihr eine Regel im Pflichtenheft, zuerst nachfragen und das Pflichtenheft nachführen. Referenziere Anforderungs-IDs (`FA-501`, `PR-06`, `NFA-102`) in Commits, PRs und Tests.
 
-Stand: Requirements abgeschlossen, Architektur in [ADR 0001](docs/adr/0001-backend-datenbank-auth-hosting.md) , [ADR 0002](docs/adr/0002-monorepo-datenzugriff-api-frontend.md) und [ADR 0003](docs/adr/0003-konten-mandanten-rechte.md) festgelegt. Das Monorepo ist aufgesetzt (Web-Shell, NestJS mit Health-Endpunkt, erste Fachfunktion); die Fachlogik folgt. Offene Punkte stehen im Pflichtenheft, Kapitel 9.2. Triff dort keine eigenen Annahmen, sondern frag nach.
+Stand: Requirements abgeschlossen, Architektur in [ADR 0001](docs/adr/0001-backend-datenbank-auth-hosting.md), [ADR 0002](docs/adr/0002-monorepo-datenzugriff-api-frontend.md) und [ADR 0003](docs/adr/0003-konten-mandanten-rechte.md) festgelegt. Das Monorepo ist aufgesetzt (Web-Shell, NestJS mit Health-Endpunkt, erste Fachfunktion); die Fachlogik folgt. Offene Punkte stehen im Pflichtenheft, Kapitel 9.2. Triff dort keine eigenen Annahmen, sondern frag nach.
 
 ## Stack
 
