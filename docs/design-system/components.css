@@ -94,7 +94,8 @@ a.il-btn { text-decoration: none; }
 .il-tree-node:hover { background: var(--bg-hover); }
 .il-tree-node[aria-selected="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
 .il-tree-chev { width: 12px; height: 12px; color: var(--ink-faint); transition: transform .15s; }
-.il-tree-chev[data-open="true"] { transform: rotate(90deg); }
+.il-tree-chev[data-open="true"],
+.il-tree-node[aria-expanded="true"] > .il-tree-chev { transform: rotate(90deg); }
 .il-tree-code { font-family: var(--font-mono); font-size: 11px; font-weight: 500; flex: none; }
 .il-tree-name { color: var(--ink-faint); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .il-tree-node[aria-selected="true"] .il-tree-name { color: var(--accent-ink); }

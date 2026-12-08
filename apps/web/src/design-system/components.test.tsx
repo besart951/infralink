@@ -250,4 +250,15 @@ describe("Tree: Tastatur nach WAI-ARIA (#36)", () => {
     expect(document.activeElement).toBe(screen.getByRole("treeitem", { name: /1111 00/ }));
     expect(screen.getAllByRole("treeitem").filter((item) => item.tabIndex === 0)).toHaveLength(1);
   });
+
+  test("Leertaste löst erst beim Loslassen aus, wie bei <button> (Modern Web Guidance)", async () => {
+    const user = userEvent.setup();
+    render(<Explorer />);
+    await user.tab();
+    const building = screen.getByRole("treeitem", { name: /228/ });
+    await user.keyboard("[Space>]");
+    expect(building.getAttribute("aria-expanded")).toBe("false");
+    await user.keyboard("[/Space]");
+    expect(building.getAttribute("aria-expanded")).toBe("true");
+  });
 });

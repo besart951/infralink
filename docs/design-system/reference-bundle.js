@@ -49,7 +49,7 @@
     var control = p.options
       ? h('select', { id: id, name: p.name, className: 'il-select', value: p.value, defaultValue: p.defaultValue, onChange: p.onChange, required: p.required, 'aria-invalid': p.error ? 'true' : 'false', 'aria-describedby': describedBy },
           p.options.map(function (o) { return h('option', { key: o.value, value: o.value }, o.label); }))
-      : h('input', { id: id, name: p.name, type: p.type || 'text', autoComplete: p.autoComplete, className: cx('il-input', p.mono && 'il-mono'), value: p.value, defaultValue: p.defaultValue, onChange: p.onChange, placeholder: p.placeholder, required: p.required, inputMode: p.inputMode, maxLength: p.maxLength, 'aria-invalid': p.error ? 'true' : 'false', 'aria-describedby': describedBy });
+      : h('input', { id: id, name: p.name, type: p.type || 'text', accept: p.accept, min: p.min, max: p.max, autoComplete: p.autoComplete, className: cx('il-input', p.mono && 'il-mono'), value: p.value, defaultValue: p.defaultValue, onChange: p.onChange, placeholder: p.placeholder, required: p.required, inputMode: p.inputMode, maxLength: p.maxLength, 'aria-invalid': p.error ? 'true' : 'false', 'aria-describedby': describedBy });
     return h('div', { className: 'il-field' },
       h('label', { htmlFor: id }, p.label, p.required ? ' *' : ''),
       control,
@@ -128,12 +128,15 @@
         case 'End': focus(all[all.length - 1]); break;
         case 'ArrowRight': if (expanded === 'false') cur.click(); else if (expanded === 'true') focus(all[index + 1]); break;
         case 'ArrowLeft': if (expanded === 'true') cur.click(); else focus(all.slice(0, index).filter(function (i) { return Number(i.getAttribute('aria-level')) < level; }).pop()); break;
-        case 'Enter': case ' ': cur.click(); break;
+        case 'Enter': cur.click(); break;
+        case ' ': break;
         default: return;
       }
       e.preventDefault();
     }
-    return h('div', { ref: ref, role: 'tree', 'aria-label': p.label, className: 'il-tree', onKeyDown: onKeyDown }, p.children);
+    // Leertaste löst wie bei <button> beim Loslassen aus (Modern Web Guidance).
+    function onKeyUp(e) { if (e.key === ' ' && items().indexOf(e.target) >= 0) e.target.click(); }
+    return h('div', { ref: ref, role: 'tree', 'aria-label': p.label, className: 'il-tree', onKeyDown: onKeyDown, onKeyUp: onKeyUp }, p.children);
   }
   function Breadcrumb(p) {
     return h('nav', { 'aria-label': 'Pfad' }, h('ol', { className: 'il-crumbs' }, (p.items || []).map(function (it, i) {

@@ -74,8 +74,8 @@ function focusItem(tree: HTMLElement, target: HTMLElement | undefined): void {
 
 /**
  * InfraLink Design System: Tree (Ergänzung zu TreeNode). Baum nach WAI-ARIA mit einem Tab-Stopp: Pfeil auf/ab
- * wechseln den Eintrag, rechts klappt auf, links klappt zu oder springt zur übergeordneten Ebene, Pos1/Ende,
- * Enter und Leertaste lösen den Eintrag aus (WCAG 2.1.1).
+ * wechseln den Eintrag, rechts klappt auf, links klappt zu oder springt zur übergeordneten Ebene, Pos1/Ende.
+ * Enter löst beim Drücken aus, die Leertaste beim Loslassen wie bei <button> (Modern Web Guidance, WCAG 2.1.1).
  */
 export function Tree({ label, children }: TreeProps) {
   const ref = useRef<HTMLDivElement>(null);
@@ -144,8 +144,10 @@ export function Tree({ label, children }: TreeProps) {
         }
         break;
       case "Enter":
-      case " ":
         current.click();
+        break;
+      case " ":
+        // Leertaste löst wie bei <button> erst beim Loslassen aus; hier nur das Scrollen verhindern.
         break;
       default:
         return;
@@ -153,9 +155,28 @@ export function Tree({ label, children }: TreeProps) {
     event.preventDefault();
   }
 
+  function onKeyUp(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key !== " ") {
+      return;
+    }
+    const target = event.target;
+    const item =
+      ref.current === null
+        ? undefined
+        : items(ref.current).find((entry) => Object.is(entry, target));
+    item?.click();
+  }
+
   return (
     // Der Baum selbst ist nicht fokussierbar; Tab landet auf genau einem Eintrag (roving tabindex).
-    <div ref={ref} role="tree" aria-label={label} className="il-tree" onKeyDown={onKeyDown}>
+    <div
+      ref={ref}
+      role="tree"
+      aria-label={label}
+      className="il-tree"
+      onKeyDown={onKeyDown}
+      onKeyUp={onKeyUp}
+    >
       {children}
     </div>
   );

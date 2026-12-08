@@ -261,7 +261,7 @@ export class StructureController {
 
   /** Explorer, erste Ebene: Gebäudegruppen mit IWS-Codes und Zählern (FA-201, FA-551). */
   @Get("building-groups")
-  @ApiQuery({ name: "projectId", required: false })
+  @ApiQuery({ name: "projectId", required: false, schema: { type: "string", format: "uuid" } })
   @ZodResponse(200, z.array(buildingGroupSummarySchema))
   async buildingGroups(
     @CurrentTenant() context: TenantContext,
@@ -304,6 +304,11 @@ export class StructureController {
 
   /** Nächste freie Anlage- und Schaltschrank-Nr. (FA-203). */
   @Get("building-groups/:id/suggestions")
+  @ApiQuery({
+    name: "plantType",
+    required: true,
+    schema: { type: "integer", minimum: 11, maximum: 99 },
+  })
   @ZodResponse(200, suggestionSchema)
   async suggestions(
     @CurrentTenant() context: TenantContext,
@@ -315,7 +320,7 @@ export class StructureController {
 
   /** Explorer, zweite Ebene: sichtbare Schaltschränke der Gruppe, optional nur eines Projekts (FA-302). */
   @Get("building-groups/:id/cabinets")
-  @ApiQuery({ name: "projectId", required: false })
+  @ApiQuery({ name: "projectId", required: false, schema: { type: "string", format: "uuid" } })
   @ZodResponse(200, z.array(cabinetSummarySchema))
   async cabinets(
     @CurrentTenant() context: TenantContext,

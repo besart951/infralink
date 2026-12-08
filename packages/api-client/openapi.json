@@ -945,7 +945,10 @@
             "name": "projectId",
             "required": false,
             "in": "query",
-            "schema": {}
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
@@ -1356,7 +1359,9 @@
             "required": true,
             "in": "query",
             "schema": {
-              "type": "number"
+              "type": "integer",
+              "minimum": 11,
+              "maximum": 99
             }
           }
         ],
@@ -1422,7 +1427,10 @@
             "name": "projectId",
             "required": false,
             "in": "query",
-            "schema": {}
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {

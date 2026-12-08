@@ -1,4 +1,4 @@
-import { parseCabinetNumber } from "./formats.ts";
+import { formatCabinetNumber, parseCabinetNumber } from "./formats.ts";
 import type { IwsCode } from "./model.ts";
 import type { Result } from "./result.ts";
 import { err, ok } from "./result.ts";
@@ -176,11 +176,7 @@ function parseCabinet(
 
 /** Anzeigeform einer Schaltschrank-Nr., auch für den Sonderfall 0000. */
 export function cabinetLabel(key: CabinetKey): string {
-  const group = String(key.buildingGroup).padStart(3, "0");
-  const plant = String(key.firstPlant).padStart(4, "0");
-  return key.suffix === 0
-    ? `${group} ${plant} 00`
-    : `${group} ${plant}.${String(key.suffix).padStart(2, "0")}`;
+  return formatCabinetNumber(key);
 }
 
 function plantLabel(buildingGroup: number, code: number): string {
