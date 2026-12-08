@@ -5,3 +5,4 @@ export * from "./values.ts";
 export * from "./description.ts";
 export * from "./numbering.ts";
 export * from "./formats.ts";
+export * from "./template.ts";

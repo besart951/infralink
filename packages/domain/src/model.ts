@@ -116,8 +116,10 @@ export type TemplateObject = {
   readonly notificationClass?: number;
   readonly alarmDefinition?: string;
   readonly refObject?: string;
-  readonly hwPoint?: HwPoint;
+  /** HW-Punkte; ob mehr als einer erlaubt ist, klärt PR-20 (BO Freigabe mit DO + DI in der Referenzliste). */
+  readonly hwPoints: ReadonlyArray<HwPoint>;
   readonly unit?: string;
+  readonly note?: string;
   readonly gmsVisible: boolean;
   readonly optional: boolean;
   readonly responsibility: Responsibility;
@@ -162,7 +164,7 @@ export type FieldDevice = {
   readonly objects: ReadonlyArray<BacnetObject>;
 };
 
-/** Materialisiertes BACnet-Objekt. Ohne Raum-Nr.; höchstens ein HW-Punkt (PR-20). */
+/** Materialisiertes BACnet-Objekt. Ohne Raum-Nr. */
 export type BacnetObject = {
   readonly type: BacnetObjectType;
   readonly address: number;
@@ -174,7 +176,7 @@ export type BacnetObject = {
   readonly notificationClass?: number;
   readonly alarmDefinition?: string;
   readonly refObject?: string;
-  readonly hwPoint?: HwPoint;
+  readonly hwPoints: ReadonlyArray<HwPoint>;
   readonly gmsVisible: boolean;
   readonly bmk?: string;
   readonly unit?: string;
