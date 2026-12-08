@@ -1,5 +1,5 @@
 import { FZAG_NAMING_SCHEME } from "@infralink/domain";
-import type pg from "pg";
+import pg from "pg";
 import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
 import { eventsSince } from "../../src/db/change-log.ts";
 import { inTenantTransaction } from "../../src/db/tenant-transactions.ts";
@@ -70,8 +70,8 @@ describe("Fremdschlüssel prüfen den Mandanten (FA-101)", () => {
     const message = await failure(
       asTenant(database, database.tenantA, (client) =>
         client.query(
-          "insert into controller_plant (tenant_id, controller_id, plant_id) values ($1, $2, $3)",
-          [database.tenantA, structureB.controllerId, structureA.plantId],
+          "insert into controller_plant (tenant_id, controller_id, plant_id, control_cabinet_id) values ($1, $2, $3, $4)",
+          [database.tenantA, structureB.controllerId, structureA.plantId, structureA.cabinetId],
         ),
       ),
     );
@@ -91,8 +91,8 @@ describe("Fremdschlüssel prüfen den Mandanten (FA-101)", () => {
     expect(rows[0]?.count).toBe("1");
     await asTenant(database, database.tenantB, (client) =>
       client.query(
-        "insert into controller_plant (tenant_id, controller_id, plant_id) values ($1, $2, $3)",
-        [database.tenantB, structureB.controllerId, structureB.plantId],
+        "insert into controller_plant (tenant_id, controller_id, plant_id, control_cabinet_id) values ($1, $2, $3, $4)",
+        [database.tenantB, structureB.controllerId, structureB.plantId, structureB.cabinetId],
       ),
     );
   });
@@ -256,7 +256,8 @@ describe("Outbox nachholen ohne Lücken (FA-707)", () => {
       const whileOpen = await inTenantTransaction(database.app.db, database.tenantA, (tx) =>
         eventsSince(tx, start),
       );
-      expect(whileOpen.map((event) => event.entity)).toEqual([]);
+      expect(whileOpen.events.map((event) => event.entity)).toEqual([]);
+      expect(whileOpen.pending).toBe(true);
 
       await slow.query("commit");
     } finally {
@@ -265,7 +266,148 @@ describe("Outbox nachholen ohne Lücken (FA-707)", () => {
     const afterCommit = await inTenantTransaction(database.app.db, database.tenantA, (tx) =>
       eventsSince(tx, start),
     );
-    expect(afterCommit.map((event) => event.entity)).toEqual(["slow", "fast"]);
+    expect(afterCommit.events.map((event) => event.entity)).toEqual(["slow", "fast"]);
+    expect(afterCommit.pending).toBe(false);
+  });
+
+  test("nach dem Aufräumen der Outbox verlangt ein zu alter Stand ein Neuladen", async () => {
+    await database.admin.query("update domain_event set created_at = now() - interval '8 days'");
+    const { rows } = await database.maintenance.query<{ deleted: string }>(
+      "select prune_domain_events() as deleted",
+    );
+    expect(Number(rows[0]?.deleted)).toBeGreaterThan(0);
+    const batch = await inTenantTransaction(database.app.db, database.tenantA, (tx) =>
+      eventsSince(tx, 0),
+    );
+    expect(batch.resetRequired).toBe(true);
+    const direct = await failure(database.maintenance.query("delete from domain_event"));
+    expect(direct).toMatch(/permission denied/);
+  });
+});
+
+describe("Härtung gegen Umgehung (Review M2)", () => {
+  test("eine temporäre Tabelle catalog_version täuscht die Katalogsperre nicht (FA-403)", async () => {
+    const attack = () =>
+      failure(
+        asTenant(database, database.tenantA, async (client) => {
+          await client.query("create temp table catalog_version (id uuid, status text)");
+          await client.query("insert into catalog_version values ($1, 'draft')", [
+            structureA.catalogVersionId,
+          ]);
+          await client.query(
+            "update notification_class set name = 'Hack' where catalog_version_id = $1",
+            [structureA.catalogVersionId],
+          );
+        }),
+      );
+    // Erste Schutzschicht: die Anwendung darf keine temporären Tabellen anlegen.
+    expect(await attack()).toMatch(/permission denied/);
+    // Zweite Schutzschicht: auch mit dem Recht lesen die Trigger nur public.catalog_version.
+    await database.admin.query("grant temporary on database test to infralink_app");
+    try {
+      expect(await attack()).toMatch(/unveränderlich/);
+    } finally {
+      await database.admin.query("revoke temporary on database test from infralink_app");
+    }
+  });
+
+  test("eine Login-Rolle als Mitglied der App-Rolle kann veröffentlichte Kataloge nicht entsperren", async () => {
+    await database.admin.query("create role api_login login password 'x' in role infralink_app");
+    const url = new URL(database.appUrl);
+    url.username = "api_login";
+    url.password = "x";
+    const member = new pg.Pool({ connectionString: url.toString() });
+    try {
+      const client = await member.connect();
+      try {
+        await client.query("begin");
+        await client.query("set role infralink_app");
+        await client.query("select set_config('app.tenant_id', $1, true)", [database.tenantA]);
+        await client.query("select set_config('app.tenant_delete', $1, true)", [database.tenantA]);
+        const message = await failure(
+          client.query("update catalog_version set status = 'draft' where id = $1", [
+            structureA.catalogVersionId,
+          ]),
+        );
+        expect(message).toMatch(/unveränderlich/);
+      } finally {
+        await client.query("rollback");
+        client.release();
+      }
+    } finally {
+      await member.end();
+    }
+  });
+
+  test("IWS-Code des Schaltschranks gehört zu seiner Gebäudegruppe (FA-201)", async () => {
+    const message = await failure(
+      asTenant(database, database.tenantA, async (client) => {
+        const iws = await insertId(
+          client,
+          "insert into iws_code (tenant_id, letter, number) values ($1, 'B', 15)",
+          [database.tenantA],
+        );
+        await client.query(
+          "insert into control_cabinet (tenant_id, building_group_id, first_plant, suffix, name, iws_code_id) values ($1, $2, 1111, 1, 'Zweiter', $3)",
+          [database.tenantA, structureA.buildingGroupId, iws],
+        );
+      }),
+    );
+    expect(message).toMatch(/control_cabinet_iws_code_fk/);
+  });
+
+  test("Feldgerät verweist nur auf eine Vorlage seiner Katalogversion (FA-401)", async () => {
+    const message = await failure(
+      asTenant(database, database.tenantA, (client) =>
+        client.query(
+          `insert into field_device (tenant_id, controller_id, plant_id, system_part, apparatus, position,
+             catalog_version_id, template_pattern, template_version)
+           values ($1, $2, $3, 'Vrl', 'Pue', 9, $4, 'GIBTSNICHT', 1)`,
+          [
+            database.tenantA,
+            structureA.controllerId,
+            structureA.plantId,
+            structureA.catalogVersionId,
+          ],
+        ),
+      ),
+    );
+    expect(message).toMatch(/field_device_template_fk/);
+  });
+
+  test("Controller steuert nur Anlagen seines eigenen Schaltschranks (FA-208)", async () => {
+    const message = await failure(
+      asTenant(database, database.tenantA, async (client) => {
+        const otherCabinet = await insertId(
+          client,
+          "insert into control_cabinet (tenant_id, building_group_id, first_plant, suffix, name) values ($1, $2, 1111, 2, 'Anderer')",
+          [database.tenantA, structureA.buildingGroupId],
+        );
+        const plant = await insertId(
+          client,
+          "insert into plant (tenant_id, building_group_id, control_cabinet_id, code, name) values ($1, $2, $3, 4211, 'Sanitär')",
+          [database.tenantA, structureA.buildingGroupId, otherCabinet],
+        );
+        await client.query(
+          "insert into controller_plant (tenant_id, controller_id, plant_id, control_cabinet_id) values ($1, $2, $3, $4)",
+          [database.tenantA, structureA.controllerId, plant, otherCabinet],
+        );
+      }),
+    );
+    expect(message).toMatch(/controller_plant_controller_fk/);
+  });
+
+  test("die Anwendung kann Audit-Einträge nicht rückdatieren (FA-704)", async () => {
+    await asTenant(database, database.tenantA, (client) =>
+      client.query(
+        "insert into audit_log (tenant_id, entity, operation, at) values ($1, 'test', 'create', '2000-01-01')",
+        [database.tenantA],
+      ),
+    );
+    const { rows } = await database.admin.query<{ recent: boolean }>(
+      "select at > now() - interval '1 hour' as recent from audit_log where entity = 'test'",
+    );
+    expect(rows[0]?.recent).toBe(true);
   });
 });
 
@@ -351,6 +493,7 @@ describe("Metatest: jede Tabelle ist mandantengetrennt", () => {
                    and (c.relname = 'tenant' or k.column_name = 'tenant_id')) as tenant_column
          from pg_class c join pg_namespace n on n.oid = c.relnamespace
         where n.nspname = 'public' and c.relkind = 'r' and c.relname not like '__drizzle%'
+          and c.relname <> 'outbox_state'
         order by c.relname`,
     );
     expect(rows.length).toBeGreaterThan(15);
@@ -371,6 +514,27 @@ describe("Metatest: jede Tabelle ist mandantengetrennt", () => {
              where a.attrelid = con.conrelid and a.attnum = any (con.conkey) and a.attname = 'tenant_id')`,
     );
     expect(rows.map((row) => row.name)).toEqual([]);
+  });
+
+  test("Rechte der Anwendung je Tabelle entsprechen der Liste", async () => {
+    const { rows } = await database.admin.query<{ table: string; privileges: string }>(
+      `select c.relname as table,
+              concat_ws(',',
+                case when has_table_privilege('infralink_app', c.oid, 'SELECT') then 'S' end,
+                case when has_table_privilege('infralink_app', c.oid, 'INSERT') then 'I' end,
+                case when has_table_privilege('infralink_app', c.oid, 'UPDATE') then 'U' end,
+                case when has_table_privilege('infralink_app', c.oid, 'DELETE') then 'D' end) as privileges
+         from pg_class c join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'public' and c.relkind = 'r'`,
+    );
+    const exceptions = new Map([
+      ["tenant", "S,U"],
+      ["audit_log", "S,I"],
+      ["domain_event", "S,I"],
+      ["outbox_state", "S"],
+    ]);
+    const wrong = rows.filter((row) => row.privileges !== (exceptions.get(row.table) ?? "S,I,U,D"));
+    expect(wrong).toEqual([]);
   });
 
   test("die Anwendung liest keine Sequenzstände", async () => {

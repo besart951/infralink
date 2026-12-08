@@ -11,7 +11,7 @@
       "project": ["src/**/*.ts", "tests/**/*.ts"]
     },
     "packages/domain": {
-      "entry": ["src/index.ts", "tests/**/*.test.ts"],
+      "entry": ["tests/**/*.test.ts"],
       "project": ["src/**/*.ts", "tests/**/*.ts"]
     },
     "packages/api-client": {

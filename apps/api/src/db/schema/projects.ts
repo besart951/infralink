@@ -52,7 +52,10 @@ export const projectControlCabinets = pgTable(
     controlCabinetId: uuid("control_cabinet_id").notNull(),
   },
   (t) => [
-    primaryKey({ columns: [t.tenantId, t.projectId, t.controlCabinetId] }),
+    primaryKey({
+      name: "project_control_cabinet_pk",
+      columns: [t.tenantId, t.projectId, t.controlCabinetId],
+    }),
     foreignKey({
       name: "project_cabinet_project_fk",
       columns: [t.tenantId, t.projectId],

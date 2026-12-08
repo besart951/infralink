@@ -233,7 +233,7 @@ Priorität: **M** = Muss (MVP), **S** = Soll (nach MVP), **K** = Kann. Jede Anfo
 | FA-205 | SPS-Controller im Schaltschrank anlegen, Buchstabe automatisch | M | Dritter Controller in 228 1111 00 erhält «C»; Device Name `B015_228_1111_CAA` |
 | FA-206 | Device Instance vorschlagen | M | Vorschlag 1502228 für CAA; Doppelvergabe im Mandanten wird blockiert |
 | FA-207 | Kopfdaten pro Controller pflegen: Description, Location, IP, Subnetz, Gateway, VLAN optional | M | IP wird normiert gespeichert; Eingabe `010.014.147.110` ergibt `10.14.147.110` |
-| FA-208 | Einem Controller mehrere Anlagen zuordnen | M | Controller AAA steuert 1111, 1116, 1811, 3611–3614, 4211, 5712 |
+| FA-208 | Einem Controller mehrere Anlagen zuordnen | M | Controller AAA steuert 1111, 1116, 1811, 3611–3614, 4211, 5712. Nur Anlagen seines eigenen Schaltschranks (geklärt 2026-12-08) |
 | FA-209 | MS/TP-Geräte unter einem Controller anlegen | M | MS/TP-Gerät erhält 2. Buchstaben, z. B. ABA, und eine eigene Objektliste |
 | FA-210 | Räume und Zonen pro Anlage verwalten | M | Neuer Raum «1-146 Ruheraum» erhält das nächste freie Kürzel R03 |
 

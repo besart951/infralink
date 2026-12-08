@@ -190,7 +190,7 @@ CREATE TABLE "project_control_cabinet" (
 	"tenant_id" uuid NOT NULL,
 	"project_id" uuid NOT NULL,
 	"control_cabinet_id" uuid NOT NULL,
-	CONSTRAINT "project_control_cabinet_tenant_id_project_id_control_cabinet_id_pk" PRIMARY KEY("tenant_id","project_id","control_cabinet_id")
+	CONSTRAINT "project_control_cabinet_pk" PRIMARY KEY("tenant_id","project_id","control_cabinet_id")
 );
 --> statement-breakpoint
 ALTER TABLE "project_control_cabinet" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -215,7 +215,7 @@ CREATE TABLE "building_group_iws_code" (
 	"tenant_id" uuid NOT NULL,
 	"building_group_id" uuid NOT NULL,
 	"iws_code_id" uuid NOT NULL,
-	CONSTRAINT "building_group_iws_code_tenant_id_building_group_id_iws_code_id_pk" PRIMARY KEY("tenant_id","building_group_id","iws_code_id")
+	CONSTRAINT "building_group_iws_code_pk" PRIMARY KEY("tenant_id","building_group_id","iws_code_id")
 );
 --> statement-breakpoint
 ALTER TABLE "building_group_iws_code" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -261,7 +261,8 @@ CREATE TABLE "controller_plant" (
 	"tenant_id" uuid NOT NULL,
 	"controller_id" uuid NOT NULL,
 	"plant_id" uuid NOT NULL,
-	CONSTRAINT "controller_plant_tenant_id_controller_id_plant_id_pk" PRIMARY KEY("tenant_id","controller_id","plant_id")
+	"control_cabinet_id" uuid NOT NULL,
+	CONSTRAINT "controller_plant_pk" PRIMARY KEY("tenant_id","controller_id","plant_id")
 );
 --> statement-breakpoint
 ALTER TABLE "controller_plant" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -309,6 +310,7 @@ CREATE TABLE "plant" (
 	"room_number" text,
 	"number_status" varchar(16) DEFAULT 'provisional' NOT NULL,
 	CONSTRAINT "plant_tenant_key" UNIQUE("tenant_id","id"),
+	CONSTRAINT "plant_cabinet_key" UNIQUE("tenant_id","id","control_cabinet_id"),
 	CONSTRAINT "plant_code_uq" UNIQUE("tenant_id","building_group_id","code"),
 	CONSTRAINT "plant_code_ck" CHECK ("plant"."code" between 1000 and 9999),
 	CONSTRAINT "plant_status_ck" CHECK ("plant"."number_status" in ('provisional', 'confirmed')),
@@ -349,6 +351,7 @@ CREATE TABLE "sps_controller" (
 	"vlan" text,
 	"status" varchar(24) DEFAULT 'draft' NOT NULL,
 	CONSTRAINT "sps_controller_tenant_key" UNIQUE("tenant_id","id"),
+	CONSTRAINT "sps_controller_cabinet_key" UNIQUE("tenant_id","id","control_cabinet_id"),
 	CONSTRAINT "sps_controller_letter_uq" UNIQUE("tenant_id","control_cabinet_id","letter"),
 	CONSTRAINT "sps_controller_instance_uq" UNIQUE("tenant_id","device_instance"),
 	CONSTRAINT "sps_controller_letter_ck" CHECK ("sps_controller"."letter" ~ '^[A-Z]$'),
@@ -385,7 +388,7 @@ ALTER TABLE "field_device" ADD CONSTRAINT "field_device_tenant_id_tenant_id_fk" 
 ALTER TABLE "field_device" ADD CONSTRAINT "field_device_controller_plant_fk" FOREIGN KEY ("tenant_id","controller_id","plant_id") REFERENCES "public"."controller_plant"("tenant_id","controller_id","plant_id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "field_device" ADD CONSTRAINT "field_device_controller_fk" FOREIGN KEY ("tenant_id","controller_id") REFERENCES "public"."sps_controller"("tenant_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "field_device" ADD CONSTRAINT "field_device_mstp_device_fk" FOREIGN KEY ("tenant_id","mstp_device_id","controller_id") REFERENCES "public"."mstp_device"("tenant_id","id","controller_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "field_device" ADD CONSTRAINT "field_device_catalog_version_fk" FOREIGN KEY ("tenant_id","catalog_version_id") REFERENCES "public"."catalog_version"("tenant_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "field_device" ADD CONSTRAINT "field_device_template_fk" FOREIGN KEY ("tenant_id","catalog_version_id","template_pattern") REFERENCES "public"."object_data_template"("tenant_id","catalog_version_id","pattern") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "project_control_cabinet" ADD CONSTRAINT "project_control_cabinet_tenant_id_tenant_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenant"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "project_control_cabinet" ADD CONSTRAINT "project_cabinet_project_fk" FOREIGN KEY ("tenant_id","project_id") REFERENCES "public"."project"("tenant_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "project_control_cabinet" ADD CONSTRAINT "project_cabinet_control_cabinet_fk" FOREIGN KEY ("tenant_id","control_cabinet_id") REFERENCES "public"."control_cabinet"("tenant_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -397,10 +400,10 @@ ALTER TABLE "building_group_iws_code" ADD CONSTRAINT "bg_iws_iws_code_fk" FOREIG
 ALTER TABLE "building_group" ADD CONSTRAINT "building_group_tenant_id_tenant_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenant"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "control_cabinet" ADD CONSTRAINT "control_cabinet_tenant_id_tenant_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenant"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "control_cabinet" ADD CONSTRAINT "control_cabinet_building_group_fk" FOREIGN KEY ("tenant_id","building_group_id") REFERENCES "public"."building_group"("tenant_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "control_cabinet" ADD CONSTRAINT "control_cabinet_iws_code_fk" FOREIGN KEY ("tenant_id","iws_code_id") REFERENCES "public"."iws_code"("tenant_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "control_cabinet" ADD CONSTRAINT "control_cabinet_iws_code_fk" FOREIGN KEY ("tenant_id","building_group_id","iws_code_id") REFERENCES "public"."building_group_iws_code"("tenant_id","building_group_id","iws_code_id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "controller_plant" ADD CONSTRAINT "controller_plant_tenant_id_tenant_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenant"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "controller_plant" ADD CONSTRAINT "controller_plant_controller_fk" FOREIGN KEY ("tenant_id","controller_id") REFERENCES "public"."sps_controller"("tenant_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "controller_plant" ADD CONSTRAINT "controller_plant_plant_fk" FOREIGN KEY ("tenant_id","plant_id") REFERENCES "public"."plant"("tenant_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "controller_plant" ADD CONSTRAINT "controller_plant_controller_fk" FOREIGN KEY ("tenant_id","controller_id","control_cabinet_id") REFERENCES "public"."sps_controller"("tenant_id","id","control_cabinet_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "controller_plant" ADD CONSTRAINT "controller_plant_plant_fk" FOREIGN KEY ("tenant_id","plant_id","control_cabinet_id") REFERENCES "public"."plant"("tenant_id","id","control_cabinet_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "iws_code" ADD CONSTRAINT "iws_code_tenant_id_tenant_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenant"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "mstp_device" ADD CONSTRAINT "mstp_device_tenant_id_tenant_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenant"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "mstp_device" ADD CONSTRAINT "mstp_device_controller_fk" FOREIGN KEY ("tenant_id","controller_id") REFERENCES "public"."sps_controller"("tenant_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint

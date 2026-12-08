@@ -31,10 +31,13 @@ vp run ready               # Format, Lint, Typen, Tests und Build wie in der CI
 
 Datenbankrollen:
 
-| Rolle                        | Zweck                                                                                                   |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------- |
-| Eigentümer (`POSTGRES_USER`) | Migrationen; Mandanten anlegen                                                                          |
-| `infralink_app`              | Anwendung; ohne BYPASSRLS, sieht nur den Mandanten der Transaktion                                      |
-| `infralink_maintenance`      | Outbox nach 7 Tagen aufräumen, Mandant löschen mit `select delete_tenant('<id>')`; das Audit-Log bleibt |
+| Rolle                        | Zweck                                                                                                                                  |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Eigentümer (`POSTGRES_USER`) | Migrationen; Mandanten anlegen                                                                                                         |
+| `infralink_app`              | Anwendung; ohne BYPASSRLS, sieht nur den Mandanten der Transaktion                                                                     |
+| `infralink_maintenance`      | Outbox aufräumen mit `select prune_domain_events()` (7 Tage), Mandant löschen mit `select delete_tenant('<id>')`; das Audit-Log bleibt |
 
 Fremdschlüssel verweisen immer zusammen mit `tenant_id`, damit kein Mandant auf Daten eines anderen zeigen kann.
+Migrationen laufen immer mit derselben Eigentümerrolle (`MIGRATION_DATABASE_URL`), sonst fehlen der Anwendung die
+Rechte auf neuen Tabellen. Nie `drizzle-kit push` verwenden: Rollen, Policies und Trigger stehen in eigenen
+SQL-Migrationen. Im Betrieb soll die Eigentümerrolle kein Superuser sein (Deployment, M11).

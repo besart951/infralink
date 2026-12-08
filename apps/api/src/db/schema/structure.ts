@@ -60,7 +60,10 @@ export const buildingGroupIwsCodes = pgTable(
     iwsCodeId: uuid("iws_code_id").notNull(),
   },
   (t) => [
-    primaryKey({ columns: [t.tenantId, t.buildingGroupId, t.iwsCodeId] }),
+    primaryKey({
+      name: "building_group_iws_code_pk",
+      columns: [t.tenantId, t.buildingGroupId, t.iwsCodeId],
+    }),
     foreignKey({
       name: "bg_iws_building_group_fk",
       columns: [t.tenantId, t.buildingGroupId],
@@ -102,10 +105,15 @@ export const controlCabinets = pgTable(
       columns: [t.tenantId, t.buildingGroupId],
       foreignColumns: [buildingGroups.tenantId, buildingGroups.id],
     }),
+    // Der IWS-Code des Schranks gehört zu seiner Gebäudegruppe (FA-201).
     foreignKey({
       name: "control_cabinet_iws_code_fk",
-      columns: [t.tenantId, t.iwsCodeId],
-      foreignColumns: [iwsCodes.tenantId, iwsCodes.id],
+      columns: [t.tenantId, t.buildingGroupId, t.iwsCodeId],
+      foreignColumns: [
+        buildingGroupIwsCodes.tenantId,
+        buildingGroupIwsCodes.buildingGroupId,
+        buildingGroupIwsCodes.iwsCodeId,
+      ],
     }),
     check("control_cabinet_first_plant_ck", sql`${t.firstPlant} between 1000 and 9999`),
     check("control_cabinet_suffix_ck", sql`${t.suffix} between 0 and 99`),
@@ -134,6 +142,7 @@ export const plants = pgTable(
   },
   (t) => [
     unique("plant_tenant_key").on(t.tenantId, t.id),
+    unique("plant_cabinet_key").on(t.tenantId, t.id, t.controlCabinetId),
     unique("plant_code_uq").on(t.tenantId, t.buildingGroupId, t.code),
     foreignKey({
       name: "plant_control_cabinet_fk",
@@ -194,6 +203,7 @@ export const spsControllers = pgTable(
   },
   (t) => [
     unique("sps_controller_tenant_key").on(t.tenantId, t.id),
+    unique("sps_controller_cabinet_key").on(t.tenantId, t.id, t.controlCabinetId),
     unique("sps_controller_letter_uq").on(t.tenantId, t.controlCabinetId, t.letter),
     unique("sps_controller_instance_uq").on(t.tenantId, t.deviceInstance),
     foreignKey({
@@ -212,7 +222,10 @@ export const spsControllers = pgTable(
   ],
 ).enableRLS();
 
-/** Ein Controller steuert n Anlagen (FA-208). Feldgeräte gibt es nur für gesteuerte Anlagen. */
+/**
+ * Ein Controller steuert n Anlagen seines eigenen Schaltschranks (FA-208, geklärt 2026-12-08).
+ * Feldgeräte gibt es nur für gesteuerte Anlagen.
+ */
 export const controllerPlants = pgTable(
   "controller_plant",
   {
@@ -221,18 +234,19 @@ export const controllerPlants = pgTable(
       .references(() => tenants.id),
     controllerId: uuid("controller_id").notNull(),
     plantId: uuid("plant_id").notNull(),
+    controlCabinetId: uuid("control_cabinet_id").notNull(),
   },
   (t) => [
-    primaryKey({ columns: [t.tenantId, t.controllerId, t.plantId] }),
+    primaryKey({ name: "controller_plant_pk", columns: [t.tenantId, t.controllerId, t.plantId] }),
     foreignKey({
       name: "controller_plant_controller_fk",
-      columns: [t.tenantId, t.controllerId],
-      foreignColumns: [spsControllers.tenantId, spsControllers.id],
+      columns: [t.tenantId, t.controllerId, t.controlCabinetId],
+      foreignColumns: [spsControllers.tenantId, spsControllers.id, spsControllers.controlCabinetId],
     }).onDelete("cascade"),
     foreignKey({
       name: "controller_plant_plant_fk",
-      columns: [t.tenantId, t.plantId],
-      foreignColumns: [plants.tenantId, plants.id],
+      columns: [t.tenantId, t.plantId, t.controlCabinetId],
+      foreignColumns: [plants.tenantId, plants.id, plants.controlCabinetId],
     }).onDelete("cascade"),
     index("controller_plant_plant_ix").on(t.plantId),
     tenantPolicy("controller_plant"),

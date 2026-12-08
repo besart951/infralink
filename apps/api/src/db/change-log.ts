@@ -1,4 +1,4 @@
-import { and, asc, gt, sql } from "drizzle-orm";
+import { and, asc, gt, not, sql } from "drizzle-orm";
 import type { TenantTx } from "./database.ts";
 import type { AuditValues } from "./schema/audit-values.ts";
 import { auditLog, domainEvents } from "./schema/index.ts";
@@ -69,28 +69,47 @@ export async function recordChange(tx: TenantTx, change: Change): Promise<void> 
   });
 }
 
-export type DomainEventRow = typeof domainEvents.$inferSelect;
+type DomainEventRow = typeof domainEvents.$inferSelect;
+
+export type EventBatch = {
+  readonly events: ReadonlyArray<DomainEventRow>;
+  /** Es gibt neuere Ereignisse, die noch nicht lückenlos lieferbar sind: später erneut fragen. */
+  readonly pending: boolean;
+  /** `afterSeq` liegt vor der Aufräumung der Outbox (7 Tage): der Client muss neu laden statt nachholen. */
+  readonly resetRequired: boolean;
+};
+
+const deliverable = sql`${domainEvents.txId} < pg_snapshot_xmin(pg_current_snapshot())`;
 
 /**
  * Ereignisse nach `afterSeq` zum Nachholen nach einem Verbindungsabbruch (FA-707). `seq` wird beim Einfügen
  * vergeben, sichtbar wird ein Ereignis erst beim Commit; eine noch offene Transaktion kann also später eine
  * kleinere Nummer sichtbar machen. Geliefert werden deshalb nur Ereignisse aus Transaktionen, die älter sind
- * als die älteste noch laufende: danach kommt keine kleinere Nummer mehr dazu.
+ * als die älteste noch laufende. Weil diese Grenze für den ganzen Cluster gilt, meldet `pending`, dass der
+ * Aufrufer nachfragen muss, auch wenn kein weiteres NOTIFY kommt.
  */
 export async function eventsSince(
   tx: TenantTx,
   afterSeq: number,
   limit = 500,
-): Promise<ReadonlyArray<DomainEventRow>> {
-  return tx
+): Promise<EventBatch> {
+  const [state] = await tx
+    .execute<{ pruned_through: string }>(sql`select pruned_through from outbox_state`)
+    .then((result) => result.rows);
+  if (afterSeq < Number(state?.pruned_through ?? 0)) {
+    return { events: [], pending: false, resetRequired: true };
+  }
+  const events = await tx
     .select()
     .from(domainEvents)
-    .where(
-      and(
-        gt(domainEvents.seq, afterSeq),
-        sql`${domainEvents.txId} < pg_snapshot_xmin(pg_current_snapshot())`,
-      ),
-    )
+    .where(and(gt(domainEvents.seq, afterSeq), deliverable))
     .orderBy(asc(domainEvents.seq))
     .limit(limit);
+  const lastSeq = events.at(-1)?.seq ?? afterSeq;
+  const [waiting] = await tx
+    .select({ seq: domainEvents.seq })
+    .from(domainEvents)
+    .where(and(gt(domainEvents.seq, lastSeq), not(deliverable)))
+    .limit(1);
+  return { events, pending: waiting !== undefined, resetRequired: false };
 }

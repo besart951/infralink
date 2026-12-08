@@ -1,6 +1,6 @@
 {
-  "id": "428552a2-ad4a-4ea2-beeb-57db18f14c2f",
-  "prevId": "f81d3668-f1ea-4782-a490-91e811e66df2",
+  "id": "582fad04-33d7-4f3d-a819-9f40a4907672",
+  "prevId": "f370c971-9697-4dca-9ec8-1e640b6445d6",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1529,12 +1529,12 @@
           "onUpdate": "no action",
           "onDelete": "cascade"
         },
-        "field_device_catalog_version_fk": {
-          "name": "field_device_catalog_version_fk",
+        "field_device_template_fk": {
+          "name": "field_device_template_fk",
           "tableFrom": "field_device",
-          "columnsFrom": ["tenant_id", "catalog_version_id"],
-          "tableTo": "catalog_version",
-          "columnsTo": ["tenant_id", "id"],
+          "columnsFrom": ["tenant_id", "catalog_version_id", "template_pattern"],
+          "tableTo": "object_data_template",
+          "columnsTo": ["tenant_id", "catalog_version_id", "pattern"],
           "onUpdate": "no action",
           "onDelete": "no action"
         }
@@ -1657,8 +1657,8 @@
         }
       },
       "compositePrimaryKeys": {
-        "project_control_cabinet_tenant_id_project_id_control_cabinet_id_pk": {
-          "name": "project_control_cabinet_tenant_id_project_id_control_cabinet_id_pk",
+        "project_control_cabinet_pk": {
+          "name": "project_control_cabinet_pk",
           "columns": ["tenant_id", "project_id", "control_cabinet_id"]
         }
       },
@@ -1883,8 +1883,8 @@
         }
       },
       "compositePrimaryKeys": {
-        "building_group_iws_code_tenant_id_building_group_id_iws_code_id_pk": {
-          "name": "building_group_iws_code_tenant_id_building_group_id_iws_code_id_pk",
+        "building_group_iws_code_pk": {
+          "name": "building_group_iws_code_pk",
           "columns": ["tenant_id", "building_group_id", "iws_code_id"]
         }
       },
@@ -2139,9 +2139,9 @@
         "control_cabinet_iws_code_fk": {
           "name": "control_cabinet_iws_code_fk",
           "tableFrom": "control_cabinet",
-          "columnsFrom": ["tenant_id", "iws_code_id"],
-          "tableTo": "iws_code",
-          "columnsTo": ["tenant_id", "id"],
+          "columnsFrom": ["tenant_id", "building_group_id", "iws_code_id"],
+          "tableTo": "building_group_iws_code",
+          "columnsTo": ["tenant_id", "building_group_id", "iws_code_id"],
           "onUpdate": "no action",
           "onDelete": "no action"
         }
@@ -2215,6 +2215,12 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
+        },
+        "control_cabinet_id": {
+          "name": "control_cabinet_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
         }
       },
       "indexes": {
@@ -2247,25 +2253,25 @@
         "controller_plant_controller_fk": {
           "name": "controller_plant_controller_fk",
           "tableFrom": "controller_plant",
-          "columnsFrom": ["tenant_id", "controller_id"],
+          "columnsFrom": ["tenant_id", "controller_id", "control_cabinet_id"],
           "tableTo": "sps_controller",
-          "columnsTo": ["tenant_id", "id"],
+          "columnsTo": ["tenant_id", "id", "control_cabinet_id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         },
         "controller_plant_plant_fk": {
           "name": "controller_plant_plant_fk",
           "tableFrom": "controller_plant",
-          "columnsFrom": ["tenant_id", "plant_id"],
+          "columnsFrom": ["tenant_id", "plant_id", "control_cabinet_id"],
           "tableTo": "plant",
-          "columnsTo": ["tenant_id", "id"],
+          "columnsTo": ["tenant_id", "id", "control_cabinet_id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
-        "controller_plant_tenant_id_controller_id_plant_id_pk": {
-          "name": "controller_plant_tenant_id_controller_id_plant_id_pk",
+        "controller_plant_pk": {
+          "name": "controller_plant_pk",
           "columns": ["tenant_id", "controller_id", "plant_id"]
         }
       },
@@ -2633,6 +2639,11 @@
           "columns": ["tenant_id", "id"],
           "nullsNotDistinct": false
         },
+        "plant_cabinet_key": {
+          "name": "plant_cabinet_key",
+          "columns": ["tenant_id", "id", "control_cabinet_id"],
+          "nullsNotDistinct": false
+        },
         "plant_code_uq": {
           "name": "plant_code_uq",
           "columns": ["tenant_id", "building_group_id", "code"],
@@ -2928,6 +2939,11 @@
         "sps_controller_tenant_key": {
           "name": "sps_controller_tenant_key",
           "columns": ["tenant_id", "id"],
+          "nullsNotDistinct": false
+        },
+        "sps_controller_cabinet_key": {
+          "name": "sps_controller_cabinet_key",
+          "columns": ["tenant_id", "id", "control_cabinet_id"],
           "nullsNotDistinct": false
         },
         "sps_controller_letter_uq": {

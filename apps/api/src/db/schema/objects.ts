@@ -21,7 +21,7 @@ import {
   uuid,
   varchar,
 } from "drizzle-orm/pg-core";
-import { catalogVersions } from "./catalog.ts";
+import { objectDataTemplates } from "./catalog.ts";
 import { tenantColumns, tenantPolicy } from "./columns.ts";
 import { controllerPlants, mstpDevices, spsControllers } from "./structure.ts";
 
@@ -95,10 +95,15 @@ export const fieldDevices = pgTable(
       columns: [t.tenantId, t.mstpDeviceId, t.controllerId],
       foreignColumns: [mstpDevices.tenantId, mstpDevices.id, mstpDevices.controllerId],
     }).onDelete("cascade"),
+    // Die Vorlage existiert in der Katalogversion des Feldgeräts (FA-401).
     foreignKey({
-      name: "field_device_catalog_version_fk",
-      columns: [t.tenantId, t.catalogVersionId],
-      foreignColumns: [catalogVersions.tenantId, catalogVersions.id],
+      name: "field_device_template_fk",
+      columns: [t.tenantId, t.catalogVersionId, t.templatePattern],
+      foreignColumns: [
+        objectDataTemplates.tenantId,
+        objectDataTemplates.catalogVersionId,
+        objectDataTemplates.pattern,
+      ],
     }),
     check("field_device_position_ck", sql`${t.position} between 1 and 99`),
     check("field_device_responsibility_ck", sql`${t.responsibility} in ('P', 'U')`),

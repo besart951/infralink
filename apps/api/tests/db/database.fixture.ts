@@ -12,6 +12,8 @@ export type TestDatabase = {
   readonly admin: pg.Pool;
   /** Wartungsrolle `infralink_maintenance`: Outbox aufräumen, Mandanten löschen. */
   readonly maintenance: pg.Pool;
+  /** Verbindungs-URL der Anwendungsrolle, für Tests mit weiteren Login-Rollen. */
+  readonly appUrl: string;
   readonly tenantA: string;
   readonly tenantB: string;
   stop(): Promise<void>;
@@ -55,6 +57,7 @@ export async function startTestDatabase(): Promise<TestDatabase> {
     app,
     admin,
     maintenance,
+    appUrl: appUrl.toString(),
     tenantA,
     tenantB,
     async stop() {
@@ -140,13 +143,18 @@ export async function seedStructure(
     [tenantId, cabinetId, options.instance ?? 1_500_000 + groupNumber],
   );
   await client.query(
-    "insert into controller_plant (tenant_id, controller_id, plant_id) values ($1, $2, $3)",
-    [tenantId, controllerId, plantId],
+    "insert into controller_plant (tenant_id, controller_id, plant_id, control_cabinet_id) values ($1, $2, $3, $4)",
+    [tenantId, controllerId, plantId, cabinetId],
   );
   const catalogVersionId = await insertId(
     client,
     "insert into catalog_version (tenant_id, number, label) values ($1, $2, 'Master V2.2.3')",
     [tenantId, groupNumber],
+  );
+  await client.query(
+    `insert into object_data_template (tenant_id, catalog_version_id, pattern, title, template_version, objects)
+     values ($1, $2, 'AaaPueNN', 'Pumpe', 1, '[]')`,
+    [tenantId, catalogVersionId],
   );
   return { buildingGroupId, cabinetId, plantId, controllerId, catalogVersionId };
 }
