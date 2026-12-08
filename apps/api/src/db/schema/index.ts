@@ -1,3 +1,4 @@
+import { authAccounts, authSessions, authUsers, authVerifications } from "./auth.ts";
 import {
   b4Combinations,
   catalogVersions,
@@ -7,6 +8,7 @@ import {
   stateTexts,
 } from "./catalog.ts";
 import { auditLog, domainEvents } from "./events.ts";
+import { companies, projectMembers, tenantMembers } from "./members.ts";
 import { bacnetObjects, fieldDevices } from "./objects.ts";
 import { projectControlCabinets, projects } from "./projects.ts";
 import {
@@ -22,7 +24,9 @@ import {
 } from "./structure.ts";
 import { tenants } from "./tenancy.ts";
 
+export * from "./auth.ts";
 export * from "./catalog.ts";
+export * from "./members.ts";
 export * from "./events.ts";
 export * from "./objects.ts";
 export * from "./projects.ts";
@@ -53,4 +57,11 @@ export const schema = {
   projectControlCabinets,
   domainEvents,
   auditLog,
+  authUsers,
+  authSessions,
+  authAccounts,
+  authVerifications,
+  companies,
+  tenantMembers,
+  projectMembers,
 };

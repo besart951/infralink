@@ -15,6 +15,20 @@
       "when": 1796737902842,
       "tag": "0001_roles_triggers",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796743264772,
+      "tag": "0002_auth_members",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796743265446,
+      "tag": "0003_member_access",
+      "breakpoints": true
     }
   ]
 }

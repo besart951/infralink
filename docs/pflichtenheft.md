@@ -116,6 +116,8 @@ Das Feldgerät ist der Knoten, an dem Controller, Anlage, Raum/Zone und Vorlage 
 
 Benutzer gehören zu einer Firma. Jede Firma hat einen Typ: Bauherr, Planer oder Unternehmer. Pro Firmentyp gibt es eine Admin-Rolle und eine Mitarbeitenden-Rolle; die Admin-Rolle erbt alle Rechte der Mitarbeitenden ihrer Firma. Rechte gelten pro Projekt und hängen von der Phase ab.
 
+Ein Benutzerkonto (eine E-Mail-Adresse) kann bei mehreren Mandanten mitarbeiten; nach der Anmeldung wählt die Person den Mandanten. Firma und Rollen gelten pro Mandant. Mandanten-Admin und Bauherr/MTE gelten für alle Projekte ihres Mandanten; Planer, Unternehmer und Lesezugriff werden pro Projekt zugewiesen. Anmelden kann sich nur, wer eingeladen wurde, auch per Entra ID (geklärt am 8.12.2026).
+
 | Rolle | Firma | Darf |
 | --- | --- | --- |
 | Mandanten-Admin | Bauherr | Mandanteneinstellungen, Firmen, Benutzer, Namensschema; alle Rechte des Bauherrn |
@@ -429,7 +431,7 @@ Die Zielwerte sind von der MTE bestätigt. Lizenz- und Hostingmodell sind entsch
 - Verschlüsselung bei Übertragung (TLS) und im Ruhezustand
 - Strikte Mandantentrennung auf Datenebene, serverseitig durchgesetzt
 - Rechte- und Status­prüfung serverseitig bei jedem Zugriff, auch über Schnittstellen
-- Anmeldung per Microsoft Entra ID (SSO) und E-Mail/Magic Link; Sitzungen laufen nach Inaktivität ab
+- Anmeldung per Microsoft Entra ID (SSO) und E-Mail/Magic Link, nur für eingeladene Konten; Sitzungen laufen nach 7 Tagen Inaktivität ab
 - Audit-Log unveränderlich und für Bauherr/MTE einsehbar
 - Einhaltung von Schweizer DSG; personenbezogene Daten beschränken sich auf Benutzerkonten
 - Backups täglich, Wiederherstellung getestet; Datenverlust höchstens 24 h, Wiederherstellung innert 8 h

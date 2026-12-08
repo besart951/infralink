@@ -1,15 +1,12 @@
 import "reflect-metadata";
 import { readFile } from "node:fs/promises";
-import { NestFactory } from "@nestjs/core";
 import { describe, expect, test } from "vite-plus/test";
-import { AppModule } from "../src/app.module.ts";
-import { configureApp, createOpenApiDocument } from "../src/http/configure-app.ts";
+import { createOpenApiDocument } from "../src/http/configure-app.ts";
+import { createDocumentationApp } from "../src/http/documentation-app.ts";
 
 describe("OpenAPI-Beschreibung im API-Client ist aktuell (ADR 0002)", () => {
   test("packages/api-client/openapi.json entspricht den Endpunkten", async () => {
-    const app = await NestFactory.create(AppModule, { logger: false });
-    configureApp(app);
-    await app.init();
+    const app = await createDocumentationApp();
     const document = createOpenApiDocument(app);
     await app.close();
     const committed = await readFile(

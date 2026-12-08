@@ -1,4 +1,5 @@
 import { Controller, Get } from "@nestjs/common";
+import { AllowAnonymous } from "@thallesp/nestjs-better-auth";
 import type { HealthStatus } from "./health.service.ts";
 import { HealthService } from "./health.service.ts";
 
@@ -8,6 +9,7 @@ export class HealthController {
   constructor(private readonly health: HealthService) {}
 
   @Get()
+  @AllowAnonymous()
   get(): HealthStatus {
     return this.health.check();
   }

@@ -4,18 +4,23 @@ packages:
   - tools/*
 
 catalog:
+  "@better-auth/drizzle-adapter": 1.7.30
   "@nestjs/swagger": 12.1.3
   "@testcontainers/postgresql": 12.2.2
   "@testing-library/dom": ^10.4.2
   "@testing-library/react": 16.3.3
+  "@thallesp/nestjs-better-auth": 2.8.0
   "@types/express": ^5.0.6
   "@types/node": ^26.6.11
+  "@types/nodemailer": 8.0.2
   "@types/pg": ^8.23.1
+  better-auth: 1.7.30
   dependency-cruiser: 18.9.0
   drizzle-kit: 0.31.11
   drizzle-orm: 0.45.4
   jsdom: ^31.0.1
   knip: 6.53.0
+  nodemailer: 10.6.4
   openapi-fetch: 0.17.0
   pg: 8.23.1
   typescript: ^7.0.2

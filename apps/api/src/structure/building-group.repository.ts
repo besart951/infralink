@@ -3,6 +3,7 @@ import { err, ok } from "@infralink/domain";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { recordChange } from "../db/change-log.ts";
 import type { TenantTx } from "../db/database.ts";
+import { uniqueConstraint } from "../db/postgres-errors.ts";
 import { buildingGroups } from "../db/schema/index.ts";
 
 export type BuildingGroupRow = typeof buildingGroups.$inferSelect;
@@ -13,22 +14,6 @@ export type RepositoryError =
   | { readonly code: "DUPLICATE"; readonly constraint: string };
 
 type Actor = { readonly tenantId: string; readonly actorId: string | undefined };
-
-const UNIQUE_VIOLATION = "23505";
-
-/** Drizzle verpackt Treiberfehler; der PostgreSQL-Code steckt in `cause`. */
-function uniqueConstraint(error: unknown): string | undefined {
-  let current: unknown = error;
-  while (current instanceof Error) {
-    if ("code" in current && current.code === UNIQUE_VIOLATION) {
-      return "constraint" in current && typeof current.constraint === "string"
-        ? current.constraint
-        : "unique";
-    }
-    current = current.cause;
-  }
-  return undefined;
-}
 
 /**
  * Repository für Gebäudegruppen (FA-201). Jede Änderung prüft die Version (optimistische Sperre) und schreibt

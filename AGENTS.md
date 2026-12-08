@@ -8,7 +8,7 @@ InfraLink ersetzt die Excel-Datei «Beilage B5 GA-Masterobjektliste FZAG» durch
 
 **Massgebend ist das Pflichtenheft: [`docs/pflichtenheft.md`](docs/pflichtenheft.md).** Bei Widerspruch zwischen Code, Prototyp und Pflichtenheft gilt das Pflichtenheft. Bei fachlichen Regeln ist die fertige Excel-Referenzliste 228 1111 00 führend: Widerspricht ihr eine Regel im Pflichtenheft, zuerst nachfragen und das Pflichtenheft nachführen. Referenziere Anforderungs-IDs (`FA-501`, `PR-06`, `NFA-102`) in Commits, PRs und Tests.
 
-Stand: Requirements abgeschlossen, Architektur in [ADR 0001](docs/adr/0001-backend-datenbank-auth-hosting.md) und [ADR 0002](docs/adr/0002-monorepo-datenzugriff-api-frontend.md) festgelegt. Das Monorepo ist aufgesetzt (Web-Shell, NestJS mit Health-Endpunkt, erste Fachfunktion); die Fachlogik folgt. Offene Punkte stehen im Pflichtenheft, Kapitel 9.2. Triff dort keine eigenen Annahmen, sondern frag nach.
+Stand: Requirements abgeschlossen, Architektur in [ADR 0001](docs/adr/0001-backend-datenbank-auth-hosting.md) , [ADR 0002](docs/adr/0002-monorepo-datenzugriff-api-frontend.md) und [ADR 0003](docs/adr/0003-konten-mandanten-rechte.md) festgelegt. Das Monorepo ist aufgesetzt (Web-Shell, NestJS mit Health-Endpunkt, erste Fachfunktion); die Fachlogik folgt. Offene Punkte stehen im Pflichtenheft, Kapitel 9.2. Triff dort keine eigenen Annahmen, sondern frag nach.
 
 ## Stack
 
@@ -16,7 +16,7 @@ Stand: Requirements abgeschlossen, Architektur in [ADR 0001](docs/adr/0001-backe
 - **Frontend: React + TypeScript** (strict).
 - **Backend: TypeScript mit NestJS** als modularer Monolith, ein Modul pro Fachbereich. Klassen mit Dependency Injection für Services und Repositories; Fachlogik als reine Funktionen in einem gemeinsamen Paket für Frontend und Backend.
 - **Datenbank: PostgreSQL** mit `tenant_id` auf jeder Mandantentabelle plus Row Level Security, Spalte `version` für optimistische Sperre.
-- **Anmeldung: Better Auth** (MIT, selbst betrieben): Entra ID per OIDC, Magic Link per SMTP. Keine kostenpflichtigen Auth-Dienste einführen.
+- **Anmeldung: Better Auth** (MIT, selbst betrieben): Entra ID per OIDC, Magic Link per SMTP, nur eingeladene Konten. Konten sind mandantenübergreifend, Firma und Rolle gelten pro Mandant; Mandant pro Anfrage im Header `X-Tenant-Id`, geprüft durch `TenantGuard` (ADR 0003). Keine kostenpflichtigen Auth-Dienste einführen.
 - **Echtzeit: WebSocket.** Live-Updates über Outbox-Tabelle `domain_event` und PostgreSQL `LISTEN/NOTIFY`; Sperre pro Feldgerät (FA-706, FA-707, FA-708).
 - **Hosting: Infomaniak VPS** (Schweiz), Docker Compose. Kein Code, der an einen bestimmten Cloud-Anbieter bindet.
 - **Monorepo** (pnpm-Workspaces, Tasks über `vp`): `apps/web` (React), `apps/api` (NestJS), `packages/domain` (reine Fachlogik ohne React/NestJS/Drizzle), `packages/api-client` (aus OpenAPI generiert). Abhängigkeiten nur `apps/*` → `packages/*`.

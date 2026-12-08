@@ -1,17 +1,14 @@
 import "reflect-metadata";
 import type { INestApplication } from "@nestjs/common";
-import { Test } from "@nestjs/testing";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
-import { AppModule } from "../src/app.module.ts";
+import { createDocumentationApp } from "../src/http/documentation-app.ts";
 
-describe("GET /health", () => {
+describe("GET /health ohne Anmeldung", () => {
   let app: INestApplication;
 
   beforeAll(async () => {
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
-    app = moduleRef.createNestApplication();
-    await app.init();
+    app = await createDocumentationApp();
   });
 
   afterAll(async () => {

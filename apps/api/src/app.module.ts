@@ -1,7 +1,41 @@
+import type { DynamicModule, OnApplicationShutdown } from "@nestjs/common";
 import { Module } from "@nestjs/common";
+import { AuthModule } from "@thallesp/nestjs-better-auth";
+import { createAuth } from "./auth/create-auth.ts";
+import { AppSettings } from "./config/app-settings.ts";
+import type { CoreOptions } from "./core.module.ts";
+import { CoreModule } from "./core.module.ts";
+import { DatabaseClient } from "./db/database.client.ts";
 import { HealthModule } from "./health/health.module.ts";
+import { Mailer } from "./mail/mailer.ts";
+import { TenancyModule } from "./tenancy/tenancy.module.ts";
 
-@Module({
-  imports: [HealthModule],
-})
-export class AppModule {}
+/**
+ * Wurzelmodul. Better Auth hängt unter `/api/auth` und schützt mit seinem globalen Guard jede Route;
+ * öffentliche Routen tragen `@AllowAnonymous()`.
+ */
+@Module({})
+export class AppModule implements OnApplicationShutdown {
+  constructor(private readonly database: DatabaseClient) {}
+
+  static register(options: CoreOptions): DynamicModule {
+    return {
+      module: AppModule,
+      imports: [
+        CoreModule.register(options),
+        AuthModule.forRootAsync({
+          inject: [DatabaseClient, AppSettings, Mailer],
+          useFactory: (database: DatabaseClient, settings: AppSettings, mailer: Mailer) => ({
+            auth: createAuth(database.db, settings, mailer),
+          }),
+        }),
+        HealthModule,
+        TenancyModule,
+      ],
+    };
+  }
+
+  async onApplicationShutdown(): Promise<void> {
+    await this.database.close();
+  }
+}

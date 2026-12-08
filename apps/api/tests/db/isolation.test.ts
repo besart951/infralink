@@ -494,6 +494,8 @@ describe("Metatest: jede Tabelle ist mandantengetrennt", () => {
          from pg_class c join pg_namespace n on n.oid = c.relnamespace
         where n.nspname = 'public' and c.relkind = 'r' and c.relname not like '__drizzle%'
           and c.relname <> 'outbox_state'
+          -- Konten von Better Auth sind mandantenübergreifend (ADR 0003).
+          and c.relname not like 'auth\\_%'
         order by c.relname`,
     );
     expect(rows.length).toBeGreaterThan(15);
@@ -509,6 +511,7 @@ describe("Metatest: jede Tabelle ist mandantengetrennt", () => {
          from pg_constraint con
          join pg_class target on target.oid = con.confrelid
         where con.contype = 'f' and target.relname <> 'tenant'
+          and exists (select 1 from pg_attribute t where t.attrelid = con.confrelid and t.attname = 'tenant_id')
           and not exists (
             select 1 from pg_attribute a
              where a.attrelid = con.conrelid and a.attnum = any (con.conkey) and a.attname = 'tenant_id')`,
