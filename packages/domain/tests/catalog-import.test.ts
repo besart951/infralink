@@ -208,6 +208,37 @@ describe("Mastervorlage lesen (Pflichtenheft 6.3, FA-401, FA-408)", () => {
     ]);
   });
 
+  test("verdrehter Bereich wird mit Kombinationen übersprungen, doppelter Bereich zählt einmal", () => {
+    const result = parseCatalog({
+      ...SHEETS,
+      hierarchy: [
+        ...SHEETS.hierarchy,
+        row({ B: "1951-1859", D: "Ueberspannungsableiter" }),
+        row({ B: "1951", C: "Anl", F: "Alg" }),
+        row({ B: "4211-4299", D: "SGK" }),
+        row({ B: "4211", C: "Sgk", F: "Aut" }),
+      ],
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(result.value.plantCodeRanges.map((entry) => `${entry.from}-${entry.to}`)).toEqual([
+      "1111-1399",
+      "4211-4299",
+    ]);
+    expect(result.value.combinations.some((entry) => entry.plantCodeRange.from === 1951)).toBe(
+      false,
+    );
+    expect(result.value.combinations.at(-1)).toMatchObject({ systemPart: "Sgk", apparatus: "Aut" });
+    expect(result.value.issues).toContainEqual({
+      sheet: "Abgleich_Hierarchie B4",
+      row: 8,
+      message:
+        "Bereich 1951-1859: Anfang grösser als Ende; Bereich und seine Kombinationen übersprungen",
+    });
+  });
+
   test("fremdes Layout wird abgelehnt", () => {
     expect(parseCatalog({ ...SHEETS, definition: [row({ B: "Irgendwas" })] })).toMatchObject({
       ok: false,

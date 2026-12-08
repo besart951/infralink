@@ -257,9 +257,11 @@ export function TemplateCard({
         <span>
           {base.length} Basis · {objects.length - base.length} optional
         </span>
-        <Button variant="accent" size="sm" icon="copy" onClick={onCreate}>
-          Kopieren & Erstellen
-        </Button>
+        {onCreate === undefined ? null : (
+          <Button variant="accent" size="sm" icon="copy" onClick={onCreate}>
+            Kopieren & Erstellen
+          </Button>
+        )}
       </div>
     </div>
   );

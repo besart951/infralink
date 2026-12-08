@@ -6376,7 +6376,7 @@
                                 },
                                 "stateText": {
                                   "type": "string",
-                                  "maxLength": 400
+                                  "maxLength": 2000
                                 },
                                 "notificationClass": {
                                   "type": "integer",
@@ -6385,7 +6385,7 @@
                                 },
                                 "alarmDefinition": {
                                   "type": "string",
-                                  "maxLength": 400
+                                  "maxLength": 2000
                                 },
                                 "refObject": {
                                   "type": "string",
@@ -6423,7 +6423,7 @@
                                 },
                                 "remark": {
                                   "type": "string",
-                                  "maxLength": 400
+                                  "maxLength": 2000
                                 },
                                 "gmsVisible": {
                                   "type": "boolean"
@@ -6783,7 +6783,7 @@
                                 },
                                 "stateText": {
                                   "type": "string",
-                                  "maxLength": 400
+                                  "maxLength": 2000
                                 },
                                 "notificationClass": {
                                   "type": "integer",
@@ -6792,7 +6792,7 @@
                                 },
                                 "alarmDefinition": {
                                   "type": "string",
-                                  "maxLength": 400
+                                  "maxLength": 2000
                                 },
                                 "refObject": {
                                   "type": "string",
@@ -6830,7 +6830,7 @@
                                 },
                                 "remark": {
                                   "type": "string",
-                                  "maxLength": 400
+                                  "maxLength": 2000
                                 },
                                 "gmsVisible": {
                                   "type": "boolean"
@@ -7277,7 +7277,7 @@
                         },
                         "stateText": {
                           "type": "string",
-                          "maxLength": 400
+                          "maxLength": 2000
                         },
                         "notificationClass": {
                           "type": "integer",
@@ -7286,7 +7286,7 @@
                         },
                         "alarmDefinition": {
                           "type": "string",
-                          "maxLength": 400
+                          "maxLength": 2000
                         },
                         "refObject": {
                           "type": "string",
@@ -7323,7 +7323,7 @@
                         },
                         "remark": {
                           "type": "string",
-                          "maxLength": 400
+                          "maxLength": 2000
                         },
                         "gmsVisible": {
                           "type": "boolean"
@@ -7433,7 +7433,7 @@
                           },
                           "stateText": {
                             "type": "string",
-                            "maxLength": 400
+                            "maxLength": 2000
                           },
                           "notificationClass": {
                             "type": "integer",
@@ -7442,7 +7442,7 @@
                           },
                           "alarmDefinition": {
                             "type": "string",
-                            "maxLength": 400
+                            "maxLength": 2000
                           },
                           "refObject": {
                             "type": "string",
@@ -7480,7 +7480,7 @@
                           },
                           "remark": {
                             "type": "string",
-                            "maxLength": 400
+                            "maxLength": 2000
                           },
                           "gmsVisible": {
                             "type": "boolean"

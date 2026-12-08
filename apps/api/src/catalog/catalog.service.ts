@@ -3,14 +3,14 @@ import type {
   CatalogContent,
   CatalogDiff,
   CatalogIssue,
-  Member,
   Result,
   TemplateChange,
   TemplateObject,
 } from "@infralink/domain";
 import {
   CATALOG_SHEET_NAMES,
-  canEditMasterData,
+  canManageCatalog,
+  canRequestB4,
   diffCatalog,
   diffTemplates,
   err,
@@ -78,11 +78,6 @@ export type OutdatedDevice = DeviceUse & {
   readonly changes: ReadonlyArray<TemplateChange>;
 };
 
-/** B4-Anträge stellen Planer und Bauherr (FA-406); Unternehmer arbeiten in Phase 5 ohne neue Kombinationen. */
-function canRequestB4(member: Member): boolean {
-  return member.companyType !== "contractor";
-}
-
 /**
  * Kataloge (Pflichtenheft 4.4, 6.3): Versionen, Import der Mastervorlage, Vorlagen, B4-Einträge und -Anträge,
  * veraltete Geräte. Ändern und Veröffentlichen nur Bauherr/MTE (FA-403); lesen dürfen alle Mitglieder.
@@ -146,7 +141,7 @@ export class CatalogService {
     context: TenantContext,
     label: string,
   ): Promise<Result<CatalogVersionRow, CatalogError>> {
-    if (!canEditMasterData(context.member)) {
+    if (!canManageCatalog(context.member)) {
       return err(FORBIDDEN);
     }
     return this.write(context, async (tx) => {
@@ -161,7 +156,7 @@ export class CatalogService {
   }
 
   async deleteDraft(context: TenantContext, id: string): Promise<Result<undefined, CatalogError>> {
-    if (!canEditMasterData(context.member)) {
+    if (!canManageCatalog(context.member)) {
       return err(FORBIDDEN);
     }
     return this.write(context, async (tx) => {
@@ -180,7 +175,7 @@ export class CatalogService {
     id: string,
     expectedVersion: number,
   ): Promise<Result<CatalogVersionRow, CatalogError>> {
-    if (!canEditMasterData(context.member)) {
+    if (!canManageCatalog(context.member)) {
       return err(FORBIDDEN);
     }
     return this.write(context, async (tx) => {
@@ -222,7 +217,7 @@ export class CatalogService {
     file: Buffer,
     label: string | undefined,
   ): Promise<Result<CatalogImportReport, CatalogError>> {
-    if (!canEditMasterData(context.member)) {
+    if (!canManageCatalog(context.member)) {
       return err(FORBIDDEN);
     }
     const sheets = await readWorkbookSheets(file, Object.values(CATALOG_SHEET_NAMES));
@@ -279,7 +274,7 @@ export class CatalogService {
       readonly objects: ReadonlyArray<TemplateObject>;
     },
   ): Promise<Result<TemplateRow, CatalogError>> {
-    if (!canEditMasterData(context.member)) {
+    if (!canManageCatalog(context.member)) {
       return err(FORBIDDEN);
     }
     return this.write(context, async (tx) => {
@@ -298,7 +293,7 @@ export class CatalogService {
     combination: CatalogCombination,
     status: "active" | "retiring",
   ): Promise<Result<undefined, CatalogError>> {
-    if (!canEditMasterData(context.member)) {
+    if (!canManageCatalog(context.member)) {
       return err(FORBIDDEN);
     }
     return this.write(context, async (tx) => {
@@ -326,7 +321,7 @@ export class CatalogService {
   ): Promise<(id: string) => boolean> {
     const inProject =
       projectId === undefined ? undefined : new Set(await this.projects.cabinetIds(tx, projectId));
-    if (canEditMasterData(context.member)) {
+    if (canManageCatalog(context.member)) {
       return (id) => inProject === undefined || inProject.has(id);
     }
     const own = new Set(await this.projects.cabinetIdsOfMember(tx, context.userId));
@@ -391,7 +386,7 @@ export class CatalogService {
     return this.read(context, async (tx) => {
       const rows = await this.requests.list(tx);
       // Bauherr sieht alle Anträge; andere ihre eigenen.
-      return canEditMasterData(context.member)
+      return canManageCatalog(context.member)
         ? rows
         : rows.filter((row) => row.requestedBy === context.userId);
     });
@@ -446,7 +441,7 @@ export class CatalogService {
     expectedVersion: number,
     decision: { readonly approve: boolean; readonly note: string | null },
   ): Promise<Result<B4RequestRow, CatalogError>> {
-    if (!canEditMasterData(context.member)) {
+    if (!canManageCatalog(context.member)) {
       return err(FORBIDDEN);
     }
     return this.write(context, async (tx) => {
@@ -527,7 +522,7 @@ export class CatalogService {
     expectedVersion: number,
     catalogVersionId: string,
   ): Promise<Result<undefined, CatalogError>> {
-    if (!canEditMasterData(context.member)) {
+    if (!canManageCatalog(context.member)) {
       return err(FORBIDDEN);
     }
     return this.write(context, async (tx) => {

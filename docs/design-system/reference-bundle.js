@@ -207,7 +207,7 @@
       })) : null,
       h('div', { className: 'il-tpl-foot' },
         h('span', null, base.length + ' Basis · ' + ((p.objects || []).length - base.length) + ' optional'),
-        h(Button, { variant: 'accent', size: 'sm', icon: 'copy', onClick: p.onCreate }, 'Kopieren & Erstellen')));
+        p.onCreate ? h(Button, { variant: 'accent', size: 'sm', icon: 'copy', onClick: p.onCreate }, 'Kopieren & Erstellen') : null));
   }
 
   var dialogIds = 0;

@@ -421,17 +421,34 @@ function readHierarchy(
   const ranges: Array<PlantCodeRange & { readonly name: string }> = [];
   const combinations: Array<CatalogCombination> = [];
   let current: PlantCodeRange | undefined;
+  let skipping = false;
   for (const [index, row] of table.entries()) {
     const first = cellOf(row, "B");
     const range = /^(\d{4})\s*-\s*(\d{4})$/.exec(first);
     if (range?.[1] !== undefined && range[2] !== undefined) {
-      current = { from: Number(range[1]), to: Number(range[2]) };
-      ranges.push({ ...current, name: cellOf(row, "D") || first });
+      const from = Number(range[1]);
+      const to = Number(range[2]);
+      if (from > to) {
+        // Tippfehler in der Vorlage (V2.2.3: «1951-1859»): Bereich und seine Kombinationen auslassen, nicht raten.
+        issues.push({
+          sheet,
+          row: index + 1,
+          message: `Bereich ${first}: Anfang grösser als Ende; Bereich und seine Kombinationen übersprungen`,
+        });
+        current = undefined;
+        skipping = true;
+        continue;
+      }
+      current = { from, to };
+      skipping = false;
+      if (!ranges.some((entry) => entry.from === from && entry.to === to)) {
+        ranges.push({ ...current, name: cellOf(row, "D") || first });
+      }
       continue;
     }
     const systemPart = cellOf(row, "C");
     const apparatus = cellOf(row, "F");
-    if (!/^\d{4}$/.test(first) || systemPart === "" || apparatus === "") {
+    if (skipping || !/^\d{4}$/.test(first) || systemPart === "" || apparatus === "") {
       continue;
     }
     if (current === undefined) {

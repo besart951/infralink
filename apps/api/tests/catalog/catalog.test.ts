@@ -61,13 +61,16 @@ function row(cells: Cells): Array<string> {
   return Array.from(result, (cell) => cell ?? "");
 }
 
+/** Mehrstufige Zustandstexte sind in V2.2.3 bis 426 Zeichen lang. */
+const LONG_STATES = Array.from({ length: 60 }, (_, index) => `Stufe ${index + 1}`).join("; ");
+
 const PUMP = { H: "P", J: "Anlageteil", K: "Pumpe", N: "Aaa", O: "Pue", P: "NN" };
 
 function definition(extended: boolean): Array<Array<string>> {
   return [
     row({ B: "BACnet Object Name", C: "Description", AL: "Adresse", AT: "Bemerkungen" }),
     row({ ...PUMP }),
-    row({ ...PUMP, D: "Aus; Aktiv", E: "98", S: "Freigabe", AL: "BO01", AP: "1", AR: "1" }),
+    row({ ...PUMP, D: LONG_STATES, E: "98", S: "Freigabe", AL: "BO01", AP: "1", AR: "1" }),
     row({ ...PUMP, D: "Ausgeloest; Normal", E: "98", S: "Sicherungsautomat", AL: "BI01", AR: "1" }),
     ...(extended
       ? [row({ ...PUMP, D: "Ausgeloest; Normal", E: "98", S: "Motorschutz", AL: "BI02", AR: "1" })]

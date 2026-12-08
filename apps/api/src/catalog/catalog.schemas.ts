@@ -22,17 +22,17 @@ const hwPoints = z.object({
 });
 
 /** Objekt einer Vorlage (FA-401, FA-408); NC-Adressen dreistellig = Meldeklasse. */
-export const templateObjectSchema = z.strictObject({
+const templateObjectSchema = z.strictObject({
   type: z.enum(BACNET_OBJECT_TYPES),
   address: z.int().min(1).max(999),
   textFix: z.string().trim().max(120),
-  stateText: z.string().trim().max(400).optional(),
+  stateText: z.string().trim().max(2000).optional(),
   notificationClass: z.int().min(0).max(255).optional(),
-  alarmDefinition: z.string().trim().max(400).optional(),
+  alarmDefinition: z.string().trim().max(2000).optional(),
   refObject: z.string().trim().max(40).optional(),
   hwPoints,
   unit: z.string().trim().max(20).optional(),
-  remark: z.string().trim().max(400).optional(),
+  remark: z.string().trim().max(2000).optional(),
   gmsVisible: z.boolean(),
   optional: z.boolean(),
   optionalGroup: z.string().trim().max(200).optional(),
