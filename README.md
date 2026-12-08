@@ -31,10 +31,10 @@ vp run ready               # Format, Lint, Typen, Tests und Build wie in der CI
 
 Datenbankrollen:
 
-| Rolle | Zweck |
-| --- | --- |
-| Eigentümer (`POSTGRES_USER`) | Migrationen; Mandanten anlegen |
-| `infralink_app` | Anwendung; ohne BYPASSRLS, sieht nur den Mandanten der Transaktion |
-| `infralink_maintenance` | Outbox nach 7 Tagen aufräumen, Mandant löschen mit `select delete_tenant('<id>')`; das Audit-Log bleibt |
+| Rolle                        | Zweck                                                                                                   |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Eigentümer (`POSTGRES_USER`) | Migrationen; Mandanten anlegen                                                                          |
+| `infralink_app`              | Anwendung; ohne BYPASSRLS, sieht nur den Mandanten der Transaktion                                      |
+| `infralink_maintenance`      | Outbox nach 7 Tagen aufräumen, Mandant löschen mit `select delete_tenant('<id>')`; das Audit-Log bleibt |
 
 Fremdschlüssel verweisen immer zusammen mit `tenant_id`, damit kein Mandant auf Daten eines anderen zeigen kann.

@@ -11,6 +11,7 @@ export default defineConfig({
     dts: {
       generator: "tsgo",
     },
-    exports: true,
+    // Apps nutzen die Quellen direkt (package.json exports → src), damit Tests ohne vorherigen Build laufen.
+    exports: false,
   },
 });

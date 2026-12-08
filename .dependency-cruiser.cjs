@@ -72,6 +72,8 @@ module.exports = {
     exclude: { path: "(^|/)(dist|node_modules|coverage)/" },
     tsPreCompilationDeps: true,
     combinedDependencies: true,
+    // Workspace-Pakete zeigen auf ihre Quellen; als Symlink in node_modules gelten sie als gelistete npm-Abhängigkeit.
+    preserveSymlinks: true,
     tsConfig: { fileName: "tsconfig.json" },
     enhancedResolveOptions: {
       exportsFields: ["exports"],
