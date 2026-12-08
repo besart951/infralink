@@ -157,7 +157,8 @@ function ImportReport({ report }: { readonly report: Report }) {
           { label: "Fehlen im Import", value: String(summary.missing) },
           {
             label: "Fehler",
-            value: String(summary.errors + summary.plants.conflict),
+            // Konflikte stehen schon in den Fehlern (mit Zeilennummer).
+            value: String(summary.errors),
             tone: summary.errors > 0 ? "bad" : "ok",
           },
         ]}

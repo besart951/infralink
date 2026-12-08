@@ -1,4 +1,4 @@
-import { canEditMasterData } from "@infralink/domain";
+import { canEditMasterData, suggestControllerLetter } from "@infralink/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import type { FormEvent } from "react";
@@ -54,6 +54,7 @@ export function CabinetPage() {
   const [editOpen, setEditOpen] = useState(false);
   const [plantOpen, setPlantOpen] = useState(false);
   const [controllerOpen, setControllerOpen] = useState(false);
+  const [renumber, setRenumber] = useState<RenumberTarget>();
 
   const confirm = useMutation({
     mutationFn: async (detail: Detail) =>
@@ -66,6 +67,21 @@ export function CabinetPage() {
     onSuccess: async (row) => {
       await queryClient.invalidateQueries({ queryKey: structureKey(tenantId) });
       notify(`Schaltschrank ${row.number} bestätigt`, "ok");
+    },
+    onError: (error) => notify(message(error), "bad"),
+  });
+
+  const confirmPlant = useMutation({
+    mutationFn: async (plant: Detail["plants"][number]) =>
+      unwrap(
+        await api.POST("/plants/{id}/confirm", {
+          params: { path: { id: plant.id }, header: tenantHeader(tenantId) },
+          body: { version: plant.version },
+        }),
+      ),
+    onSuccess: async (plant) => {
+      await queryClient.invalidateQueries({ queryKey: structureKey(tenantId) });
+      notify(`Anlage ${plant.code} bestätigt`, "ok");
     },
     onError: (error) => notify(message(error), "bad"),
   });
@@ -99,6 +115,11 @@ export function CabinetPage() {
         actions={
           <div className="app-actions">
             {detail.canEdit ? <Button onClick={() => setEditOpen(true)}>Bearbeiten</Button> : null}
+            {detail.canEdit &&
+            detail.suffix === 0 &&
+            (owner || detail.numberStatus === "provisional") ? (
+              <Button onClick={() => setRenumber({ kind: "cabinet" })}>Nummer ändern</Button>
+            ) : null}
             {owner && detail.numberStatus === "provisional" ? (
               <Button
                 variant="primary"
@@ -138,7 +159,10 @@ export function CabinetPage() {
           Import: {detail.importIssue}
         </p>
       )}
-      {detail.remark === null ? null : <p className="app-note">{detail.remark}</p>}
+      {detail.importRemark === null ? null : (
+        <p className="app-note">Anlagedatenbank: {detail.importRemark}</p>
+      )}
+      {detail.remark === null ? null : <p className="app-note">Bemerkung: {detail.remark}</p>}
 
       <div className="app-section-head">
         <h2 className="il-panel-label">Anlagen</h2>
@@ -160,6 +184,11 @@ export function CabinetPage() {
                 <th scope="col">Raum</th>
                 <th scope="col">Nummer</th>
                 <th scope="col">Inhalt</th>
+                {detail.canEdit ? (
+                  <th scope="col">
+                    <span className="il-visually-hidden">Aktionen</span>
+                  </th>
+                ) : null}
               </tr>
             </thead>
             <tbody>
@@ -179,6 +208,33 @@ export function CabinetPage() {
                     <Tag>{STATUS_LABEL[plant.numberStatus]}</Tag>
                   </td>
                   <td>{countLabel(plant.counts)}</td>
+                  {detail.canEdit ? (
+                    <td>
+                      <div className="app-actions">
+                        {owner || plant.numberStatus === "provisional" ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            aria-label={`Nummer der Anlage ${plant.number} ändern`}
+                            onClick={() => setRenumber({ kind: "plant", plant })}
+                          >
+                            Nummer ändern
+                          </Button>
+                        ) : null}
+                        {owner && plant.numberStatus === "provisional" ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            aria-label={`Anlage ${plant.number} bestätigen`}
+                            disabled={confirmPlant.isPending}
+                            onClick={() => confirmPlant.mutate(plant)}
+                          >
+                            Bestätigen
+                          </Button>
+                        ) : null}
+                      </div>
+                    </td>
+                  ) : null}
                 </tr>
               ))}
             </tbody>
@@ -245,6 +301,14 @@ export function CabinetPage() {
       {plantOpen ? (
         <PlantDialog tenantId={tenantId} detail={detail} onClose={() => setPlantOpen(false)} />
       ) : null}
+      {renumber === undefined ? null : (
+        <RenumberDialog
+          tenantId={tenantId}
+          detail={detail}
+          target={renumber}
+          onClose={() => setRenumber(undefined)}
+        />
+      )}
       {controllerOpen ? (
         <ControllerDialog
           tenantId={tenantId}
@@ -344,6 +408,8 @@ function EditCabinetDialog({ tenantId, detail, onClose }: DialogProps) {
         />
         <Field
           label="Bemerkung"
+          hint="Eigene Bemerkung in InfraLink; der Import der Anlagedatenbank ändert sie nicht."
+          maxLength={500}
           value={remark}
           onChange={(event) => setRemark(event.target.value)}
         />
@@ -514,7 +580,10 @@ function ControllerDialog({ tenantId, detail, onClose }: DialogProps) {
   });
   const [plantIds, setPlantIds] = useState<ReadonlySet<string>>(new Set());
   const [error, setError] = useState<string>();
-  const next = String.fromCodePoint(65 + detail.controllers.length);
+  const suggested = suggestControllerLetter(
+    detail.controllers.map((controller) => controller.letter),
+  );
+  const next = suggested.ok ? suggested.value : "?";
 
   const create = useMutation({
     mutationFn: async () =>
@@ -651,6 +720,148 @@ function ControllerDialog({ tenantId, detail, onClose }: DialogProps) {
             ))}
           </fieldset>
         )}
+      </form>
+    </Dialog>
+  );
+}
+
+type RenumberTarget =
+  | { readonly kind: "cabinet" }
+  | { readonly kind: "plant"; readonly plant: Detail["plants"][number] };
+
+type RenumberProps = {
+  readonly tenantId: string;
+  readonly detail: Detail;
+  readonly target: RenumberTarget;
+  readonly onClose: () => void;
+};
+
+const KEEP = "keep";
+const FOLLOW = "follow";
+
+/**
+ * Nummer ändern (FA-204): Objektnamen werden umbenannt. Hängen Schrank-Nr. und erste Anlage zusammen, fragt der
+ * Dialog nach, ob die andere Nummer mitgeht (geklärt am 8.12.2026); ohne Antwort wird nicht gespeichert.
+ */
+function RenumberDialog({ tenantId, detail, target, onClose }: RenumberProps) {
+  const queryClient = useQueryClient();
+  const notify = useNotify();
+  const current = target.kind === "cabinet" ? detail.firstPlant : target.plant.code;
+  const [code, setCode] = useState(String(current));
+  const [choice, setChoice] = useState("");
+  const [error, setError] = useState<string>();
+  const group = String(detail.buildingGroup.number).padStart(3, "0");
+  const value = Number(code);
+  const valid = /^[1-9]\d{3}$/.test(code) && value !== current;
+  const firstPlant = detail.plants.find((plant) => plant.code === detail.firstPlant);
+  // Nur wenn die beiden Nummern heute übereinstimmen, stellt sich die Frage.
+  const linked =
+    detail.suffix === 0 &&
+    (target.kind === "cabinet"
+      ? firstPlant !== undefined
+      : target.plant.code === detail.firstPlant);
+  const question =
+    target.kind === "cabinet"
+      ? `Anlage ${group} ${detail.firstPlant}`
+      : `Schaltschrank-Nr. ${detail.number}`;
+
+  const save = useMutation({
+    mutationFn: async () => {
+      const header = tenantHeader(tenantId);
+      const follow = linked && choice === FOLLOW;
+      if (target.kind === "cabinet") {
+        unwrap(
+          await api.POST("/cabinets/{id}/number", {
+            params: { path: { id: detail.id }, header },
+            body: { firstPlant: value, withPlant: follow, version: detail.version },
+          }),
+        );
+        return follow
+          ? `Schaltschrank und Anlage auf ${value} umnummeriert`
+          : `Schaltschrank-Nr. ${group} ${value} 00 gespeichert`;
+      }
+      const result = unwrap(
+        await api.POST("/plants/{id}/number", {
+          params: { path: { id: target.plant.id }, header },
+          body: { code: value, withCabinet: follow, version: target.plant.version },
+        }),
+      );
+      const skipped =
+        result.skipped.length === 0
+          ? ""
+          : `; ${result.skipped.length} Namen passen nicht zum Schema (PR-02)`;
+      return `Anlage ${group} ${value}: ${result.renamed} Object Names umbenannt${result.cabinetRenumbered ? ", Schrank-Nr. mitgeführt" : ""}${skipped}`;
+    },
+    onSuccess: async (text) => {
+      await queryClient.invalidateQueries({ queryKey: structureKey(tenantId) });
+      notify(text, "ok");
+      onClose();
+    },
+    onError: (failure) => setError(message(failure)),
+  });
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    save.mutate();
+  }
+
+  const ready = valid && (!linked || choice !== "");
+  return (
+    <Dialog
+      open
+      title={
+        target.kind === "cabinet"
+          ? `Nummer von ${detail.number} ändern`
+          : `Nummer von ${target.plant.number} ändern`
+      }
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose}>Abbrechen</Button>
+          <Button
+            type="submit"
+            form="renumber-form"
+            variant="primary"
+            disabled={!ready || save.isPending}
+          >
+            Speichern
+          </Button>
+        </>
+      }
+    >
+      <form id="renumber-form" className="app-form" onSubmit={submit}>
+        <p className="il-field-error app-form-alert" role="alert">
+          {error ?? ""}
+        </p>
+        <Field
+          label={target.kind === "cabinet" ? "Nummer der ersten Anlage" : "Anlagecode"}
+          hint="Vierstellig ohne 0, z. B. 1112. Alle Objektnamen werden umbenannt und protokolliert."
+          inputMode="numeric"
+          maxLength={4}
+          mono
+          required
+          value={code}
+          onChange={(event) => setCode(event.target.value)}
+        />
+        {valid && linked ? (
+          <Field
+            label={`${question} ebenfalls ändern?`}
+            required
+            value={choice}
+            options={[
+              { value: "", label: "– bitte wählen –" },
+              {
+                value: FOLLOW,
+                label:
+                  target.kind === "cabinet"
+                    ? `Ja, Anlage wird ${group} ${value}`
+                    : `Ja, Schaltschrank wird ${group} ${value} 00`,
+              },
+              { value: KEEP, label: "Nein, unverändert lassen" },
+            ]}
+            onChange={(event) => setChoice(event.target.value)}
+          />
+        ) : null}
       </form>
     </Dialog>
   );

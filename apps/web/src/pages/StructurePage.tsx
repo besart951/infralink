@@ -208,28 +208,21 @@ function GroupDialog({ tenantId, group, iwsCodes, onClose }: GroupDialogProps) {
     mutationFn: async () => {
       const header = tenantHeader(tenantId);
       const sectorValue = sector.trim() === "" ? null : sector.trim();
-      const saved =
-        group === undefined
-          ? unwrap(
-              await api.POST("/building-groups", {
-                params: { header },
-                body: { number: Number(number), name: name.trim(), sector: sectorValue },
-              }),
-            )
-          : unwrap(
-              await api.PATCH("/building-groups/{id}", {
-                params: { path: { id: group.id }, header },
-                body: { name: name.trim(), sector: sectorValue, version: group.version },
-              }),
-            );
-      const response = await api.PUT("/building-groups/{id}/iws-codes", {
-        params: { path: { id: saved.id }, header },
-        body: { iwsCodeIds: [...selected] },
-      });
-      if (!response.response.ok) {
-        unwrap({ ...response, data: undefined });
-      }
-      return saved;
+      // Gruppe und IWS-Codes in einem Aufruf: scheitert die Zuordnung, bleibt nichts halb gespeichert.
+      const iwsCodeIds = [...selected];
+      return group === undefined
+        ? unwrap(
+            await api.POST("/building-groups", {
+              params: { header },
+              body: { number: Number(number), name: name.trim(), sector: sectorValue, iwsCodeIds },
+            }),
+          )
+        : unwrap(
+            await api.PATCH("/building-groups/{id}", {
+              params: { path: { id: group.id }, header },
+              body: { name: name.trim(), sector: sectorValue, iwsCodeIds, version: group.version },
+            }),
+          );
     },
     onSuccess: async (saved) => {
       await queryClient.invalidateQueries({ queryKey: structureKey(tenantId) });

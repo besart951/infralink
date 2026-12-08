@@ -51,6 +51,12 @@ function httpError(error: ImportFailure): never {
       );
     case "SHEET_MISSING":
       throw apiError(422, "SHEET_MISSING", `Das Blatt «${error.sheet}» fehlt in der Datei.`);
+    case "IMPORT_CONFLICT":
+      throw apiError(
+        409,
+        "IMPORT_CONFLICT",
+        `Die Daten verletzen eine Regel der Datenbank (${error.constraint}); es wurde nichts übernommen.`,
+      );
     case "COLUMNS_MISSING":
       throw apiError(422, "COLUMNS_MISSING", `Es fehlen Spalten: ${error.missing.join(", ")}.`);
     default:
@@ -122,6 +128,8 @@ function markedCount(plan: ImportPlan): number {
 
 const upload = new ParseFilePipe({
   validators: [new MaxFileSizeValidator({ maxSize: MAX_UPLOAD })],
+  exceptionFactory: () =>
+    apiError(422, "FILE_REQUIRED", "Bitte eine Excel-Datei (.xlsx oder .xlsm) bis 20 MB wählen."),
 });
 
 @ApiTags("Import")

@@ -125,12 +125,14 @@ describe("Schaltschränke gruppieren", () => {
       { ...base, row: 9, cabinetNumber: "SK 12" },
       { ...base, row: 10, cabinetNumber: "228 1111 00", plantNumber: "abc" },
       { ...base, row: 11, cabinetNumber: "228 1111 00", plantNumber: "229 1112" },
+      { ...base, row: 12, cabinetNumber: "000 1111 00" },
     ]);
     expect(cabinets).toHaveLength(1);
     expect(errors).toEqual([
       { row: 9, message: "Schaltschrank-Nr. «SK 12» ist nicht lesbar" },
       { row: 10, message: "Anlage-Nr. «abc» ist nicht lesbar" },
       { row: 11, message: "Anlage 229 1112 gehört nicht zur Gebäudegruppe 228" },
+      { row: 12, message: "Gebäudegruppe 000 in «000 1111 00» gibt es nicht (001–999)" },
     ]);
   });
 });
@@ -208,7 +210,7 @@ describe("Abgleich planen (Pflichtenheft 6.1)", () => {
           name: "Klima alt",
           roomNumber: "1-125",
           iwsCodeId: "i",
-          remark: null,
+          importRemark: null,
           importIssue: null,
           numberStatus: "provisional",
         },
@@ -220,7 +222,7 @@ describe("Abgleich planen (Pflichtenheft 6.1)", () => {
           name: "Weg",
           roomNumber: null,
           iwsCodeId: "i",
-          remark: null,
+          importRemark: null,
           importIssue: null,
           numberStatus: "confirmed",
         },
@@ -233,7 +235,7 @@ describe("Abgleich planen (Pflichtenheft 6.1)", () => {
           code: 1111,
           name: "Lüftung",
           roomNumber: "1-125",
-          remark: null,
+          importRemark: null,
           importIssue: null,
           numberStatus: "confirmed",
         },
@@ -252,6 +254,34 @@ describe("Abgleich planen (Pflichtenheft 6.1)", () => {
     expect(plan.missing).toEqual([{ kind: "cabinet", id: "c2", label: "228 1811 00" }]);
   });
 
+  test("dieselbe Anlage unter zwei Schaltschränken der Datei ist ein Fehler mit Zeilennummer", () => {
+    const second: ImportedCabinet = {
+      ...IMPORTED,
+      row: 9,
+      firstPlant: 3611,
+      name: "Andere",
+      plants: [
+        {
+          row: 9,
+          code: 2111,
+          name: "Kälte",
+          roomNumber: undefined,
+          remark: undefined,
+          issue: undefined,
+        },
+      ],
+    };
+    const plan = planPlantDatabaseImport([IMPORTED, second], EMPTY);
+    expect(plan.plants.filter((entry) => entry.action === "create")).toHaveLength(2);
+    expect(plan.errors).toEqual([
+      {
+        row: 9,
+        message:
+          "Anlage 228 2111 steht schon unter Schaltschrank 228 1111 00 (Zeile wird nicht übernommen)",
+      },
+    ]);
+  });
+
   test("eine Anlage unter einem anderen Schaltschrank wird gemeldet, nicht verschoben", () => {
     const existing: ExistingStructure = {
       ...EMPTY,
@@ -265,7 +295,7 @@ describe("Abgleich planen (Pflichtenheft 6.1)", () => {
           name: "Andere",
           roomNumber: null,
           iwsCodeId: null,
-          remark: null,
+          importRemark: null,
           importIssue: null,
           numberStatus: "confirmed",
         },
@@ -278,7 +308,7 @@ describe("Abgleich planen (Pflichtenheft 6.1)", () => {
           code: 2111,
           name: "Kälte",
           roomNumber: null,
-          remark: null,
+          importRemark: null,
           importIssue: null,
           numberStatus: "confirmed",
         },

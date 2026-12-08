@@ -51,6 +51,18 @@ export class PlantRepository {
     return row;
   }
 
+  async findByCode(
+    tx: TenantTx,
+    buildingGroupId: string,
+    code: number,
+  ): Promise<PlantRow | undefined> {
+    const [row] = await tx
+      .select()
+      .from(plants)
+      .where(and(eq(plants.buildingGroupId, buildingGroupId), eq(plants.code, code)));
+    return row;
+  }
+
   async create(
     tx: TenantTx,
     actor: Actor,

@@ -1096,6 +1096,15 @@
                     "nullable": true,
                     "type": "string",
                     "maxLength": 500
+                  },
+                  "iwsCodeIds": {
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    }
                   }
                 },
                 "required": [
@@ -1199,6 +1208,15 @@
                     "nullable": true,
                     "type": "string",
                     "maxLength": 500
+                  },
+                  "iwsCodeIds": {
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    }
                   },
                   "version": {
                     "type": "integer",
@@ -1490,6 +1508,10 @@
                         "nullable": true,
                         "type": "string"
                       },
+                      "importRemark": {
+                        "nullable": true,
+                        "type": "string"
+                      },
                       "importIssue": {
                         "nullable": true,
                         "type": "string"
@@ -1534,6 +1556,7 @@
                       "iwsCodeId",
                       "numberStatus",
                       "remark",
+                      "importRemark",
                       "importIssue",
                       "version",
                       "counts",
@@ -1733,6 +1756,10 @@
                       "nullable": true,
                       "type": "string"
                     },
+                    "importRemark": {
+                      "nullable": true,
+                      "type": "string"
+                    },
                     "importIssue": {
                       "nullable": true,
                       "type": "string"
@@ -1754,6 +1781,7 @@
                     "iwsCodeId",
                     "numberStatus",
                     "remark",
+                    "importRemark",
                     "importIssue",
                     "version"
                   ],
@@ -2023,11 +2051,18 @@
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
+                    },
+                    "skipped": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   },
                   "required": [
                     "iwsCode",
-                    "renamed"
+                    "renamed",
+                    "skipped"
                   ],
                   "additionalProperties": false
                 }
@@ -2119,6 +2154,10 @@
                       ]
                     },
                     "remark": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "importRemark": {
                       "nullable": true,
                       "type": "string"
                     },
@@ -2258,6 +2297,10 @@
                             "nullable": true,
                             "type": "string"
                           },
+                          "importRemark": {
+                            "nullable": true,
+                            "type": "string"
+                          },
                           "importIssue": {
                             "nullable": true,
                             "type": "string"
@@ -2299,6 +2342,7 @@
                           "roomNumber",
                           "numberStatus",
                           "remark",
+                          "importRemark",
                           "importIssue",
                           "version",
                           "number",
@@ -2470,6 +2514,7 @@
                     "iwsCodeId",
                     "numberStatus",
                     "remark",
+                    "importRemark",
                     "importIssue",
                     "version",
                     "counts",
@@ -2617,6 +2662,10 @@
                       "nullable": true,
                       "type": "string"
                     },
+                    "importRemark": {
+                      "nullable": true,
+                      "type": "string"
+                    },
                     "importIssue": {
                       "nullable": true,
                       "type": "string"
@@ -2638,6 +2687,7 @@
                     "iwsCodeId",
                     "numberStatus",
                     "remark",
+                    "importRemark",
                     "importIssue",
                     "version"
                   ],
@@ -2690,6 +2740,10 @@
                     "type": "integer",
                     "minimum": 1000,
                     "maximum": 9999
+                  },
+                  "withPlant": {
+                    "default": false,
+                    "type": "boolean"
                   },
                   "version": {
                     "type": "integer",
@@ -2762,6 +2816,10 @@
                       "nullable": true,
                       "type": "string"
                     },
+                    "importRemark": {
+                      "nullable": true,
+                      "type": "string"
+                    },
                     "importIssue": {
                       "nullable": true,
                       "type": "string"
@@ -2783,6 +2841,7 @@
                     "iwsCodeId",
                     "numberStatus",
                     "remark",
+                    "importRemark",
                     "importIssue",
                     "version"
                   ],
@@ -2901,6 +2960,10 @@
                       "nullable": true,
                       "type": "string"
                     },
+                    "importRemark": {
+                      "nullable": true,
+                      "type": "string"
+                    },
                     "importIssue": {
                       "nullable": true,
                       "type": "string"
@@ -2922,6 +2985,7 @@
                     "iwsCodeId",
                     "numberStatus",
                     "remark",
+                    "importRemark",
                     "importIssue",
                     "version"
                   ],
@@ -3040,6 +3104,10 @@
                       "nullable": true,
                       "type": "string"
                     },
+                    "importRemark": {
+                      "nullable": true,
+                      "type": "string"
+                    },
                     "importIssue": {
                       "nullable": true,
                       "type": "string"
@@ -3058,6 +3126,7 @@
                     "roomNumber",
                     "numberStatus",
                     "remark",
+                    "importRemark",
                     "importIssue",
                     "version"
                   ],
@@ -3180,6 +3249,10 @@
                       "nullable": true,
                       "type": "string"
                     },
+                    "importRemark": {
+                      "nullable": true,
+                      "type": "string"
+                    },
                     "importIssue": {
                       "nullable": true,
                       "type": "string"
@@ -3198,6 +3271,7 @@
                     "roomNumber",
                     "numberStatus",
                     "remark",
+                    "importRemark",
                     "importIssue",
                     "version"
                   ],
@@ -3250,6 +3324,10 @@
                     "type": "integer",
                     "minimum": 1000,
                     "maximum": 9999
+                  },
+                  "withCabinet": {
+                    "default": false,
+                    "type": "boolean"
                   },
                   "version": {
                     "type": "integer",
@@ -3311,6 +3389,10 @@
                           "nullable": true,
                           "type": "string"
                         },
+                        "importRemark": {
+                          "nullable": true,
+                          "type": "string"
+                        },
                         "importIssue": {
                           "nullable": true,
                           "type": "string"
@@ -3329,6 +3411,7 @@
                         "roomNumber",
                         "numberStatus",
                         "remark",
+                        "importRemark",
                         "importIssue",
                         "version"
                       ],
@@ -3338,11 +3421,22 @@
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
+                    },
+                    "skipped": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "cabinetRenumbered": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
                     "plant",
-                    "renamed"
+                    "renamed",
+                    "skipped",
+                    "cabinetRenumbered"
                   ],
                   "additionalProperties": false
                 }
@@ -3445,6 +3539,10 @@
                       "nullable": true,
                       "type": "string"
                     },
+                    "importRemark": {
+                      "nullable": true,
+                      "type": "string"
+                    },
                     "importIssue": {
                       "nullable": true,
                       "type": "string"
@@ -3463,6 +3561,7 @@
                     "roomNumber",
                     "numberStatus",
                     "remark",
+                    "importRemark",
                     "importIssue",
                     "version"
                   ],

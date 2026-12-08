@@ -16,6 +16,8 @@ function codeFor(status: number): string {
       return "NOT_FOUND";
     case 409:
       return "CONFLICT";
+    case 413:
+      return "PAYLOAD_TOO_LARGE";
     default:
       return `HTTP_${status}`;
   }
@@ -63,7 +65,12 @@ export class ApiExceptionFilter implements ExceptionFilter {
       }
       const nestPayload: HttpExceptionPayload =
         typeof payload === "string" || "message" in payload ? payload : "Fehler";
-      return { statusCode: status, code: codeFor(status), message: messageOf(nestPayload) };
+      // Nest und Multer melden zu grosse Anfragen englisch; die Oberfläche zeigt Meldungen auf Deutsch (de-CH).
+      const message =
+        status === HttpStatus.PAYLOAD_TOO_LARGE
+          ? "Die Anfrage bzw. Datei ist zu gross."
+          : messageOf(nestPayload);
+      return { statusCode: status, code: codeFor(status), message };
     }
     this.logger.error(
       exception instanceof Error ? (exception.stack ?? exception.message) : String(exception),

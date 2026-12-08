@@ -47,6 +47,21 @@ export class ProjectRepository {
     return rows.map((row) => row.id);
   }
 
+  /** Schaltschränke aller Projekte in einer Abfrage, für die Projektliste. */
+  async cabinetIdsByProject(tx: TenantTx): Promise<ReadonlyMap<string, ReadonlyArray<string>>> {
+    const rows = await tx
+      .select({
+        projectId: projectControlCabinets.projectId,
+        cabinetId: projectControlCabinets.controlCabinetId,
+      })
+      .from(projectControlCabinets);
+    const result = new Map<string, Array<string>>();
+    for (const row of rows) {
+      result.set(row.projectId, [...(result.get(row.projectId) ?? []), row.cabinetId]);
+    }
+    return result;
+  }
+
   /** Projektzuweisungen eines Kontos zu den Schaltschränken, für `canViewCabinet` und `canEditStructure`. */
   async assignmentsFor(
     tx: TenantTx,

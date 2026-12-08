@@ -1,7 +1,11 @@
 import type { NameChange, NamingScheme } from "@infralink/domain";
 import { FZAG_NAMING_SCHEME, NAME_SEGMENTS, renameObjectName } from "@infralink/domain";
-import { and, eq } from "drizzle-orm";
-import { recordChange } from "../db/change-log.ts";
+import type { Result } from "@infralink/domain";
+import { ok } from "@infralink/domain";
+import { eq, sql } from "drizzle-orm";
+import { recordAuditDetail, recordChange } from "../db/change-log.ts";
+import type { WriteError } from "../db/guarded.ts";
+import { guarded } from "../db/guarded.ts";
 import type { TenantTx } from "../db/database.ts";
 import {
   bacnetObjects,
@@ -11,6 +15,19 @@ import {
   tenants,
 } from "../db/schema/index.ts";
 import type { Actor } from "./actor.ts";
+
+/** Umbenannte Objekte; Namen, die nicht zum Schema passen, bleiben und werden gemeldet (PR-02). */
+export type RenameOutcome = { readonly renamed: number; readonly skipped: ReadonlyArray<string> };
+
+const CHUNK = 500;
+
+function chunks<T>(values: ReadonlyArray<T>): ReadonlyArray<ReadonlyArray<T>> {
+  const result: Array<ReadonlyArray<T>> = [];
+  for (let start = 0; start < values.length; start += CHUNK) {
+    result.push(values.slice(start, start + CHUNK));
+  }
+  return result;
+}
 
 /** Gültiges Namensschema des Mandanten, sonst das der FZAG (FA-101). */
 function schemeOf(value: unknown): NamingScheme {
@@ -54,7 +71,7 @@ export class ObjectNameRepository {
     actor: Actor,
     iwsCodeId: string,
     change: NameChange,
-  ): Promise<number> {
+  ): Promise<Result<RenameOutcome, WriteError>> {
     const objects = await tx
       .select({ id: bacnetObjects.id, name: bacnetObjects.objectName })
       .from(bacnetObjects)
@@ -70,7 +87,7 @@ export class ObjectNameRepository {
     actor: Actor,
     cabinetId: string,
     change: NameChange,
-  ): Promise<number> {
+  ): Promise<Result<RenameOutcome, WriteError>> {
     const objects = await tx
       .select({ id: bacnetObjects.id, name: bacnetObjects.objectName })
       .from(bacnetObjects)
@@ -85,7 +102,7 @@ export class ObjectNameRepository {
     actor: Actor,
     plantId: string,
     change: NameChange,
-  ): Promise<number> {
+  ): Promise<Result<RenameOutcome, WriteError>> {
     const objects = await tx
       .select({ id: bacnetObjects.id, name: bacnetObjects.objectName })
       .from(bacnetObjects)
@@ -100,32 +117,57 @@ export class ObjectNameRepository {
     objects: ReadonlyArray<{ readonly id: string; readonly name: string }>,
     change: NameChange,
     scope: Readonly<Record<string, string>>,
-  ): Promise<number> {
+  ): Promise<Result<RenameOutcome, WriteError>> {
     if (objects.length === 0) {
-      return 0;
+      return ok({ renamed: 0, skipped: [] });
     }
     const scheme = await this.namingScheme(tx, actor.tenantId);
-    let renamed = 0;
+    const renames: Array<{ readonly id: string; readonly from: string; readonly to: string }> = [];
+    const skipped: Array<string> = [];
     for (const object of objects) {
       const next = renameObjectName(object.name, change, scheme);
-      if (next.ok && next.value !== object.name) {
-        await tx
-          .update(bacnetObjects)
-          .set({ objectName: next.value })
-          .where(and(eq(bacnetObjects.id, object.id), eq(bacnetObjects.objectName, object.name)));
-        renamed += 1;
+      if (!next.ok) {
+        skipped.push(object.name);
+      } else if (next.value !== object.name) {
+        renames.push({ id: object.id, from: object.name, to: next.value });
       }
     }
-    if (renamed > 0) {
+    for (const chunk of chunks(renames)) {
+      // Ein UPDATE pro Block statt pro Objekt; die Version steigt, damit offene Entwürfe den Konflikt sehen (FA-708).
+      const values = sql.join(
+        chunk.map((entry) => sql`(${entry.id}::uuid, ${entry.to})`),
+        sql`, `,
+      );
+      const written = await guarded(tx, (savepoint) =>
+        savepoint.execute(sql`
+          update bacnet_object as target
+             set object_name = renamed.name, version = target.version + 1, updated_at = now()
+            from (values ${values}) as renamed(id, name)
+           where target.id = renamed.id`),
+      );
+      if (!written.ok) {
+        return written;
+      }
+    }
+    if (renames.length > 0) {
       await recordChange(tx, {
         ...actor,
         entity: "bacnet_object",
         operation: "bulk-update",
-        scope: { ...scope, renamed: String(renamed) },
+        scope: { ...scope, renamed: String(renames.length) },
         oldValues: undefined,
         newValues: { objectNames: "renamed" },
       });
+      // Alte und neue Namen nachvollziehbar im Audit-Log, in Blöcken (FA-204).
+      for (const chunk of chunks(renames)) {
+        await recordAuditDetail(tx, {
+          ...actor,
+          entity: "bacnet_object",
+          oldValues: { objectNames: chunk.map((entry) => entry.from) },
+          newValues: { objectNames: chunk.map((entry) => entry.to) },
+        });
+      }
     }
-    return renamed;
+    return ok({ renamed: renames.length, skipped });
   }
 }

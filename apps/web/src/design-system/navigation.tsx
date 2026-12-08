@@ -13,6 +13,11 @@ export type TreeNodeProps = {
   open?: boolean;
   selected?: boolean;
   onClick?: () => void;
+  /**
+   * Nur auf- und zuklappen, ohne den Eintrag zu aktivieren: Chevron und Pfeiltasten rufen dies, Klick und Enter
+   * `onClick` (WAI-ARIA Tree View). Ohne `onToggle` klappt `onClick` auch auf.
+   */
+  onToggle?: () => void;
 };
 
 function levelOf(kind: TreeNodeKind): number {
@@ -34,7 +39,16 @@ function levelOf(kind: TreeNodeKind): number {
  * InfraLink Design System: TreeNode. Ein Eintrag im Baum (`role="treeitem"`); nur innerhalb von `Tree`. Klick und
  * Enter wählen bzw. klappen auf, die Pfeiltasten steuert `Tree`.
  */
-export function TreeNode({ kind, code, name, count, open, selected, onClick }: TreeNodeProps) {
+export function TreeNode({
+  kind,
+  code,
+  name,
+  count,
+  open,
+  selected,
+  onClick,
+  onToggle,
+}: TreeNodeProps) {
   const level = levelOf(kind);
   const leaf = kind === "system";
   return (
@@ -47,7 +61,20 @@ export function TreeNode({ kind, code, name, count, open, selected, onClick }: T
       className={cx("il-tree-node", `il-tree-l${level}`)}
       onClick={onClick}
     >
-      {leaf ? null : <Icon name="chevron" className="il-tree-chev" />}
+      {leaf ? null : onToggle === undefined ? (
+        <Icon name="chevron" className="il-tree-chev" />
+      ) : (
+        <span
+          className="il-tree-chev"
+          data-tree-toggle=""
+          onClick={(event) => {
+            event.stopPropagation();
+            onToggle();
+          }}
+        >
+          <Icon name="chevron" />
+        </span>
+      )}
       <Icon name={kind} className={`il-icon-${kind}`} />
       {code === undefined ? null : <span className="il-tree-code">{code}</span>}
       <span className="il-tree-name">{name}</span>
@@ -60,6 +87,12 @@ export type TreeProps = { label: string; children?: ReactNode };
 
 function items(tree: HTMLElement): Array<HTMLElement> {
   return [...tree.querySelectorAll<HTMLElement>('[role="treeitem"]')];
+}
+
+/** Auf- und zuklappen über das Chevron, wenn der Eintrag eines hat, sonst über den Eintrag selbst. */
+function toggle(item: HTMLElement): void {
+  const chevron = item.querySelector<HTMLElement>("[data-tree-toggle]");
+  (chevron ?? item).click();
 }
 
 function focusItem(tree: HTMLElement, target: HTMLElement | undefined): void {
@@ -124,7 +157,7 @@ export function Tree({ label, children }: TreeProps) {
         break;
       case "ArrowRight":
         if (expanded === "false") {
-          current.click();
+          toggle(current);
         } else if (expanded === "true") {
           const child = all[index + 1];
           // Nur zum ersten Kind; ein aufgeklappter Knoten ohne Kinder bleibt stehen.
@@ -135,7 +168,7 @@ export function Tree({ label, children }: TreeProps) {
         break;
       case "ArrowLeft":
         if (expanded === "true") {
-          current.click();
+          toggle(current);
         } else {
           const parent = all
             .slice(0, index)

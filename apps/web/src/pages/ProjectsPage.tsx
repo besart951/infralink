@@ -51,6 +51,7 @@ export function ProjectsPage() {
   const manage = member !== undefined && canManageProjects(member);
   const [dialog, setDialog] = useState<Project | "new">();
   const [cabinetsFor, setCabinetsFor] = useState<Project>();
+  const [closing, setClosing] = useState<Project>();
   const queryClient = useQueryClient();
   const notify = useNotify();
 
@@ -154,7 +155,9 @@ export function ProjectsPage() {
                           variant="ghost"
                           disabled={setStatus.isPending}
                           onClick={() =>
-                            setStatus.mutate({ project, close: project.status === "open" })
+                            project.status === "open"
+                              ? setClosing(project)
+                              : setStatus.mutate({ project, close: false })
                           }
                         >
                           {project.status === "open" ? "Abschliessen" : "Wieder eröffnen"}
@@ -167,6 +170,34 @@ export function ProjectsPage() {
             </tbody>
           </table>
         </TableScroll>
+      )}
+      {closing === undefined ? null : (
+        <Dialog
+          open
+          title={`«${closing.name}» abschliessen?`}
+          onClose={() => setClosing(undefined)}
+          footer={
+            <>
+              <Button onClick={() => setClosing(undefined)}>Abbrechen</Button>
+              <Button
+                variant="primary"
+                disabled={setStatus.isPending}
+                onClick={() => {
+                  setStatus.mutate({ project: closing, close: true });
+                  setClosing(undefined);
+                }}
+              >
+                Abschliessen
+              </Button>
+            </>
+          }
+        >
+          <p>
+            Seine {closing.cabinetIds.length} Schaltschränke werden frei und können einem anderen
+            Projekt zugewiesen werden (FA-304). Planer und Unternehmer bearbeiten sie in diesem
+            Projekt nicht mehr.
+          </p>
+        </Dialog>
       )}
       {dialog === undefined ? null : (
         <ProjectDialog

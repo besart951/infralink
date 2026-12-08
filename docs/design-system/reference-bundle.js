@@ -104,7 +104,9 @@
     var level = { building: 0, cabinet: 1, sps: 2, system: 3 }[p.kind] || 0;
     var leaf = p.kind === 'system';
     return h('div', { role: 'treeitem', tabIndex: -1, 'aria-level': level + 1, className: cx('il-tree-node', 'il-tree-l' + level), 'aria-selected': p.selected ? 'true' : 'false', 'aria-expanded': leaf ? undefined : !!p.open, onClick: p.onClick },
-      leaf ? null : h(Icon, { name: 'chevron', className: 'il-tree-chev' }),
+      leaf ? null : p.onToggle
+        ? h('span', { className: 'il-tree-chev', 'data-tree-toggle': '', onClick: function (e) { e.stopPropagation(); p.onToggle(); } }, h(Icon, { name: 'chevron' }))
+        : h(Icon, { name: 'chevron', className: 'il-tree-chev' }),
       h(Icon, { name: LEVEL_ICON[p.kind], className: 'il-icon-' + p.kind }),
       p.code ? h('span', { className: 'il-tree-code' }, p.code) : null,
       h('span', { className: 'il-tree-name' }, p.name),
@@ -113,6 +115,7 @@
   function Tree(p) {
     var ref = React.useRef(null);
     function items() { return Array.prototype.slice.call(ref.current.querySelectorAll('[role="treeitem"]')); }
+    function toggle(item) { (item.querySelector('[data-tree-toggle]') || item).click(); }
     function focus(target) { if (!target) return; items().forEach(function (i) { i.tabIndex = i === target ? 0 : -1; }); target.focus(); }
     React.useEffect(function () {
       var all = items(); if (all.some(function (i) { return i.tabIndex === 0; })) return;
@@ -126,8 +129,8 @@
         case 'ArrowUp': focus(all[index - 1]); break;
         case 'Home': focus(all[0]); break;
         case 'End': focus(all[all.length - 1]); break;
-        case 'ArrowRight': if (expanded === 'false') cur.click(); else if (expanded === 'true') focus(all[index + 1]); break;
-        case 'ArrowLeft': if (expanded === 'true') cur.click(); else focus(all.slice(0, index).filter(function (i) { return Number(i.getAttribute('aria-level')) < level; }).pop()); break;
+        case 'ArrowRight': if (expanded === 'false') toggle(cur); else if (expanded === 'true') focus(all[index + 1]); break;
+        case 'ArrowLeft': if (expanded === 'true') toggle(cur); else focus(all.slice(0, index).filter(function (i) { return Number(i.getAttribute('aria-level')) < level; }).pop()); break;
         case 'Enter': cur.click(); break;
         case ' ': break;
         default: return;

@@ -96,6 +96,8 @@ export const controlCabinets = pgTable(
       .default("provisional"),
     /** Bemerkungen aus der Anlagedatenbank (Kapitel 6.1). */
     remark: text("remark"),
+    /** Bemerkung aus der Anlagedatenbank; der Import ändert nur diese, nie `remark` (Pflichtenheft 6.1). */
+    importRemark: text("import_remark"),
     /** Befund aus dem Import; fehlerhafte Datensätze werden markiert übernommen, nicht verworfen. */
     importIssue: text("import_issue"),
   },
@@ -149,6 +151,8 @@ export const plants = pgTable(
       .default("provisional"),
     /** Bemerkungen aus der Anlagedatenbank (Kapitel 6.1). */
     remark: text("remark"),
+    /** Bemerkung aus der Anlagedatenbank; der Import ändert nur diese, nie `remark` (Pflichtenheft 6.1). */
+    importRemark: text("import_remark"),
     /** Befund aus dem Import; fehlerhafte Datensätze werden markiert übernommen, nicht verworfen. */
     importIssue: text("import_issue"),
   },

@@ -20,7 +20,7 @@ import { TenantHeader, ZodResponse } from "../http/openapi.ts";
 import type { TenantContext } from "../tenancy/tenant-context.ts";
 import { CurrentTenant, TenantGuard } from "../tenancy/tenant-context.ts";
 import type { BuildingGroupRow } from "./building-group.repository.ts";
-import type { ControllerRow, MstpRow } from "./controller.repository.ts";
+import type { ControllerRow } from "./controller.repository.ts";
 import type { IwsCodeRow } from "./iws-code.repository.ts";
 import type { PlantRow, RoomRow } from "./plant.repository.ts";
 import { ProjectService } from "./project.service.ts";
@@ -111,6 +111,8 @@ const CONSTRAINT_MESSAGES: ReadonlyMap<string, string> = new Map(
     field_device_controller_plant_fk:
       "Die Anlage hat noch Feldgeräte dieses Controllers und lässt sich nicht entfernen.",
     project_dates_ck: "Das Enddatum liegt vor dem Start (FA-301).",
+    bacnet_object_name_uq:
+      "Ein umbenannter Object Name ist im Controller schon vergeben; nichts wurde geändert (PR-01).",
   }),
 );
 
@@ -180,6 +182,24 @@ function httpError(error: StructureError): never {
       throw apiError(403, "CONFIRMED", "Bestätigte Nummern ändert nur der Bauherr (FA-204).");
     case "IWS_IN_USE":
       throw apiError(409, "IWS_IN_USE", "Ein Schaltschrank der Gruppe nutzt diesen IWS-Code noch.");
+    case "IWS_HAS_OBJECTS":
+      throw apiError(
+        409,
+        "IWS_HAS_OBJECTS",
+        "Der Schaltschrank hat BACnet-Objekte; ohne IWS-Code liessen sich ihre Namen nicht bilden (PR-02).",
+      );
+    case "MEDIA_CABINET":
+      throw apiError(
+        409,
+        "MEDIA_CABINET",
+        "Ein Medienschrank behält die Nummer 6500 mit seinem Zusatz.",
+      );
+    case "PLANT_ELSEWHERE":
+      throw apiError(
+        409,
+        "PLANT_ELSEWHERE",
+        `Diese Nummer trägt bereits eine Anlage im Schaltschrank ${error.cabinet}.`,
+      );
     case "PROJECT_CLOSED":
       throw apiError(409, "PROJECT_CLOSED", "Das Projekt ist abgeschlossen.");
     default:
@@ -238,13 +258,6 @@ function toSaved(saved: ControllerSaved): Dto<typeof savedControllerSchema> {
   };
 }
 
-function toMstp(row: MstpRow, controllerLetter: string): Dto<typeof mstpSchema> {
-  return mstpSchema.parse({
-    ...row,
-    gaDevice: `${controllerLetter}${row.letter}${row.deviceTypeLetter}`,
-  });
-}
-
 function toProject(view: ProjectView): Dto<typeof projectSchema> {
   return projectSchema.parse({ ...view, closedAt: view.closedAt?.toISOString() ?? null });
 }
@@ -277,7 +290,8 @@ export class StructureController {
     @CurrentTenant() context: TenantContext,
     @Body({ schema: createBuildingGroupBody }) body: CreateBuildingGroupBody,
   ): Promise<Dto<typeof buildingGroupSchema>> {
-    return toGroup(unwrap(await this.structure.createBuildingGroup(context, body)));
+    const { iwsCodeIds, ...values } = body;
+    return toGroup(unwrap(await this.structure.createBuildingGroup(context, values, iwsCodeIds)));
   }
 
   @Patch("building-groups/:id")
@@ -287,8 +301,10 @@ export class StructureController {
     @Param("id", ParseUUIDPipe) id: string,
     @Body({ schema: updateBuildingGroupBody }) body: UpdateBuildingGroupBody,
   ): Promise<Dto<typeof buildingGroupSchema>> {
-    const { version, ...values } = body;
-    return toGroup(unwrap(await this.structure.updateBuildingGroup(context, id, version, values)));
+    const { version, iwsCodeIds, ...values } = body;
+    return toGroup(
+      unwrap(await this.structure.updateBuildingGroup(context, id, version, values, iwsCodeIds)),
+    );
   }
 
   /** IWS-Codes der Gebäudegruppe setzen (n:m, FA-201). */
@@ -315,6 +331,9 @@ export class StructureController {
     @Param("id", ParseUUIDPipe) id: string,
     @Query("plantType", ParseIntPipe) plantType: number,
   ): Promise<Dto<typeof suggestionSchema>> {
+    if (!/^[1-9]{2}$/.test(String(plantType))) {
+      throw apiError(422, "VALIDATION", "Die Anlageart hat zwei Ziffern 1–9, z. B. 21.");
+    }
     return unwrap(await this.structure.suggest(context, id, plantType));
   }
 
@@ -369,7 +388,11 @@ export class StructureController {
   ): Promise<Dto<typeof changedIwsCodeSchema>> {
     const { version, ...values } = body;
     const changed = unwrap(await this.structure.changeIwsCode(context, id, version, values));
-    return { iwsCode: toIws(changed.iwsCode), renamed: changed.renamed };
+    return {
+      iwsCode: toIws(changed.iwsCode),
+      renamed: changed.rename.renamed,
+      skipped: [...changed.rename.skipped],
+    };
   }
 
   /** Schaltschrank mit Anlagen, Controllern, MS/TP-Geräten, Device Names und Zählern. */
@@ -416,7 +439,15 @@ export class StructureController {
     @Param("id", ParseUUIDPipe) id: string,
     @Body({ schema: renumberCabinetBody }) body: RenumberCabinetBody,
   ): Promise<Dto<typeof cabinetSchema>> {
-    unwrap(await this.structure.renumberCabinet(context, id, body.version, body.firstPlant));
+    unwrap(
+      await this.structure.renumberCabinet(
+        context,
+        id,
+        body.version,
+        body.firstPlant,
+        body.withPlant,
+      ),
+    );
     return this.cabinetDto(context, id);
   }
 
@@ -462,8 +493,15 @@ export class StructureController {
     @Param("id", ParseUUIDPipe) id: string,
     @Body({ schema: renumberPlantBody }) body: RenumberPlantBody,
   ): Promise<Dto<typeof renumberedPlantSchema>> {
-    const result = unwrap(await this.structure.renumberPlant(context, id, body.version, body.code));
-    return { plant: toPlant(result.plant), renamed: result.renamed };
+    const result = unwrap(
+      await this.structure.renumberPlant(context, id, body.version, body.code, body.withCabinet),
+    );
+    return {
+      plant: toPlant(result.plant),
+      renamed: result.rename.renamed,
+      skipped: [...result.rename.skipped],
+      cabinetRenumbered: result.cabinetRenumbered,
+    };
   }
 
   @Post("plants/:id/confirm")
@@ -549,8 +587,7 @@ export class StructureController {
     @Param("id", ParseUUIDPipe) id: string,
     @Body({ schema: createMstpBody }) body: CreateMstpBody,
   ): Promise<Dto<typeof mstpSchema>> {
-    const row = unwrap(await this.structure.createMstp(context, id, body.name));
-    return toMstp(row, await this.controllerLetter(context, row.controllerId));
+    return mstpSchema.parse(unwrap(await this.structure.createMstp(context, id, body.name)));
   }
 
   @Patch("mstp-devices/:id")
@@ -560,12 +597,9 @@ export class StructureController {
     @Param("id", ParseUUIDPipe) id: string,
     @Body({ schema: renameMstpBody }) body: RenameMstpBody,
   ): Promise<Dto<typeof mstpSchema>> {
-    const row = unwrap(await this.structure.renameMstp(context, id, body.version, body.name));
-    return toMstp(row, await this.controllerLetter(context, row.controllerId));
-  }
-
-  private async controllerLetter(context: TenantContext, controllerId: string): Promise<string> {
-    return unwrap(await this.structure.controllerLetter(context, controllerId));
+    return mstpSchema.parse(
+      unwrap(await this.structure.renameMstp(context, id, body.version, body.name)),
+    );
   }
 }
 

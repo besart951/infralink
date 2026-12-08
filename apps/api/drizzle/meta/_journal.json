@@ -50,6 +50,20 @@
       "when": 1796754179949,
       "tag": "0006_cabinet_without_schema",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796756974645,
+      "tag": "0007_import_remark",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796756981326,
+      "tag": "0008_lock_project_on_assign",
+      "breakpoints": true
     }
   ]
 }

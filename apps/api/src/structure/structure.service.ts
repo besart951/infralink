@@ -32,7 +32,7 @@ import { Injectable } from "@nestjs/common";
 import { DatabaseClient } from "../db/database.client.ts";
 import type { TenantTx } from "../db/database.ts";
 import type { WriteError } from "../db/guarded.ts";
-import { inTenantTransaction } from "../db/tenant-transactions.ts";
+import { inTenantResult, inTenantTransaction } from "../db/tenant-transactions.ts";
 import type { TenantContext } from "../tenancy/tenant-context.ts";
 import type { Actor } from "./actor.ts";
 import {
@@ -50,6 +50,7 @@ import type { Counts } from "./counts.repository.ts";
 import { IwsCodeRepository } from "./iws-code.repository.ts";
 import type { IwsCodeRow } from "./iws-code.repository.ts";
 import { ObjectNameRepository } from "./object-names.repository.ts";
+import type { RenameOutcome } from "./object-names.repository.ts";
 import { PlantRepository, RoomRepository } from "./plant.repository.ts";
 import type { PlantRow, RoomRow } from "./plant.repository.ts";
 import { ProjectRepository } from "./project.repository.ts";
@@ -74,9 +75,13 @@ export type StructureError =
   | { readonly code: "IWS_REQUIRED" }
   | { readonly code: "CONFIRMED" }
   | { readonly code: "PROJECT_CLOSED" }
-  | { readonly code: "IWS_IN_USE" };
+  | { readonly code: "IWS_IN_USE" }
+  | { readonly code: "IWS_HAS_OBJECTS" }
+  | { readonly code: "MEDIA_CABINET" }
+  | { readonly code: "PLANT_ELSEWHERE"; readonly cabinet: string };
 
 const FORBIDDEN = { code: "FORBIDDEN" } as const;
+const NOTHING_RENAMED: RenameOutcome = { renamed: 0, skipped: [] };
 const NOT_FOUND = { code: "NOT_FOUND" } as const;
 
 function actorOf(context: TenantContext): Actor {
@@ -115,6 +120,13 @@ export type CabinetDetail = CabinetSummary & {
   readonly controllers: ReadonlyArray<ControllerView>;
 };
 
+type RenumberedPlant = {
+  readonly plant: PlantRow;
+  readonly rename: RenameOutcome;
+  /** Die Schaltschrank-Nr. ist mitgegangen, weil es die erste Anlage war. */
+  readonly cabinetRenumbered: boolean;
+};
+
 export type Suggestions = {
   readonly plantCode: number;
   readonly cabinetNumber: string;
@@ -140,6 +152,14 @@ type CabinetAccess = {
   readonly cabinet: CabinetRow;
   readonly assignments: ReadonlyArray<CabinetAssignment>;
 };
+
+type MstpView = MstpRow & { readonly gaDevice: string };
+
+/** GA-Gerät eines MS/TP-Geräts, z. B. ABA (FA-209). */
+function withGaDevice(row: MstpRow, controllerLetter: string): MstpView {
+  const ga = formatGaDevice(controllerLetter, row.letter, row.deviceTypeLetter);
+  return { ...row, gaDevice: ga.ok ? ga.value : "" };
+}
 
 function sum(values: Iterable<Counts>): Counts {
   let fieldDevices = 0;
@@ -225,6 +245,14 @@ export class StructureService {
     return inTenantTransaction(this.database.db, context.tenantId, work);
   }
 
+  /** Schreibende Arbeit: ein Fehlerresultat rollt alles zurück, auch Audit und Outbox. */
+  private write<T>(
+    context: TenantContext,
+    work: (tx: TenantTx) => Promise<Result<T, StructureError>>,
+  ): Promise<Result<T, StructureError>> {
+    return inTenantResult(this.database.db, context.tenantId, work);
+  }
+
   // ── Sichtbarkeit und Rechte ──────────────────────────────────────────────
 
   private async access(
@@ -269,7 +297,10 @@ export class StructureService {
     projectId: string | undefined,
   ): Promise<ReadonlyArray<{ readonly row: CabinetRow; readonly canEdit: boolean }>> {
     const ids = rows.map((row) => row.id);
-    const assignments = await this.projects.assignmentsFor(tx, context.userId, ids);
+    // Der Bauherr sieht und bearbeitet alles; die Zuweisungen braucht es nur für andere (FA-104).
+    const assignments = canEditMasterData(context.member)
+      ? new Map<string, ReadonlyArray<CabinetAssignment>>()
+      : await this.projects.assignmentsFor(tx, context.userId, ids);
     const inProject =
       projectId === undefined ? undefined : new Set(await this.projects.cabinetIds(tx, projectId));
     return rows.flatMap((row) => {
@@ -319,18 +350,21 @@ export class StructureService {
   async createBuildingGroup(
     context: TenantContext,
     values: { readonly number: number; readonly name: string; readonly sector: string | null },
+    iwsCodeIds: ReadonlyArray<string> | undefined,
   ): Promise<Result<BuildingGroupRow, StructureError>> {
     if (!canEditMasterData(context.member)) {
       return err(FORBIDDEN);
     }
-    return this.transaction(context, async (tx) => {
+    return this.write(context, async (tx) => {
       const created = await this.groups.create(tx, actorOf(context), values);
       if (!created.ok) {
         return created.error.code === "DUPLICATE"
           ? err({ code: "DUPLICATE", constraint: "building_group_number_uq" })
           : err(fromWrite({ code: "NOT_FOUND" }));
       }
-      return created;
+      // Gruppe und IWS-Codes in einer Transaktion: scheitert die Zuordnung, entsteht auch keine Gruppe.
+      const linked = await this.linkIws(tx, context, created.value, iwsCodeIds);
+      return linked.ok ? created : linked;
     });
   }
 
@@ -339,14 +373,41 @@ export class StructureService {
     id: string,
     version: number,
     values: { readonly name: string; readonly sector: string | null },
+    iwsCodeIds: ReadonlyArray<string> | undefined,
   ): Promise<Result<BuildingGroupRow, StructureError>> {
     if (!canEditMasterData(context.member)) {
       return err(FORBIDDEN);
     }
-    return this.transaction(context, async (tx) => {
+    return this.write(context, async (tx) => {
       const updated = await this.groupIws.update(tx, actorOf(context), id, version, values);
-      return updated.ok ? updated : err(fromWrite(updated.error));
+      if (!updated.ok) {
+        return err(fromWrite(updated.error));
+      }
+      const linked = await this.linkIws(tx, context, updated.value, iwsCodeIds);
+      return linked.ok ? updated : linked;
     });
+  }
+
+  private async linkIws(
+    tx: TenantTx,
+    context: TenantContext,
+    group: BuildingGroupRow,
+    iwsCodeIds: ReadonlyArray<string> | undefined,
+  ): Promise<Result<undefined, StructureError>> {
+    if (iwsCodeIds === undefined) {
+      return ok(undefined);
+    }
+    const written = await this.groupIws.setIwsCodes(tx, actorOf(context), group, iwsCodeIds);
+    if (written.ok) {
+      return written;
+    }
+    // Entfernen scheitert am Fremdschlüssel, solange ein Schaltschrank der Gruppe den Code nutzt.
+    return err(
+      written.error.code === "INVALID_REFERENCE" &&
+        written.error.constraint === "control_cabinet_iws_code_fk"
+        ? { code: "IWS_IN_USE" }
+        : fromWrite(written.error),
+    );
   }
 
   async setBuildingGroupIws(
@@ -357,22 +418,9 @@ export class StructureService {
     if (!canEditMasterData(context.member)) {
       return err(FORBIDDEN);
     }
-    return this.transaction(context, async (tx) => {
+    return this.write(context, async (tx) => {
       const group = await this.groupIws.find(tx, id);
-      if (group === undefined) {
-        return err(NOT_FOUND);
-      }
-      const written = await this.groupIws.setIwsCodes(tx, actorOf(context), group, iwsCodeIds);
-      if (written.ok) {
-        return written;
-      }
-      // Entfernen scheitert am Fremdschlüssel, solange ein Schaltschrank der Gruppe den Code nutzt.
-      return err(
-        written.error.code === "INVALID_REFERENCE" &&
-          written.error.constraint === "control_cabinet_iws_code_fk"
-          ? { code: "IWS_IN_USE" }
-          : fromWrite(written.error),
-      );
+      return group === undefined ? err(NOT_FOUND) : this.linkIws(tx, context, group, iwsCodeIds);
     });
   }
 
@@ -387,7 +435,7 @@ export class StructureService {
     if (!canEditMasterData(context.member)) {
       return err(FORBIDDEN);
     }
-    return this.transaction(context, async (tx) => {
+    return this.write(context, async (tx) => {
       const created = await this.iwsCodes.create(tx, actorOf(context), values);
       return created.ok ? created : err(fromWrite(created.error));
     });
@@ -399,11 +447,13 @@ export class StructureService {
     id: string,
     version: number,
     values: IwsCode,
-  ): Promise<Result<{ readonly iwsCode: IwsCodeRow; readonly renamed: number }, StructureError>> {
+  ): Promise<
+    Result<{ readonly iwsCode: IwsCodeRow; readonly rename: RenameOutcome }, StructureError>
+  > {
     if (!canEditMasterData(context.member)) {
       return err(FORBIDDEN);
     }
-    return this.transaction(context, async (tx) => {
+    return this.write(context, async (tx) => {
       const before = await this.iwsCodes.find(tx, id);
       if (before === undefined) {
         return err(NOT_FOUND);
@@ -412,11 +462,13 @@ export class StructureService {
       if (!changed.ok) {
         return err(fromWrite(changed.error));
       }
-      const renamed =
+      const rename =
         before.letter === values.letter && before.number === values.number
-          ? 0
+          ? ok(NOTHING_RENAMED)
           : await this.names.renameForIws(tx, actorOf(context), id, { iws: values });
-      return ok({ iwsCode: changed.value, renamed });
+      return rename.ok
+        ? ok({ iwsCode: changed.value, rename: rename.value })
+        : err(fromWrite(rename.error));
     });
   }
 
@@ -427,7 +479,7 @@ export class StructureService {
     buildingGroupId: string,
     projectId: string | undefined,
   ): Promise<Result<ReadonlyArray<CabinetSummary>, StructureError>> {
-    return this.transaction(context, async (tx) => {
+    return this.write(context, async (tx) => {
       const group = await this.groupIws.find(tx, buildingGroupId);
       if (group === undefined) {
         return err(NOT_FOUND);
@@ -455,7 +507,11 @@ export class StructureService {
     buildingGroupId: string,
     plantType: number,
   ): Promise<Result<Suggestions, StructureError>> {
-    return this.transaction(context, async (tx) => {
+    // Nur wer Struktur anlegen kann (Bauherr, Planer), sieht die belegten Nummern einer Gruppe.
+    if (context.member.companyType === "contractor") {
+      return err(FORBIDDEN);
+    }
+    return this.write(context, async (tx) => {
       const group = await this.groupIws.find(tx, buildingGroupId);
       if (group === undefined) {
         return err(NOT_FOUND);
@@ -504,7 +560,7 @@ export class StructureService {
       readonly projectId?: string;
     },
   ): Promise<Result<CabinetRow, StructureError>> {
-    return this.transaction(context, async (tx) => {
+    return this.write(context, async (tx) => {
       const actor = actorOf(context);
       const group = await this.groupIws.find(tx, buildingGroupId);
       if (group === undefined) {
@@ -514,6 +570,9 @@ export class StructureService {
         input.projectId === undefined ? undefined : await this.projects.find(tx, input.projectId);
       if (input.projectId !== undefined && project === undefined) {
         return err(NOT_FOUND);
+      }
+      if (project?.status === "closed") {
+        return err({ code: "PROJECT_CLOSED" });
       }
       const access =
         project === undefined
@@ -600,7 +659,7 @@ export class StructureService {
     context: TenantContext,
     id: string,
   ): Promise<Result<CabinetDetail, StructureError>> {
-    return this.transaction(context, async (tx) => {
+    return this.write(context, async (tx) => {
       const access = await this.access(tx, context, await this.cabinets.find(tx, id));
       if (!access.ok) {
         return access;
@@ -649,10 +708,7 @@ export class StructureService {
             counts: countsOf(controllerCounts, row.id),
             mstpDevices: mstpRows
               .filter((device) => device.controllerId === row.id)
-              .map((device) => {
-                const ga = formatGaDevice(row.letter, device.letter, device.deviceTypeLetter);
-                return { ...device, gaDevice: ga.ok ? ga.value : "" };
-              }),
+              .map((device) => withGaDevice(device, row.letter)),
           };
         }),
       });
@@ -691,12 +747,19 @@ export class StructureService {
       readonly remark: string | null;
     },
   ): Promise<Result<CabinetRow, StructureError>> {
-    return this.transaction(context, async (tx) => {
+    return this.write(context, async (tx) => {
       const editable = await this.editable(tx, context, await this.cabinets.find(tx, id));
       if (!editable.ok) {
         return editable;
       }
       const before = editable.value;
+      if (values.iwsCodeId === null && before.iwsCodeId !== null) {
+        // Ohne IWS-Code lassen sich gespeicherte Object Names nicht mehr bilden (PR-02).
+        const counts = await this.counts.perCabinet(tx, [before.id]);
+        if (countsOf(counts, before.id).objects > 0) {
+          return err({ code: "IWS_HAS_OBJECTS" });
+        }
+      }
       const updated = await this.cabinets.update(tx, actorOf(context), before, version, values);
       if (!updated.ok) {
         return err(fromWrite(updated.error));
@@ -704,23 +767,32 @@ export class StructureService {
       if (values.iwsCodeId !== null && values.iwsCodeId !== before.iwsCodeId) {
         const iws = await this.iwsCodes.find(tx, values.iwsCodeId);
         if (iws !== undefined) {
-          await this.names.renameForCabinet(tx, actorOf(context), before.id, {
+          const rename = await this.names.renameForCabinet(tx, actorOf(context), before.id, {
             iws: { letter: iws.letter, number: iws.number },
           });
+          if (!rename.ok) {
+            return err(fromWrite(rename.error));
+          }
         }
       }
       return updated;
     });
   }
 
-  /** Provisorische Schaltschrank-Nr. ändern (FA-204); bestätigte nur durch den Bauherrn. */
+  /**
+   * Schaltschrank-Nr. ändern (FA-204); bestätigte nur durch den Bauherrn. Medienschränke bleiben 6500. Auf Wunsch
+   * erhält die erste Anlage dieselbe neue Nummer (die Oberfläche fragt nach, geklärt am 8.12.2026).
+   */
   async renumberCabinet(
     context: TenantContext,
     id: string,
     version: number,
     firstPlant: number,
-  ): Promise<Result<CabinetRow, StructureError>> {
-    return this.transaction(context, async (tx) => {
+    withPlant: boolean,
+  ): Promise<
+    Result<{ readonly cabinet: CabinetRow; readonly rename: RenameOutcome }, StructureError>
+  > {
+    return this.write(context, async (tx) => {
       const editable = await this.editable(tx, context, await this.cabinets.find(tx, id));
       if (!editable.ok) {
         return editable;
@@ -729,21 +801,90 @@ export class StructureService {
       if (!this.numberChangeAllowed(context, before.numberStatus)) {
         return err({ code: "CONFIRMED" });
       }
+      if (before.suffix !== 0) {
+        return err({ code: "MEDIA_CABINET" });
+      }
       const group = await this.groupIws.find(tx, before.buildingGroupId);
       if (group === undefined) {
         return err(NOT_FOUND);
       }
-      if (before.suffix === 0) {
-        const valid = await this.checkPlantNumber(tx, group, firstPlant);
-        if (!valid.ok) {
-          return valid;
-        }
+      const valid = await this.checkPlantNumber(tx, group, firstPlant);
+      if (!valid.ok) {
+        return valid;
+      }
+      const owner = await this.plants.findByCode(tx, group.id, firstPlant);
+      if (owner !== undefined && owner.controlCabinetId !== before.id) {
+        return err({
+          code: "PLANT_ELSEWHERE",
+          cabinet: await this.cabinetNumberOf(tx, group, owner.controlCabinetId),
+        });
       }
       const updated = await this.cabinets.update(tx, actorOf(context), before, version, {
         firstPlant,
       });
-      return updated.ok ? updated : err(fromWrite(updated.error));
+      if (!updated.ok) {
+        return err(fromWrite(updated.error));
+      }
+      const first = withPlant
+        ? await this.plants.findByCode(tx, group.id, before.firstPlant)
+        : undefined;
+      if (
+        first === undefined ||
+        first.controlCabinetId !== before.id ||
+        first.code === firstPlant
+      ) {
+        return ok({ cabinet: updated.value, rename: NOTHING_RENAMED });
+      }
+      const changed = await this.changePlantCode(
+        tx,
+        context,
+        group,
+        first,
+        first.version,
+        firstPlant,
+      );
+      return changed.ok ? ok({ cabinet: updated.value, rename: changed.value.rename }) : changed;
     });
+  }
+
+  private async cabinetNumberOf(
+    tx: TenantTx,
+    group: BuildingGroupRow,
+    cabinetId: string,
+  ): Promise<string> {
+    const cabinet = await this.cabinets.find(tx, cabinetId);
+    return cabinet === undefined
+      ? ""
+      : formatCabinetNumber({ buildingGroup: group.number, ...cabinet });
+  }
+
+  /** Anlagenummer ändern samt Objektnamen; Rechte und PR-08 prüfen die Aufrufer gemeinsam mit diesem Schritt. */
+  private async changePlantCode(
+    tx: TenantTx,
+    context: TenantContext,
+    group: BuildingGroupRow,
+    plant: PlantRow,
+    version: number,
+    code: number,
+  ): Promise<Result<{ readonly plant: PlantRow; readonly rename: RenameOutcome }, StructureError>> {
+    if (!this.numberChangeAllowed(context, plant.numberStatus)) {
+      return err({ code: "CONFIRMED" });
+    }
+    const valid = await this.checkPlantNumber(tx, group, code);
+    if (!valid.ok) {
+      return valid;
+    }
+    const updated = await this.plants.update(tx, actorOf(context), plant, version, { code });
+    if (!updated.ok) {
+      return err(fromWrite(updated.error));
+    }
+    if (plant.code === code) {
+      return ok({ plant: updated.value, rename: NOTHING_RENAMED });
+    }
+    const rename = await this.names.renameForPlant(tx, actorOf(context), plant.id, { plant: code });
+    return rename.ok
+      ? ok({ plant: updated.value, rename: rename.value })
+      : err(fromWrite(rename.error));
   }
 
   /** Provisorische Nummer bestätigen, nur Bauherr (FA-204). */
@@ -755,7 +896,7 @@ export class StructureService {
     if (!canEditMasterData(context.member)) {
       return err(FORBIDDEN);
     }
-    return this.transaction(context, async (tx) => {
+    return this.write(context, async (tx) => {
       const before = await this.cabinets.find(tx, id);
       if (before === undefined) {
         return err(NOT_FOUND);
@@ -779,7 +920,7 @@ export class StructureService {
       readonly roomNumber: string | null;
     },
   ): Promise<Result<PlantRow, StructureError>> {
-    return this.transaction(context, async (tx) => {
+    return this.write(context, async (tx) => {
       const editable = await this.editable(tx, context, await this.cabinets.find(tx, cabinetId));
       if (!editable.ok) {
         return editable;
@@ -846,7 +987,7 @@ export class StructureService {
       readonly remark: string | null;
     },
   ): Promise<Result<PlantRow, StructureError>> {
-    return this.transaction(context, async (tx) => {
+    return this.write(context, async (tx) => {
       const found = await this.plantContext(tx, context, plantId);
       if (!found.ok) {
         return found;
@@ -862,39 +1003,63 @@ export class StructureService {
     });
   }
 
-  /** Anlagenummer ändern; alle Objektnamen der Anlage werden umbenannt und protokolliert (FA-204). */
+  /**
+   * Anlagenummer ändern; alle Objektnamen der Anlage werden umbenannt und protokolliert (FA-204). Ist es die erste
+   * Anlage des Schranks, ändert sich auf Wunsch auch die Schaltschrank-Nr. (die Oberfläche fragt nach).
+   */
   async renumberPlant(
     context: TenantContext,
     plantId: string,
     version: number,
     code: number,
-  ): Promise<Result<{ readonly plant: PlantRow; readonly renamed: number }, StructureError>> {
-    return this.transaction(context, async (tx) => {
+    withCabinet: boolean,
+  ): Promise<
+    Result<
+      {
+        readonly plant: PlantRow;
+        readonly rename: RenameOutcome;
+        readonly cabinetRenumbered: boolean;
+      },
+      StructureError
+    >
+  > {
+    return this.write(context, async (tx): Promise<Result<RenumberedPlant, StructureError>> => {
       const found = await this.plantContext(tx, context, plantId);
       if (!found.ok) {
         return found;
       }
-      const { plant } = found.value;
-      if (!this.numberChangeAllowed(context, plant.numberStatus)) {
-        return err({ code: "CONFIRMED" });
-      }
+      const { plant, cabinet } = found.value;
       const group = await this.groupIws.find(tx, plant.buildingGroupId);
       if (group === undefined) {
         return err(NOT_FOUND);
       }
-      const valid = await this.checkPlantNumber(tx, group, code);
-      if (!valid.ok) {
-        return valid;
+      const changed = await this.changePlantCode(tx, context, group, plant, version, code);
+      if (!changed.ok) {
+        return changed;
       }
-      const updated = await this.plants.update(tx, actorOf(context), plant, version, { code });
-      if (!updated.ok) {
-        return err(fromWrite(updated.error));
+      const follows =
+        withCabinet &&
+        cabinet.suffix === 0 &&
+        cabinet.firstPlant === plant.code &&
+        plant.code !== code;
+      if (!follows) {
+        return ok({ ...changed.value, cabinetRenumbered: false });
       }
-      const renamed =
-        plant.code === code
-          ? 0
-          : await this.names.renameForPlant(tx, actorOf(context), plant.id, { plant: code });
-      return ok({ plant: updated.value, renamed });
+      if (!this.numberChangeAllowed(context, cabinet.numberStatus)) {
+        return err({ code: "CONFIRMED" });
+      }
+      const renumbered = await this.cabinets.update(
+        tx,
+        actorOf(context),
+        cabinet,
+        cabinet.version,
+        {
+          firstPlant: code,
+        },
+      );
+      return renumbered.ok
+        ? ok({ ...changed.value, cabinetRenumbered: true })
+        : err(fromWrite(renumbered.error));
     });
   }
 
@@ -906,7 +1071,7 @@ export class StructureService {
     if (!canEditMasterData(context.member)) {
       return err(FORBIDDEN);
     }
-    return this.transaction(context, async (tx) => {
+    return this.write(context, async (tx) => {
       const plant = await this.plants.find(tx, plantId);
       if (plant === undefined) {
         return err(NOT_FOUND);
@@ -922,7 +1087,7 @@ export class StructureService {
     context: TenantContext,
     plantId: string,
   ): Promise<Result<ReadonlyArray<RoomRow & { readonly code: string }>, StructureError>> {
-    return this.transaction(context, async (tx) => {
+    return this.write(context, async (tx) => {
       const plant = await this.plants.find(tx, plantId);
       if (plant === undefined) {
         return err(NOT_FOUND);
@@ -946,7 +1111,7 @@ export class StructureService {
     plantId: string,
     input: { readonly kind: RoomKind; readonly roomNumber: string; readonly name: string },
   ): Promise<Result<RoomRow, StructureError>> {
-    return this.transaction(context, async (tx) => {
+    return this.write(context, async (tx) => {
       const found = await this.plantContext(tx, context, plantId);
       if (!found.ok) {
         return found;
@@ -976,7 +1141,7 @@ export class StructureService {
     version: number,
     values: { readonly roomNumber: string; readonly name: string },
   ): Promise<Result<RoomRow, StructureError>> {
-    return this.transaction(context, async (tx) => {
+    return this.write(context, async (tx) => {
       const room = await this.rooms.find(tx, roomId);
       if (room === undefined) {
         return err(NOT_FOUND);
@@ -1032,7 +1197,7 @@ export class StructureService {
     cabinetId: string,
     input: ControllerInput & { readonly plantIds: ReadonlyArray<string> },
   ): Promise<Result<ControllerSaved, StructureError>> {
-    return this.transaction(context, async (tx) => {
+    return this.write(context, async (tx) => {
       const editable = await this.editable(tx, context, await this.cabinets.find(tx, cabinetId));
       if (!editable.ok) {
         return editable;
@@ -1101,7 +1266,7 @@ export class StructureService {
     version: number,
     input: ControllerInput & { readonly deviceInstance: number },
   ): Promise<Result<ControllerSaved, StructureError>> {
-    return this.transaction(context, async (tx) => {
+    return this.write(context, async (tx) => {
       const found = await this.controllerContext(tx, context, controllerId);
       if (!found.ok) {
         return found;
@@ -1137,7 +1302,7 @@ export class StructureService {
     controllerId: string,
     plantIds: ReadonlyArray<string>,
   ): Promise<Result<undefined, StructureError>> {
-    return this.transaction(context, async (tx) => {
+    return this.write(context, async (tx) => {
       const found = await this.controllerContext(tx, context, controllerId);
       if (!found.ok) {
         return found;
@@ -1152,23 +1317,13 @@ export class StructureService {
     });
   }
 
-  async controllerLetter(
-    context: TenantContext,
-    controllerId: string,
-  ): Promise<Result<string, StructureError>> {
-    return this.transaction(context, async (tx) => {
-      const controller = await this.controllers.find(tx, controllerId);
-      return controller === undefined ? err(NOT_FOUND) : ok(controller.letter);
-    });
-  }
-
   /** MS/TP-Gerät mit nächstem 2. Buchstaben ab B, z. B. ABA (FA-209). */
   async createMstp(
     context: TenantContext,
     controllerId: string,
     name: string,
-  ): Promise<Result<MstpRow, StructureError>> {
-    return this.transaction(context, async (tx) => {
+  ): Promise<Result<MstpView, StructureError>> {
+    return this.write(context, async (tx) => {
       const found = await this.controllerContext(tx, context, controllerId);
       if (!found.ok) {
         return found;
@@ -1184,7 +1339,9 @@ export class StructureService {
         letter: letter.value,
         name,
       });
-      return created.ok ? created : err(fromWrite(created.error));
+      return created.ok
+        ? ok(withGaDevice(created.value, found.value.controller.letter))
+        : err(fromWrite(created.error));
     });
   }
 
@@ -1193,8 +1350,8 @@ export class StructureService {
     mstpId: string,
     version: number,
     name: string,
-  ): Promise<Result<MstpRow, StructureError>> {
-    return this.transaction(context, async (tx) => {
+  ): Promise<Result<MstpView, StructureError>> {
+    return this.write(context, async (tx) => {
       const device = await this.mstp.find(tx, mstpId);
       if (device === undefined) {
         return err(NOT_FOUND);
@@ -1204,7 +1361,9 @@ export class StructureService {
         return found;
       }
       const renamed = await this.mstp.rename(tx, actorOf(context), device, version, name);
-      return renamed.ok ? renamed : err(fromWrite(renamed.error));
+      return renamed.ok
+        ? ok(withGaDevice(renamed.value, found.value.controller.letter))
+        : err(fromWrite(renamed.error));
     });
   }
 }

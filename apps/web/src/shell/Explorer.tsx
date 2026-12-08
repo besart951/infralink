@@ -136,6 +136,12 @@ function GroupNode({ tenantId, projectId, group, open, onToggle, onNavigate }: G
         open={expanded}
         onClick={() => onToggle(group.id)}
       />
+      {expanded && cabinets.data === undefined ? (
+        <TreeNode
+          kind="system"
+          name={cabinets.isError ? "Schaltschränke konnten nicht geladen werden" : "Wird geladen …"}
+        />
+      ) : null}
       {expanded
         ? (cabinets.data ?? []).map((cabinet) => (
             <CabinetNode
@@ -183,8 +189,11 @@ function CabinetNode({ tenantId, groupNumber, cabinet, open, onToggle, onNavigat
         count={countLabel(cabinet.counts)}
         open={expanded}
         selected={pathname === cabinetPath}
+        onToggle={() => onToggle(cabinet.id)}
         onClick={() => {
-          onToggle(cabinet.id);
+          if (!expanded) {
+            onToggle(cabinet.id);
+          }
           void navigate({
             to: "/m/$tenantId/schraenke/$cabinetId",
             params: { tenantId, cabinetId: cabinet.id },
@@ -211,8 +220,11 @@ function CabinetNode({ tenantId, groupNumber, cabinet, open, onToggle, onNavigat
                 count={countLabel(controller.counts)}
                 open={controllerOpen}
                 plants={plants}
+                onToggle={() => onToggle(key)}
                 onClick={() => {
-                  onToggle(key);
+                  if (!controllerOpen) {
+                    onToggle(key);
+                  }
                   void navigate({
                     to: "/m/$tenantId/anlagen/$group/$cabinet/$controller",
                     params: {
@@ -244,9 +256,18 @@ type ControllerNodesProps = {
     readonly counts: { readonly fieldDevices: number; readonly objects: number };
   }>;
   readonly onClick: () => void;
+  readonly onToggle: () => void;
 };
 
-function ControllerNodes({ label, letter, count, open, plants, onClick }: ControllerNodesProps) {
+function ControllerNodes({
+  label,
+  letter,
+  count,
+  open,
+  plants,
+  onClick,
+  onToggle,
+}: ControllerNodesProps) {
   return (
     <>
       <TreeNode
@@ -256,6 +277,7 @@ function ControllerNodes({ label, letter, count, open, plants, onClick }: Contro
         count={count}
         open={open}
         onClick={onClick}
+        onToggle={onToggle}
       />
       {open
         ? plants.map((plant) => (

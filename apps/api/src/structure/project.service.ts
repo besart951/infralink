@@ -3,7 +3,7 @@ import { canManageProjects, err, ok } from "@infralink/domain";
 import { Injectable } from "@nestjs/common";
 import { DatabaseClient } from "../db/database.client.ts";
 import type { TenantTx } from "../db/database.ts";
-import { inTenantTransaction } from "../db/tenant-transactions.ts";
+import { inTenantResult, inTenantTransaction } from "../db/tenant-transactions.ts";
 import type { TenantContext } from "../tenancy/tenant-context.ts";
 import type { Actor } from "./actor.ts";
 import { CabinetRepository } from "./cabinet.repository.ts";
@@ -36,6 +36,14 @@ export class ProjectService {
     return inTenantTransaction(this.database.db, context.tenantId, work);
   }
 
+  /** Schreibende Arbeit: ein Fehlerresultat rollt alles zurück, auch Audit und Outbox. */
+  private write<T>(
+    context: TenantContext,
+    work: (tx: TenantTx) => Promise<Result<T, StructureError>>,
+  ): Promise<Result<T, StructureError>> {
+    return inTenantResult(this.database.db, context.tenantId, work);
+  }
+
   private async visible(tx: TenantTx, context: TenantContext, row: ProjectRow): Promise<boolean> {
     return (
       canManageProjects(context.member) ||
@@ -50,16 +58,13 @@ export class ProjectService {
         ? undefined
         : new Set(await this.projects.idsOfMember(tx, context.userId));
       const visible = own === undefined ? rows : rows.filter((row) => own.has(row.id));
-      const result: Array<ProjectView> = [];
-      for (const row of visible) {
-        result.push({ ...row, cabinetIds: await this.projects.cabinetIds(tx, row.id) });
-      }
-      return result;
+      const cabinets = await this.projects.cabinetIdsByProject(tx);
+      return visible.map((row) => ({ ...row, cabinetIds: cabinets.get(row.id) ?? [] }));
     });
   }
 
   async get(context: TenantContext, id: string): Promise<Result<ProjectView, StructureError>> {
-    return this.transaction(context, async (tx) => {
+    return this.write(context, async (tx) => {
       const row = await this.projects.find(tx, id);
       if (row === undefined || !(await this.visible(tx, context, row))) {
         return err(NOT_FOUND);
@@ -75,7 +80,7 @@ export class ProjectService {
     if (!canManageProjects(context.member)) {
       return err(FORBIDDEN);
     }
-    return this.transaction(context, async (tx) => {
+    return this.write(context, async (tx) => {
       const created = await this.projects.create(tx, actorOf(context), values);
       return created.ok ? ok({ ...created.value, cabinetIds: [] }) : err(created.error);
     });
@@ -90,7 +95,7 @@ export class ProjectService {
     if (!canManageProjects(context.member)) {
       return err(FORBIDDEN);
     }
-    return this.transaction(context, async (tx) => {
+    return this.write(context, async (tx) => {
       const before = await this.projects.find(tx, id);
       if (before === undefined) {
         return err(NOT_FOUND);
@@ -113,7 +118,7 @@ export class ProjectService {
     if (!canManageProjects(context.member)) {
       return err(FORBIDDEN);
     }
-    return this.transaction(context, async (tx) => {
+    return this.write(context, async (tx) => {
       const project = await this.projects.find(tx, projectId);
       if (project === undefined || (await this.cabinets.find(tx, cabinetId)) === undefined) {
         return err(NOT_FOUND);
@@ -134,7 +139,7 @@ export class ProjectService {
     if (!canManageProjects(context.member)) {
       return err(FORBIDDEN);
     }
-    return this.transaction(context, async (tx) => {
+    return this.write(context, async (tx) => {
       const project = await this.projects.find(tx, projectId);
       if (project === undefined) {
         return err(NOT_FOUND);

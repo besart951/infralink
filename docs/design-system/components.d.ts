@@ -30,7 +30,7 @@ export interface MetaBarProps { items: MetaItem[] }
 export declare function MetaBar(props: MetaBarProps): React.ReactElement;
 export interface TreeProps { label: string; children?: React.ReactNode }
 export declare function Tree(props: TreeProps): React.ReactElement;
-export interface TreeNodeProps { kind: 'building'|'cabinet'|'sps'|'system'; code?: string; name: string; count?: string; open?: boolean; selected?: boolean; onClick?: () => void }
+export interface TreeNodeProps { kind: 'building'|'cabinet'|'sps'|'system'; code?: string; name: string; count?: string; open?: boolean; selected?: boolean; onClick?: () => void; onToggle?: () => void }
 export declare function TreeNode(props: TreeNodeProps): React.ReactElement;
 export interface BreadcrumbProps { items: { label: string; kind?: 'code'|'sps'|'system'|'current' }[] }
 export declare function Breadcrumb(props: BreadcrumbProps): React.ReactElement;

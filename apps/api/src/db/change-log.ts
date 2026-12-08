@@ -113,3 +113,20 @@ export async function eventsSince(
     .limit(1);
   return { events, pending: waiting !== undefined, resetRequired: false };
 }
+
+/**
+ * Nur ein Audit-Eintrag, ohne Live-Ereignis: Einzelheiten einer Massenänderung, deren Ereignis `recordChange`
+ * schon geschrieben hat (z. B. alte und neue Object Names in Blöcken, FA-204, FA-704).
+ */
+export async function recordAuditDetail(
+  tx: TenantTx,
+  detail: {
+    readonly tenantId: string;
+    readonly actorId: string | undefined;
+    readonly entity: string;
+    readonly oldValues: AuditValues;
+    readonly newValues: AuditValues;
+  },
+): Promise<void> {
+  await tx.insert(auditLog).values({ ...detail, entityId: undefined, operation: "bulk-update" });
+}

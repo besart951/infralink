@@ -261,4 +261,26 @@ describe("Tree: Tastatur nach WAI-ARIA (#36)", () => {
     await user.keyboard("[/Space]");
     expect(building.getAttribute("aria-expanded")).toBe("true");
   });
+
+  test("mit onToggle klappen Pfeiltasten nur auf, Enter aktiviert (WAI-ARIA Tree View)", async () => {
+    const user = userEvent.setup();
+    const toggled: Array<string> = [];
+    const activated: Array<string> = [];
+    render(
+      <Tree label="Anlagen">
+        <TreeNode
+          kind="cabinet"
+          code="1111 00"
+          name="Klimazentrale"
+          onToggle={() => toggled.push("1111")}
+          onClick={() => activated.push("1111")}
+        />
+      </Tree>,
+    );
+    await user.tab();
+    await user.keyboard("{ArrowRight}");
+    expect([toggled, activated]).toEqual([["1111"], []]);
+    await user.keyboard("{Enter}");
+    expect(activated).toEqual(["1111"]);
+  });
 });

@@ -10,7 +10,8 @@ import {
 } from "@infralink/domain";
 import { Injectable } from "@nestjs/common";
 import { DatabaseClient } from "../db/database.client.ts";
-import { inTenantTransaction } from "../db/tenant-transactions.ts";
+import type { TenantTx } from "../db/database.ts";
+import { inTenantResult, inTenantTransaction } from "../db/tenant-transactions.ts";
 import { AccountRepository } from "./account.repository.ts";
 import type { TenantMembership } from "./account.repository.ts";
 import { CompanyRepository } from "./company.repository.ts";
@@ -65,13 +66,21 @@ export class TenancyService {
     if (!canManageTenant(context.member)) {
       return err(FORBIDDEN);
     }
-    return inTenantTransaction(this.database.db, context.tenantId, async (tx) => {
+    return this.write(context, async (tx) => {
       const tenant = await this.tenants.current(tx, context.tenantId);
       if (tenant === undefined) {
         return err(NOT_FOUND);
       }
       return this.tenants.rename(tx, context.userId, tenant, version, name);
     });
+  }
+
+  /** Schreibende Arbeit: ein Fehlerresultat rollt alles zurück, auch Audit und Outbox. */
+  private write<T>(
+    context: TenantContext,
+    work: (tx: TenantTx) => Promise<Result<T, TenancyError>>,
+  ): Promise<Result<T, TenancyError>> {
+    return inTenantResult(this.database.db, context.tenantId, work);
   }
 
   tenantsOf(userId: string): Promise<ReadonlyArray<TenantMembership>> {
@@ -89,9 +98,7 @@ export class TenancyService {
     if (!canManageCompanies(context.member)) {
       return err(FORBIDDEN);
     }
-    return inTenantTransaction(this.database.db, context.tenantId, (tx) =>
-      this.companies.create(tx, actorOf(context), values),
-    );
+    return this.write(context, (tx) => this.companies.create(tx, actorOf(context), values));
   }
 
   async renameCompany(
@@ -103,7 +110,7 @@ export class TenancyService {
     if (!canManageCompanies(context.member)) {
       return err(FORBIDDEN);
     }
-    return inTenantTransaction(this.database.db, context.tenantId, (tx) =>
+    return this.write(context, (tx) =>
       this.companies.rename(tx, actorOf(context), id, version, name),
     );
   }
@@ -171,7 +178,7 @@ export class TenancyService {
     if (!canGrantAdmin(context.member)) {
       return err(FORBIDDEN);
     }
-    return inTenantTransaction(this.database.db, context.tenantId, async (tx) => {
+    return this.write(context, async (tx) => {
       const member = await this.members.find(tx, userId);
       if (member === undefined) {
         return err(NOT_FOUND);
@@ -187,7 +194,7 @@ export class TenancyService {
     if (userId === context.userId) {
       return err({ code: "SELF" });
     }
-    return inTenantTransaction(this.database.db, context.tenantId, async (tx) => {
+    return this.write(context, async (tx) => {
       const member = await this.members.find(tx, userId);
       if (member === undefined) {
         return err(NOT_FOUND);
@@ -225,7 +232,7 @@ export class TenancyService {
     userId: string,
     access: ProjectAccess | undefined,
   ): Promise<Result<undefined, TenancyError>> {
-    return inTenantTransaction(this.database.db, context.tenantId, async (tx) => {
+    return this.write(context, async (tx) => {
       if (!(await this.members.projectExists(tx, projectId))) {
         return err(NOT_FOUND);
       }

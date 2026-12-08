@@ -32,7 +32,12 @@ export const iwsCodeBody = z.strictObject({
 export type IwsCodeBody = z.infer<typeof iwsCodeBody>;
 export const changeIwsCodeBody = iwsCodeBody.extend({ version });
 export type ChangeIwsCodeBody = z.infer<typeof changeIwsCodeBody>;
-export const changedIwsCodeSchema = z.object({ iwsCode: iwsCodeSchema, renamed: z.int() });
+/** Umbenannte Object Names; nicht zum Schema passende Namen bleiben und werden genannt (PR-02). */
+export const changedIwsCodeSchema = z.object({
+  iwsCode: iwsCodeSchema,
+  renamed: z.int(),
+  skipped: z.array(z.string()),
+});
 
 export const buildingGroupSchema = z.object({
   id: z.uuid(),
@@ -46,19 +51,24 @@ export const buildingGroupSummarySchema = buildingGroupSchema.extend({
   cabinetCount: z.int(),
   counts: countsSchema,
 });
+const iwsCodeIds = z.array(z.uuid()).max(100);
+
+/** Mit `iwsCodeIds` werden Gruppe und IWS-Zuordnung in einer Transaktion gespeichert (FA-201). */
 export const createBuildingGroupBody = z.strictObject({
   number: z.int().min(1).max(999),
   name: singleLine(120),
   sector: optionalText.default(null),
+  iwsCodeIds: iwsCodeIds.optional(),
 });
 export type CreateBuildingGroupBody = z.infer<typeof createBuildingGroupBody>;
 export const updateBuildingGroupBody = z.strictObject({
   name: singleLine(120),
   sector: optionalText,
+  iwsCodeIds: iwsCodeIds.optional(),
   version,
 });
 export type UpdateBuildingGroupBody = z.infer<typeof updateBuildingGroupBody>;
-export const setIwsCodesBody = z.strictObject({ iwsCodeIds: z.array(z.uuid()).max(100) });
+export const setIwsCodesBody = z.strictObject({ iwsCodeIds });
 export type SetIwsCodesBody = z.infer<typeof setIwsCodesBody>;
 
 export const suggestionSchema = z.object({ plantCode: z.int(), cabinetNumber: z.string() });
@@ -74,6 +84,7 @@ const cabinetBase = z.object({
   iwsCodeId: z.uuid().nullable(),
   numberStatus: z.enum(NUMBER_STATUSES),
   remark: z.string().nullable(),
+  importRemark: z.string().nullable(),
   importIssue: z.string().nullable(),
   version: z.int(),
 });
@@ -84,16 +95,21 @@ export const cabinetSummarySchema = cabinetBase.extend({
 export const cabinetSchema = cabinetBase;
 
 export const createCabinetBody = z.discriminatedUnion("kind", [
-  z.strictObject({
-    kind: z.literal("standard"),
-    firstPlant: plantCode.optional(),
-    plantType: plantType.optional(),
-    name: singleLine(40),
-    plantName: singleLine(40).optional(),
-    roomNumber: optionalText.default(null),
-    iwsCodeId: z.uuid().nullable().default(null),
-    projectId: z.uuid().optional(),
-  }),
+  z
+    .strictObject({
+      kind: z.literal("standard"),
+      firstPlant: plantCode.optional(),
+      plantType: plantType.optional(),
+      name: singleLine(40),
+      plantName: singleLine(40).optional(),
+      roomNumber: optionalText.default(null),
+      iwsCodeId: z.uuid().nullable().default(null),
+      projectId: z.uuid().optional(),
+    })
+    .refine((body) => body.firstPlant !== undefined || body.plantType !== undefined, {
+      message: "Nummer der ersten Anlage oder Anlageart angeben",
+      path: ["plantType"],
+    }),
   z.strictObject({
     kind: z.literal("media"),
     name: singleLine(40),
@@ -111,7 +127,12 @@ export const updateCabinetBody = z.strictObject({
   version,
 });
 export type UpdateCabinetBody = z.infer<typeof updateCabinetBody>;
-export const renumberCabinetBody = z.strictObject({ firstPlant: plantCode, version });
+export const renumberCabinetBody = z.strictObject({
+  firstPlant: plantCode,
+  /** Erste Anlage mit umnummerieren (die Oberfläche fragt nach). */
+  withPlant: z.boolean().default(false),
+  version,
+});
 export type RenumberCabinetBody = z.infer<typeof renumberCabinetBody>;
 export const confirmBody = z.strictObject({ version });
 export type ConfirmBody = z.infer<typeof confirmBody>;
@@ -124,6 +145,7 @@ export const plantSchema = z.object({
   roomNumber: z.string().nullable(),
   numberStatus: z.enum(NUMBER_STATUSES),
   remark: z.string().nullable(),
+  importRemark: z.string().nullable(),
   importIssue: z.string().nullable(),
   version: z.int(),
 });
@@ -147,9 +169,19 @@ export const updatePlantBody = z.strictObject({
   version,
 });
 export type UpdatePlantBody = z.infer<typeof updatePlantBody>;
-export const renumberPlantBody = z.strictObject({ code: plantCode, version });
+export const renumberPlantBody = z.strictObject({
+  code: plantCode,
+  /** Schaltschrank-Nr. mitführen, wenn dies die erste Anlage ist (die Oberfläche fragt nach). */
+  withCabinet: z.boolean().default(false),
+  version,
+});
 export type RenumberPlantBody = z.infer<typeof renumberPlantBody>;
-export const renumberedPlantSchema = z.object({ plant: plantSchema, renamed: z.int() });
+export const renumberedPlantSchema = z.object({
+  plant: plantSchema,
+  renamed: z.int(),
+  skipped: z.array(z.string()),
+  cabinetRenumbered: z.boolean(),
+});
 
 export const roomSchema = z.object({
   id: z.uuid(),

@@ -213,6 +213,13 @@ export function groupPlantDatabase(rows: ReadonlyArray<PlantDatabaseRow>): Group
       });
       continue;
     }
+    if (cabinetKey.buildingGroup < 1) {
+      errors.push({
+        row: row.row,
+        message: `Gebäudegruppe 000 in «${row.cabinetNumber}» gibt es nicht (001–999)`,
+      });
+      continue;
+    }
     const id = cabinetLabel(cabinetKey);
     let draft = drafts.get(id);
     if (draft === undefined) {
@@ -308,7 +315,8 @@ export type ExistingStructure = {
     readonly name: string;
     readonly roomNumber: string | null;
     readonly iwsCodeId: string | null;
-    readonly remark: string | null;
+    /** Bemerkung aus der Anlagedatenbank; die eigene Bemerkung in InfraLink fasst der Import nicht an. */
+    readonly importRemark: string | null;
     readonly importIssue: string | null;
     readonly numberStatus: NumberStatus;
   }>;
@@ -319,7 +327,7 @@ export type ExistingStructure = {
     readonly code: number;
     readonly name: string;
     readonly roomNumber: string | null;
-    readonly remark: string | null;
+    readonly importRemark: string | null;
     readonly importIssue: string | null;
     readonly numberStatus: NumberStatus;
   }>;
@@ -408,7 +416,7 @@ export function planPlantDatabaseImport(
   const plants: Array<PlantPlan> = [];
   const errors: Array<ImportError> = [];
   const seenCabinets = new Set<string>();
-  const seenPlants = new Set<string>();
+  const seenPlants = new Map<string, string>();
 
   for (const cabinet of imported) {
     const group = groupByNumber.get(cabinet.buildingGroup);
@@ -440,7 +448,7 @@ export function planPlantDatabaseImport(
         cabinet.iws === undefined || iwsKeyById.get(current.iwsCodeId ?? "") === iwsKey(cabinet.iws)
           ? undefined
           : "iwsCode",
-        same(current.remark, cabinet.remark) ? undefined : "remark",
+        same(current.importRemark, cabinet.remark) ? undefined : "remark",
         same(current.importIssue, cabinet.issue) ? undefined : "importIssue",
         current.numberStatus === "confirmed" ? undefined : "numberStatus",
       ].filter((change): change is string => change !== undefined);
@@ -452,7 +460,24 @@ export function planPlantDatabaseImport(
     }
     for (const plant of cabinet.plants) {
       const key = `${cabinet.buildingGroup}|${plant.code}`;
-      seenPlants.add(key);
+      const firstMention = seenPlants.get(key);
+      if (firstMention !== undefined) {
+        errors.push({
+          row: plant.row,
+          message: `Anlage ${plantLabel(cabinet.buildingGroup, plant.code)} steht schon unter Schaltschrank ${firstMention} (Zeile wird nicht übernommen)`,
+        });
+        plants.push({
+          buildingGroup: cabinet.buildingGroup,
+          code: plant.code,
+          cabinet: label,
+          plant,
+          action: "conflict",
+          id: undefined,
+          changes: [],
+        });
+        continue;
+      }
+      seenPlants.set(key, label);
       const existingPlant = plantByKey.get(key);
       const base = {
         buildingGroup: cabinet.buildingGroup,
@@ -477,7 +502,7 @@ export function planPlantDatabaseImport(
       const changes = [
         same(existingPlant.name, plant.name) ? undefined : "name",
         same(existingPlant.roomNumber, plant.roomNumber) ? undefined : "roomNumber",
-        same(existingPlant.remark, plant.remark) ? undefined : "remark",
+        same(existingPlant.importRemark, plant.remark) ? undefined : "remark",
         same(existingPlant.importIssue, plant.issue) ? undefined : "importIssue",
         existingPlant.numberStatus === "confirmed" ? undefined : "numberStatus",
       ].filter((change): change is string => change !== undefined);

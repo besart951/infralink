@@ -191,6 +191,11 @@ describe("Import der Anlagedatenbank (FA-202, Pflichtenheft 6.1)", () => {
       Buffer.from("IWS;Schaltschrank_Nr"),
     );
     expect(notExcel.body).toMatchObject({ code: "NOT_A_WORKBOOK" });
+    const missing = await owner
+      .post("/imports/plant-database/preview")
+      .set("X-Tenant-Id", database.tenantA)
+      .field("note", "ohne Datei");
+    expect(missing.body).toMatchObject({ code: "FILE_REQUIRED" });
   });
 
   test("Vorschau schreibt nichts und zeigt neu, markiert und fehlerhaft", async () => {
@@ -224,10 +229,10 @@ describe("Import der Anlagedatenbank (FA-202, Pflichtenheft 6.1)", () => {
       id: string;
       room_number: string;
       number_status: string;
-      remark: string | null;
+      import_remark: string | null;
       iws: string;
     }>(
-      `select c.id, c.room_number, c.number_status, c.remark, i.letter || i.number as iws
+      `select c.id, c.room_number, c.number_status, c.import_remark, i.letter || i.number as iws
        from control_cabinet c join building_group g on g.id = c.building_group_id
        join iws_code i on i.id = c.iws_code_id
        where g.number = 228 and c.first_plant = 1111`,
@@ -235,7 +240,7 @@ describe("Import der Anlagedatenbank (FA-202, Pflichtenheft 6.1)", () => {
     expect(cabinet.rows[0]).toMatchObject({
       room_number: "1-125",
       number_status: "confirmed",
-      remark: "HWDP_SK: 120",
+      import_remark: "HWDP_SK: 120",
       iws: "B15",
     });
     const plants = await database.admin.query<{ code: number }>(
@@ -282,5 +287,34 @@ describe("Import der Anlagedatenbank (FA-202, Pflichtenheft 6.1)", () => {
       "select id from control_cabinet where first_plant = 1111",
     );
     expect(kept.rows).toHaveLength(2);
+  });
+
+  test("eigene Bemerkung bleibt, die Bemerkung der Anlagedatenbank steht getrennt (geklärt am 8.12.2026)", async () => {
+    await database.admin.query(
+      "update control_cabinet set remark = 'Eigene Notiz MTE' where first_plant = 1111 and import_remark is not null",
+    );
+    const rows = referenceRows((code) => `Anlage ${code}`);
+    await upload(owner, "/imports/plant-database", await workbook(rows));
+    const { rows: cabinets } = await database.admin.query<{
+      remark: string;
+      import_remark: string;
+    }>(
+      "select remark, import_remark from control_cabinet where first_plant = 1111 and import_remark is not null",
+    );
+    expect(cabinets[0]).toEqual({ remark: "Eigene Notiz MTE", import_remark: "HWDP_SK: 120" });
+  });
+
+  test("dieselbe Anlage unter zwei Schaltschränken: Fehler mit Zeile, Übernahme ohne 500", async () => {
+    const rows = [
+      ...referenceRows((code) => `Anlage ${code}`),
+      row({ IWS: "B15", Schaltschrank_Nr: "228 3711 00", Anlage_Nr: "228 3711" }),
+      row({ IWS: "B15", Schaltschrank_Nr: "228 3811 00", Anlage_Nr: "228 3711" }),
+    ];
+    const response = await upload(owner, "/imports/plant-database", await workbook(rows));
+    expect(response.status).toBe(200);
+    const report = importReportSchema.parse(response.body);
+    expect(report.errors.map((entry) => entry.message)).toContain(
+      "Anlage 228 3711 steht schon unter Schaltschrank 228 3711 00 (Zeile wird nicht übernommen)",
+    );
   });
 });

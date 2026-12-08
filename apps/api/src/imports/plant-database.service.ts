@@ -9,7 +9,8 @@ import {
 } from "@infralink/domain";
 import { Injectable } from "@nestjs/common";
 import { DatabaseClient } from "../db/database.client.ts";
-import { inTenantTransaction } from "../db/tenant-transactions.ts";
+import { guarded } from "../db/guarded.ts";
+import { inTenantResult } from "../db/tenant-transactions.ts";
 import { ObjectNameRepository } from "../structure/object-names.repository.ts";
 import type { TenantContext } from "../tenancy/tenant-context.ts";
 import { PlantDatabaseImportRepository } from "./plant-database.repository.ts";
@@ -23,7 +24,8 @@ export type ImportFailure =
   | { readonly code: "FORBIDDEN" }
   | { readonly code: "NOT_A_WORKBOOK" }
   | { readonly code: "SHEET_MISSING"; readonly sheet: string }
-  | { readonly code: "COLUMNS_MISSING"; readonly missing: ReadonlyArray<string> };
+  | { readonly code: "COLUMNS_MISSING"; readonly missing: ReadonlyArray<string> }
+  | { readonly code: "IMPORT_CONFLICT"; readonly constraint: string };
 
 export type ImportReport = {
   readonly plan: ImportPlan;
@@ -61,28 +63,52 @@ export class PlantDatabaseService {
       return rows;
     }
     const grouped = groupPlantDatabase(rows.value);
-    return inTenantTransaction(this.database.db, context.tenantId, async (tx) => {
-      const existing = await this.imports.existing(tx);
-      const plan = planPlantDatabaseImport(grouped.cabinets, existing);
-      const errors = [...grouped.errors, ...plan.errors].sort(
-        (left, right) => left.row - right.row,
-      );
-      if (!apply) {
-        return ok({ plan, errors, applied: undefined });
-      }
-      const actor = { tenantId: context.tenantId, actorId: context.userId };
-      const applied = await this.imports.apply(tx, actor, plan, existing);
-      // Ein neuer IWS-Code am Schaltschrank benennt dessen gespeicherte Objekte um (FA-201).
-      for (const entry of plan.cabinets) {
-        if (
-          entry.action === "update" &&
-          entry.changes.includes("iwsCode") &&
-          entry.cabinet.iws !== undefined
-        ) {
-          await this.names.renameForCabinet(tx, actor, entry.id, { iws: entry.cabinet.iws });
+    return inTenantResult(
+      this.database.db,
+      context.tenantId,
+      async (tx): Promise<Result<ImportReport, ImportFailure>> => {
+        const existing = await this.imports.existing(tx);
+        const plan = planPlantDatabaseImport(grouped.cabinets, existing);
+        const errors = [...grouped.errors, ...plan.errors].sort(
+          (left, right) => left.row - right.row,
+        );
+        if (!apply) {
+          return ok({ plan, errors, applied: undefined });
         }
-      }
-      return ok({ plan, errors, applied });
-    });
+        const actor = { tenantId: context.tenantId, actorId: context.userId };
+        // Unerwartete Datenbankregeln (z. B. eine Doppelung) brechen nur den Import ab, mit Meldung statt 500.
+        const written = await guarded(tx, (savepoint) =>
+          this.imports.apply(savepoint, actor, plan, existing),
+        );
+        if (!written.ok) {
+          return err({
+            code: "IMPORT_CONFLICT",
+            constraint:
+              "constraint" in written.error ? written.error.constraint : written.error.code,
+          });
+        }
+        const applied = written.value;
+        // Ein neuer IWS-Code am Schaltschrank benennt dessen gespeicherte Objekte um (FA-201).
+        for (const entry of plan.cabinets) {
+          if (
+            entry.action === "update" &&
+            entry.changes.includes("iwsCode") &&
+            entry.cabinet.iws !== undefined
+          ) {
+            const rename = await this.names.renameForCabinet(tx, actor, entry.id, {
+              iws: entry.cabinet.iws,
+            });
+            if (!rename.ok) {
+              return err({
+                code: "IMPORT_CONFLICT",
+                constraint:
+                  "constraint" in rename.error ? rename.error.constraint : rename.error.code,
+              });
+            }
+          }
+        }
+        return ok({ plan, errors, applied });
+      },
+    );
   }
 }

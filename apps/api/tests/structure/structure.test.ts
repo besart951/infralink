@@ -389,7 +389,12 @@ describe("Umbenennen der Objektnamen (FA-201, FA-204)", () => {
       version: plant.version,
     });
     expect(renumbered.status).toBe(200);
-    expect(renumbered.body).toMatchObject({ renamed: 1, plant: { code: 2112 } });
+    expect(renumbered.body).toMatchObject({
+      renamed: 1,
+      skipped: [],
+      cabinetRenumbered: false,
+      plant: { code: 2112 },
+    });
     const iws = await call(owner, "patch", `/iws-codes/${ids.iws}`, {
       letter: "B",
       number: 16,
@@ -401,6 +406,19 @@ describe("Umbenennen der Objektnamen (FA-201, FA-204)", () => {
       [device],
     );
     expect(rows[0]?.object_name).toBe("B016_228_2112_AAA_R03Vtl14_AO01");
+    const versions = await admin.query<{ version: number }>(
+      "select version from bacnet_object where field_device_id = $1",
+      [device],
+    );
+    // Jede Umbenennung erhöht die Version, damit offene Entwürfe den Konflikt sehen (FA-708).
+    expect(versions.rows[0]?.version).toBe(3);
+    const audit = await admin.query<{ old_values: { objectNames: Array<string> } }>(
+      "select old_values from audit_log where entity = 'bacnet_object' and old_values ? 'objectNames' order by at",
+    );
+    expect(audit.rows.map((row) => row.old_values.objectNames)).toEqual([
+      ["B015_228_2111_AAA_R03Vtl14_AO01"],
+      ["B015_228_2112_AAA_R03Vtl14_AO01"],
+    ]);
     const events = await admin.query<{ count: string }>(
       "select count(*) from domain_event where entity = 'bacnet_object' and operation = 'bulk-update'",
     );
@@ -562,5 +580,90 @@ describe("Projekte und Sichtbarkeit (FA-104, FA-301 bis FA-304)", () => {
     expect(room.status).toBe(403);
     const projects = z.array(projectSchema).parse((await call(planner, "get", "/projects")).body);
     expect(projects.map((entry) => entry.id)).toEqual([ids.project]);
+  });
+});
+
+describe("Fehler rollen alles zurück (Review M5, H1)", () => {
+  test("Schaltschrank mit belegter erster Anlage: 409 und kein halber Schrank", async () => {
+    const before = await database.admin.query("select id from control_cabinet");
+    const response = await call(owner, "post", `/building-groups/${ids.group}/cabinets`, {
+      kind: "standard",
+      firstPlant: 1116,
+      name: "Doppelt",
+    });
+    expect(response.status).toBe(409);
+    const after = await database.admin.query("select id from control_cabinet");
+    expect(after.rows).toHaveLength(before.rows.length);
+  });
+
+  test("Controller mit Anlage eines fremden Schranks: FA-208 und kein Controller", async () => {
+    const before = await database.admin.query("select id from sps_controller");
+    const response = await call(owner, "post", `/cabinets/${ids.otherCabinet}/controllers`, {
+      deviceInstance: 1_520_228,
+      plantIds: [ids.plant1111],
+    });
+    expect(response.body).toMatchObject({ code: "FA-208" });
+    const after = await database.admin.query("select id from sps_controller");
+    expect(after.rows).toHaveLength(before.rows.length);
+  });
+
+  test("Gruppe mit IWS-Codes in einem Schritt; fehlerhafte Zuordnung legt keine Gruppe an (M6)", async () => {
+    const created = await call(owner, "post", "/building-groups", {
+      number: 131,
+      name: "Dock A",
+      iwsCodeIds: [ids.iws],
+    });
+    expect(created.status).toBe(201);
+    const failed = await call(owner, "post", "/building-groups", {
+      number: 132,
+      name: "Dock B",
+      iwsCodeIds: ["00000000-0000-4000-8000-000000000000"],
+    });
+    expect(failed.status).toBe(409);
+    const { rows } = await database.admin.query("select id from building_group where number = 132");
+    expect(rows).toHaveLength(0);
+  });
+});
+
+describe("Nummern von Schrank und erster Anlage (FA-204, geklärt am 8.12.2026)", () => {
+  test("neue Nummer der ersten Anlage führt die Schrank-Nr. nur auf Wunsch mit", async () => {
+    const created = cabinetSchema.parse(
+      (
+        await call(owner, "post", `/building-groups/${ids.group}/cabinets`, {
+          kind: "standard",
+          firstPlant: 4211,
+          name: "Sanitär",
+        })
+      ).body,
+    );
+    const detail = cabinetDetailSchema.parse(
+      (await call(owner, "get", `/cabinets/${created.id}`)).body,
+    );
+    const plant = detail.plants[0];
+    const moved = await call(owner, "post", `/plants/${plant?.id ?? ""}/number`, {
+      code: 4212,
+      withCabinet: true,
+      version: plant?.version ?? 0,
+    });
+    expect(moved.body).toMatchObject({ cabinetRenumbered: true, plant: { code: 4212 } });
+    const after = cabinetDetailSchema.parse(
+      (await call(owner, "get", `/cabinets/${created.id}`)).body,
+    );
+    expect(after.number).toBe("228 4212 00");
+    const back = await call(owner, "post", `/cabinets/${created.id}/number`, {
+      firstPlant: 4213,
+      withPlant: true,
+      version: after.version,
+    });
+    expect(back.status).toBe(200);
+    const last = cabinetDetailSchema.parse(
+      (await call(owner, "get", `/cabinets/${created.id}`)).body,
+    );
+    expect([last.number, last.plants[0]?.code]).toEqual(["228 4213 00", 4213]);
+    const taken = await call(owner, "post", `/cabinets/${created.id}/number`, {
+      firstPlant: 1116,
+      version: last.version,
+    });
+    expect(taken.body).toMatchObject({ code: "PLANT_ELSEWHERE" });
   });
 });
