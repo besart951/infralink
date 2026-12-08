@@ -239,6 +239,33 @@ describe("Mastervorlage lesen (Pflichtenheft 6.3, FA-401, FA-408)", () => {
     });
   });
 
+  test("Kombination mit Bereich in B (wie «5711-5799 | Anl | … | Alg» in B015); RNN wird R01", () => {
+    const result = parseCatalog({
+      ...SHEETS,
+      hierarchy: [
+        ...SHEETS.hierarchy,
+        row({ B: "5711-5799", D: "Warmwasseranlage" }),
+        row({ B: "5711-5799", C: "Anl", D: "Anlage", F: "Alg", G: "Allgemein" }),
+        row({ B: "5711-5799", C: "Spe", D: "Speicher", F: "Pue", G: "Ladepumpe" }),
+        row({ B: "5711", C: "RNN", D: "Raum", F: "Tem", G: "Temperatur" }),
+      ],
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(result.value.plantCodeRanges.find((entry) => entry.from === 5711)).toEqual({
+      from: 5711,
+      to: 5799,
+      name: "Warmwasseranlage",
+    });
+    expect(
+      result.value.combinations
+        .filter((entry) => entry.plantCodeRange.from === 5711)
+        .map((entry) => `${entry.systemPart}${entry.apparatus}`),
+    ).toEqual(["AnlAlg", "SpePue", "R01Tem"]);
+  });
+
   test("fremdes Layout wird abgelehnt", () => {
     expect(parseCatalog({ ...SHEETS, definition: [row({ B: "Irgendwas" })] })).toMatchObject({
       ok: false,

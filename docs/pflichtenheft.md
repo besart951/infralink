@@ -493,7 +493,7 @@ Referenz für alle Tests ist Schaltschrank 228 1111 00 «Klimazentrale Busgate S
 | Test | Ablauf | Erwartetes Ergebnis | Deckt |
 | --- | --- | --- | --- |
 | T-01 | Anlagedatenbank importieren | 228 1111 00 mit Raum-Nr. 1-125 und 18 Anlagen (1111 bis 5712); B15 ist Gebäudegruppe 228 zugeordnet | FA-201, FA-202 |
-| T-02 | Fertige Objektliste B015 importieren | 3 Controller (AAA, BAA, CAA), 1'890 BACnet-Objekte; Prüfbericht nennt 34 unbekannte B4-Kombinationen und 1 Feldgerät ohne Anlagecode | Kapitel 6.2, PR-02, PR-06 |
+| T-02 | Fertige Objektliste B015 importieren | 3 Controller (AAA, BAA, CAA), 1'890 BACnet-Objekte; Prüfbericht nennt 34 Feldgeräte mit unbekannter B4-Kombination (23 Kombinationen pro Anlageart-Bereich, u. a. Anl + Sol in 4211) und 1 Feldgerät ohne Anlagecode; «Optional»-Kopfzeilen zählen nicht als Feldgerät | Kapitel 6.2, PR-02, PR-06 |
 | T-03 | Import, dann B5-Export | Spalten B–BG inhaltlich gleich wie Original, ausser IP-Format, Optional-Kopfzeilen und Datumsformat | Kapitel 6.4 |
 | T-04 | Neues Ventil in Anlage 2111, Raum R03, Controller BAA anlegen | Vorschlag Position 32 (höchste vorhandene: R07Vtl31); Name `B015_228_2111_BAA_R03Vtl32_AO01` | FA-501, FA-502 |
 | T-05 | In Anlage 4211 Anlageteil Anl + Apparat Sol wählen | Nicht wählbar; Antrag möglich; nach Freigabe wählbar, neue B4-Version vorhanden | FA-406, FA-407, PR-06 |

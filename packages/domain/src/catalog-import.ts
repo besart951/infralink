@@ -442,14 +442,24 @@ function readHierarchy(
       }
       current = { from, to };
       skipping = false;
+      // Zeilen mit Bereich in B und Anlageteil in C sind zugleich Kombinationen (z. B. «5711-5799 | Anl | … | Alg»).
+      const isCombination = cellOf(row, "C") !== "" && cellOf(row, "F") !== "";
       if (!ranges.some((entry) => entry.from === from && entry.to === to)) {
-        ranges.push({ ...current, name: cellOf(row, "D") || first });
+        ranges.push({ ...current, name: isCombination ? first : cellOf(row, "D") || first });
       }
-      continue;
+      if (!isCombination) {
+        continue;
+      }
     }
-    const systemPart = cellOf(row, "C");
+    // Räume und Zonen: die Mastervorlage schreibt «RNN»/«ZNN», fertige Listen «R01»/«Z01»; InfraLink führt R01/Z01.
+    const systemPart = cellOf(row, "C").replace(/^([RZ])NN$/, "$101");
     const apparatus = cellOf(row, "F");
-    if (skipping || !/^\d{4}$/.test(first) || systemPart === "" || apparatus === "") {
+    if (
+      skipping ||
+      !(/^\d{4}$/.test(first) || range !== null) ||
+      systemPart === "" ||
+      apparatus === ""
+    ) {
       continue;
     }
     if (current === undefined) {
