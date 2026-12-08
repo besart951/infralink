@@ -135,4 +135,9 @@ describe("Medienschränke nur Anlageart 6500", () => {
   test("Zusatz .01 bei einer anderen Anlage ist ungültig", () => {
     expect(parseCabinetNumber("228 1111.01").ok).toBe(false);
   });
+
+  test(".00 und Anlagen mit führender 0 sind ungültig", () => {
+    expect(parseCabinetNumber("228 6500.00").ok).toBe(false);
+    expect(parseCabinetNumber("228 0111 00").ok).toBe(false);
+  });
 });

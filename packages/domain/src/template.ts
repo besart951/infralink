@@ -3,9 +3,11 @@ import { composeDescription } from "./description.ts";
 import type {
   BacnetObject,
   ObjectDataTemplate,
+  PlaceholderField,
   PlaceholderValues,
   TemplateObject,
 } from "./model.ts";
+import { PLACEHOLDER_FIELDS } from "./model.ts";
 import type { FieldDeviceNameParts, NameError } from "./naming.ts";
 import { buildFieldDeviceName, buildObjectName, FZAG_NAMING_SCHEME } from "./naming.ts";
 import type { Result } from "./result.ts";
@@ -20,10 +22,6 @@ export const PLACEHOLDER = "???";
 export function objectAddress(type: BacnetObjectType, address: number): string {
   return `${type}${String(address).padStart(addressWidth(type), "0")}`;
 }
-
-/** Felder, in denen Vorlagen Platzhalter `???` enthalten: Alarm/Definition (Spalte AN) und Bemerkung (Spalte AT). */
-export const PLACEHOLDER_FIELDS = ["alarmDefinition", "remark"] as const;
-export type PlaceholderField = (typeof PLACEHOLDER_FIELDS)[number];
 
 /** Offener Platzhalter: Objektadresse, Feld und wie viele `???` dort noch stehen. */
 export type OpenPlaceholder = {
@@ -111,20 +109,16 @@ export function expandFieldDevice(
       return err({ ...description.error, address });
     }
     const values = input.placeholderValues[address] ?? {};
-    const alarmDefinition =
-      templateObject.alarmDefinition === undefined
-        ? undefined
-        : fillPlaceholders(templateObject.alarmDefinition, values.alarmDefinition ?? []);
-    const remark =
-      templateObject.remark === undefined
-        ? undefined
-        : fillPlaceholders(templateObject.remark, values.remark ?? []);
-    for (const [field, text] of [
-      ["alarmDefinition", alarmDefinition],
-      ["remark", remark],
-    ] as const) {
-      if (text !== undefined && countPlaceholders(text) > 0) {
-        openPlaceholders.push({ address, field, open: countPlaceholders(text), text });
+    const filled: Partial<Record<PlaceholderField, string>> = {};
+    for (const field of PLACEHOLDER_FIELDS) {
+      const text = templateObject[field];
+      if (text === undefined) {
+        continue;
+      }
+      const value = fillPlaceholders(text, values[field] ?? []);
+      filled[field] = value;
+      if (countPlaceholders(value) > 0) {
+        openPlaceholders.push({ address, field, open: countPlaceholders(value), text: value });
       }
     }
     objects.push({
@@ -136,12 +130,12 @@ export function expandFieldDevice(
       textIndividual: input.textIndividual,
       stateText: templateObject.stateText,
       notificationClass: templateObject.notificationClass,
-      alarmDefinition,
+      alarmDefinition: filled.alarmDefinition,
       refObject: templateObject.refObject,
       hwPoints: templateObject.hwPoints,
       gmsVisible: templateObject.gmsVisible,
       unit: templateObject.unit,
-      remark,
+      remark: filled.remark,
       responsibility: templateObject.responsibility,
       origin: "template",
     });

@@ -46,16 +46,18 @@ export type CabinetNumberError = { readonly code: "CABINET_NUMBER_FORMAT"; reado
  * Medienschrank `228 6500.01`.
  */
 export function parseCabinetNumber(value: string): Result<CabinetNumber, CabinetNumberError> {
-  const media = /^(\d{3})[\s_]?(6500)\.(\d{2})$/.exec(value.trim());
-  // Zusatz .01, .02 … nur für Medienschränke der Anlageart 6500 (Pflichtenheft 3.3).
-  if (media?.[1] !== undefined && media[2] !== undefined && media[3] !== undefined) {
-    return ok({
-      buildingGroup: Number(media[1]),
-      firstPlant: Number(media[2]),
-      suffix: Number(media[3]),
-    });
+  const trimmed = value.trim();
+  // Zusatz .01 bis .99 nur für Medienschränke der Anlageart 6500 (Pflichtenheft 3.3).
+  const media = /^(\d{3})[\s_]?(6500)\.(\d{2})$/.exec(trimmed);
+  if (
+    media?.[1] !== undefined &&
+    media[2] !== undefined &&
+    media[3] !== undefined &&
+    Number(media[3]) > 0
+  ) {
+    return ok({ buildingGroup: Number(media[1]), firstPlant: 6500, suffix: Number(media[3]) });
   }
-  const normal = /^(\d{3})[\s_]?(\d{4})[\s_]?00$/.exec(value.trim());
+  const normal = /^(\d{3})[\s_]?([1-9]\d{3})[\s_]?00$/.exec(trimmed);
   if (normal?.[1] !== undefined && normal[2] !== undefined) {
     return ok({ buildingGroup: Number(normal[1]), firstPlant: Number(normal[2]), suffix: 0 });
   }

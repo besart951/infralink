@@ -97,6 +97,10 @@ describe("Bearbeitungsrechte (FA-104, FA-105, T-07)", () => {
     expect(canEdit("planner", "draft", "execution-data")).toBe(false);
   });
 
+  test("Planer bearbeitet in Phase 5 auch keine U-Objekte", () => {
+    expect(canEdit("planner", "execution-phase-5", "u-object")).toBe(false);
+  });
+
   test("Planer-Admin erbt die Rechte des Planers", () => {
     expect(canEdit("planner-admin", "draft", "structure")).toBe(true);
   });

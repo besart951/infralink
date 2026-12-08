@@ -172,11 +172,12 @@ export type FieldDevice = {
   readonly objects: ReadonlyArray<BacnetObject>;
 };
 
+/** Felder, in denen Vorlagen Platzhalter `???` enthalten: Alarm/Definition (Spalte AN) und Bemerkung (Spalte AT). */
+export const PLACEHOLDER_FIELDS = ["alarmDefinition", "remark"] as const;
+export type PlaceholderField = (typeof PLACEHOLDER_FIELDS)[number];
+
 /** Werte für `???` eines Objekts, pro Feld in der Reihenfolge ihres Vorkommens. */
-export type PlaceholderValues = {
-  readonly alarmDefinition?: ReadonlyArray<string>;
-  readonly remark?: ReadonlyArray<string>;
-};
+export type PlaceholderValues = Readonly<Partial<Record<PlaceholderField, ReadonlyArray<string>>>>;
 
 /** Materialisiertes BACnet-Objekt. Ohne Raum-Nr. */
 export type BacnetObject = {

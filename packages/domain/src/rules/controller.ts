@@ -1,7 +1,7 @@
 import { findB4Combination, isRoomOrZone } from "../b4.ts";
 import type { Deviation } from "../deviation.ts";
 import { composeDescription } from "../description.ts";
-import { normalizeNetwork } from "../formats.ts";
+import { normalizeIpv4, normalizeNetwork } from "../formats.ts";
 import type {
   B4Combination,
   BacnetObject,
@@ -17,7 +17,8 @@ import {
   parseObjectName,
 } from "../naming.ts";
 import { isValidDeviceInstance } from "../numbering.ts";
-import { countPlaceholders, objectAddress, PLACEHOLDER_FIELDS } from "../template.ts";
+import { PLACEHOLDER_FIELDS } from "../model.ts";
+import { countPlaceholders, objectAddress } from "../template.ts";
 import { HW_POINTS, totalHwPoints } from "../values.ts";
 import type { Finding, FindingTarget, RuleId, Severity } from "./finding.ts";
 
@@ -139,11 +140,21 @@ function checkController(context: Context): void {
       { field: "deviceInstance" },
     );
   }
-  if (
-    missingHeader.some(
-      ([field]) => field === "ipAddress" || field === "subnetMask" || field === "gateway",
-    )
-  ) {
+  const networkFields = ["ipAddress", "subnetMask", "gateway"] as const;
+  if (networkFields.some((field) => header[field].trim() === "")) {
+    // Unvollständig (PR-17 meldet das); ausgefüllte Adressen trotzdem einzeln prüfen (PR-10).
+    for (const field of networkFields) {
+      if (header[field].trim() !== "" && !normalizeIpv4(header[field]).ok) {
+        add(
+          context,
+          "PR-10",
+          "blocks-save",
+          `Ungültige Netzwerkangabe: ${header[field]}.`,
+          "IPv4-Adressen im Format 10.14.147.110 eingeben.",
+          { field },
+        );
+      }
+    }
     return;
   }
   const network = normalizeNetwork(input.header);
@@ -250,6 +261,31 @@ function checkObject(
       { ...target, field: "notificationClass" },
     );
   }
+  if (object.type === "NC") {
+    // Bei NC-Objekten ist die Adresse die Meldeklasse (NC007 = Meldeklasse 7), wie in der Excel-Liste.
+    if (!input.catalog.notificationClasses.has(object.address)) {
+      add(
+        context,
+        "PR-14",
+        "blocks-save",
+        `NC-Objekt ${objectAddress(object.type, object.address)}: Meldeklasse ${object.address} fehlt in B3.`,
+        "Als Adresse eine Meldeklasse aus B3 wählen.",
+        { ...target, field: "address" },
+      );
+    } else if (
+      object.notificationClass !== undefined &&
+      object.notificationClass !== object.address
+    ) {
+      add(
+        context,
+        "PR-14",
+        "blocks-save",
+        `NC-Objekt ${objectAddress(object.type, object.address)} verweist auf Meldeklasse ${object.notificationClass}.`,
+        "Adresse und Meldeklasse eines NC-Objekts müssen gleich sein.",
+        { ...target, field: "notificationClass" },
+      );
+    }
+  }
   const invalidCounts = HW_POINTS.filter((point) => {
     const count = object.hwPoints[point];
     return count !== undefined && (!Number.isInteger(count) || count < 0);
@@ -291,6 +327,7 @@ function checkFieldDevice(
     ? deviceName.value
     : `${device.systemPart}${device.apparatus}${String(device.position).padStart(2, "0")}`;
   if (deviceName.ok && seenDeviceNames.has(fieldDevice)) {
+    // Ein Befund für das doppelte Gerät statt einer pro Objekt.
     add(
       context,
       "PR-01",
@@ -299,6 +336,7 @@ function checkFieldDevice(
       "Position des Feldgeräts ändern.",
       { fieldDevice },
     );
+    return;
   }
   seenDeviceNames.add(fieldDevice);
   if (!deviceName.ok) {

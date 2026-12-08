@@ -72,6 +72,17 @@ describe("suggestDeviceInstance (FA-206)", () => {
     });
   });
 
+  test("ungültige IWS-Nummer oder Gebäudegruppe ist ein Eingabefehler", () => {
+    expect(suggestDeviceInstance(1.5, "A", 228)).toEqual({
+      ok: false,
+      error: { code: "INPUT_INVALID", field: "iwsNumber", value: 1.5 },
+    });
+    expect(suggestDeviceInstance(15, "A", 1228)).toEqual({
+      ok: false,
+      error: { code: "INPUT_INVALID", field: "buildingGroup", value: 1228 },
+    });
+  });
+
   test("ungültiger Controller-Buchstabe ist ein Fehler statt NaN", () => {
     expect(suggestDeviceInstance(15, "a", 228)).toEqual({
       ok: false,

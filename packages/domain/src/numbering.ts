@@ -111,6 +111,11 @@ export const MAX_DEVICE_INSTANCE = 4_194_302;
 
 export type DeviceInstanceError =
   | { readonly code: "CONTROLLER_LETTER_INVALID"; readonly letter: string }
+  | {
+      readonly code: "INPUT_INVALID";
+      readonly field: "iwsNumber" | "buildingGroup";
+      readonly value: number;
+    }
   | { readonly code: "PR-09"; readonly reason: "out-of-range"; readonly value: number };
 
 /**
@@ -126,6 +131,12 @@ export function suggestDeviceInstance(
   const indexValue = controllerIndex(controllerLetter);
   if (indexValue < 0 || controllerLetter.length !== 1) {
     return err({ code: "CONTROLLER_LETTER_INVALID", letter: controllerLetter });
+  }
+  if (!Number.isInteger(iwsNumber) || iwsNumber < 1 || iwsNumber > 999) {
+    return err({ code: "INPUT_INVALID", field: "iwsNumber", value: iwsNumber });
+  }
+  if (!Number.isInteger(buildingGroup) || buildingGroup < 1 || buildingGroup > 999) {
+    return err({ code: "INPUT_INVALID", field: "buildingGroup", value: buildingGroup });
   }
   const index = String(indexValue).padStart(2, "0");
   const value = Number(`${iwsNumber}${index}${String(buildingGroup).padStart(3, "0")}`);

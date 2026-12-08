@@ -85,6 +85,28 @@ describe("Zeile 14 Objekttypen (FA-553)", () => {
     }
   });
 
+  test("AAA: Zeile 14 der Excel zählt zu wenig, weil die Formeln nur bis Zeile 819 reichen", () => {
+    const controller = controllers.AAA;
+    const counters = countController(counted(controller.objects, false));
+    // Objekte bis Zeile 860; =SUM($Y$19:$Y$833) usw. Die Zähler zählen alle Objekte (FA-553).
+    expect(counters.types.AV).toBe(245);
+    expect(controller.totals.types.AV).toBe(234);
+  });
+
+  test("MI01 Betriebswahl zählt DI 3", () => {
+    expect(
+      countController([
+        { type: "MI", hwPoints: { DI: 3 } },
+        { type: "BO", hwPoints: { DO: 1, DI: 1 } },
+      ]).hw,
+    ).toEqual({
+      DO: 1,
+      AO: 0,
+      DI: 4,
+      AI: 0,
+    });
+  });
+
   test("Referenzliste hat eine Feldgerätezeile ohne Anlagecode (bekannter Datenfehler, PR-02)", () => {
     const broken = Object.values(controllers).flatMap((controller) =>
       controller.fieldDevices.filter((name) => name.includes("__")),

@@ -284,7 +284,7 @@ Priorität: **M** = Muss (MVP), **S** = Soll (nach MVP), **K** = Kann. Jede Anfo
 | --- | --- | --- | --- |
 | FA-551 | Explorer: Baum Gebäudegruppe → Schaltschrank → Controller → Anlage mit Zählern | M | Jeder Knoten zeigt Anzahl Feldgeräte und Objekte |
 | FA-552 | Objektliste pro Controller mit Filter nach Typ, Anlage, Zuständigkeit, Abweichung, Fehlern | M | Filter und Suche liefern bei 20'000 Objekten in unter 1 s ein Ergebnis |
-| FA-553 | Zähler pro Objekttyp und HW-Punkte pro Controller | M | Werte stimmen mit Zeile 14 des Excel überein (AAA: 234 AV, 41 DO …) |
+| FA-553 | Zähler pro Objekttyp und HW-Punkte pro Controller | M | Anzahl Objekte pro Typ und Summe der HW-Punkte pro Typ; Referenz AAA: 245 AV, 41 DO, 90 DI. Zeile 14 im Excel-Blatt AAA zählt zu wenig, weil die Formeln nur bis Zeile 819 reichen; BAA und CAA stimmen bis auf die Doppelmarkierung BI/BV bei SgkSig BV01 |
 | FA-554 | Inline-Bearbeitung mit Entwurfsstand und «Alle speichern» | M | Geänderte Felder sind markiert; Sammelspeichern validiert alles; Verlassen mit offenen Änderungen fragt nach |
 | FA-555 | Vorlagen-Bibliothek mit Suche und Kategorie-Filter | M | Suche «Pumpe» findet AaaPueNN, AaaPue01, SpaPueNN |
 
@@ -320,10 +320,10 @@ Das System prüft bei jedem Speichern und zeigt Fehler direkt am betroffenen Fel
 | PR-11 | IP-Adresse eindeutig im Mandanten | Warnung | MTE |
 | PR-12 | Objekttyp + Adresse eindeutig pro Feldgerät; Typ + Instanznummer eindeutig pro Controller | Blockiert Speichern | Voraussetzung EDE-Export |
 | PR-13 | Ref.Obj. verweist auf ein vorhandenes Objekt desselben Feldgeräts | Blockiert Speichern | Excel Spalte AM |
-| PR-14 | Zustandstext stammt aus B2; Meldeklasse existiert in B3 | Blockiert Speichern | Beilagen B2, B3 |
+| PR-14 | Zustandstext stammt aus B2; Meldeklasse existiert in B3; bei NC-Objekten ist die Adresse die Meldeklasse (NC007 = 7) | Blockiert Speichern | Beilagen B2, B3 |
 | PR-15 | Keine offenen Platzhalter (`???`) | Blockiert Einreichen Phase 5 | Vorlagen mit 110 Grenzwert-Platzhaltern |
 | PR-16 | Pflichtfelder Phase 3: Anlage, Anlageteil, Apparat, Position, Vorlage, Raum/Zone bei Anlageteil R/Z | Blockiert Einreichen Phase 3 | MTE |
-| PR-17 | Pflichtfelder Phase 5: Kopfdaten des Controllers; Lieferant, Fabrikat und Typ für Feldgeräte mit HW-Punkten; BMK für Feldgeräte mit HW-Punkten | Blockiert Einreichen Phase 5 | MTE |
+| PR-17 | Pflichtfelder Phase 5: Kopfdaten des Controllers (Description, Location, IP, Subnetz, Gateway); Lieferant, Fabrikat und Typ für Feldgeräte mit HW-Punkten; BMK am Feldgerät oder an jedem HW-Objekt (FA-510) | Blockiert Einreichen Phase 5 | MTE |
 | PR-18 | Abweichungen von der Vorlage (überschriebene Felder, eigene Objekte) | Warnung; beim Prüfen einzeln zu bestätigen | RE-Entscheid |
 | PR-19 | Feldgerät basiert auf veralteter Vorlagenversion | Hinweis mit Update-Vorschlag | RE-Entscheid |
 | PR-20 | HW-Punkte als ganze Anzahl ≥ 0 pro Typ (DO, AO, DI, AI); mehrere Typen pro Objekt erlaubt, z. B. BO01 Freigabe DO 1 + DI 1, MI01 Betriebswahl DI 3 | Blockiert Speichern | Excel Spalten AP–AS, Referenzliste 228 1111 00 |

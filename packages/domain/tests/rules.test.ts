@@ -179,7 +179,7 @@ describe("Objektregeln", () => {
     ).not.toContain("PR-14");
   });
 
-  test("PR-20: derselbe HW-Punkt zweimal am Objekt", () => {
+  test("PR-20: negative Anzahl HW-Punkte", () => {
     const base = device();
     const objects = base.objects.map((object, index) =>
       index === 0 ? { ...object, hwPoints: { DO: -1 } } : object,
@@ -187,6 +187,42 @@ describe("Objektregeln", () => {
     expect(rules(checkControllerRules(input({ fieldDevices: [{ ...base, objects }] })))).toContain(
       "PR-20",
     );
+  });
+});
+
+function withNc(address: number, notificationClass?: number) {
+  const base = device();
+  const first = base.objects[0];
+  if (first === undefined) {
+    throw new Error("leer");
+  }
+  const nc = {
+    ...first,
+    type: "NC" as const,
+    address,
+    notificationClass,
+    refObject: undefined,
+    hwPoints: {},
+    objectName: `B015_228_3614_AAA_VrlPue01_NC${String(address).padStart(3, "0")}`,
+  };
+  return input({ fieldDevices: [{ ...base, objects: [...base.objects, nc] }] });
+}
+
+describe("NC-Objekte: Adresse = Meldeklasse (PR-14)", () => {
+  test("NC098 mit Meldeklasse 98 ist gültig", () => {
+    expect(checkControllerRules(withNc(98, 98))).toEqual([]);
+  });
+
+  test("NC005 ist keine Meldeklasse in B3", () => {
+    expect(checkControllerRules(withNc(5))).toMatchObject([
+      { rule: "PR-14", target: { field: "address" } },
+    ]);
+  });
+
+  test("NC098 mit Meldeklasse 100 widerspricht sich", () => {
+    expect(checkControllerRules(withNc(98, 100))).toMatchObject([
+      { rule: "PR-14", target: { field: "notificationClass" } },
+    ]);
   });
 });
 
@@ -306,6 +342,20 @@ describe("Controllerregeln", () => {
   test("PR-09: Device Instance ausserhalb des BACnet-Bereichs", () => {
     const header = { ...input().header, deviceInstance: 4_200_228 };
     expect(rules(checkControllerRules(input({ header })))).toEqual(["PR-09"]);
+  });
+
+  test("PR-10: ungültige IP auch bei leerem Gateway (blockiert Speichern)", () => {
+    const header = { ...input().header, ipAddress: "999.1.1.1", gateway: "" };
+    const findings = checkControllerRules(input({ header }));
+    expect(findings).toMatchObject([
+      { rule: "PR-17", target: { field: "gateway" } },
+      { rule: "PR-10", severity: "blocks-save", target: { field: "ipAddress" } },
+    ]);
+  });
+
+  test("PR-01: doppeltes Feldgerät ergibt einen Befund, nicht einen pro Objekt", () => {
+    const findings = checkControllerRules(input({ fieldDevices: [device(), device()] }));
+    expect(findings.filter((finding) => finding.rule === "PR-01")).toHaveLength(1);
   });
 
   test("PR-21: Controller ohne Schaltschrank", () => {

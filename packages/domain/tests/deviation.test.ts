@@ -107,3 +107,28 @@ describe("Vorlagen-Update (FA-405, T-09)", () => {
     expect(diffTemplates(aaaPueNN, reduced)).toEqual([{ kind: "removed", address: "BO01" }]);
   });
 });
+
+describe("diffTemplates: Bemerkung und HW-Anzahl", () => {
+  test("geänderte Bemerkung und HW-Anzahl werden erkannt, Reihenfolge der HW-Typen nicht", () => {
+    const changed: ObjectDataTemplate = {
+      ...aaaPueNN,
+      version: 2,
+      objects: aaaPueNN.objects.map((object) => {
+        if (object.type === "BO" && object.address === 1) {
+          return { ...object, hwPoints: { DI: 1, DO: 1 } };
+        }
+        if (object.type === "EE") {
+          return { ...object, remark: "Instandhaltungsmeldung nach 10000 h" };
+        }
+        if (object.type === "BI" && object.address === 1) {
+          return { ...object, hwPoints: { DI: 2 } };
+        }
+        return object;
+      }),
+    };
+    expect(diffTemplates(aaaPueNN, changed)).toEqual([
+      { kind: "changed", address: "BI01", fields: [], hwPointsChanged: true },
+      { kind: "changed", address: "EE01", fields: ["remark"], hwPointsChanged: false },
+    ]);
+  });
+});

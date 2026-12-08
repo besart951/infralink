@@ -115,6 +115,20 @@ export const EDIT_SCOPES = ["structure", "p-object", "u-object", "execution-data
  */
 export type EditScope = (typeof EDIT_SCOPES)[number];
 
+/** Was Planer im Entwurf bearbeiten; neue Bereiche müssen hier bewusst entschieden werden. */
+function plannerMayEdit(scope: EditScope): boolean {
+  switch (scope) {
+    case "structure":
+    case "p-object":
+    case "u-object":
+      return true;
+    case "execution-data":
+      return false;
+    default:
+      return assertNever(scope);
+  }
+}
+
 /** Freigegebene, abgenommene und in Prüfung befindliche Stände sind für alle gesperrt (Pflichtenheft 2.4). */
 export function isLocked(status: ControllerStatus): boolean {
   switch (status) {
@@ -146,7 +160,7 @@ export function canEdit(role: Role, status: ControllerStatus, scope: EditScope):
     case "owner":
       return true;
     case "planner":
-      return status === "draft" && scope !== "execution-data";
+      return status === "draft" && plannerMayEdit(scope);
     case "contractor":
       return status === "execution-phase-5" && (scope === "u-object" || scope === "execution-data");
     case "read-only":
