@@ -8,6 +8,7 @@ import { CoreModule } from "./core.module.ts";
 import { DatabaseClient } from "./db/database.client.ts";
 import { HealthModule } from "./health/health.module.ts";
 import { Mailer } from "./mail/mailer.ts";
+import { AccountRepository } from "./tenancy/account.repository.ts";
 import { TenancyModule } from "./tenancy/tenancy.module.ts";
 
 /**
@@ -26,7 +27,9 @@ export class AppModule implements OnApplicationShutdown {
         AuthModule.forRootAsync({
           inject: [DatabaseClient, AppSettings, Mailer],
           useFactory: (database: DatabaseClient, settings: AppSettings, mailer: Mailer) => ({
-            auth: createAuth(database.db, settings, mailer),
+            auth: createAuth(database.db, settings, mailer, new AccountRepository()),
+            // CORS setzt configureCors mit allen Methoden inklusive PATCH (main.ts).
+            disableTrustedOriginsCors: true,
           }),
         }),
         HealthModule,

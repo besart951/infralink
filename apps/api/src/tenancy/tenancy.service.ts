@@ -1,6 +1,7 @@
 import type { CompanyType, ProjectAccess, Result } from "@infralink/domain";
 import {
   canAssignToProject,
+  canGrantAdmin,
   canManageCompanies,
   canManageMember,
   canManageTenant,
@@ -125,7 +126,9 @@ export class TenancyService {
       readonly isAdmin: boolean;
     },
   ): Promise<Result<MemberView, TenancyError>> {
-    if (!canManageMember(context.member, { companyId: values.companyId })) {
+    if (
+      !canManageMember(context.member, { companyId: values.companyId, isAdmin: values.isAdmin })
+    ) {
       return err(FORBIDDEN);
     }
     const result = await inTenantTransaction(
@@ -140,6 +143,7 @@ export class TenancyService {
         const added = await this.members.add(tx, actorOf(context), {
           userId: account.id,
           companyId: company.id,
+          displayName: values.name,
           isAdmin: values.isAdmin,
         });
         if (!added.ok) {
@@ -164,13 +168,13 @@ export class TenancyService {
     if (userId === context.userId) {
       return err({ code: "SELF" });
     }
+    if (!canGrantAdmin(context.member)) {
+      return err(FORBIDDEN);
+    }
     return inTenantTransaction(this.database.db, context.tenantId, async (tx) => {
       const member = await this.members.find(tx, userId);
       if (member === undefined) {
         return err(NOT_FOUND);
-      }
-      if (!canManageMember(context.member, member)) {
-        return err(FORBIDDEN);
       }
       return this.members.setAdmin(tx, actorOf(context), member, version, isAdmin);
     });
@@ -194,6 +198,24 @@ export class TenancyService {
       await this.members.remove(tx, actorOf(context), member);
       return ok(undefined);
     });
+  }
+
+  /** Anmeldelink erneut senden, z. B. wenn die erste Mail nicht ankam. */
+  async resendSignInLink(
+    context: TenantContext,
+    userId: string,
+  ): Promise<Result<undefined, TenancyError>> {
+    const member = await inTenantTransaction(this.database.db, context.tenantId, (tx) =>
+      this.members.find(tx, userId),
+    );
+    if (member === undefined) {
+      return err(NOT_FOUND);
+    }
+    if (!canManageMember(context.member, member)) {
+      return err(FORBIDDEN);
+    }
+    await this.signInLinks.send(member.email);
+    return ok(undefined);
   }
 
   /** Zuweisen (`edit`, `read-only`) oder entfernen (`undefined`) nach Pflichtenheft 2.3. */

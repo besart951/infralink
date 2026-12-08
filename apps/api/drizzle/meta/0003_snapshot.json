@@ -1,6 +1,6 @@
 {
-  "id": "c57d346f-1c3e-4844-b078-7cc6133046dc",
-  "prevId": "46a1b90c-3a74-47cd-8cf5-260febd4c813",
+  "id": "2c27f0c3-b435-4410-adb8-eedd16439aa3",
+  "prevId": "d9daaf6e-f58c-4c0b-aa94-243f70115841",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1328,6 +1328,12 @@
         "company_id": {
           "name": "company_id",
           "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "display_name": {
+          "name": "display_name",
+          "type": "text",
           "primaryKey": false,
           "notNull": true
         },

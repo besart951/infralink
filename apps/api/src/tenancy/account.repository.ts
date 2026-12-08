@@ -33,6 +33,23 @@ export class AccountRepository {
     }));
   }
 
+  /** Gibt es ein (eingeladenes) Konto zu dieser Adresse? */
+  async exists(db: Database, email: string): Promise<boolean> {
+    const [row] = await db
+      .select({ id: authUsers.id })
+      .from(authUsers)
+      .where(eq(authUsers.email, email.trim().toLowerCase()));
+    return row !== undefined;
+  }
+
+  async emailOf(db: Database, userId: string): Promise<string | undefined> {
+    const [row] = await db
+      .select({ email: authUsers.email })
+      .from(authUsers)
+      .where(eq(authUsers.id, userId));
+    return row?.email;
+  }
+
   /** Bestehendes Konto zur E-Mail-Adresse oder ein neues, noch nicht bestätigtes Konto (Einladung). */
   async findOrCreate(db: Database, email: string, name: string): Promise<Account> {
     const normalized = email.trim().toLowerCase();

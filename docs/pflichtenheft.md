@@ -116,7 +116,7 @@ Das Feldgerät ist der Knoten, an dem Controller, Anlage, Raum/Zone und Vorlage 
 
 Benutzer gehören zu einer Firma. Jede Firma hat einen Typ: Bauherr, Planer oder Unternehmer. Pro Firmentyp gibt es eine Admin-Rolle und eine Mitarbeitenden-Rolle; die Admin-Rolle erbt alle Rechte der Mitarbeitenden ihrer Firma. Rechte gelten pro Projekt und hängen von der Phase ab.
 
-Ein Benutzerkonto (eine E-Mail-Adresse) kann bei mehreren Mandanten mitarbeiten; nach der Anmeldung wählt die Person den Mandanten. Firma und Rollen gelten pro Mandant. Mandanten-Admin und Bauherr/MTE gelten für alle Projekte ihres Mandanten; Planer, Unternehmer und Lesezugriff werden pro Projekt zugewiesen. Anmelden kann sich nur, wer eingeladen wurde, auch per Entra ID (geklärt am 8.12.2026).
+Ein Benutzerkonto (eine E-Mail-Adresse) kann bei mehreren Mandanten mitarbeiten; nach der Anmeldung wählt die Person den Mandanten. Firma und Rollen gelten pro Mandant. Mandanten-Admin und Bauherr/MTE gelten für alle Projekte ihres Mandanten; Planer, Unternehmer und Lesezugriff werden pro Projekt zugewiesen. Anmelden kann sich nur, wer eingeladen wurde, auch per Entra ID; Entra ID nur für Adressen der Domains des Bauherrn (Standard zrh.ch). Nur der Mandanten-Admin vergibt oder entzieht Admin-Rollen; Planer- und Unternehmer-Admins verwalten nur Mitarbeitende ohne Admin-Rolle ihrer Firma (geklärt am 8.12.2026).
 
 | Rolle | Firma | Darf |
 | --- | --- | --- |

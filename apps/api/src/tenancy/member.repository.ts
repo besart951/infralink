@@ -33,7 +33,7 @@ const memberColumns = {
   companyType: sql<CompanyType>`${companies.type}`,
   isAdmin: tenantMembers.isAdmin,
   version: tenantMembers.version,
-  name: authUsers.name,
+  name: tenantMembers.displayName,
   email: authUsers.email,
 };
 
@@ -51,7 +51,7 @@ export class MemberRepository {
     const base = this.query(tx);
     const filtered =
       companyId === undefined ? base : base.where(eq(tenantMembers.companyId, companyId));
-    return filtered.orderBy(asc(authUsers.name));
+    return filtered.orderBy(asc(tenantMembers.displayName));
   }
 
   async find(tx: TenantTx, userId: string): Promise<MemberView | undefined> {
@@ -62,7 +62,12 @@ export class MemberRepository {
   async add(
     tx: TenantTx,
     actor: Actor,
-    values: { readonly userId: string; readonly companyId: string; readonly isAdmin: boolean },
+    values: {
+      readonly userId: string;
+      readonly companyId: string;
+      readonly displayName: string;
+      readonly isAdmin: boolean;
+    },
   ): Promise<Result<undefined, MemberError>> {
     try {
       const [row] = await tx.transaction((savepoint) =>
@@ -182,12 +187,15 @@ export class MemberRepository {
           set: { access },
         });
     }
+    const operation = before === undefined ? "create" : access === undefined ? "delete" : "update";
+    // Eine Zuweisung hat keine eigene ID; das Ereignis trägt das Konto und den Geltungsbereich Projekt.
     await recordChange(tx, {
       ...actor,
       projectId,
       entity: "project_member",
-      operation: "bulk-update",
-      scope: { projectId, userId },
+      entityId: userId,
+      operation,
+      version: 1,
       oldValues: before === undefined ? undefined : { access: before },
       newValues: access === undefined ? undefined : { access },
     });

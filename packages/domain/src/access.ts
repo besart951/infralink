@@ -71,12 +71,23 @@ export function canManageCompanies(actor: Member): boolean {
   return isTenantAdmin(actor);
 }
 
-/** Mitarbeitende einer Firma einladen, ändern oder entfernen (FA-102). */
-export function canManageMember(actor: Member, target: { readonly companyId: string }): boolean {
+/**
+ * Mitarbeitende einer Firma einladen oder entfernen (FA-102). Der Mandanten-Admin verwaltet alle; ein Firmen-Admin
+ * nur Mitarbeitende ohne Admin-Rolle der eigenen Firma (geklärt am 8.12.2026).
+ */
+export function canManageMember(
+  actor: Member,
+  target: { readonly companyId: string; readonly isAdmin: boolean },
+): boolean {
   if (isTenantAdmin(actor)) {
     return true;
   }
-  return actor.isAdmin && actor.companyId === target.companyId;
+  return actor.isAdmin && actor.companyId === target.companyId && !target.isAdmin;
+}
+
+/** Admin-Rollen vergibt und entzieht nur der Mandanten-Admin (geklärt am 8.12.2026). */
+export function canGrantAdmin(actor: Member): boolean {
+  return isTenantAdmin(actor);
 }
 
 export type AssignError = { readonly code: "FORBIDDEN" } | { readonly code: "NOT_NEEDED" };

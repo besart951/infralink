@@ -28,3 +28,13 @@ export function serveOpenApi(app: INestApplication): void {
     jsonDocumentUrl: "openapi.json",
   });
 }
+
+/** Browser-Zugriff nur von der Web-App, mit Cookie und allen Methoden der API (ADR 0003). */
+export function configureCors(app: INestApplication, webOrigin: string): void {
+  app.enableCors({
+    origin: webOrigin,
+    credentials: true,
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
+    allowedHeaders: ["Content-Type", "X-Tenant-Id"],
+  });
+}

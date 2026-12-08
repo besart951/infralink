@@ -201,6 +201,18 @@ export class TenancyController {
     }
   }
 
+  @Post("members/:userId/sign-in-link")
+  @HttpCode(204)
+  async resendSignInLink(
+    @CurrentTenant() context: TenantContext,
+    @Param("userId", ParseUUIDPipe) userId: string,
+  ): Promise<void> {
+    const result = await this.tenancy.resendSignInLink(context, userId);
+    if (!result.ok) {
+      httpError(result.error);
+    }
+  }
+
   /** Planer, Unternehmer oder Lesezugriff einem Projekt zuweisen (FA-104). */
   @Put("projects/:projectId/members/:userId")
   @HttpCode(204)

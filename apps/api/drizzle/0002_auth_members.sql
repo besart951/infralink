@@ -78,6 +78,7 @@ CREATE TABLE "tenant_member" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"user_id" uuid NOT NULL,
 	"company_id" uuid NOT NULL,
+	"display_name" text NOT NULL,
 	"is_admin" boolean DEFAULT false NOT NULL,
 	CONSTRAINT "tenant_member_user_key" UNIQUE("tenant_id","user_id")
 );

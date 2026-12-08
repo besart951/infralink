@@ -26,6 +26,24 @@ describe("Einstellungen aus der Umgebung (ADR 0003)", () => {
     ).toThrow(/common/);
   });
 
+  test("Entra-Mandant als GUID, Domains mit Standard zrh.ch", () => {
+    const entra = { ...base, MICROSOFT_CLIENT_ID: "id", MICROSOFT_CLIENT_SECRET: "secret" };
+    expect(() => readSettings({ ...entra, MICROSOFT_TENANT_ID: "zrh.onmicrosoft.com" })).toThrow(
+      /GUID/,
+    );
+    const settings = readSettings({
+      ...entra,
+      MICROSOFT_TENANT_ID: "11111111-2222-3333-4444-555555555555",
+    });
+    expect(settings.microsoft?.allowedDomains).toEqual(["zrh.ch"]);
+    const custom = readSettings({
+      ...entra,
+      MICROSOFT_TENANT_ID: "11111111-2222-3333-4444-555555555555",
+      MICROSOFT_ALLOWED_DOMAINS: "zrh.ch, Flughafen-Zuerich.ch",
+    });
+    expect(custom.microsoft?.allowedDomains).toEqual(["zrh.ch", "flughafen-zuerich.ch"]);
+  });
+
   test("Entra ID verlangt alle drei Werte", () => {
     expect(() => readSettings({ ...base, MICROSOFT_CLIENT_ID: "id" })).toThrow(
       /MICROSOFT_TENANT_ID/,

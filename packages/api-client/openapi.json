@@ -780,6 +780,43 @@
         ]
       }
     },
+    "/members/{userId}/sign-in-link": {
+      "post": {
+        "operationId": "TenancyController_resendSignInLink",
+        "parameters": [
+          {
+            "name": "x-tenant-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "userId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Firmen und Mitarbeitende"
+        ]
+      }
+    },
     "/projects/{projectId}/members/{userId}": {
       "put": {
         "operationId": "TenancyController_assign",

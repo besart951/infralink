@@ -17,6 +17,7 @@ const environmentSchema = z.object({
   MICROSOFT_CLIENT_ID: optional,
   MICROSOFT_CLIENT_SECRET: optional,
   MICROSOFT_TENANT_ID: optional,
+  MICROSOFT_ALLOWED_DOMAINS: z.string().trim().default("zrh.ch"),
   SMTP_HOST: optional,
   SMTP_PORT: z.coerce.number().int().positive().default(587),
   SMTP_USER: optional,
@@ -28,6 +29,8 @@ export type MicrosoftSettings = {
   readonly clientId: string;
   readonly clientSecret: string;
   readonly tenantId: string;
+  /** Nur Adressen dieser Domains dürfen sich per Entra ID anmelden (ADR 0003). */
+  readonly allowedDomains: ReadonlyArray<string>;
 };
 
 export type SmtpSettings = {
@@ -69,7 +72,17 @@ function microsoftOf(env: z.infer<typeof environmentSchema>): MicrosoftSettings 
       "MICROSOFT_TENANT_ID muss der Entra-Mandant des Bauherrn sein, nicht «common» (ADR 0003)",
     );
   }
-  return { clientId, clientSecret, tenantId };
+  // Entra liefert den Mandanten im Issuer als GUID; ein Domainname liesse jede Anmeldung scheitern.
+  if (!z.guid().safeParse(tenantId).success) {
+    throw new Error("MICROSOFT_TENANT_ID muss die GUID des Entra-Mandanten sein");
+  }
+  const allowedDomains = env.MICROSOFT_ALLOWED_DOMAINS.split(",")
+    .map((domain) => domain.trim().toLowerCase())
+    .filter((domain) => domain !== "");
+  if (allowedDomains.length === 0) {
+    throw new Error("MICROSOFT_ALLOWED_DOMAINS braucht mindestens eine Domain");
+  }
+  return { clientId, clientSecret, tenantId, allowedDomains };
 }
 
 /** Liest und prüft die Umgebung; ungültige Werte brechen den Start mit klarer Meldung ab. */

@@ -2,6 +2,7 @@ import { describe, expect, test } from "vite-plus/test";
 import type { Member } from "../src/index.ts";
 import {
   canAssignToProject,
+  canGrantAdmin,
   canManageCompanies,
   canManageMember,
   canManageTenant,
@@ -79,18 +80,25 @@ describe("Benutzer und Firmen verwalten (FA-102, FA-105)", () => {
     expect(canManageCompanies(plannerAdmin)).toBe(false);
   });
 
-  test("Firmen-Admin verwaltet nur die Mitarbeitenden der eigenen Firma", () => {
-    expect(canManageMember(plannerAdmin, { companyId: "ing-ag" })).toBe(true);
-    expect(canManageMember(plannerAdmin, { companyId: "plan-gmbh" })).toBe(false);
-    expect(canManageMember(planner, { companyId: "ing-ag" })).toBe(false);
+  test("Firmen-Admin verwaltet nur Mitarbeitende ohne Admin-Rolle der eigenen Firma", () => {
+    expect(canManageMember(plannerAdmin, { companyId: "ing-ag", isAdmin: false })).toBe(true);
+    expect(canManageMember(plannerAdmin, { companyId: "plan-gmbh", isAdmin: false })).toBe(false);
+    expect(canManageMember(planner, { companyId: "ing-ag", isAdmin: false })).toBe(false);
   });
 
-  test("Mandanten-Admin verwaltet die Mitarbeitenden aller Firmen", () => {
-    expect(canManageMember(mteAdmin, { companyId: "plan-gmbh" })).toBe(true);
+  test("Firmen-Admin ernennt keine Admins und verwaltet keine anderen Admins (geklärt 8.12.2026)", () => {
+    expect(canManageMember(plannerAdmin, { companyId: "ing-ag", isAdmin: true })).toBe(false);
+    expect(canGrantAdmin(plannerAdmin)).toBe(false);
+  });
+
+  test("Mandanten-Admin verwaltet die Mitarbeitenden aller Firmen und vergibt Admin-Rollen", () => {
+    expect(canManageMember(mteAdmin, { companyId: "plan-gmbh", isAdmin: true })).toBe(true);
+    expect(canGrantAdmin(mteAdmin)).toBe(true);
   });
 
   test("Bauherr/MTE ohne Admin-Rolle verwaltet keine Benutzer", () => {
-    expect(canManageMember(mte, { companyId: "fzag" })).toBe(false);
+    expect(canManageMember(mte, { companyId: "fzag", isAdmin: false })).toBe(false);
+    expect(canGrantAdmin(mte)).toBe(false);
   });
 });
 

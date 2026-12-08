@@ -45,6 +45,8 @@ export const tenantMembers = pgTable(
       .notNull()
       .references(() => authUsers.id, { onDelete: "cascade" }),
     companyId: uuid("company_id").notNull(),
+    /** Name aus der Einladung; Mandanten sehen nie den Namen, den ein anderer Mandant vergeben hat. */
+    displayName: text("display_name").notNull(),
     isAdmin: boolean("is_admin").notNull().default(false),
   },
   (t) => [

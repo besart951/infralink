@@ -1,5 +1,5 @@
 {
-  "id": "46a1b90c-3a74-47cd-8cf5-260febd4c813",
+  "id": "d9daaf6e-f58c-4c0b-aa94-243f70115841",
   "prevId": "582fad04-33d7-4f3d-a819-9f40a4907672",
   "version": "7",
   "dialect": "postgresql",
@@ -1328,6 +1328,12 @@
         "company_id": {
           "name": "company_id",
           "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "display_name": {
+          "name": "display_name",
+          "type": "text",
           "primaryKey": false,
           "notNull": true
         },

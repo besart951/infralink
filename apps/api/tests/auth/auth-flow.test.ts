@@ -6,7 +6,7 @@ import type TestAgent from "supertest/lib/agent.js";
 import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
 import { AppModule } from "../../src/app.module.ts";
 import { readSettings } from "../../src/config/app-settings.ts";
-import { configureApp } from "../../src/http/configure-app.ts";
+import { configureApp, configureCors } from "../../src/http/configure-app.ts";
 import { memberSchema, tenantSchema } from "../../src/tenancy/tenancy.schemas.ts";
 import { z } from "zod";
 import type { Mail, Mailer } from "../../src/mail/mailer.ts";
@@ -32,6 +32,12 @@ function tenantIdsOf(body: unknown): Array<string> {
     .parse(body)
     .map((entry) => entry.tenantId)
     .sort();
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
 }
 
 class RecordingMailer implements Mailer {
@@ -67,6 +73,7 @@ async function signIn(email: string): Promise<TestAgent> {
     .set("Origin", WEB_ORIGIN)
     .send({ email, callbackURL: WEB_ORIGIN });
   expect(requested.status).toBe(200);
+  await sleep(20);
   const verified = await agent.get(mailer.lastLinkTo(email));
   expect(verified.status).toBe(302);
   expect(verified.headers["location"]).toBe(`${WEB_ORIGIN}/`);
@@ -89,7 +96,7 @@ beforeAll(async () => {
     [],
   );
   await admin.query(
-    "insert into tenant_member (tenant_id, user_id, company_id, is_admin) values ($1, $2, $3, true)",
+    "insert into tenant_member (tenant_id, user_id, company_id, display_name, is_admin) values ($1, $2, $3, 'Mandanten-Admin', true)",
     [tenantA, adminUser, ownerCompany],
   );
   projectId = await insertId(
@@ -110,6 +117,7 @@ beforeAll(async () => {
     abortOnError: false,
   });
   configureApp(app);
+  configureCors(app, WEB_ORIGIN);
   await app.init();
 }, 120_000);
 
@@ -337,7 +345,7 @@ describe("Firmen, Mitarbeitende und Projekte (FA-102, FA-104, FA-105)", () => {
       [tenantB],
     );
     await database.admin.query(
-      "insert into tenant_member (tenant_id, user_id, company_id, is_admin) values ($1, $2, $3, false)",
+      "insert into tenant_member (tenant_id, user_id, company_id, display_name, is_admin) values ($1, $2, $3, 'Leitung', false)",
       [tenantB, plannerAdminId, companyB],
     );
     const agent = await signIn("leitung@ingenieure.example");
@@ -348,9 +356,141 @@ describe("Firmen, Mitarbeitende und Projekte (FA-102, FA-104, FA-105)", () => {
     expect(emailsOf(membersB.body)).toEqual(["leitung@ingenieure.example"]);
   });
 
+  test("Planer-Admin ernennt keine Admins (geklärt 8.12.2026)", async () => {
+    const plannerAdmin = await signIn("leitung@ingenieure.example");
+    const invite = await plannerAdmin.post("/members").set("X-Tenant-Id", tenantA).send({
+      email: "zweit@ingenieure.example",
+      name: "Zweit",
+      companyId: plannerCompany,
+      isAdmin: true,
+    });
+    expect(invite.status).toBe(403);
+    const promote = await plannerAdmin
+      .patch(`/members/${plannerId}`)
+      .set("X-Tenant-Id", tenantA)
+      .send({ isAdmin: true, version: 1 });
+    expect(promote.status).toBe(403);
+  });
+
+  test("Mandanten-Admin vergibt Admin-Rollen mit optimistischer Sperre (FA-708)", async () => {
+    const tenantAdmin = await signIn("admin@fzag.example");
+    const promote = await tenantAdmin
+      .patch(`/members/${plannerId}`)
+      .set("X-Tenant-Id", tenantA)
+      .send({ isAdmin: true, version: 1 });
+    expect(promote.status).toBe(204);
+    const stale = await tenantAdmin
+      .patch(`/members/${plannerId}`)
+      .set("X-Tenant-Id", tenantA)
+      .send({ isAdmin: false, version: 1 });
+    expect(stale.status).toBe(409);
+    expect(stale.body.code).toBe("VERSION_CONFLICT");
+    const demote = await tenantAdmin
+      .patch(`/members/${plannerId}`)
+      .set("X-Tenant-Id", tenantA)
+      .send({ isAdmin: false, version: 2 });
+    expect(demote.status).toBe(204);
+  });
+
+  test("nach dem Entfernen ist der Zugriff sofort weg, die Projektzuweisung ebenso", async () => {
+    const planner = await signIn("planer@ingenieure.example");
+    expect((await planner.get("/companies").set("X-Tenant-Id", tenantA)).status).toBe(200);
+    const plannerAdmin = await signIn("leitung@ingenieure.example");
+    const removed = await plannerAdmin.delete(`/members/${plannerId}`).set("X-Tenant-Id", tenantA);
+    expect(removed.status).toBe(204);
+    const after = await planner.get("/companies").set("X-Tenant-Id", tenantA);
+    expect(after.status).toBe(403);
+    const { rows } = await database.admin.query("select 1 from project_member where user_id = $1", [
+      plannerId,
+    ]);
+    expect(rows).toEqual([]);
+  });
+
+  test("ein fremder Mandant erfährt weder Namen noch Existenz eines Kontos (FA-101)", async () => {
+    const companyB = await insertId(
+      database.admin,
+      "insert into company (tenant_id, name, type) values ($1, 'Bauherr B', 'owner')",
+      [tenantB],
+    );
+    const adminB = await insertId(
+      database.admin,
+      "insert into auth_user (name, email, email_verified) values ('Admin B', 'admin@b.example', true)",
+      [],
+    );
+    await database.admin.query(
+      "insert into tenant_member (tenant_id, user_id, company_id, display_name, is_admin) values ($1, $2, $3, 'Admin B', true)",
+      [tenantB, adminB, companyB],
+    );
+    const agent = await signIn("admin@b.example");
+    const invited = await agent
+      .post("/members")
+      .set("X-Tenant-Id", tenantB)
+      .send({ email: "ADMIN@fzag.example", name: "Irgendwer", companyId: companyB });
+    expect(invited.status).toBe(201);
+    expect(invited.body.name).toBe("Irgendwer");
+    const fresh = await agent
+      .post("/members")
+      .set("X-Tenant-Id", tenantB)
+      .send({ email: "neu@b.example", name: "Neu", companyId: companyB });
+    expect(Object.keys(fresh.body).sort()).toEqual(Object.keys(invited.body).sort());
+
+    const tenantAdmin = await signIn("admin@fzag.example");
+    const membersA = await tenantAdmin.get("/members").set("X-Tenant-Id", tenantA);
+    const self = z
+      .array(memberSchema)
+      .parse(membersA.body)
+      .find((member) => member.email === "admin@fzag.example");
+    expect(self?.name).toBe("Mandanten-Admin");
+  });
+
+  test("über Mandantengrenzen gibt es weder Firmen noch Projekte (404)", async () => {
+    const agent = await signIn("admin@b.example");
+    const foreignCompany = await agent
+      .post("/members")
+      .set("X-Tenant-Id", tenantB)
+      .send({ email: "x@b.example", name: "X", companyId: plannerCompany });
+    expect(foreignCompany.status).toBe(404);
+    const members = z
+      .array(memberSchema)
+      .parse((await agent.get("/members").set("X-Tenant-Id", tenantB)).body);
+    const someone = members.find((member) => member.email === "neu@b.example");
+    const foreignProject = await agent
+      .put(`/projects/${projectId}/members/${someone?.userId ?? ""}`)
+      .set("X-Tenant-Id", tenantB)
+      .send({ access: "edit" });
+    expect(foreignProject.status).toBe(404);
+  });
+
+  test("Anmeldelink lässt sich erneut senden, Adresse unabhängig von Gross/Klein", async () => {
+    const before = mailer.sent.length;
+    const tenantAdmin = await signIn("admin@fzag.example");
+    const resend = await tenantAdmin
+      .post(`/members/${plannerAdminId}/sign-in-link`)
+      .set("X-Tenant-Id", tenantA);
+    expect(resend.status).toBe(204);
+    await sleep(50);
+    expect(mailer.sent.length).toBeGreaterThan(before);
+    const upper = await request(app.getHttpServer())
+      .post("/api/auth/sign-in/magic-link")
+      .set("Origin", WEB_ORIGIN)
+      .send({ email: "LEITUNG@INGENIEURE.EXAMPLE", callbackURL: WEB_ORIGIN });
+    expect(upper.status).toBe(200);
+  });
+
+  test("der Browser darf PATCH von der Web-App aus senden (CORS)", async () => {
+    const preflight = await request(app.getHttpServer())
+      .options("/tenant")
+      .set("Origin", WEB_ORIGIN)
+      .set("Access-Control-Request-Method", "PATCH")
+      .set("Access-Control-Request-Headers", "content-type,x-tenant-id");
+    expect(preflight.headers["access-control-allow-methods"]).toContain("PATCH");
+    expect(preflight.headers["access-control-allow-origin"]).toBe(WEB_ORIGIN);
+    expect(preflight.headers["access-control-allow-credentials"]).toBe("true");
+  });
+
   test("jede Änderung steht im Audit-Log mit dem handelnden Konto (FA-704)", async () => {
     const { rows } = await database.admin.query<{ entity: string; actor: boolean }>(
-      "select entity, actor_id is not null as actor from audit_log where tenant_id = $1 and entity in ('company', 'tenant_member')",
+      "select entity, actor_id is not null as actor from audit_log where tenant_id = $1 and entity in ('company', 'tenant_member', 'project_member')",
       [tenantA],
     );
     expect(rows.length).toBeGreaterThanOrEqual(4);
