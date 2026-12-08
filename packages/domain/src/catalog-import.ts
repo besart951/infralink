@@ -99,7 +99,8 @@ function findRow(table: Table, letters: string, header: string): number {
 }
 
 const ADDRESS = /^([A-Z]{2})(\d{2,3})$/;
-const PATTERN_PART = /^[A-Za-z]{1,3}$/;
+/** Anlageteil und Apparat sind dreistellig; Räume und Zonen als R01/Z01 (Pflichtenheft 5). */
+const PATTERN_PART = /^[A-Za-z0-9]{3}$/;
 
 /**
  * Reine Einheit, z. B. °C, %, lux, m3/h, kWh (geklärt am 8.12.2026). Bereiche wie «0 - 100%» oder Sätze bleiben

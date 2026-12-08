@@ -9,14 +9,17 @@ import type {
 import type { TemplateChange } from "./deviation.ts";
 import { diffTemplates } from "./deviation.ts";
 import type { PlantCodeRange } from "./model.ts";
-import type { B4EntryStatus } from "./values.ts";
+import type { B4EntryOrigin, B4EntryStatus } from "./values.ts";
 
 /**
  * Abgleich einer importierten Mastervorlage mit der aktuellen Katalogversion (Pflichtenheft 6.3): neue, geänderte
  * und entfernte Vorlagen und Kombinationen. Entfernte B4-Einträge werden auslaufend, nicht gelöscht (FA-404).
  */
 
-export type CatalogCombinationEntry = CatalogCombination & { readonly status: B4EntryStatus };
+export type CatalogCombinationEntry = CatalogCombination & {
+  readonly status: B4EntryStatus;
+  readonly origin: B4EntryOrigin;
+};
 
 /** Inhalt einer Katalogversion, wie er gespeichert ist. */
 export type CatalogContent = {
@@ -49,6 +52,8 @@ export type CatalogDiff = {
     readonly retiring: ReadonlyArray<CatalogCombination>;
     /** Auslaufend gewesen, jetzt wieder in der Datei: werden wieder aktiv. */
     readonly reactivated: ReadonlyArray<CatalogCombination>;
+    /** Aus freigegebenem Antrag, nicht in der Datei: bleiben unverändert (geklärt am 8.12.2026). */
+    readonly keptFromRequests: ReadonlyArray<CatalogCombination>;
   };
   readonly stateTexts: CountDiff;
   readonly notificationClasses: CountDiff;
@@ -125,10 +130,16 @@ export function diffCatalog(
     combinations: {
       added: parsed.combinations.filter((entry) => !oldCombinations.has(combinationKey(entry))),
       retiring: before.combinations.filter(
-        (entry) => entry.status === "active" && !nextCombinations.has(combinationKey(entry)),
+        (entry) =>
+          entry.status === "active" &&
+          entry.origin === "master" &&
+          !nextCombinations.has(combinationKey(entry)),
       ),
       reactivated: parsed.combinations.filter(
         (entry) => oldCombinations.get(combinationKey(entry))?.status === "retiring",
+      ),
+      keptFromRequests: before.combinations.filter(
+        (entry) => entry.origin === "request" && !nextCombinations.has(combinationKey(entry)),
       ),
     },
     stateTexts: countDiff(
@@ -164,20 +175,28 @@ const EMPTY_CONTENT: CatalogContent = {
 
 /**
  * Inhalt der neuen Version: Vorlagen behalten ihre Vorlagenversion, wenn sie unverändert sind, sonst +1 (Grundlage
- * für «veraltet», FA-405). Kombinationen aus der Datei sind aktiv; frühere, die fehlen, bleiben als auslaufend.
+ * für «veraltet», FA-405). Kombinationen aus der Datei sind aktiv; frühere aus der Mastervorlage, die fehlen, bleiben
+ * als auslaufend. Kombinationen aus freigegebenen Anträgen bleiben, wie sie sind (geklärt am 8.12.2026).
  */
 export function nextCatalogContent(
   previous: CatalogContent | undefined,
   parsed: ParsedCatalog,
+  history: ReadonlyMap<string, number> = new Map(),
 ): CatalogContent {
   const before = previous ?? EMPTY_CONTENT;
-  const templates = withTemplateVersions(before.templates, parsed.templates);
+  const templates = withTemplateVersions(before.templates, parsed.templates, history);
   const fromFile = new Set(parsed.combinations.map(combinationKey));
   const combinations: Array<CatalogCombinationEntry> = [
-    ...parsed.combinations.map((entry) => ({ ...entry, status: "active" as const })),
+    ...parsed.combinations.map((entry) => ({
+      ...entry,
+      status: "active" as const,
+      origin: "master" as const,
+    })),
     ...before.combinations
       .filter((entry) => !fromFile.has(combinationKey(entry)))
-      .map((entry) => ({ ...entry, status: "retiring" as const })),
+      .map((entry) =>
+        entry.origin === "request" ? entry : { ...entry, status: "retiring" as const },
+      ),
   ];
   return {
     templates,
@@ -191,18 +210,20 @@ export function nextCatalogContent(
 }
 
 /**
- * Vorlagenversionen gegenüber der letzten veröffentlichten Version: unverändert behält die Nummer, geändert +1, neu 1.
- * Feldgeräte mit kleinerer Nummer gelten danach als veraltet (FA-405, PR-19).
+ * Vorlagenversionen gegenüber der letzten veröffentlichten Version: unverändert behält die Nummer, geändert +1.
+ * Neue Muster beginnen bei 1; ein früher entferntes Muster, das zurückkehrt, zählt ab seiner höchsten bisherigen
+ * Nummer weiter (`history`), damit Geräte darauf als veraltet erkannt werden (FA-405, PR-19).
  */
 export function withTemplateVersions(
   previous: ReadonlyArray<CatalogTemplate>,
   templates: ReadonlyArray<CatalogTemplate>,
+  history: ReadonlyMap<string, number> = new Map(),
 ): ReadonlyArray<CatalogTemplate> {
   const old = new Map(previous.map((template) => [template.pattern, template]));
   return templates.map((template) => {
     const before = old.get(template.pattern);
     if (before === undefined) {
-      return { ...template, version: 1 };
+      return { ...template, version: (history.get(template.pattern) ?? 0) + 1 };
     }
     const same =
       diffTemplates(before, template).length === 0 &&

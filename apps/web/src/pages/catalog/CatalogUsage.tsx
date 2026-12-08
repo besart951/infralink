@@ -42,11 +42,11 @@ export function changeText(change: Change): string {
   }
 }
 
-type Props = { readonly tenantId: string };
+type Props = { readonly tenantId: string; readonly projectId: string | undefined };
 
 /** Liste «Ersatz nötig» (FA-404, PR-07): Feldgeräte, deren B4-Kombination ausläuft. */
-export function Replacements({ tenantId }: Props) {
-  const rows = useQuery(replacementsQuery(tenantId));
+export function Replacements({ tenantId, projectId }: Props) {
+  const rows = useQuery(replacementsQuery(tenantId, projectId));
   if (rows.isError) {
     return <LoadError error={rows.error} onRetry={() => void rows.refetch()} />;
   }
@@ -57,7 +57,7 @@ export function Replacements({ tenantId }: Props) {
     return (
       <EmptyState
         title="Kein Ersatz nötig"
-        text="Kein Feldgerät verwendet eine auslaufende B4-Kombination."
+        text="Kein Feldgerät verwendet eine auslaufende B4-Kombination oder eine entfernte Vorlage."
       />
     );
   }
@@ -65,12 +65,14 @@ export function Replacements({ tenantId }: Props) {
     <TableScroll label="Ersatz nötig">
       <table className="il-table app-table">
         <caption className="il-panel-label app-caption">
-          Ersatz nötig: {rows.data.length} Feldgeräte mit auslaufender Kombination
+          Ersatz nötig: {rows.data.length} Feldgeräte
+          {rows.data.length > LIST_LIMIT ? ` (erste ${LIST_LIMIT} angezeigt)` : ""}
         </caption>
         <thead>
           <tr>
             <th scope="col">Feldgerät</th>
             <th scope="col">Vorlage</th>
+            <th scope="col">Grund</th>
             <th scope="col">Schaltschrank</th>
           </tr>
         </thead>
@@ -82,9 +84,15 @@ export function Replacements({ tenantId }: Props) {
                 {row.templatePattern} v{row.templateVersion}
               </td>
               <td>
+                {row.reason === "retiring"
+                  ? "Kombination läuft aus"
+                  : "Vorlage nicht mehr im Katalog"}
+              </td>
+              <td>
                 <Link
                   to="/m/$tenantId/schraenke/$cabinetId"
                   params={{ tenantId, cabinetId: row.cabinetId }}
+                  aria-label={`Schaltschrank von ${row.deviceName} öffnen`}
                 >
                   Öffnen
                 </Link>
@@ -98,8 +106,8 @@ export function Replacements({ tenantId }: Props) {
 }
 
 /** Feldgeräte mit älterer Vorlagenversion und ihre Unterschiede (FA-405, T-09); übernommen wird nur bewusst. */
-export function OutdatedDevices({ tenantId }: Props) {
-  const rows = useQuery(outdatedQuery(tenantId));
+export function OutdatedDevices({ tenantId, projectId }: Props) {
+  const rows = useQuery(outdatedQuery(tenantId, projectId));
   if (rows.isError) {
     return <LoadError error={rows.error} onRetry={() => void rows.refetch()} />;
   }
@@ -122,7 +130,10 @@ export function OutdatedDevices({ tenantId }: Props) {
       </p>
       <TableScroll label="Veraltete Feldgeräte">
         <table className="il-table app-table">
-          <caption className="il-panel-label app-caption">Veraltete Feldgeräte</caption>
+          <caption className="il-panel-label app-caption">
+            Veraltete Feldgeräte
+            {rows.data.length > LIST_LIMIT ? ` (erste ${LIST_LIMIT} angezeigt)` : ""}
+          </caption>
           <thead>
             <tr>
               <th scope="col">Feldgerät</th>
@@ -143,6 +154,7 @@ export function OutdatedDevices({ tenantId }: Props) {
                   <Link
                     to="/m/$tenantId/schraenke/$cabinetId"
                     params={{ tenantId, cabinetId: row.cabinetId }}
+                    aria-label={`Schaltschrank von ${row.deviceName} öffnen`}
                   >
                     Öffnen
                   </Link>

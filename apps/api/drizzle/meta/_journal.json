@@ -71,6 +71,13 @@
       "when": 1796759207379,
       "tag": "0009_catalog_designations_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796761317676,
+      "tag": "0010_catalog_origin_base",
+      "breakpoints": true
     }
   ]
 }

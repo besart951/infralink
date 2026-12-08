@@ -1,6 +1,6 @@
 import type { Result } from "@infralink/domain";
 import { err, ok } from "@infralink/domain";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { recordChange } from "../db/change-log.ts";
 import type { TenantTx } from "../db/database.ts";
 import type { WriteError } from "../db/guarded.ts";
@@ -31,6 +31,21 @@ export type DeviceUse = {
   readonly templatePattern: string;
   readonly templateVersion: number;
 };
+
+/** Warum ein Gerät ersetzt werden muss: Kombination läuft aus (FA-404) oder Vorlage ist nicht mehr im Katalog. */
+export type ReplacementReason = "retiring" | "template-removed";
+
+/** Sichtbare Schaltschränke; `undefined` = alle des Mandanten (Bauherr ohne Projektfilter). */
+export type CabinetScope = ReadonlyArray<string> | undefined;
+
+function inScope(scope: CabinetScope) {
+  // Leere Liste: nichts sichtbar; `in ()` ist kein gültiges SQL.
+  return scope === undefined
+    ? undefined
+    : inArray(controlCabinets.id, scope.length === 0 ? [NO_ID] : [...scope]);
+}
+
+const NO_ID = "00000000-0000-0000-0000-000000000000";
 
 export type B4RequestRow = typeof b4Requests.$inferSelect;
 
@@ -66,6 +81,7 @@ export class CatalogUsageRepository {
   async outdated(
     tx: TenantTx,
     latestVersionId: string,
+    scope: CabinetScope,
   ): Promise<ReadonlyArray<DeviceUse & { readonly latestVersion: number }>> {
     const rows = await this.devices(tx)
       .innerJoin(
@@ -75,7 +91,12 @@ export class CatalogUsageRepository {
           eq(objectDataTemplates.pattern, fieldDevices.templatePattern),
         ),
       )
-      .where(sql`${fieldDevices.templateVersion} < ${objectDataTemplates.templateVersion}`)
+      .where(
+        and(
+          sql`${fieldDevices.templateVersion} < ${objectDataTemplates.templateVersion}`,
+          inScope(scope),
+        ),
+      )
       .orderBy(asc(buildingGroups.number), asc(plants.code), asc(fieldDevices.position));
     const latest = await tx
       .select({
@@ -100,10 +121,14 @@ export class CatalogUsageRepository {
   }
 
   /** Geräte, deren Kombination in der Katalogversion auslaufend ist (Liste «Ersatz nötig»). */
-  async needingReplacement(tx: TenantTx, versionId: string): Promise<ReadonlyArray<DeviceUse>> {
+  async needingReplacement(
+    tx: TenantTx,
+    versionId: string,
+    scope: CabinetScope,
+  ): Promise<ReadonlyArray<DeviceUse & { readonly reason: ReplacementReason }>> {
     // Räume und Zonen führt B4 stellvertretend als R01 bzw. Z01 (canonicalSystemPart).
     const canonical = sql`case when ${fieldDevices.systemPart} ~ '^[RZ][0-9]{2}$' then substr(${fieldDevices.systemPart}, 1, 1) || '01' else ${fieldDevices.systemPart} end`;
-    return this.devices(tx)
+    const retiring = await this.devices(tx)
       .innerJoin(
         b4Combinations,
         and(
@@ -114,7 +139,26 @@ export class CatalogUsageRepository {
           sql`${plants.code} between ${b4Combinations.fromCode} and ${b4Combinations.toCode}`,
         ),
       )
+      .where(inScope(scope))
       .orderBy(asc(buildingGroups.number), asc(plants.code), asc(fieldDevices.position));
+    // Vorlage in der neuesten Version entfernt: das Gerät lässt sich nicht mehr aktualisieren.
+    const removed = await this.devices(tx)
+      .leftJoin(
+        objectDataTemplates,
+        and(
+          eq(objectDataTemplates.catalogVersionId, versionId),
+          eq(objectDataTemplates.pattern, fieldDevices.templatePattern),
+        ),
+      )
+      .where(and(isNull(objectDataTemplates.id), inScope(scope)))
+      .orderBy(asc(buildingGroups.number), asc(plants.code), asc(fieldDevices.position));
+    const seen = new Set(retiring.map((row) => row.fieldDeviceId));
+    return [
+      ...retiring.map((row) => ({ ...row, reason: "retiring" as const })),
+      ...removed
+        .filter((row) => !seen.has(row.fieldDeviceId))
+        .map((row) => ({ ...row, reason: "template-removed" as const })),
+    ];
   }
 
   async template(tx: TenantTx, versionId: string, pattern: string) {
@@ -140,6 +184,36 @@ export class B4RequestRepository {
   async find(tx: TenantTx, id: string): Promise<B4RequestRow | undefined> {
     const [row] = await tx.select().from(b4Requests).where(eq(b4Requests.id, id));
     return row;
+  }
+
+  /** Offener Antrag für dieselbe Kombination in derselben Anlageart (keine Doppelanträge). */
+  async openFor(
+    tx: TenantTx,
+    values: { readonly plantCode: number; readonly systemPart: string; readonly apparatus: string },
+  ): Promise<B4RequestRow | undefined> {
+    const [row] = await tx
+      .select()
+      .from(b4Requests)
+      .where(
+        and(
+          eq(b4Requests.status, "open"),
+          eq(b4Requests.plantCode, values.plantCode),
+          eq(b4Requests.systemPart, values.systemPart),
+          eq(b4Requests.apparatus, values.apparatus),
+        ),
+      )
+      .limit(1);
+    return row;
+  }
+
+  /** Schaltschrank des Feldgeräts, auf das sich ein Antrag bezieht (RLS grenzt auf den Mandanten ein). */
+  async cabinetOfDevice(tx: TenantTx, fieldDeviceId: string): Promise<string | undefined> {
+    const [row] = await tx
+      .select({ cabinetId: spsControllers.controlCabinetId })
+      .from(fieldDevices)
+      .innerJoin(spsControllers, eq(spsControllers.id, fieldDevices.controllerId))
+      .where(eq(fieldDevices.id, fieldDeviceId));
+    return row?.cabinetId;
   }
 
   async create(

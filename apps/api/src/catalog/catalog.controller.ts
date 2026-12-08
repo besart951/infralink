@@ -125,6 +125,14 @@ function httpError(error: CatalogError): never {
       );
     case "DECIDED":
       throw apiError(409, "DECIDED", "Über diesen Antrag ist bereits entschieden.");
+    case "BASE_OUTDATED":
+      throw apiError(
+        409,
+        "BASE_OUTDATED",
+        `Der Entwurf beruht auf Version ${error.baseNumber ?? "–"}, inzwischen ist Version ${error.latestNumber} veröffentlicht. Bitte einen neuen Entwurf anlegen und die Änderungen dort übernehmen.`,
+      );
+    case "REQUEST_EXISTS":
+      throw apiError(409, "REQUEST_EXISTS", "Für diese Kombination ist bereits ein Antrag offen.");
     default:
       return error satisfies never;
   }
@@ -162,6 +170,7 @@ function toContent(
       systemPart: entry.systemPart,
       apparatus: entry.apparatus,
       status: entry.status,
+      origin: entry.origin,
     })),
   });
 }
@@ -184,7 +193,7 @@ function toChanges(
   }));
 }
 
-function toUse(row: DeviceUse): Dto<typeof replacementSchema> {
+function toUse(row: DeviceUse): Omit<Dto<typeof replacementSchema>, "reason"> {
   return {
     fieldDeviceId: row.fieldDeviceId,
     controllerId: row.controllerId,
@@ -238,6 +247,7 @@ function toReport(report: CatalogImportReport): Dto<typeof catalogImportReportSc
       added: report.diff.combinations.added.map(flat),
       retiring: report.diff.combinations.retiring.map(flat),
       reactivated: report.diff.combinations.reactivated.map(flat),
+      keptFromRequests: report.diff.combinations.keptFromRequests.map(flat),
     },
     stateTexts: report.diff.stateTexts,
     notificationClasses: report.diff.notificationClasses,
@@ -357,7 +367,10 @@ export class CatalogController {
         "Das Muster hat die Form Anlageteil + Apparat + NN, z. B. AaaPueNN.",
       );
     }
-    return toTemplate(unwrap(await this.catalog.saveTemplate(context, id, { pattern, ...body })));
+    const { version, ...values } = body;
+    return toTemplate(
+      unwrap(await this.catalog.saveTemplate(context, id, version, { pattern, ...values })),
+    );
   }
 
   /** B4-Eintrag im Entwurf auslaufend setzen oder wieder aktivieren (FA-404). */
@@ -368,7 +381,15 @@ export class CatalogController {
     @Param("id", ParseUUIDPipe) id: string,
     @Body({ schema: combinationStatusBody }) body: CombinationStatusBody,
   ): Promise<void> {
-    unwrap(await this.catalog.setCombinationStatus(context, id, combination(body), body.status));
+    unwrap(
+      await this.catalog.setCombinationStatus(
+        context,
+        id,
+        body.version,
+        combination(body),
+        body.status,
+      ),
+    );
   }
 
   /** Prüfbericht zur Mastervorlage, ohne zu speichern (Pflichtenheft 6.3). */
@@ -433,7 +454,10 @@ export class CatalogController {
     @CurrentTenant() context: TenantContext,
     @Query("projectId", projectQuery) projectId: string | undefined,
   ): Promise<ReadonlyArray<Dto<typeof replacementSchema>>> {
-    return unwrap(await this.catalog.needingReplacement(context, projectId)).map(toUse);
+    return unwrap(await this.catalog.needingReplacement(context, projectId)).map((row) => ({
+      ...toUse(row),
+      reason: row.reason,
+    }));
   }
 
   @Get("b4-requests")

@@ -9,6 +9,7 @@ import type {
 } from "@infralink/domain";
 import {
   CATALOG_SHEET_NAMES,
+  canonicalSystemPart,
   canManageCatalog,
   canRequestB4,
   diffCatalog,
@@ -20,6 +21,7 @@ import {
   withTemplateVersions,
 } from "@infralink/domain";
 import { Injectable } from "@nestjs/common";
+import { recordChange } from "../db/change-log.ts";
 import { DatabaseClient } from "../db/database.client.ts";
 import type { TenantTx } from "../db/database.ts";
 import type { WriteError } from "../db/guarded.ts";
@@ -29,7 +31,12 @@ import type { Actor } from "../structure/actor.ts";
 import { ProjectRepository } from "../structure/project.repository.ts";
 import type { TenantContext } from "../tenancy/tenant-context.ts";
 import { B4RequestRepository, CatalogUsageRepository } from "./catalog-usage.repository.ts";
-import type { B4RequestRow, DeviceUse } from "./catalog-usage.repository.ts";
+import type {
+  B4RequestRow,
+  CabinetScope,
+  DeviceUse,
+  ReplacementReason,
+} from "./catalog-usage.repository.ts";
 import { CatalogRepository, toCatalogTemplate } from "./catalog.repository.ts";
 import type { CatalogVersionRow, TemplateRow } from "./catalog.repository.ts";
 
@@ -47,7 +54,13 @@ export type CatalogError =
   | { readonly code: "SHEET_LAYOUT"; readonly sheet: string; readonly expected: string }
   | { readonly code: "NO_PLANT_RANGE"; readonly plantCode: number }
   | { readonly code: "COMBINATION_EXISTS" }
-  | { readonly code: "DECIDED" };
+  | { readonly code: "DECIDED" }
+  | {
+      readonly code: "BASE_OUTDATED";
+      readonly baseNumber: number | null;
+      readonly latestNumber: number;
+    }
+  | { readonly code: "REQUEST_EXISTS" };
 
 const FORBIDDEN = { code: "FORBIDDEN" } as const;
 const NOT_FOUND = { code: "NOT_FOUND" } as const;
@@ -72,6 +85,8 @@ export type CatalogImportReport = {
   };
   readonly version: CatalogVersionRow | undefined;
 };
+
+export type Replacement = DeviceUse & { readonly reason: ReplacementReason };
 
 export type OutdatedDevice = DeviceUse & {
   readonly latestVersion: number;
@@ -145,12 +160,19 @@ export class CatalogService {
       return err(FORBIDDEN);
     }
     return this.write(context, async (tx) => {
+      await this.catalog.lock(tx);
       const latest = await this.catalog.latestPublished(tx);
       const content =
         latest === undefined
           ? nextCatalogContent(undefined, EMPTY_PARSED)
           : await this.catalog.content(tx, latest.id);
-      const created = await this.catalog.createDraft(tx, actorOf(context), label, content);
+      const created = await this.catalog.createDraft(
+        tx,
+        actorOf(context),
+        label,
+        content,
+        latest?.number,
+      );
       return created.ok ? created : err(fromWrite(created.error));
     });
   }
@@ -179,34 +201,47 @@ export class CatalogService {
       return err(FORBIDDEN);
     }
     return this.write(context, async (tx) => {
+      await this.catalog.lock(tx);
       const draft = await this.draft(tx, id);
       if (!draft.ok) {
         return draft;
       }
-      const published = await this.publishDraft(tx, actorOf(context), draft.value, expectedVersion);
-      return published.ok ? published : err(fromWrite(published.error));
+      return this.publishDraft(tx, actorOf(context), draft.value, expectedVersion);
     });
   }
 
+  /**
+   * Veröffentlicht nur einen Entwurf, der auf der neuesten veröffentlichten Version beruht; sonst gingen deren
+   * Änderungen verloren (zwei Entwürfe nacheinander). Aufrufer halten die Katalogsperre.
+   */
   private async publishDraft(
     tx: TenantTx,
     actor: Actor,
     draft: CatalogVersionRow,
     expectedVersion: number,
-  ): Promise<Result<CatalogVersionRow, WriteError>> {
+  ): Promise<Result<CatalogVersionRow, CatalogError>> {
     const latest = await this.catalog.latestPublished(tx);
+    if (latest !== undefined && draft.baseNumber !== latest.number) {
+      return err({
+        code: "BASE_OUTDATED",
+        baseNumber: draft.baseNumber,
+        latestNumber: latest.number,
+      });
+    }
     const previous =
       latest === undefined
         ? []
         : (await this.catalog.templates(tx, latest.id)).map(toCatalogTemplate);
     const current = (await this.catalog.templates(tx, draft.id)).map(toCatalogTemplate);
+    const history = await this.catalog.templateVersionHistory(tx);
     const versions = new Map(
-      withTemplateVersions(previous, current).map((template) => [
+      withTemplateVersions(previous, current, history).map((template) => [
         template.pattern,
         template.version,
       ]),
     );
-    return this.catalog.publish(tx, actor, draft, expectedVersion, versions);
+    const published = await this.catalog.publish(tx, actor, draft, expectedVersion, versions);
+    return published.ok ? published : err(fromWrite(published.error));
   }
 
   // ── Import der Mastervorlage (Pflichtenheft 6.3) ──────────────────────────
@@ -236,6 +271,9 @@ export class CatalogService {
       return err(parsed.error);
     }
     return this.write(context, async (tx): Promise<Result<CatalogImportReport, CatalogError>> => {
+      if (label !== undefined) {
+        await this.catalog.lock(tx);
+      }
       const latest = await this.catalog.latestPublished(tx);
       const previous = latest === undefined ? undefined : await this.catalog.content(tx, latest.id);
       const report = {
@@ -256,7 +294,8 @@ export class CatalogService {
         tx,
         actorOf(context),
         label,
-        nextCatalogContent(previous, parsed.value),
+        nextCatalogContent(previous, parsed.value, await this.catalog.templateVersionHistory(tx)),
+        latest?.number,
       );
       return created.ok ? ok({ ...report, version: created.value }) : err(fromWrite(created.error));
     });
@@ -267,6 +306,7 @@ export class CatalogService {
   async saveTemplate(
     context: TenantContext,
     versionId: string,
+    expectedVersion: number,
     values: {
       readonly pattern: string;
       readonly title: string;
@@ -282,7 +322,11 @@ export class CatalogService {
       if (!draft.ok) {
         return draft;
       }
-      const saved = await this.catalog.saveTemplate(tx, actorOf(context), draft.value, values);
+      const touched = await this.catalog.touchDraft(tx, draft.value, expectedVersion);
+      if (!touched.ok) {
+        return err(fromWrite(touched.error));
+      }
+      const saved = await this.catalog.saveTemplate(tx, actorOf(context), touched.value, values);
       return saved.ok ? saved : err(fromWrite(saved.error));
     });
   }
@@ -290,6 +334,7 @@ export class CatalogService {
   async setCombinationStatus(
     context: TenantContext,
     versionId: string,
+    expectedVersion: number,
     combination: CatalogCombination,
     status: "active" | "retiring",
   ): Promise<Result<undefined, CatalogError>> {
@@ -301,10 +346,14 @@ export class CatalogService {
       if (!draft.ok) {
         return draft;
       }
+      const touched = await this.catalog.touchDraft(tx, draft.value, expectedVersion);
+      if (!touched.ok) {
+        return err(fromWrite(touched.error));
+      }
       const updated = await this.catalog.setCombinationStatus(
         tx,
         actorOf(context),
-        draft.value,
+        touched.value,
         combination,
         status,
       );
@@ -314,21 +363,25 @@ export class CatalogService {
 
   // ── Verwendung: veraltet und «Ersatz nötig» (FA-404, FA-405) ──────────────
 
-  private async visibleCabinets(
+  /** Sichtbare Schaltschränke: Bauherr alle, andere die ihrer Projekte; optional auf ein Projekt eingegrenzt. */
+  private async cabinetScope(
     tx: TenantTx,
     context: TenantContext,
     projectId: string | undefined,
-  ): Promise<(id: string) => boolean> {
+  ): Promise<CabinetScope> {
     const inProject =
-      projectId === undefined ? undefined : new Set(await this.projects.cabinetIds(tx, projectId));
+      projectId === undefined ? undefined : await this.projects.cabinetIds(tx, projectId);
     if (canManageCatalog(context.member)) {
-      return (id) => inProject === undefined || inProject.has(id);
+      return inProject;
     }
-    const own = new Set(await this.projects.cabinetIdsOfMember(tx, context.userId));
-    return (id) => own.has(id) && (inProject === undefined || inProject.has(id));
+    const own = await this.projects.cabinetIdsOfMember(tx, context.userId);
+    if (inProject === undefined) {
+      return own;
+    }
+    const ownSet = new Set(own);
+    return inProject.filter((id) => ownSet.has(id));
   }
 
-  /** Geräte mit älterer Vorlagenversion als die neueste veröffentlichte, mit den Unterschieden (T-09). */
   async outdated(
     context: TenantContext,
     projectId: string | undefined,
@@ -338,9 +391,10 @@ export class CatalogService {
       if (latest === undefined) {
         return ok([]);
       }
-      const visible = await this.visibleCabinets(tx, context, projectId);
-      const rows = (await this.usage.outdated(tx, latest.id)).filter((row) =>
-        visible(row.cabinetId),
+      const rows = await this.usage.outdated(
+        tx,
+        latest.id,
+        await this.cabinetScope(tx, context, projectId),
       );
       const diffs = new Map<string, ReadonlyArray<TemplateChange>>();
       const result: Array<OutdatedDevice> = [];
@@ -365,16 +419,17 @@ export class CatalogService {
   async needingReplacement(
     context: TenantContext,
     projectId: string | undefined,
-  ): Promise<Result<ReadonlyArray<DeviceUse>, CatalogError>> {
+  ): Promise<Result<ReadonlyArray<Replacement>, CatalogError>> {
     return this.read(context, async (tx) => {
       const latest = await this.catalog.latestPublished(tx);
       if (latest === undefined) {
         return ok([]);
       }
-      const visible = await this.visibleCabinets(tx, context, projectId);
       return ok(
-        (await this.usage.needingReplacement(tx, latest.id)).filter((row) =>
-          visible(row.cabinetId),
+        await this.usage.needingReplacement(
+          tx,
+          latest.id,
+          await this.cabinetScope(tx, context, projectId),
         ),
       );
     });
@@ -405,28 +460,40 @@ export class CatalogService {
     if (!canRequestB4(context.member)) {
       return err(FORBIDDEN);
     }
+    // Räume und Zonen führt B4 als R01/Z01 (canonicalSystemPart).
+    const request = { ...values, systemPart: canonicalSystemPart(values.systemPart) };
     return this.write(context, async (tx) => {
+      if (request.fieldDeviceId !== null) {
+        const cabinetId = await this.requests.cabinetOfDevice(tx, request.fieldDeviceId);
+        const scope = await this.cabinetScope(tx, context, undefined);
+        if (cabinetId === undefined || (scope !== undefined && !scope.includes(cabinetId))) {
+          return err({ code: "INVALID_REFERENCE", constraint: "b4_request_field_device" });
+        }
+      }
       const latest = await this.catalog.latestPublished(tx);
       if (latest === undefined) {
         return err({ code: "NO_CATALOG" });
       }
       const content = await this.catalog.content(tx, latest.id);
-      const range = narrowestRange(content, values.plantCode);
+      const range = narrowestRange(content, request.plantCode);
       if (range === undefined) {
-        return err({ code: "NO_PLANT_RANGE", plantCode: values.plantCode });
+        return err({ code: "NO_PLANT_RANGE", plantCode: request.plantCode });
       }
       const exists = content.combinations.some(
         (entry) =>
           entry.status === "active" &&
-          entry.systemPart === values.systemPart &&
-          entry.apparatus === values.apparatus &&
-          values.plantCode >= entry.plantCodeRange.from &&
-          values.plantCode <= entry.plantCodeRange.to,
+          entry.systemPart === request.systemPart &&
+          entry.apparatus === request.apparatus &&
+          request.plantCode >= entry.plantCodeRange.from &&
+          request.plantCode <= entry.plantCodeRange.to,
       );
       if (exists) {
         return err({ code: "COMBINATION_EXISTS" });
       }
-      const created = await this.requests.create(tx, actorOf(context), values);
+      if ((await this.requests.openFor(tx, request)) !== undefined) {
+        return err({ code: "REQUEST_EXISTS" });
+      }
+      const created = await this.requests.create(tx, actorOf(context), request);
       return created.ok ? created : err(fromWrite(created.error));
     });
   }
@@ -461,6 +528,7 @@ export class CatalogService {
         });
         return rejected.ok ? rejected : err(fromWrite(rejected.error));
       }
+      await this.catalog.lock(tx);
       const latest = await this.catalog.latestPublished(tx);
       if (latest === undefined) {
         return err({ code: "NO_CATALOG" });
@@ -476,7 +544,7 @@ export class CatalogService {
         apparatus: request.apparatus,
       };
       const label = `${latest.label} + B4 ${request.systemPart}${request.apparatus} (${range.from}–${range.to})`;
-      const created = await this.catalog.createDraft(tx, actor, label, content);
+      const created = await this.catalog.createDraft(tx, actor, label, content, latest.number);
       if (!created.ok) {
         return err(fromWrite(created.error));
       }
@@ -491,11 +559,11 @@ export class CatalogService {
       }
       const published = await this.publishDraft(tx, actor, created.value, created.value.version);
       if (!published.ok) {
-        return err(fromWrite(published.error));
+        return published;
       }
-      for (const draft of (await this.catalog.listVersions(tx)).filter(
-        (row) => row.status === "draft",
-      )) {
+      // Entwürfe auf der bisherigen Version erhalten die Kombination und beruhen danach auf der neuen; so bleiben sie
+      // veröffentlichbar, ohne die Freigabe rückgängig zu machen.
+      for (const draft of await this.catalog.draftsOn(tx, latest.number)) {
         const extended = await this.catalog.addCombination(
           tx,
           context.tenantId,
@@ -505,6 +573,27 @@ export class CatalogService {
         if (!extended.ok) {
           return err(fromWrite(extended.error));
         }
+        const rebased = await this.catalog.touchDraft(
+          tx,
+          draft,
+          draft.version,
+          published.value.number,
+        );
+        if (!rebased.ok) {
+          return err(fromWrite(rebased.error));
+        }
+        await recordChange(tx, {
+          ...actor,
+          entity: "catalog_version",
+          entityId: draft.id,
+          operation: "update",
+          version: rebased.value.version,
+          oldValues: { baseNumber: draft.baseNumber },
+          newValues: {
+            baseNumber: published.value.number,
+            combination: `${range.from}-${range.to} ${request.systemPart}${request.apparatus}`,
+          },
+        });
       }
       const approved = await this.requests.decide(tx, actor, request, expectedVersion, {
         status: "approved",

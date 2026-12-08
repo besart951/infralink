@@ -66,7 +66,7 @@ const LONG_STATES = Array.from({ length: 60 }, (_, index) => `Stufe ${index + 1}
 
 const PUMP = { H: "P", J: "Anlageteil", K: "Pumpe", N: "Aaa", O: "Pue", P: "NN" };
 
-function definition(extended: boolean): Array<Array<string>> {
+function definition(extended: boolean, withTem: boolean): Array<Array<string>> {
   return [
     row({ B: "BACnet Object Name", C: "Description", AL: "Adresse", AT: "Bemerkungen" }),
     row({ ...PUMP }),
@@ -75,19 +75,23 @@ function definition(extended: boolean): Array<Array<string>> {
     ...(extended
       ? [row({ ...PUMP, D: "Ausgeloest; Normal", E: "98", S: "Motorschutz", AL: "BI02", AR: "1" })]
       : []),
-    row({ H: "P", J: "Anlageteil", K: "Temperatur", N: "Aaa", O: "Tem", P: "NN" }),
-    row({
-      H: "P",
-      J: "Anlageteil",
-      K: "Temperatur",
-      N: "Aaa",
-      O: "Tem",
-      P: "NN",
-      S: "Istwert",
-      AL: "AI01",
-      AS: "1",
-      AT: "°C",
-    }),
+    ...(withTem
+      ? [
+          row({ H: "P", J: "Anlageteil", K: "Temperatur", N: "Aaa", O: "Tem", P: "NN" }),
+          row({
+            H: "P",
+            J: "Anlageteil",
+            K: "Temperatur",
+            N: "Aaa",
+            O: "Tem",
+            P: "NN",
+            S: "Istwert",
+            AL: "AI01",
+            AS: "1",
+            AT: "°C",
+          }),
+        ]
+      : []),
     row({ H: "P", J: "Anlage", K: "Allgemein", N: "Anl", O: "Alg", P: "NN" }),
     row({
       H: "P",
@@ -107,12 +111,16 @@ function sheet(name: string, data: Array<Array<string>>) {
   return { sheet: name, data };
 }
 
-async function master(options: {
+type MasterOptions = {
   readonly extended: boolean;
   readonly withAnlAlg: boolean;
-}): Promise<Buffer> {
+  /** Vorlage AaaTemNN in der Datei (fehlt sie, gilt sie als entfernt). */
+  readonly withTem?: boolean;
+};
+
+async function master(options: MasterOptions): Promise<Buffer> {
   return writeXlsxFile([
-    sheet("Definition AT Funktionen", definition(options.extended)),
+    sheet("Definition AT Funktionen", definition(options.extended, options.withTem !== false)),
     sheet("Beilage B2 | Zustandtexte", [
       row({ B: "Ref. Nummer" }),
       row({ B: "1001", C: "Aus", D: "Aktiv" }),
@@ -143,7 +151,7 @@ let owner: TestAgent;
 let planner: TestAgent;
 let tenant: string;
 
-async function member(type: "owner" | "planner", email: string): Promise<string> {
+async function member(type: "owner" | "planner" | "contractor", email: string): Promise<string> {
   const admin = database.admin;
   const company = await insertId(
     admin,
@@ -198,10 +206,7 @@ function call(
   return body === undefined ? pending : pending.send(body);
 }
 
-async function importAndPublish(
-  label: string,
-  options: { readonly extended: boolean; readonly withAnlAlg: boolean },
-) {
+async function importAndPublish(label: string, options: MasterOptions) {
   const report = catalogImportReportSchema.parse(
     (await upload(owner, "/catalog-imports", await master(options), label)).body,
   );
@@ -244,7 +249,7 @@ afterAll(async () => {
   await database.stop();
 });
 
-const ids = { b015: "", master: "", device: "", plantGroup: "" };
+const ids = { b015: "", master: "", device: "", cabinet: "", controller: "", plant: "" };
 
 describe("Katalogversionen und Import (FA-402, FA-403, Pflichtenheft 6.3)", () => {
   test("Vorschau speichert nichts; Planer darf nicht importieren", async () => {
@@ -288,6 +293,7 @@ describe("Katalogversionen und Import (FA-402, FA-403, Pflichtenheft 6.3)", () =
       title: "Geändert",
       category: "Pumpe",
       objects: [],
+      version: second.version.version,
     });
     expect(locked.body).toMatchObject({ code: "PUBLISHED" });
   });
@@ -324,8 +330,16 @@ describe("Katalogversionen und Import (FA-402, FA-403, Pflichtenheft 6.3)", () =
           responsibility: "P",
         },
       ],
+      version: draft.version,
     });
     expect(saved.status).toBe(200);
+    const stale = await call(owner, "put", `/catalog-versions/${draft.id}/templates/AaaTemNN`, {
+      title: "Zweiter Stand",
+      category: "Temperatur",
+      objects: [],
+      version: draft.version,
+    });
+    expect(stale.body).toMatchObject({ code: "VERSION_CONFLICT" });
     expect(
       (
         await call(planner, "post", `/catalog-versions/${draft.id}/publish`, {
@@ -364,6 +378,9 @@ describe("Verwendung im Projekt (FA-404, FA-405, T-09)", () => {
       "insert into controller_plant (tenant_id, controller_id, plant_id, control_cabinet_id) values ($1, $2, $3, $4)",
       [tenant, controller, plant, cabinet],
     );
+    ids.cabinet = cabinet;
+    ids.controller = controller;
+    ids.plant = plant;
     ids.device = await insertId(
       admin,
       `insert into field_device (tenant_id, controller_id, plant_id, system_part, apparatus, position, catalog_version_id, template_pattern, template_version)
@@ -489,5 +506,230 @@ describe("B4-Antrag (FA-406, FA-407, T-05)", () => {
       [project],
     );
     expect(rows[0]?.catalog_version_id).toBe(ids.b015);
+  });
+});
+
+async function versionOf(id: string) {
+  const versions = z
+    .array(catalogVersionSchema)
+    .parse((await call(owner, "get", "/catalog-versions")).body);
+  const found = versions.find((entry) => entry.id === id);
+  if (found === undefined) {
+    throw new Error(`Version ${id} fehlt`);
+  }
+  return found;
+}
+
+async function draft(label: string) {
+  return catalogVersionSchema.parse(
+    (await call(owner, "post", "/catalog-versions", { label })).body,
+  );
+}
+
+describe("Review M6: Entwürfe, Import, Rechte und Sichtbarkeit", () => {
+  test("zweiter Entwurf auf altem Stand wird nicht veröffentlicht; B4-Freigabe hebt offene Entwürfe an (FA-403, FA-407)", async () => {
+    const first = await draft("Entwurf A");
+    const second = await draft("Entwurf B");
+    expect(
+      (
+        await call(owner, "post", `/catalog-versions/${first.id}/publish`, {
+          version: first.version,
+        })
+      ).status,
+    ).toBe(200);
+    const blocked = await call(owner, "post", `/catalog-versions/${second.id}/publish`, {
+      version: second.version,
+    });
+    expect(blocked.status).toBe(409);
+    expect(blocked.body).toMatchObject({ code: "BASE_OUTDATED" });
+    expect((await call(owner, "delete", `/catalog-versions/${second.id}`)).status).toBe(204);
+
+    const open = await draft("Entwurf C");
+    const requested = b4RequestSchema.parse(
+      (
+        await call(planner, "post", "/b4-requests", {
+          plantCode: 4211,
+          systemPart: "Aaa",
+          apparatus: "Sol",
+          reason: "Solarpumpe",
+        })
+      ).body,
+    );
+    const again = await call(planner, "post", "/b4-requests", {
+      plantCode: 4211,
+      systemPart: "Aaa",
+      apparatus: "Sol",
+      reason: "nochmals",
+    });
+    expect(again.body).toMatchObject({ code: "REQUEST_EXISTS" });
+    expect(
+      (
+        await call(owner, "post", `/b4-requests/${requested.id}/decision`, {
+          approve: true,
+          version: requested.version,
+        })
+      ).status,
+    ).toBe(200);
+    const rebased = await versionOf(open.id);
+    expect(rebased.version).toBeGreaterThan(open.version);
+    const draftContent = catalogContentSchema.parse(
+      (await call(owner, "get", `/catalog-versions/${open.id}`)).body,
+    );
+    expect(
+      draftContent.combinations.find(
+        (entry) => entry.apparatus === "Sol" && entry.systemPart === "Aaa",
+      ),
+    ).toMatchObject({
+      status: "active",
+      origin: "request",
+    });
+    const published = catalogVersionSchema.parse(
+      (
+        await call(owner, "post", `/catalog-versions/${open.id}/publish`, {
+          version: rebased.version,
+        })
+      ).body,
+    );
+    const current = catalogContentSchema.parse((await call(owner, "get", "/catalog")).body);
+    expect(current.version.id).toBe(published.id);
+    const numbers = z
+      .array(catalogVersionSchema)
+      .parse((await call(owner, "get", "/catalog-versions")).body)
+      .map((entry) => entry.number);
+    expect(published.number).toBe(Math.max(...numbers));
+  });
+
+  test("Neuimport behält Kombinationen aus Anträgen (geklärt am 8.12.2026)", async () => {
+    const result = await importAndPublish("Master V2.2.6", { extended: true, withAnlAlg: false });
+    expect(result.report.combinations.keptFromRequests).toEqual(
+      expect.arrayContaining([{ from: 4211, to: 4299, systemPart: "Aaa", apparatus: "Sol" }]),
+    );
+    expect(result.report.combinations.retiring).toEqual([]);
+    const current = catalogContentSchema.parse((await call(owner, "get", "/catalog")).body);
+    expect(
+      current.combinations.find((entry) => entry.apparatus === "Sol" && entry.systemPart === "Aaa")
+        ?.status,
+    ).toBe("active");
+  });
+
+  test("entfernte Vorlage: Gerät in «Ersatz nötig»; kehrt sie zurück, zählt die Version weiter (FA-405)", async () => {
+    const device = await insertId(
+      database.admin,
+      `insert into field_device (tenant_id, controller_id, plant_id, system_part, apparatus, position, catalog_version_id, template_pattern, template_version)
+       values ($1, $2, $3, 'Aaa', 'Tem', 1, $4, 'AaaTemNN', 1)`,
+      [tenant, ids.controller, ids.plant, ids.master],
+    );
+    await importAndPublish("ohne Temperatur", {
+      extended: true,
+      withAnlAlg: false,
+      withTem: false,
+    });
+    const replacements = z
+      .array(replacementSchema)
+      .parse((await call(owner, "get", "/catalog/replacements")).body);
+    expect(replacements.find((entry) => entry.fieldDeviceId === device)).toMatchObject({
+      reason: "template-removed",
+    });
+    await importAndPublish("mit Temperatur", { extended: true, withAnlAlg: false });
+    const current = catalogContentSchema.parse((await call(owner, "get", "/catalog")).body);
+    expect(current.templates.find((template) => template.pattern === "AaaTemNN")?.version).toBe(2);
+    const outdated = z
+      .array(outdatedDeviceSchema)
+      .parse((await call(owner, "get", "/catalog/outdated")).body);
+    expect(outdated.some((entry) => entry.fieldDeviceId === device)).toBe(true);
+  });
+
+  test("Ablehnung, Unternehmer ohne Antrag, Planer sieht nur eigene Projekte", async () => {
+    const requested = b4RequestSchema.parse(
+      (
+        await call(planner, "post", "/b4-requests", {
+          plantCode: 4211,
+          systemPart: "Anl",
+          apparatus: "Pue",
+          reason: "Test Ablehnung",
+        })
+      ).body,
+    );
+    const rejected = b4RequestSchema.parse(
+      (
+        await call(owner, "post", `/b4-requests/${requested.id}/decision`, {
+          approve: false,
+          note: "nicht nötig",
+          version: requested.version,
+        })
+      ).body,
+    );
+    expect(rejected).toMatchObject({
+      status: "rejected",
+      catalogVersionId: null,
+      decisionNote: "nicht nötig",
+    });
+
+    await member("contractor", "unternehmer@bau.example");
+    const contractor = await signIn("unternehmer@bau.example");
+    expect(
+      (
+        await call(contractor, "post", "/b4-requests", {
+          plantCode: 4211,
+          systemPart: "Anl",
+          apparatus: "Pue",
+          reason: "darf nicht",
+        })
+      ).status,
+    ).toBe(403);
+
+    const planners = await database.admin.query<{ id: string }>(
+      "select id from auth_user where email = 'planer@planer.example'",
+    );
+    const plannerId = planners.rows[0]?.id;
+    const project = await insertId(
+      database.admin,
+      "insert into project (tenant_id, name, start_date, end_date) values ($1, 'Sanitär Süd', '2026-01-01', '2026-12-31')",
+      [tenant],
+    );
+    const other = await insertId(
+      database.admin,
+      "insert into project (tenant_id, name, start_date, end_date) values ($1, 'Anderes', '2026-01-01', '2026-12-31')",
+      [tenant],
+    );
+    await database.admin.query(
+      "insert into project_control_cabinet (tenant_id, project_id, control_cabinet_id) values ($1, $2, $3)",
+      [tenant, project, ids.cabinet],
+    );
+    await database.admin.query(
+      "insert into project_member (tenant_id, project_id, user_id, access) values ($1, $2, $3, 'edit')",
+      [tenant, project, plannerId],
+    );
+    const own = z
+      .array(outdatedDeviceSchema)
+      .parse((await call(planner, "get", "/catalog/outdated")).body);
+    expect(own.length).toBeGreaterThan(0);
+    expect((await call(planner, "get", `/catalog/outdated?projectId=${other}`)).body).toEqual([]);
+    expect((await call(planner, "get", `/catalog/replacements?projectId=${other}`)).body).toEqual(
+      [],
+    );
+  });
+
+  test("Mandantentrennung: anderer Mandant sieht keinen Katalog", async () => {
+    const company = await insertId(
+      database.admin,
+      "insert into company (tenant_id, name, type) values ($1, 'Fremd AG', 'owner')",
+      [database.tenantB],
+    );
+    const user = await insertId(
+      database.admin,
+      "insert into auth_user (name, email, email_verified) values ('fremd', 'fremd@b.example', true)",
+      [],
+    );
+    await database.admin.query(
+      "insert into tenant_member (tenant_id, user_id, company_id, display_name, is_admin) values ($1, $2, $3, 'fremd', false)",
+      [database.tenantB, user, company],
+    );
+    const foreign = await signIn("fremd@b.example");
+    const asB = (path: string) => foreign.get(path).set("X-Tenant-Id", database.tenantB);
+    expect((await asB("/catalog")).body).toMatchObject({ code: "NO_CATALOG" });
+    expect((await asB("/catalog-versions")).body).toEqual([]);
+    expect((await asB(`/catalog-versions/${ids.master}`)).status).toBe(404);
+    expect((await asB("/b4-requests")).body).toEqual([]);
   });
 });

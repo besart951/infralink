@@ -8,8 +8,9 @@ import {
   outdatedQuery,
   replacementsQuery,
 } from "../api/catalog-queries.ts";
+import { projectsQuery } from "../api/structure-queries.ts";
 import { useMember } from "../api/use-member.ts";
-import { Chip, PanelHeader } from "../design-system/index.ts";
+import { Chip, Field, PanelHeader } from "../design-system/index.ts";
 import { B4Requests } from "./catalog/B4Requests.tsx";
 import { CatalogImport } from "./catalog/CatalogImport.tsx";
 import { CatalogVersions } from "./catalog/CatalogVersions.tsx";
@@ -49,8 +50,10 @@ export function CatalogPage() {
   const [section, setSection] = useState<Section>("versions");
   const current = useQuery(currentCatalogQuery(tenantId));
   const requests = useQuery(b4RequestsQuery(tenantId));
-  const replacements = useQuery(replacementsQuery(tenantId));
-  const outdated = useQuery(outdatedQuery(tenantId));
+  const projects = useQuery(projectsQuery(tenantId));
+  const [projectId, setProjectId] = useState<string>();
+  const replacements = useQuery(replacementsQuery(tenantId, projectId));
+  const outdated = useQuery(outdatedQuery(tenantId, projectId));
   const visible = SECTIONS.filter((entry) => entry !== "import" || manage);
 
   function count(entry: Section): number | undefined {
@@ -97,8 +100,30 @@ export function CatalogPage() {
       {section === "requests" ? (
         <B4Requests tenantId={tenantId} manage={manage} request={request} />
       ) : null}
-      {section === "replacements" ? <Replacements tenantId={tenantId} /> : null}
-      {section === "outdated" ? <OutdatedDevices tenantId={tenantId} /> : null}
+      {section === "replacements" || section === "outdated" ? (
+        <div className="app-form app-form-inline">
+          <Field
+            label="Projekt"
+            value={projectId ?? ""}
+            options={[
+              { value: "", label: "Alle sichtbaren Schaltschränke" },
+              ...(projects.data ?? []).map((project) => ({
+                value: project.id,
+                label: project.name,
+              })),
+            ]}
+            onChange={(event) =>
+              setProjectId(event.target.value === "" ? undefined : event.target.value)
+            }
+          />
+        </div>
+      ) : null}
+      {section === "replacements" ? (
+        <Replacements tenantId={tenantId} projectId={projectId} />
+      ) : null}
+      {section === "outdated" ? (
+        <OutdatedDevices tenantId={tenantId} projectId={projectId} />
+      ) : null}
     </div>
   );
 }

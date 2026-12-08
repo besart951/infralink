@@ -252,7 +252,7 @@ Priorität: **M** = Muss (MVP), **S** = Soll (nach MVP), **K** = Kann. Jede Anfo
 
 | ID | Anforderung | Prio | Akzeptanzkriterium |
 | --- | --- | --- | --- |
-| FA-401 | Vorlagen der «Definition AT Funktionen» pflegen: Basis- und optionale Objekte, Platzhalter | M | Vorlage AaaPueNN zeigt 9 Basis- und 4 optionale Objekte |
+| FA-401 | Vorlagen der «Definition AT Funktionen» pflegen: Basis- und optionale Objekte, Platzhalter | M | Vorlage AaaPueNN zeigt 9 Basis- und 5 optionale Objekte (Master V2.2.3, geklärt am 8.12.2026) |
 | FA-402 | Kataloge versionieren: Vorlagen, B2, B3, B4, Anlageart-Bereiche | M | Master V2.2.3 ist die aktuelle Version; der Stand aus Projekt B015 ist als ältere Version vorhanden |
 | FA-403 | Neue Katalogversion veröffentlichen | M | Nur Bauherr/MTE; veröffentlichte Versionen sind unveränderlich |
 | FA-404 | B4-Einträge als «auslaufend» markieren | M | Auslaufende Einträge sind für neue Geräte nicht wählbar; bestehende Geräte erscheinen in der Liste «Ersatz nötig» |
@@ -375,6 +375,9 @@ Regeln beim Lesen (Entscheid 8.12.2026):
 - Die Kategorie einer Vorlage ist der Apparat aus B4 (z. B. «Pumpe» für AaaPueNN); danach filtert die Vorlagen-Bibliothek (FA-555).
 - Die Einheit analoger Objekte (AI, AO, AV) wird aus der Bemerkungsspalte übernommen, wenn die Zelle nur eine Einheit enthält (°C, %, lux, m3/h …). Alles andere bleibt Bemerkung (FA-408).
 - Der Import erzeugt zuerst einen Entwurf mit Prüfbericht; veröffentlicht wird er in einem zweiten, bewussten Schritt (FA-403). Unveränderte Vorlagen behalten ihre Versionsnummer, geänderte zählen um eins hoch.
+- B4-Kombinationen aus freigegebenen Anträgen bleiben aktiv, auch wenn sie in der Datei fehlen; der Prüfbericht führt sie separat auf.
+- Veröffentlicht wird nur ein Entwurf, der auf der neuesten veröffentlichten Version beruht. Eine B4-Freigabe übernimmt die Kombination in offene Entwürfe und hebt sie auf die neue Version an.
+- «Veraltet» und «Ersatz nötig» vergleichen immer mit der neuesten veröffentlichten Version, auch in Projekten mit gebundener Version. Fehlt die Vorlage eines Geräts in der neuesten Version, steht es in «Ersatz nötig».
 
 ### 6.4 Export B5-Excel
 

@@ -67,7 +67,12 @@ export const catalogContentSchema = z.object({
   systemParts: z.array(z.object({ code: z.string(), name: z.string() })),
   apparatus: z.array(z.object({ code: z.string(), name: z.string() })),
   plantCodeRanges: z.array(z.object({ from: z.int(), to: z.int(), name: z.string() })),
-  combinations: z.array(combinationSchema.extend({ status: z.enum(["active", "retiring"]) })),
+  combinations: z.array(
+    combinationSchema.extend({
+      status: z.enum(["active", "retiring"]),
+      origin: z.enum(["master", "request"]),
+    }),
+  ),
 });
 
 export const createDraftBody = z.strictObject({ label });
@@ -79,6 +84,8 @@ export const saveTemplateBody = z.strictObject({
   title: z.string().trim().min(1).max(120),
   category: z.string().trim().max(60),
   objects: z.array(templateObjectSchema).max(200),
+  /** Version des Entwurfs: wer ändert, hat den neuesten Stand gesehen. */
+  version,
 });
 export type SaveTemplateBody = z.infer<typeof saveTemplateBody>;
 
@@ -88,6 +95,7 @@ export const combinationStatusBody = z.strictObject({
   systemPart: code3,
   apparatus: code3,
   status: z.enum(["active", "retiring"]),
+  version,
 });
 export type CombinationStatusBody = z.infer<typeof combinationStatusBody>;
 
@@ -122,6 +130,7 @@ export const catalogImportReportSchema = z.object({
     added: z.array(combinationSchema),
     retiring: z.array(combinationSchema),
     reactivated: z.array(combinationSchema),
+    keptFromRequests: z.array(combinationSchema),
   }),
   stateTexts: z.object({ added: z.int(), changed: z.int(), removed: z.int() }),
   notificationClasses: z.object({ added: z.int(), changed: z.int(), removed: z.int() }),
@@ -144,7 +153,9 @@ export const outdatedDeviceSchema = deviceUseSchema.extend({
   changes: z.array(templateChangeSchema),
 });
 
-export const replacementSchema = deviceUseSchema;
+export const replacementSchema = deviceUseSchema.extend({
+  reason: z.enum(["retiring", "template-removed"]),
+});
 
 export const b4RequestSchema = z.object({
   id: z.uuid(),

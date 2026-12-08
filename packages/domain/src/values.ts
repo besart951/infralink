@@ -86,6 +86,10 @@ export const B4_ENTRY_STATUSES = ["active", "retiring"] as const;
 /** B4-Einträge sind aktiv oder auslaufend; auslaufende sind für neue Geräte nicht wählbar (FA-404). */
 export type B4EntryStatus = (typeof B4_ENTRY_STATUSES)[number];
 
+/** Herkunft eines B4-Eintrags: aus der Mastervorlage oder aus einem freigegebenen Antrag (FA-407). */
+export const B4_ENTRY_ORIGINS = ["master", "request"] as const;
+export type B4EntryOrigin = (typeof B4_ENTRY_ORIGINS)[number];
+
 export const OBJECT_ORIGINS = ["template", "custom"] as const;
 /** Herkunft eines BACnet-Objekts: aus der Vorlage oder eigenes Objekt (FA-507). */
 export type ObjectOrigin = (typeof OBJECT_ORIGINS)[number];

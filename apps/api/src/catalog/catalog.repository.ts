@@ -164,24 +164,91 @@ export class CatalogRepository {
         systemPart: row.systemPart,
         apparatus: row.apparatus,
         status: row.status,
+        origin: row.origin,
       })),
     };
   }
 
-  /** Neuer Entwurf mit vollständigem Inhalt, Nummer = höchste + 1 (FA-402). */
+  /** Höchste Vorlagenversion pro Muster über alle veröffentlichten Versionen (für zurückkehrende Muster, FA-405). */
+  async templateVersionHistory(tx: TenantTx): Promise<ReadonlyMap<string, number>> {
+    const rows = await tx
+      .select({
+        pattern: objectDataTemplates.pattern,
+        version: sql<number>`max(${objectDataTemplates.templateVersion})`,
+      })
+      .from(objectDataTemplates)
+      .innerJoin(catalogVersions, eq(catalogVersions.id, objectDataTemplates.catalogVersionId))
+      .where(eq(catalogVersions.status, "published"))
+      .groupBy(objectDataTemplates.pattern);
+    return new Map(rows.map((row) => [row.pattern, Number(row.version)]));
+  }
+
+  /** Offene Entwürfe, die auf der angegebenen veröffentlichten Version beruhen. */
+  async draftsOn(tx: TenantTx, baseNumber: number): Promise<ReadonlyArray<CatalogVersionRow>> {
+    return tx
+      .select()
+      .from(catalogVersions)
+      .where(and(eq(catalogVersions.status, "draft"), eq(catalogVersions.baseNumber, baseNumber)));
+  }
+
+  /**
+   * Inhalt eines Entwurfs ändern: erst den Entwurf selbst hochzählen (optimistische Sperre über den ganzen Inhalt),
+   * damit niemand Änderungen veröffentlicht, die er nicht gesehen hat.
+   */
+  async touchDraft(
+    tx: TenantTx,
+    version: CatalogVersionRow,
+    expectedVersion: number,
+    baseNumber?: number,
+  ): Promise<Result<CatalogVersionRow, WriteError>> {
+    const [row] = await tx
+      .update(catalogVersions)
+      .set({
+        version: sql`${catalogVersions.version} + 1`,
+        updatedAt: sql`now()`,
+        baseNumber: baseNumber ?? version.baseNumber,
+      })
+      .where(
+        and(
+          eq(catalogVersions.id, version.id),
+          eq(catalogVersions.version, expectedVersion),
+          eq(catalogVersions.status, "draft"),
+        ),
+      )
+      .returning();
+    return row === undefined ? err({ code: "VERSION_CONFLICT" }) : ok(row);
+  }
+
+  /** Katalogänderungen eines Mandanten nacheinander: Nummern und Vorlagenversionen sind sonst nicht eindeutig. */
+  async lock(tx: TenantTx): Promise<void> {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtext(current_setting('app.tenant_id', true) || ':catalog'))`,
+    );
+  }
+
+  private async nextNumber(tx: TenantTx): Promise<number> {
+    const [highest] = await tx
+      .select({ number: sql<number>`coalesce(max(${catalogVersions.number}), 0)` })
+      .from(catalogVersions);
+    return Number(highest?.number ?? 0) + 1;
+  }
+
+  /**
+   * Neuer Entwurf mit vollständigem Inhalt (FA-402). Er merkt sich, auf welcher veröffentlichten Version er beruht;
+   * seine endgültige Nummer erhält er beim Veröffentlichen.
+   */
   async createDraft(
     tx: TenantTx,
     actor: Actor,
     label: string,
     content: CatalogContent,
+    baseNumber: number | undefined,
   ): Promise<Result<CatalogVersionRow, WriteError>> {
-    const [highest] = await tx
-      .select({ number: sql<number>`coalesce(max(${catalogVersions.number}), 0)` })
-      .from(catalogVersions);
+    const number = await this.nextNumber(tx);
     const inserted = await guarded(tx, (savepoint) =>
       savepoint
         .insert(catalogVersions)
-        .values({ tenantId: actor.tenantId, number: Number(highest?.number ?? 0) + 1, label })
+        .values({ tenantId: actor.tenantId, number, label, baseNumber: baseNumber ?? null })
         .returning(),
     );
     if (!inserted.ok) {
@@ -283,6 +350,7 @@ export class CatalogRepository {
           systemPart: entry.systemPart,
           apparatus: entry.apparatus,
           status: entry.status,
+          origin: entry.origin,
         })),
       );
     }
@@ -313,10 +381,13 @@ export class CatalogRepository {
           ),
         );
     }
+    // Die Nummer zählt in der Reihenfolge der Veröffentlichung: die neueste veröffentlichte hat die höchste.
+    const number = await this.nextNumber(tx);
     const [row] = await tx
       .update(catalogVersions)
       .set({
         status: "published",
+        number,
         publishedAt: sql`now()`,
         version: sql`${catalogVersions.version} + 1`,
         updatedAt: sql`now()`,
@@ -332,8 +403,8 @@ export class CatalogRepository {
       entityId: row.id,
       operation: "update",
       version: row.version,
-      oldValues: { status: "draft" },
-      newValues: { status: "published" },
+      oldValues: { status: "draft", number: version.number },
+      newValues: { status: "published", number: row.number },
     });
     return ok(row);
   }
@@ -487,6 +558,7 @@ export class CatalogRepository {
           systemPart: combination.systemPart,
           apparatus: combination.apparatus,
           status: "active",
+          origin: "request",
         })
         .onConflictDoUpdate({
           target: [

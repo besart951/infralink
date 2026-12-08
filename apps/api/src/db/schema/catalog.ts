@@ -1,4 +1,4 @@
-import type { B4EntryStatus, TemplateObject } from "@infralink/domain";
+import type { B4EntryOrigin, B4EntryStatus, TemplateObject } from "@infralink/domain";
 import { sql } from "drizzle-orm";
 import {
   check,
@@ -35,6 +35,8 @@ export const catalogVersions = pgTable(
       .notNull()
       .default("draft"),
     publishedAt: timestamp("published_at", { withTimezone: true }),
+    /** Nummer der veröffentlichten Version, von der ein Entwurf ausgeht; veröffentlicht wird nur auf ihr (FA-403). */
+    baseNumber: integer("base_number"),
   },
   (t) => [
     unique("catalog_version_tenant_key").on(t.tenantId, t.id),
@@ -140,6 +142,8 @@ export const b4Combinations = pgTable(
     systemPart: varchar("system_part", { length: 3 }).notNull(),
     apparatus: varchar("apparatus", { length: 3 }).notNull(),
     status: varchar("status", { length: 16 }).$type<B4EntryStatus>().notNull().default("active"),
+    /** Aus der Mastervorlage oder aus einem freigegebenen Antrag; Letztere überstehen einen Import (FA-407). */
+    origin: varchar("origin", { length: 16 }).$type<B4EntryOrigin>().notNull().default("master"),
   },
   (t) => [
     unique("b4_combination_uq").on(
@@ -152,6 +156,7 @@ export const b4Combinations = pgTable(
     ),
     check("b4_combination_range_ck", sql`${t.fromCode} <= ${t.toCode}`),
     check("b4_combination_status_ck", sql`${t.status} in ('active', 'retiring')`),
+    check("b4_combination_origin_ck", sql`${t.origin} in ('master', 'request')`),
     ...catalogEntryKey("b4_combination", t),
   ],
 ).enableRLS();

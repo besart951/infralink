@@ -38,6 +38,10 @@ export function CatalogVersions({ tenantId, manage }: Props) {
   const queryClient = useQueryClient();
   const notify = useNotify();
   const shown = selected ?? versions.data?.find((entry) => entry.status === "published")?.id;
+  const [confirm, setConfirm] = useState<{
+    readonly action: "publish" | "delete";
+    readonly version: CatalogVersionDto;
+  }>();
 
   const invalidate = async () => queryClient.invalidateQueries({ queryKey: catalogKey(tenantId) });
   const publish = useMutation({
@@ -50,10 +54,14 @@ export function CatalogVersions({ tenantId, manage }: Props) {
       ),
     onSuccess: async (result) => {
       setError(undefined);
+      setConfirm(undefined);
       await invalidate();
       notify(`«${result.label}» veröffentlicht; sie ist jetzt unveränderlich`, "ok");
     },
-    onError: (failure) => setError(failureText(failure)),
+    onError: (failure) => {
+      setConfirm(undefined);
+      setError(failureText(failure));
+    },
   });
   const remove = useMutation({
     mutationFn: async (version: CatalogVersionDto) => {
@@ -66,10 +74,14 @@ export function CatalogVersions({ tenantId, manage }: Props) {
     onSuccess: async () => {
       setError(undefined);
       setSelected(undefined);
+      setConfirm(undefined);
       await invalidate();
       notify("Entwurf gelöscht", "ok");
     },
-    onError: (failure) => setError(failureText(failure)),
+    onError: (failure) => {
+      setConfirm(undefined);
+      setError(failureText(failure));
+    },
   });
 
   if (versions.isError) {
@@ -117,6 +129,7 @@ export function CatalogVersions({ tenantId, manage }: Props) {
                       size="sm"
                       variant="ghost"
                       aria-pressed={version.id === shown}
+                      aria-label={`«${version.label}» anzeigen`}
                       onClick={() => setSelected(version.id)}
                     >
                       Anzeigen
@@ -126,16 +139,16 @@ export function CatalogVersions({ tenantId, manage }: Props) {
                         <Button
                           size="sm"
                           variant="primary"
-                          disabled={publish.isPending}
-                          onClick={() => publish.mutate(version)}
+                          aria-label={`«${version.label}» veröffentlichen`}
+                          onClick={() => setConfirm({ action: "publish", version })}
                         >
                           Veröffentlichen
                         </Button>
                         <Button
                           size="sm"
                           variant="ghost"
-                          disabled={remove.isPending}
-                          onClick={() => remove.mutate(version)}
+                          aria-label={`Entwurf «${version.label}» löschen`}
+                          onClick={() => setConfirm({ action: "delete", version })}
                         >
                           Löschen
                         </Button>
@@ -147,6 +160,39 @@ export function CatalogVersions({ tenantId, manage }: Props) {
             </tbody>
           </table>
         </TableScroll>
+      )}
+      {confirm === undefined ? null : (
+        <Dialog
+          open
+          title={
+            confirm.action === "publish"
+              ? `«${confirm.version.label}» veröffentlichen?`
+              : `Entwurf «${confirm.version.label}» löschen?`
+          }
+          onClose={() => setConfirm(undefined)}
+          footer={
+            <>
+              <Button onClick={() => setConfirm(undefined)}>Abbrechen</Button>
+              <Button
+                variant="primary"
+                disabled={publish.isPending || remove.isPending}
+                onClick={() =>
+                  confirm.action === "publish"
+                    ? publish.mutate(confirm.version)
+                    : remove.mutate(confirm.version)
+                }
+              >
+                {confirm.action === "publish" ? "Veröffentlichen" : "Löschen"}
+              </Button>
+            </>
+          }
+        >
+          <p>
+            {confirm.action === "publish"
+              ? "Danach ist die Version unveränderlich und gilt für neue Feldgeräte. Geräte auf älteren Vorlagenversionen erscheinen unter «Veraltete Geräte»."
+              : "Der Entwurf und alle Änderungen darin gehen verloren."}
+          </p>
+        </Dialog>
       )}
       {shown === undefined ? null : (
         <VersionDetail key={shown} tenantId={tenantId} versionId={shown} manage={manage} />
@@ -292,7 +338,12 @@ function VersionDetail({
                   <td className="il-mono">v{template.version}</td>
                   {editable ? (
                     <td>
-                      <Button size="sm" variant="ghost" onClick={() => setEditing(template)}>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-label={`Vorlage ${template.pattern} bearbeiten`}
+                        onClick={() => setEditing(template)}
+                      >
                         Bearbeiten
                       </Button>
                     </td>
@@ -308,6 +359,7 @@ function VersionDetail({
         <TemplateDialog
           tenantId={tenantId}
           versionId={versionId}
+          draftVersion={data.version.version}
           template={editing}
           onClose={() => setEditing(undefined)}
         />
@@ -347,6 +399,7 @@ function Combinations({
             systemPart: entry.systemPart,
             apparatus: entry.apparatus,
             status: entry.next,
+            version: catalog.version.version,
           },
         }),
       );
@@ -401,6 +454,7 @@ function Combinations({
                   ) : (
                     "aktiv"
                   )}
+                  {entry.origin === "request" ? <Tag>aus Antrag</Tag> : null}
                 </td>
               </tr>
             );
@@ -420,11 +474,13 @@ type TemplateObjectDto = TemplateDto["objects"][number];
 function TemplateDialog({
   tenantId,
   versionId,
+  draftVersion,
   template,
   onClose,
 }: {
   readonly tenantId: string;
   readonly versionId: string;
+  readonly draftVersion: number;
   readonly template: TemplateDto;
   readonly onClose: () => void;
 }) {
@@ -447,7 +503,12 @@ function TemplateDialog({
             path: { id: versionId, pattern: template.pattern },
             header: tenantHeader(tenantId),
           },
-          body: { title: title.trim(), category: category.trim(), objects: [...objects] },
+          body: {
+            title: title.trim(),
+            category: category.trim(),
+            objects: [...objects],
+            version: draftVersion,
+          },
         }),
       ),
     onSuccess: async () => {

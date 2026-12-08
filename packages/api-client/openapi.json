@@ -6607,6 +6607,13 @@
                               "active",
                               "retiring"
                             ]
+                          },
+                          "origin": {
+                            "type": "string",
+                            "enum": [
+                              "master",
+                              "request"
+                            ]
                           }
                         },
                         "required": [
@@ -6614,7 +6621,8 @@
                           "to",
                           "systemPart",
                           "apparatus",
-                          "status"
+                          "status",
+                          "origin"
                         ],
                         "additionalProperties": false
                       }
@@ -7014,6 +7022,13 @@
                               "active",
                               "retiring"
                             ]
+                          },
+                          "origin": {
+                            "type": "string",
+                            "enum": [
+                              "master",
+                              "request"
+                            ]
                           }
                         },
                         "required": [
@@ -7021,7 +7036,8 @@
                           "to",
                           "systemPart",
                           "apparatus",
-                          "status"
+                          "status",
+                          "origin"
                         ],
                         "additionalProperties": false
                       }
@@ -7354,12 +7370,19 @@
                       ],
                       "additionalProperties": false
                     }
+                  },
+                  "version": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "exclusiveMinimum": true,
+                    "maximum": 9007199254740991
                   }
                 },
                 "required": [
                   "title",
                   "category",
-                  "objects"
+                  "objects",
+                  "version"
                 ],
                 "additionalProperties": false
               }
@@ -7592,6 +7615,12 @@
                       "active",
                       "retiring"
                     ]
+                  },
+                  "version": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "exclusiveMinimum": true,
+                    "maximum": 9007199254740991
                   }
                 },
                 "required": [
@@ -7599,7 +7628,8 @@
                   "to",
                   "systemPart",
                   "apparatus",
-                  "status"
+                  "status",
+                  "version"
                 ],
                 "additionalProperties": false
               }
@@ -7882,12 +7912,44 @@
                             ],
                             "additionalProperties": false
                           }
+                        },
+                        "keptFromRequests": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "from": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "to": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "systemPart": {
+                                "type": "string"
+                              },
+                              "apparatus": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "from",
+                              "to",
+                              "systemPart",
+                              "apparatus"
+                            ],
+                            "additionalProperties": false
+                          }
                         }
                       },
                       "required": [
                         "added",
                         "retiring",
-                        "reactivated"
+                        "reactivated",
+                        "keptFromRequests"
                       ],
                       "additionalProperties": false
                     },
@@ -8326,12 +8388,44 @@
                             ],
                             "additionalProperties": false
                           }
+                        },
+                        "keptFromRequests": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "from": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "to": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "systemPart": {
+                                "type": "string"
+                              },
+                              "apparatus": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "from",
+                              "to",
+                              "systemPart",
+                              "apparatus"
+                            ],
+                            "additionalProperties": false
+                          }
                         }
                       },
                       "required": [
                         "added",
                         "retiring",
-                        "reactivated"
+                        "reactivated",
+                        "keptFromRequests"
                       ],
                       "additionalProperties": false
                     },
@@ -8690,6 +8784,13 @@
                         "type": "integer",
                         "minimum": -9007199254740991,
                         "maximum": 9007199254740991
+                      },
+                      "reason": {
+                        "type": "string",
+                        "enum": [
+                          "retiring",
+                          "template-removed"
+                        ]
                       }
                     },
                     "required": [
@@ -8698,7 +8799,8 @@
                       "cabinetId",
                       "deviceName",
                       "templatePattern",
-                      "templateVersion"
+                      "templateVersion",
+                      "reason"
                     ],
                     "additionalProperties": false
                   }

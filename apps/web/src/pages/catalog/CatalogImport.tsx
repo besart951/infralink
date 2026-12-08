@@ -129,6 +129,10 @@ function ImportReport({ report }: { readonly report: Report }) {
     ...combinations.added.map((entry) => ({ ...entry, action: "neu" })),
     ...combinations.reactivated.map((entry) => ({ ...entry, action: "wieder aktiv" })),
     ...combinations.retiring.map((entry) => ({ ...entry, action: "auslaufend" })),
+    ...combinations.keptFromRequests.map((entry) => ({
+      ...entry,
+      action: "aus Antrag, bleibt",
+    })),
   ];
   return (
     <section className="app-report" aria-labelledby="catalog-report-title">
