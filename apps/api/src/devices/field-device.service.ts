@@ -40,6 +40,7 @@ import {
   ok,
   planTemplateUpdate,
   changedValues,
+  normalizeObjectValues,
   selectableApparatus,
   selectableSystemParts,
   suggestPosition,
@@ -590,6 +591,12 @@ export class FieldDeviceService {
       if (!this.allowed(scope, "structure")) {
         return err({ code: "FORBIDDEN", scope: "structure" });
       }
+      // Platzhalterwerte und BMK sind Ausführungsdaten (Pflichtenheft 2.3), auch beim Anlegen.
+      const executionData =
+        Object.keys(input.placeholderValues).length > 0 || (input.bmk ?? "") !== "";
+      if (executionData && !this.allowed(scope, "execution-data")) {
+        return err({ code: "FORBIDDEN", scope: "execution-data" });
+      }
       const created = await this.devices.create(tx, actorOf(context), values, materialized.objects);
       if (!created.ok) {
         return err(fromWrite(created.error));
@@ -883,13 +890,23 @@ export class FieldDeviceService {
         textIndividual: input.textIndividual ?? undefined,
         enabledOptionals: new Set(input.enabledOptionals),
         placeholderValues: input.placeholderValues,
-        objectValues: input.objectValues,
+        objectValues: Object.fromEntries(
+          normalizeObjectValues(
+            input.objectValues,
+            objects.map((object) => ({ ...toBacnetObject(object), overrides: object.overrides })),
+            device.textIndividual ?? undefined,
+          ),
+        ),
         customObjects: input.customObjects,
       },
       scope.scheme,
     );
     if (!materialized.ok) {
       return err({ code: "MATERIALIZE", error: materialized.error });
+    }
+    // Wer hier nichts bearbeiten darf, speichert auch keinen unveränderten Stand (Version, Ereignis, Protokoll).
+    if (editableScopes(scope).length === 0) {
+      return err({ code: "FORBIDDEN", scope: "structure" });
     }
     const before = stateOf(device);
     const after = {
@@ -981,8 +998,18 @@ export class FieldDeviceService {
           textIndividual,
           enabledOptionals: new Set(device.enabledOptionals),
           placeholderValues: device.placeholderValues,
-          objectValues: templateValuesOf(objects, textIndividual),
-          customObjects: customValuesOf(objects, textIndividual),
+          // Instanznummern und BMK gehören zum einzelnen Gerät in der Ausführung (Phase 5), nicht zur Kopie.
+          objectValues: Object.fromEntries(
+            Object.entries(templateValuesOf(objects, textIndividual)).map(([address, values]) => [
+              address,
+              { ...values, instanceNumber: null, bmk: null },
+            ]),
+          ),
+          customObjects: customValuesOf(objects, textIndividual).map((values) => ({
+            ...values,
+            instanceNumber: null,
+            bmk: null,
+          })),
         },
         scope.scheme,
       );
@@ -995,8 +1022,9 @@ export class FieldDeviceService {
         {
           ...valuesOfDevice(device),
           position: next.value,
-          // Die Spezifikation gehört zum einzelnen Gerät und wird nicht kopiert.
+          // Spezifikation und BMK gehören zum einzelnen Gerät und werden nicht kopiert.
           specification: {},
+          bmk: null,
         },
         materialized.value.objects,
       );
@@ -1153,6 +1181,19 @@ export class FieldDeviceService {
         return scope;
       }
       const rows = await this.devices.objectsByIds(tx, controllerId, ids);
+      if (rows.length === 0) {
+        // Nichts gefunden: keine Änderung, kein Ereignis; ohne Objektrecht trotzdem verweigern.
+        const objectScopes: ReadonlyArray<EditScope> = ["p-object", "u-object", "execution-data"];
+        return objectScopes.some((edit) => this.allowed(scope.value, edit))
+          ? ok({ updated: 0 })
+          : err({ code: "FORBIDDEN", scope: "p-object" });
+      }
+      // PR-14 wie beim Speichern: Zustandstext aus B2, Meldeklasse aus B3.
+      const catalog = await this.catalogForCabinet(tx, scope.value.cabinet.id);
+      const invalid = catalog === undefined ? undefined : bulkFinding(change, catalog.content);
+      if (invalid !== undefined) {
+        return err({ code: "RULES", findings: [invalid] });
+      }
       const needed = new Set<EditScope>(
         rows.map((row) =>
           change.field === "bmk" || change.field === "remark"
@@ -1177,9 +1218,10 @@ export class FieldDeviceService {
         rows.map((row) => row.id),
         change,
       );
-      await this.refreshOverrides(tx, scope.value, [
-        ...new Set(rows.map((row) => row.fieldDeviceId)),
-      ]);
+      const deviceIds = [...new Set(rows.map((row) => row.fieldDeviceId))];
+      // Neue Geräteversion: ein Speicherstand von vorher darf die Massenänderung nicht zurückschreiben.
+      await this.devices.touchDevices(tx, deviceIds);
+      await this.refreshOverrides(tx, scope.value, deviceIds);
       return ok({ updated });
     });
   }
@@ -1345,6 +1387,38 @@ export class FieldDeviceService {
     const blocking = blockingFindings(findings, "save");
     return blocking.length === 0 ? ok(undefined) : err({ code: "RULES", findings: blocking });
   }
+}
+
+/** Wert einer Massenänderung gegen B2 und B3 prüfen (PR-14). */
+function bulkFinding(change: BulkField, content: CatalogContent): Finding | undefined {
+  if (
+    change.field === "stateText" &&
+    change.value !== null &&
+    /[^\s;-]/.test(change.value) &&
+    !content.stateTexts.some((entry) => entry.text === change.value)
+  ) {
+    return {
+      rule: "PR-14",
+      severity: "blocks-save",
+      message: `Zustandstext «${change.value}» fehlt in B2.`,
+      hint: "Einen Zustandstext aus B2 wählen.",
+      target: { field: "stateText" },
+    };
+  }
+  if (
+    change.field === "notificationClass" &&
+    change.value !== null &&
+    !content.notificationClasses.some((entry) => entry.number === change.value)
+  ) {
+    return {
+      rule: "PR-14",
+      severity: "blocks-save",
+      message: `Meldeklasse ${change.value} fehlt in B3.`,
+      hint: "Eine Meldeklasse aus B3 wählen.",
+      target: { field: "notificationClass" },
+    };
+  }
+  return undefined;
 }
 
 function nameOf(

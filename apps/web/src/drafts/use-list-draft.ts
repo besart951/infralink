@@ -20,8 +20,14 @@ export type ListDraft<F extends string> = {
   discardRow: (id: string) => void;
   /** Nach einem Konflikt: eigene Änderung bewusst auf den neuen Serverstand setzen. */
   rebase: (id: string, version: number) => void;
-  /** Gespeicherte Zeilen aus dem Entwurf nehmen; fehlgeschlagene bleiben markiert. */
-  settle: (savedIds: ReadonlyArray<string>) => void;
+  /**
+   * Gespeicherte Zeilen aus dem Entwurf nehmen; fehlgeschlagene bleiben markiert. Mit `sent` bleiben Felder, die
+   * während des Speicherns weiter geändert wurden, im Entwurf.
+   */
+  settle: (
+    savedIds: ReadonlyArray<string>,
+    sent?: ReadonlyMap<string, ReadonlyMap<F, string>>,
+  ) => void;
 };
 
 /**
@@ -86,10 +92,24 @@ export function useListDraft<F extends string>(): ListDraft<F> {
   );
 
   const settle = useCallback(
-    (savedIds: ReadonlyArray<string>) =>
+    (savedIds: ReadonlyArray<string>, sent?: ReadonlyMap<string, ReadonlyMap<F, string>>) =>
       update((map) => {
         for (const id of savedIds) {
-          map.delete(id);
+          const row = map.get(id);
+          const fields = sent?.get(id);
+          if (row === undefined || fields === undefined) {
+            map.delete(id);
+            continue;
+          }
+          const newer = new Map(
+            [...row.fields].filter(([field, value]) => fields.get(field) !== value),
+          );
+          if (newer.size === 0) {
+            map.delete(id);
+          } else {
+            // Neue Basis erst nach dem nächsten Laden; bis dahin gilt die gespeicherte Zeile als Ausgangslage.
+            map.set(id, { ...row, fields: newer });
+          }
         }
       }),
     [update],

@@ -9,6 +9,7 @@ import {
   cabinetRole,
   changedValues,
   editScopesOf,
+  normalizeObjectValues,
   designationText,
   materializeDevice,
   objectScope,
@@ -207,6 +208,38 @@ describe("Feldgerät materialisieren (FA-503 bis FA-511, T-04)", () => {
   });
 });
 
+describe("Gesendeten Stand bereinigen (FA-505, FA-508)", () => {
+  test("unveränderte Werte ohne Abweichung kommen aus der Vorlage, Überschreibungen bleiben", () => {
+    const stored = room({ objectValues: { AO01: { textFix: "Stellsignal Kuehlen" } } });
+    if (!stored.ok) {
+      throw new Error("erwartet ok");
+    }
+    const sent = Object.fromEntries(
+      stored.value.objects.map((object) => [
+        `${object.type}0${object.address}`,
+        valuesOf(object, undefined),
+      ]),
+    );
+    const normalized = normalizeObjectValues(
+      { AO01: { ...sent["AO01"], textIndividual: "1-146", alarmDefinition: "High_Limit = ???" } },
+      stored.value.objects,
+      "1-146",
+    );
+    expect(normalized.get("AO01")).toMatchObject({
+      textFix: "Stellsignal Kuehlen",
+      textIndividual: null,
+      alarmDefinition: "High_Limit = ???",
+    });
+    const plain = normalizeObjectValues(
+      { AO01: { gmsVisible: true, unit: "%" } },
+      stored.value.objects,
+      "1-146",
+    );
+    expect(plain.get("AO01")?.gmsVisible).toBeUndefined();
+    expect(plain.get("AO01")?.unit).toBe("%");
+  });
+});
+
 describe("Vorlagen-Update übernehmen (FA-405)", () => {
   test("nur Abweichungen vom alten Vorlagenstand gehen mit, der Rest kommt aus der neuen Vorlage", () => {
     const before = room({});
@@ -293,6 +326,30 @@ describe("Rechte am Feldgerät (Pflichtenheft 2.3)", () => {
     expect([...editScopesOf(state, after, before.value.objects, forced.value.objects)]).toContain(
       "p-object",
     );
+  });
+
+  test("eigener Text-Individuell am Objekt braucht das Objektrecht (FA-505)", () => {
+    const state = {
+      plantId: "p",
+      systemPart: "R03",
+      apparatus: "Vtl",
+      position: 32,
+      roomNumber: "1-146",
+      textIndividual: "1-146",
+      responsibility: "P" as const,
+      enabledOptionals: [],
+      bmk: undefined,
+      placeholderValues: {},
+      specification: {},
+    };
+    const before = room({});
+    const own = room({ objectValues: { AO01: { textIndividual: "Heizgruppe" } } });
+    if (!before.ok || !own.ok) {
+      throw new Error("erwartet ok");
+    }
+    expect([...editScopesOf(state, state, before.value.objects, own.value.objects)]).toEqual([
+      "p-object",
+    ]);
   });
 
   test("Zuständigkeit bestimmt den Bereich", () => {

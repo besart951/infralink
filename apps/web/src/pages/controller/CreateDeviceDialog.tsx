@@ -14,6 +14,8 @@ type Props = {
   readonly controllerId: string;
   readonly onClose: () => void;
   readonly onCreated: (id: string) => void;
+  /** Platzhalterwerte sind Ausführungsdaten (Pflichtenheft 2.3); ohne dieses Recht bleiben «???» offen. */
+  readonly canFillPlaceholders: boolean;
 };
 
 const NONE = "";
@@ -32,7 +34,13 @@ function placeholderKey(address: string, field: string): string {
  * Feldgerät aus Vorlage anlegen (FA-501 bis FA-503). Jede Stufe zeigt nur, was die vorige erlaubt: Anlage →
  * Anlageteil bzw. Raum → Apparat → Vorlage. Die Vorschau zeigt Name und Objekte, bevor gespeichert wird.
  */
-export function CreateDeviceDialog({ tenantId, controllerId, onClose, onCreated }: Props) {
+export function CreateDeviceDialog({
+  tenantId,
+  controllerId,
+  onClose,
+  onCreated,
+  canFillPlaceholders,
+}: Props) {
   const queryClient = useQueryClient();
   const notify = useNotify();
   const [plantId, setPlantId] = useState(NONE);
@@ -295,7 +303,7 @@ export function CreateDeviceDialog({ tenantId, controllerId, onClose, onCreated 
                 ))}
               </fieldset>
             )}
-            {preview.data.openPlaceholders.map((open) => {
+            {(canFillPlaceholders ? preview.data.openPlaceholders : []).map((open) => {
               const key = placeholderKey(open.address, open.field);
               return (
                 <Field

@@ -150,6 +150,22 @@ describe("Speicherstand aus dem Entwurf (FA-554)", () => {
     });
   });
 
+  test("ohne Abweichung folgen Text individuell und Alarm dem Gerät; leerer Platzhalter ist wieder offen", () => {
+    const withValues: DeviceDetailDto = {
+      ...detail,
+      device: { ...detail.device, placeholderValues: { AO01: { alarmDefinition: ["150°C"] } } },
+      objects: [object({ textIndividual: "1-146", alarmDefinition: "High_Limit = 150°C" })],
+    };
+    const body = saveBodyOf(
+      withValues,
+      4,
+      changes([[placeholderKey(DEVICE, "AO01", "alarmDefinition"), [["placeholder", " "]]]]),
+    );
+    expect(body.objectValues["AO01"]).toMatchObject({ textIndividual: null });
+    expect(body.objectValues["AO01"]?.alarmDefinition).toBeUndefined();
+    expect(body.placeholderValues).toEqual({ AO01: {} });
+  });
+
   test("Meldeklasse: leer, Zahl oder ungültig", () => {
     expect(parseNc(" ")).toBeNull();
     expect(parseNc("98")).toBe(98);

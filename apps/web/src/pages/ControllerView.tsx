@@ -127,9 +127,10 @@ export function ControllerView() {
       }
       // Sammelspeichern prüft zuerst alles und sendet nur, wenn alles gültig ist (FA-554).
       if (found.size > 0) {
-        return { saved: [], devices: 0, issues: found };
+        return { saved: [], sent: new Map(), devices: 0, issues: found };
       }
       const saved: Array<string> = [];
+      const sent = new Map<string, ReadonlyMap<DraftField, string>>();
       let devices = 0;
       for (const [deviceId, changes] of byDevice) {
         try {
@@ -142,6 +143,9 @@ export function ControllerView() {
             }),
           );
           saved.push(...changes.keys());
+          for (const [key, fields] of changes) {
+            sent.set(key, fields);
+          }
           devices += 1;
           setBases((current) => {
             const updated = new Map(current);
@@ -164,10 +168,10 @@ export function ControllerView() {
           );
         }
       }
-      return { saved, devices, issues: found };
+      return { saved, sent, devices, issues: found };
     },
-    onSuccess: async ({ saved, devices, issues: found }) => {
-      draft.settle(saved);
+    onSuccess: async ({ saved, sent, devices, issues: found }) => {
+      draft.settle(saved, sent);
       setIssues(found);
       await invalidate();
       if (devices > 0) {
@@ -400,7 +404,7 @@ export function ControllerView() {
           controllerId={controllerId}
           filter={{ type: search.typ, q: search.q }}
           onBulk={
-            data.canEdit.includes("p-object")
+            data.canEdit.includes("p-object") || data.canEdit.includes("u-object")
               ? (total) => setOverlay({ kind: "bulk", total })
               : undefined
           }
@@ -438,6 +442,7 @@ export function ControllerView() {
           controllerId={controllerId}
           onClose={() => setOverlay(undefined)}
           onCreated={() => undefined}
+          canFillPlaceholders={data?.canEdit.includes("execution-data") === true}
         />
       ) : null}
       {overlay?.kind === "delete" ? (
@@ -463,10 +468,7 @@ export function ControllerView() {
       {overlay?.kind === "spec" ? (
         <SpecificationDialog
           detail={overlay.detail}
-          editable={
-            overlay.detail.canEdit.includes("execution-data") ||
-            overlay.detail.canEdit.includes("structure")
-          }
+          editable={overlay.detail.canEdit.includes("execution-data")}
           onClose={() => setOverlay(undefined)}
           onSave={async (specification: Partial<Record<SpecificationKey, string>>) => {
             const detail = overlay.detail;

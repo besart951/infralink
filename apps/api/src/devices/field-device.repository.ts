@@ -299,7 +299,8 @@ export class FieldDeviceRepository {
         .where(eq(bacnetObjects.fieldDeviceId, before.id));
       const byKey = new Map(existing.map((row) => [key(row), row]));
       const wanted = new Set(objects.map(key));
-      const removed = existing.filter((row) => !wanted.has(key(row))).map((row) => row.id);
+      const removedRows = existing.filter((row) => !wanted.has(key(row)));
+      const removed = removedRows.map((row) => row.id);
       for (const chunk of chunks(removed)) {
         await savepoint.delete(bacnetObjects).where(inArray(bacnetObjects.id, [...chunk]));
       }
@@ -328,7 +329,12 @@ export class FieldDeviceRepository {
           })),
         );
       }
-      return { device, removed: removed.length, added: added.length };
+      return {
+        device,
+        removed: removed.length,
+        removedNames: removedRows.map((row) => row.objectName),
+        added: added.length,
+      };
     });
     if (!written.ok) {
       return written;
@@ -336,7 +342,7 @@ export class FieldDeviceRepository {
     if (written.value === undefined) {
       return err({ code: "VERSION_CONFLICT" });
     }
-    const { device, removed, added } = written.value;
+    const { device, removed, removedNames, added } = written.value;
     await recordChange(tx, {
       ...actor,
       entity: "field_device",
@@ -347,6 +353,8 @@ export class FieldDeviceRepository {
         position: before.position,
         textIndividual: before.textIndividual,
         templateVersion: before.templateVersion,
+        // Entfernte Objekte bleiben mit Namen nachvollziehbar (FA-513).
+        removedObjectNames: removedNames.join(", "),
       },
       newValues: {
         position: device.position,
@@ -500,6 +508,16 @@ export class FieldDeviceRepository {
       newValues: { field: change.field, value: change.value === null ? "" : String(change.value) },
     });
     return updated;
+  }
+
+  /** Version der Geräte nach einer Massenänderung anheben (optimistische Sperre, FA-514). */
+  async touchDevices(tx: TenantTx, ids: ReadonlyArray<string>): Promise<void> {
+    for (const chunk of chunks(ids)) {
+      await tx
+        .update(fieldDevices)
+        .set({ version: sql`${fieldDevices.version} + 1`, updatedAt: sql`now()` })
+        .where(inArray(fieldDevices.id, [...chunk]));
+    }
   }
 
   /** Überschreibungen nach einer Massenänderung neu setzen (sie hängen vom Vorlagenwert ab). */

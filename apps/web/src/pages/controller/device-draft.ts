@@ -107,10 +107,13 @@ export function placeholderRowOf(
 function valuesOfRow(object: ObjectRowDto): ObjectValues {
   return {
     textFix: object.textFix,
-    textIndividual: object.textIndividual,
+    // Ohne eigene Abweichung folgen Text-Individuell und ausgefüllte Platzhalter dem Gerät (FA-505, FA-508).
+    textIndividual: object.overrides.includes("textIndividual") ? object.textIndividual : null,
     stateText: object.stateText,
     notificationClass: object.notificationClass,
-    alarmDefinition: object.alarmDefinition,
+    alarmDefinition: object.overrides.includes("alarmDefinition")
+      ? object.alarmDefinition
+      : undefined,
     gmsVisible: object.gmsVisible,
     refObject: object.refObject,
     hwPoints: object.hwPoints,
@@ -198,10 +201,12 @@ export function saveBodyOf(
     ) {
       continue;
     }
-    placeholderValues[address] = {
-      ...placeholderValues[address],
-      [field]: value.split(";").map((part) => part.trim()),
-    };
+    // Leer heisst wieder offen: «???» bleibt stehen (FA-508).
+    const { [field]: _cleared, ...rest } = placeholderValues[address] ?? {};
+    placeholderValues[address] =
+      value.trim() === ""
+        ? rest
+        : { ...rest, [field]: value.split(";").map((part) => part.trim()) };
   }
   return {
     version: baseVersion,

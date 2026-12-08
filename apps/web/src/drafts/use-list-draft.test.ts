@@ -47,4 +47,14 @@ describe("Entwurfsstand einer Liste (FA-554, #35)", () => {
     act(() => result.current.discardRow("c1"));
     expect(result.current.dirtyCount).toBe(0);
   });
+  test("während des Speicherns weiter getippte Werte bleiben im Entwurf", () => {
+    const { result } = renderHook(() => useListDraft<"name">());
+    act(() => result.current.set("c1", row, "name", "A"));
+    const sent = new Map([["c1", new Map([["name" as const, "A"]])]]);
+    act(() => result.current.set("c1", row, "name", "AB"));
+    act(() => result.current.settle(["c1"], sent));
+    expect(result.current.value("c1", row, "name")).toBe("AB");
+    act(() => result.current.settle(["c1"], new Map([["c1", new Map([["name" as const, "AB"]])]])));
+    expect(result.current.changes.size).toBe(0);
+  });
 });

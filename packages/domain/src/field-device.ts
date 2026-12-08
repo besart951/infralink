@@ -372,6 +372,10 @@ function sameJson(left: unknown, right: unknown): boolean {
  * P- bzw. U-Objekte (Objektfelder nach Zuständigkeit) und Ausführungsdaten (Spezifikation, BMK, Bemerkungen,
  * Platzhalterwerte). Der Server prüft jeden Bereich mit `canEdit` (FA-104, T-07).
  */
+function ownText(value: string | undefined, device: string | undefined): string | undefined {
+  return value === undefined || value === device ? undefined : value;
+}
+
 function overridden(object: BacnetObject, field: OverridableField): boolean {
   return (
     "overrides" in object && Array.isArray(object.overrides) && object.overrides.includes(field)
@@ -435,7 +439,15 @@ export function editScopesOf(
     const address = objectAddress(object.type, object.address);
     const filledOnly =
       !sameJson(before.placeholderValues[address], after.placeholderValues[address]) &&
-      !overridden(object, "alarmDefinition");
+      !overridden(object, "alarmDefinition") &&
+      !overridden(previous, "alarmDefinition");
+    // Eigener Text-Individuell am Objekt (FA-505) ist eine Objektänderung; der des Geräts folgt dem Gerät.
+    if (
+      ownText(previous.textIndividual, before.textIndividual) !==
+      ownText(object.textIndividual, after.textIndividual)
+    ) {
+      scopes.add(objectScope(previous.responsibility));
+    }
     // Text-Individuell und Description folgen dem Gerät; nur eigene Abweichungen zählen als Objektänderung.
     if (
       changed.some(
@@ -487,4 +499,48 @@ export function changedValues(
     responsibility: differs("responsibility") ? now.responsibility : undefined,
     instanceNumber: differs("instanceNumber") ? now.instanceNumber : undefined,
   };
+}
+
+/** Gespeichertes Objekt mit seinen Abweichungen, wie es die Datenbank liefert. */
+export type StoredObject = BacnetObject & { readonly overrides: ReadonlyArray<OverridableField> };
+
+/**
+ * Bereinigt die gesendeten Objektwerte gegen den gespeicherten Stand (FA-505, FA-508). Ein Client sendet den ganzen
+ * Stand zurück; ein unveränderter Wert, der nicht überschrieben war, kommt wieder aus der Vorlage, damit
+ * ausgefüllte Platzhalter und ein neuer Text-Individuell des Geräts wirken und nicht als Abweichung hängen bleiben.
+ */
+export function normalizeObjectValues(
+  values: Readonly<Record<string, ObjectValues>>,
+  stored: ReadonlyArray<StoredObject>,
+  storedDeviceTextIndividual: string | undefined,
+): ReadonlyMap<string, ObjectValues> {
+  const byAddress = new Map(
+    stored.map((object) => [objectAddress(object.type, object.address), object]),
+  );
+  const result = new Map<string, ObjectValues>();
+  for (const [address, edit] of Object.entries(values)) {
+    const previous = byAddress.get(address);
+    if (previous === undefined || previous.origin !== "template") {
+      result.set(address, edit);
+      continue;
+    }
+    const unchanged = (field: OverridableField) =>
+      !previous.overrides.includes(field) &&
+      edit[field] !== undefined &&
+      sameJson(edit[field] ?? null, previous[field] ?? null);
+    const inherited =
+      edit.textIndividual !== undefined &&
+      (edit.textIndividual ?? undefined) === previous.textIndividual &&
+      previous.textIndividual === storedDeviceTextIndividual;
+    result.set(address, {
+      ...edit,
+      textFix: unchanged("textFix") ? undefined : edit.textFix,
+      textIndividual: inherited ? null : edit.textIndividual,
+      stateText: unchanged("stateText") ? undefined : edit.stateText,
+      notificationClass: unchanged("notificationClass") ? undefined : edit.notificationClass,
+      alarmDefinition: unchanged("alarmDefinition") ? undefined : edit.alarmDefinition,
+      gmsVisible: unchanged("gmsVisible") ? undefined : edit.gmsVisible,
+    });
+  }
+  return result;
 }

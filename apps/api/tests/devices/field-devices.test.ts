@@ -339,8 +339,21 @@ describe("Feldgerät aus Vorlage anlegen (FA-501 bis FA-503, T-04)", () => {
       body({ systemPart: "Zul", apparatus: "Sol", templatePattern: "AaaVtlNN" }),
     );
     expect(missing.body).toMatchObject({ code: "TEMPLATE_MISMATCH" });
-    const zulTem = await h.call(
+    // Platzhalterwerte sind Ausführungsdaten: der Planer darf sie nicht setzen (Pflichtenheft 2.3).
+    const plannerFill = await h.call(
       planner,
+      "post",
+      `/controllers/${ids.controllerB}/field-devices`,
+      body({
+        systemPart: "Zul",
+        apparatus: "Tem",
+        templatePattern: "AaaTemNN",
+        placeholderValues: { AI01: { alarmDefinition: ["30°C"] } },
+      }),
+    );
+    expect(plannerFill.status).toBe(403);
+    const zulTem = await h.call(
+      owner,
       "post",
       `/controllers/${ids.controllerB}/field-devices`,
       body({
@@ -477,6 +490,112 @@ describe("Bearbeiten, Abweichungen, eigene Objekte (FA-504 bis FA-512)", () => {
   });
 });
 
+async function deviceNamed(suffix: string) {
+  const list = deviceListSchema.parse(
+    (await h.call(owner, "get", `/controllers/${ids.controllerB}/field-devices`)).body,
+  );
+  const found = list.devices.find((device) => device.name.endsWith(suffix));
+  if (found === undefined) {
+    throw new Error(`${suffix} fehlt`);
+  }
+  return detail(found.id);
+}
+describe("Gesendeter Gesamtstand (Review M7)", () => {
+  test("Platzhalter ausfüllen und neuer Text individuell wirken, ohne Abweichung (FA-505, FA-508)", async () => {
+    const tem = await deviceNamed("ZulTem01");
+    const saved = await h.call(
+      owner,
+      "put",
+      `/field-devices/${tem.device.id}`,
+      saveBody(tem, { placeholderValues: { AI01: { alarmDefinition: ["40°C"] } } }),
+    );
+    expect(saved.status).toBe(200);
+    const filled = await detail(tem.device.id);
+    // GMS sichtbar stammt aus der Massenbearbeitung oben; die Alarmdefinition ist keine Abweichung.
+    expect(filled.objects[0]).toMatchObject({
+      alarmDefinition: "Alarm = High_Limit = 40°C",
+      overrides: ["gmsVisible"],
+    });
+    const valve = await deviceNamed("R01Vtl31");
+    await h.call(
+      planner,
+      "put",
+      `/field-devices/${valve.device.id}`,
+      saveBody(valve, { textIndividual: "1-126" }),
+    );
+    const renamed = await detail(valve.device.id);
+    expect(renamed.objects[0]).toMatchObject({
+      description: "Raum Ventil 1-126 Stellsignal",
+      overrides: [],
+    });
+  });
+
+  test("Massenänderung prüft B3 und hebt die Geräteversion an (FA-514, PR-14)", async () => {
+    const page = objectPageSchema.parse(
+      (await h.call(owner, "get", `/controllers/${ids.controllerB}/objects?type=AO`)).body,
+    );
+    const objectIds = page.rows.map((object) => object.id);
+    const wrong = await h.call(owner, "post", `/controllers/${ids.controllerB}/objects/bulk`, {
+      ids: objectIds,
+      field: "notificationClass",
+      value: 77,
+    });
+    expect(wrong.body).toMatchObject({ code: "RULES" });
+    const stale = await detail(ids.valve32);
+    await h.call(owner, "post", `/controllers/${ids.controllerB}/objects/bulk`, {
+      ids: objectIds,
+      field: "notificationClass",
+      value: 98,
+    });
+    const conflict = await h.call(
+      planner,
+      "put",
+      `/field-devices/${ids.valve32}`,
+      saveBody(stale, {}),
+    );
+    expect(conflict.body).toMatchObject({ code: "VERSION_CONFLICT" });
+    const reset = await h.call(owner, "post", `/controllers/${ids.controllerB}/objects/bulk`, {
+      ids: objectIds,
+      field: "notificationClass",
+      value: null,
+    });
+    expect(reset.body).toEqual({ updated: objectIds.length });
+    const after = await detail(ids.valve32);
+    expect(after.objects.find((object) => object.type === "AO")).toMatchObject({
+      notificationClass: null,
+      overrides: ["textFix", "gmsVisible"],
+    });
+    const none = await h.call(owner, "post", `/controllers/${ids.controllerB}/objects/bulk`, {
+      ids: ["00000000-0000-4000-8000-000000000000"],
+      field: "gmsVisible",
+      value: true,
+    });
+    expect(none.body).toEqual({ updated: 0 });
+  });
+
+  test("Duplikat ohne Instanznummern und BMK der Ausführung (FA-512)", async () => {
+    await h.database.admin.query(
+      "update bacnet_object set instance_number = 7, bmk = '1020Y2' where field_device_id = $1",
+      [ids.valve32],
+    );
+    const copy = await h.call(planner, "post", `/field-devices/${ids.valve32}/duplicate`);
+    expect(copy.status).toBe(201);
+    const duplicated = await detail(createdDeviceSchema.parse(copy.body).id);
+    expect(duplicated.objects.map((object) => [object.instanceNumber, object.bmk])).toEqual(
+      duplicated.objects.map(() => [null, null]),
+    );
+    await h.call(
+      planner,
+      "delete",
+      `/field-devices/${duplicated.device.id}?version=${duplicated.device.version}`,
+    );
+    await h.database.admin.query(
+      "update bacnet_object set instance_number = null, bmk = null where field_device_id = $1",
+      [ids.valve32],
+    );
+  });
+});
+
 describe("Rechte nach Status (Pflichtenheft 2.3, T-07)", () => {
   test("in Prüfung ist alles gesperrt; in Phase 5 bearbeitet der Unternehmer nur U-Objekte", async () => {
     await h.database.admin.query(
@@ -509,6 +628,13 @@ describe("Rechte nach Status (Pflichtenheft 2.3, T-07)", () => {
       saveBody(current, {}, { AO01: { textFix: "Anders" } }),
     );
     expect(pObject.status).toBe(403);
+    const ownText = await h.call(
+      contractor,
+      "put",
+      `/field-devices/${ids.valve32}`,
+      saveBody(current, {}, { AO01: { textIndividual: "Heizgruppe" } }),
+    );
+    expect(ownText.status).toBe(403);
     const uObject = await h.call(
       contractor,
       "put",
