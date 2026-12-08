@@ -1,0 +1,156 @@
+import type { Result } from "./result.ts";
+import { err, ok } from "./result.ts";
+import type { ControllerStatus, Role } from "./values.ts";
+import { assertNever } from "./values.ts";
+
+/** Statusübergänge pro SPS-Controller und Rechte nach Rolle und Phase (Pflichtenheft 2.3, 2.4). */
+
+export const CONTROLLER_ACTIONS = [
+  "submit-phase-3",
+  "release-phase-3",
+  "reject-phase-3",
+  "start-execution",
+  "submit-phase-5",
+  "accept",
+  "reject-phase-5",
+  "reopen-to-draft",
+  "reopen-to-execution",
+] as const;
+export type ControllerAction = (typeof CONTROLLER_ACTIONS)[number];
+
+/** Rechte-Gruppe einer Rolle; Admin-Rollen erben die Rechte der Mitarbeitenden ihrer Firma (FA-105). */
+type RoleGroup = "owner" | "planner" | "contractor" | "read-only";
+
+function groupOf(role: Role): RoleGroup {
+  switch (role) {
+    case "tenant-admin":
+    case "owner":
+      return "owner";
+    case "planner-admin":
+    case "planner":
+      return "planner";
+    case "contractor-admin":
+    case "contractor":
+      return "contractor";
+    case "read-only":
+      return "read-only";
+    default:
+      return assertNever(role);
+  }
+}
+
+type Transition = {
+  readonly from: ControllerStatus;
+  readonly to: ControllerStatus;
+  readonly by: ReadonlyArray<RoleGroup>;
+};
+
+function transitionOf(action: ControllerAction): Transition {
+  switch (action) {
+    case "submit-phase-3":
+      return { from: "draft", to: "review-phase-3", by: ["planner", "owner"] };
+    case "release-phase-3":
+      return { from: "review-phase-3", to: "released-phase-3", by: ["owner"] };
+    case "reject-phase-3":
+      return { from: "review-phase-3", to: "draft", by: ["owner"] };
+    case "start-execution":
+      return { from: "released-phase-3", to: "execution-phase-5", by: ["owner"] };
+    case "submit-phase-5":
+      return { from: "execution-phase-5", to: "review-phase-5", by: ["contractor", "owner"] };
+    case "accept":
+      return { from: "review-phase-5", to: "accepted", by: ["owner"] };
+    case "reject-phase-5":
+      return { from: "review-phase-5", to: "execution-phase-5", by: ["owner"] };
+    case "reopen-to-draft":
+      return { from: "accepted", to: "draft", by: ["owner"] };
+    case "reopen-to-execution":
+      return { from: "accepted", to: "execution-phase-5", by: ["owner"] };
+    default:
+      return assertNever(action);
+  }
+}
+
+export type TransitionError =
+  | {
+      readonly code: "INVALID_TRANSITION";
+      readonly action: ControllerAction;
+      readonly status: ControllerStatus;
+    }
+  | { readonly code: "FORBIDDEN"; readonly action: ControllerAction; readonly role: Role };
+
+/**
+ * Neuer Status nach einer Aktion, falls Status und Rolle sie erlauben (FA-701).
+ * Ob blockierende Prüffehler das Einreichen verhindern (FA-702), prüft der Aufrufer mit den Prüfregeln.
+ */
+export function applyControllerAction(
+  status: ControllerStatus,
+  action: ControllerAction,
+  role: Role,
+): Result<ControllerStatus, TransitionError> {
+  const transition = transitionOf(action);
+  if (transition.from !== status) {
+    return err({ code: "INVALID_TRANSITION", action, status });
+  }
+  if (!transition.by.includes(groupOf(role))) {
+    return err({ code: "FORBIDDEN", action, role });
+  }
+  return ok(transition.to);
+}
+
+/** Aktionen, die eine Rolle im aktuellen Status ausführen darf; für Knöpfe in der Oberfläche. */
+export function availableActions(
+  status: ControllerStatus,
+  role: Role,
+): ReadonlyArray<ControllerAction> {
+  return CONTROLLER_ACTIONS.filter((action) => applyControllerAction(status, action, role).ok);
+}
+
+/** Was bearbeitet wird; bestimmt zusammen mit Rolle und Status das Recht (Pflichtenheft 2.3). */
+export const EDIT_SCOPES = ["structure", "p-object", "u-object", "execution-data"] as const;
+/**
+ * - structure: Feldgeräte anlegen, ändern, löschen
+ * - p-object / u-object: BACnet-Objekte mit Zuständigkeit Planer bzw. Unternehmer
+ * - execution-data: Spezifikation, BMK, B-PAT-Felder, Platzhalterwerte, Bemerkungen
+ */
+export type EditScope = (typeof EDIT_SCOPES)[number];
+
+/** Freigegebene, abgenommene und in Prüfung befindliche Stände sind für alle gesperrt (Pflichtenheft 2.4). */
+export function isLocked(status: ControllerStatus): boolean {
+  switch (status) {
+    case "draft":
+    case "execution-phase-5":
+      return false;
+    case "review-phase-3":
+    case "released-phase-3":
+    case "review-phase-5":
+    case "accepted":
+      return true;
+    default:
+      return assertNever(status);
+  }
+}
+
+/**
+ * Darf eine Rolle im aktuellen Status diesen Bereich bearbeiten? Gilt serverseitig bei jedem Zugriff (FA-104).
+ * Planer bearbeiten im Entwurf Struktur und P-Objekte; in Phase 5 sind sie nur lesend (T-07).
+ * Unternehmer bearbeiten in der Ausführung U-Objekte und Ausführungsdaten.
+ * Bauherr/MTE bearbeitet alles, solange der Stand nicht gesperrt ist.
+ */
+export function canEdit(role: Role, status: ControllerStatus, scope: EditScope): boolean {
+  if (isLocked(status)) {
+    return false;
+  }
+  const group = groupOf(role);
+  switch (group) {
+    case "owner":
+      return true;
+    case "planner":
+      return status === "draft" && (scope === "structure" || scope === "p-object");
+    case "contractor":
+      return status === "execution-phase-5" && (scope === "u-object" || scope === "execution-data");
+    case "read-only":
+      return false;
+    default:
+      return assertNever(group);
+  }
+}
