@@ -8,7 +8,7 @@ InfraLink ersetzt die Excel-Datei «Beilage B5 GA-Masterobjektliste FZAG» durch
 
 **Massgebend ist das Pflichtenheft: [`docs/pflichtenheft.md`](docs/pflichtenheft.md).** Bei Widerspruch zwischen Code, Prototyp und Pflichtenheft gilt das Pflichtenheft. Referenziere Anforderungs-IDs (`FA-501`, `PR-06`, `NFA-102`) in Commits, PRs und Tests.
 
-Stand: Requirements abgeschlossen, Architektur in [ADR 0001](docs/adr/0001-backend-datenbank-auth-hosting.md) und [ADR 0002](docs/adr/0002-monorepo-datenzugriff-api-frontend.md) festgelegt, noch kein Anwendungscode. Offene Punkte stehen im Pflichtenheft, Kapitel 9.2. Triff dort keine eigenen Annahmen, sondern frag nach.
+Stand: Requirements abgeschlossen, Architektur in [ADR 0001](docs/adr/0001-backend-datenbank-auth-hosting.md) und [ADR 0002](docs/adr/0002-monorepo-datenzugriff-api-frontend.md) festgelegt. Das Monorepo ist aufgesetzt (Web-Shell, NestJS mit Health-Endpunkt, erste Fachfunktion); die Fachlogik folgt. Offene Punkte stehen im Pflichtenheft, Kapitel 9.2. Triff dort keine eigenen Annahmen, sondern frag nach.
 
 ## Stack
 
@@ -39,18 +39,21 @@ Befehle:
 
 | Zweck | Befehl |
 | --- | --- |
-| Projekt anlegen (React + TypeScript) | `vp create` |
 | Abhängigkeiten installieren | `vp install` |
-| Dev-Server | `vp dev` |
+| Frontend und Backend starten | `vp run dev` |
+| PostgreSQL lokal | `docker compose up -d` (vorher `.env` aus `.env.example`) |
 | Format, Lint und Typen prüfen | `vp check` |
-| Tests | `vp test` |
-| Build / Vorschau | `vp build` / `vp preview` |
+| Tests (alle Pakete) | `vp test` |
+| Builds (alle Pakete) | `vp run -r build` |
+| Alles wie in der CI | `vp run ready` |
 | Git-Hooks und Agent-Integration | `vp config` |
 | Checks auf gestagten Dateien | `vp staged` |
 
 Bei Optionen, die hier fehlen: `vp help <befehl>` lesen statt raten. Vite+ entwickelt sich schnell; installierte Version mit `vp --version` prüfen.
 
 Vor jedem Abschluss einer Aufgabe: `vp check` und `vp test` müssen grün sein.
+
+NestJS-Eigenheit: Klassen, die per Konstruktor injiziert werden, normal importieren, nie mit `import type`. Die Decorator-Metadaten brauchen sie zur Laufzeit; die Lint-Regel `consistent-type-imports` ist für `apps/api` deshalb aus.
 
 ## Fachmodell (Kurzfassung)
 
