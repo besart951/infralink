@@ -1,6 +1,6 @@
 import type { Result } from "@infralink/domain";
 import { err, ok } from "@infralink/domain";
-import { readSheet } from "read-excel-file/node";
+import readXlsxFile, { readSheet } from "read-excel-file/node";
 
 export type WorkbookError =
   | { readonly code: "SHEET_MISSING"; readonly sheet: string }
@@ -51,4 +51,35 @@ export async function readWorkbookSheet(
       ? err({ code: "SHEET_MISSING", sheet })
       : err({ code: "NOT_A_WORKBOOK" });
   }
+}
+
+/**
+ * Liest mehrere Blätter auf einmal, z. B. die fünf Blätter einer B5-Mastervorlage (Pflichtenheft 6.3). Fehlt eines,
+ * nennt der Fehler das erste fehlende.
+ */
+export async function readWorkbookSheets(
+  file: Buffer,
+  names: ReadonlyArray<string>,
+): Promise<Result<ReadonlyMap<string, ReadonlyArray<ReadonlyArray<string>>>, WorkbookError>> {
+  let sheets: ReadonlyArray<{
+    readonly sheet: string;
+    readonly data: ReadonlyArray<ReadonlyArray<string | number | boolean | Date | null>>;
+  }>;
+  try {
+    sheets = await readXlsxFile<string>(file, { parseNumber: (value) => value, trim: true });
+  } catch {
+    return err({ code: "NOT_A_WORKBOOK" });
+  }
+  const result = new Map<string, ReadonlyArray<ReadonlyArray<string>>>();
+  for (const name of names) {
+    const found = sheets.find((sheet) => sheet.sheet.trim() === name.trim());
+    if (found === undefined) {
+      return err({ code: "SHEET_MISSING", sheet: name });
+    }
+    result.set(
+      name,
+      found.data.map((row) => row.map(cellText)),
+    );
+  }
+  return ok(result);
 }

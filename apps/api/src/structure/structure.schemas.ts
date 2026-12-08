@@ -281,6 +281,8 @@ export const projectSchema = z.object({
   endDate: z.string(),
   status: z.enum(PROJECT_STATUSES),
   closedAt: z.string().nullable(),
+  /** Gebundene Katalogversion; ohne Bindung gilt die neueste veröffentlichte (FA-402). */
+  catalogVersionId: z.uuid().nullable(),
   cabinetIds: z.array(z.uuid()),
   version: z.int(),
 });

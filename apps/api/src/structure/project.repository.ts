@@ -20,6 +20,7 @@ export type ProjectValues = {
 
 function audit(row: ProjectRow): AuditValues {
   return {
+    catalogVersionId: row.catalogVersionId,
     name: row.name,
     phase: row.phase,
     startDate: row.startDate,
@@ -122,6 +123,21 @@ export class ProjectRepository {
     }));
   }
 
+  /** Schaltschränke aller Projekte, denen das Konto zugewiesen ist (Sichtbarkeit für Planer und Unternehmer). */
+  async cabinetIdsOfMember(tx: TenantTx, userId: string): Promise<ReadonlyArray<string>> {
+    const rows = await tx
+      .selectDistinct({ id: projectControlCabinets.controlCabinetId })
+      .from(projectControlCabinets)
+      .innerJoin(
+        projectMembers,
+        and(
+          eq(projectMembers.projectId, projectControlCabinets.projectId),
+          eq(projectMembers.userId, userId),
+        ),
+      );
+    return rows.map((row) => row.id);
+  }
+
   /** Projekte, denen das Konto zugewiesen ist. */
   async idsOfMember(tx: TenantTx, userId: string): Promise<ReadonlyArray<string>> {
     const rows = await tx
@@ -167,7 +183,10 @@ export class ProjectRepository {
     actor: Actor,
     before: ProjectRow,
     expectedVersion: number,
-    values: Partial<ProjectValues> & { readonly status?: ProjectRow["status"] },
+    values: Partial<ProjectValues> & {
+      readonly status?: ProjectRow["status"];
+      readonly catalogVersionId?: string;
+    },
   ): Promise<Result<ProjectRow, WriteError>> {
     if (before.version !== expectedVersion) {
       return err({ code: "VERSION_CONFLICT" });
