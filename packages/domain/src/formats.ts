@@ -1,0 +1,154 @@
+import type { PlantCodeRange } from "./model.ts";
+import type { Result } from "./result.ts";
+import { err, ok } from "./result.ts";
+
+/** Nummern- und Adressformate (Pflichtenheft 3.3, PR-08, PR-10, FA-207). */
+
+export type PlantNumberError =
+  | { readonly code: "PR-08"; readonly reason: "format"; readonly value: string }
+  | { readonly code: "PR-08"; readonly reason: "zero-digit"; readonly value: string }
+  | { readonly code: "PR-08"; readonly reason: "plant-type-range"; readonly plantCode: number };
+
+/**
+ * Anlagenummer: Gebäudegruppe (3) + Anlageart (2) + Laufnummer (2), keine Stelle 0,
+ * Anlagecode in einem gültigen Anlageart-Bereich des Mandanten, z. B. 1111–1399 (PR-08). 228 2111 ist gültig.
+ */
+export function validatePlantNumber(
+  buildingGroup: number,
+  code: number,
+  plantCodeRanges: ReadonlyArray<PlantCodeRange>,
+): Result<string, PlantNumberError> {
+  const value = `${String(buildingGroup).padStart(3, "0")}${code}`;
+  if (!/^\d{7}$/.test(value)) {
+    return err({ code: "PR-08", reason: "format", value });
+  }
+  if (value.includes("0")) {
+    return err({ code: "PR-08", reason: "zero-digit", value });
+  }
+  const inRange = plantCodeRanges.some((range) => code >= range.from && code <= range.to);
+  if (!inRange) {
+    return err({ code: "PR-08", reason: "plant-type-range", plantCode: code });
+  }
+  return ok(`${value.slice(0, 3)} ${value.slice(3)}`);
+}
+
+export type CabinetNumber = {
+  readonly buildingGroup: number;
+  readonly firstPlant: number;
+  /** 0 für «00», 1–99 für Medienschränke «.01». */
+  readonly suffix: number;
+};
+
+export type CabinetNumberError = { readonly code: "CABINET_NUMBER_FORMAT"; readonly value: string };
+
+/**
+ * Liest Schaltschrank-Nummern in den üblichen Schreibweisen: `228 1111 00`, `228_1111_00`, `228111100`,
+ * Medienschrank `228 6500.01`.
+ */
+export function parseCabinetNumber(value: string): Result<CabinetNumber, CabinetNumberError> {
+  const trimmed = value.trim();
+  // Zusatz .01 bis .99 nur für Medienschränke der Anlageart 6500 (Pflichtenheft 3.3).
+  const media = /^(\d{3})[\s_]?(6500)\.(\d{2})$/.exec(trimmed);
+  if (
+    media?.[1] !== undefined &&
+    media[2] !== undefined &&
+    media[3] !== undefined &&
+    Number(media[3]) > 0
+  ) {
+    return ok({ buildingGroup: Number(media[1]), firstPlant: 6500, suffix: Number(media[3]) });
+  }
+  const normal = /^(\d{3})[\s_]?([1-9]\d{3})[\s_]?00$/.exec(trimmed);
+  if (normal?.[1] !== undefined && normal[2] !== undefined) {
+    return ok({ buildingGroup: Number(normal[1]), firstPlant: Number(normal[2]), suffix: 0 });
+  }
+  return err({ code: "CABINET_NUMBER_FORMAT", value });
+}
+
+/** Anzeigeform: `228 1111 00` bzw. Medienschrank `228 6500.01`. */
+export function formatCabinetNumber(cabinet: CabinetNumber): string {
+  const group = String(cabinet.buildingGroup).padStart(3, "0");
+  return cabinet.suffix === 0
+    ? `${group} ${cabinet.firstPlant} 00`
+    : `${group} ${cabinet.firstPlant}.${String(cabinet.suffix).padStart(2, "0")}`;
+}
+
+export type Ipv4Error = {
+  readonly code: "PR-10";
+  readonly reason: "invalid-ipv4";
+  readonly value: string;
+};
+
+/** IPv4 ohne führende Nullen: `010.014.147.110` wird `10.14.147.110` (FA-207). */
+export function normalizeIpv4(value: string): Result<string, Ipv4Error> {
+  const parts = value.trim().split(".");
+  if (parts.length !== 4 || parts.some((part) => !/^\d{1,3}$/.test(part) || Number(part) > 255)) {
+    return err({ code: "PR-10", reason: "invalid-ipv4", value });
+  }
+  return ok(parts.map((part) => String(Number(part))).join("."));
+}
+
+function toInt(ip: string): number {
+  return ip.split(".").reduce((acc, part) => acc * 256 + Number(part), 0);
+}
+
+/** Ungültige Netzwerkangabe mit dem betroffenen Feld, damit die Oberfläche den Fehler dort zeigt. */
+export type NetworkError = {
+  readonly code: "PR-10";
+  readonly reason: "invalid-ipv4" | "invalid-subnet-mask";
+  readonly field: keyof NetworkConfig;
+  readonly value: string;
+};
+
+export type NetworkConfig = {
+  readonly ipAddress: string;
+  readonly subnetMask: string;
+  readonly gateway: string;
+};
+
+export type NormalizedNetwork = NetworkConfig & {
+  /** Gateway ausserhalb des Subnetzes ist eine Warnung, kein Fehler (PR-10). */
+  readonly gatewayOutsideSubnet: boolean;
+};
+
+/**
+ * Prüft und normiert IP-Adresse, Subnetzmaske und Gateway eines Controllers (PR-10).
+ * Ungültige Adressen sind Fehler; ein Gateway ausserhalb des Subnetzes wird als Warnung markiert.
+ */
+export function normalizeNetwork(config: NetworkConfig): Result<NormalizedNetwork, NetworkError> {
+  const ip = normalizeIpv4(config.ipAddress);
+  if (!ip.ok) {
+    return err({ ...ip.error, field: "ipAddress" });
+  }
+  const mask = normalizeIpv4(config.subnetMask);
+  if (!mask.ok) {
+    return err({
+      code: "PR-10",
+      reason: "invalid-subnet-mask",
+      field: "subnetMask",
+      value: config.subnetMask,
+    });
+  }
+  const maskInt = toInt(mask.value);
+  const inverted = (~maskInt >>> 0) + 1;
+  // Eine gültige Maske hat zusammenhängende Einsen: das invertierte Plus eins ist eine Zweierpotenz.
+  if ((inverted & (inverted - 1)) !== 0) {
+    return err({
+      code: "PR-10",
+      reason: "invalid-subnet-mask",
+      field: "subnetMask",
+      value: config.subnetMask,
+    });
+  }
+  const gateway = normalizeIpv4(config.gateway);
+  if (!gateway.ok) {
+    return err({ ...gateway.error, field: "gateway" });
+  }
+  const network = (toInt(ip.value) & maskInt) >>> 0;
+  const gatewayNetwork = (toInt(gateway.value) & maskInt) >>> 0;
+  return ok({
+    ipAddress: ip.value,
+    subnetMask: mask.value,
+    gateway: gateway.value,
+    gatewayOutsideSubnet: network !== gatewayNetwork,
+  });
+}

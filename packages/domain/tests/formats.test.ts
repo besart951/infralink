@@ -1,0 +1,143 @@
+import { describe, expect, test } from "vite-plus/test";
+import {
+  formatCabinetNumber,
+  normalizeIpv4,
+  normalizeNetwork,
+  parseCabinetNumber,
+  validatePlantNumber,
+} from "../src/index.ts";
+
+const ranges = [
+  { from: 1111, to: 1399 },
+  { from: 2111, to: 2299 },
+  { from: 3611, to: 3699 },
+];
+
+describe("validatePlantNumber (PR-08)", () => {
+  test("228 2111 ist gültig", () => {
+    expect(validatePlantNumber(228, 2111, ranges)).toEqual({ ok: true, value: "228 2111" });
+  });
+
+  test("Stelle 0 ist ungültig", () => {
+    expect(validatePlantNumber(228, 2101, ranges)).toEqual({
+      ok: false,
+      error: { code: "PR-08", reason: "zero-digit", value: "2282101" },
+    });
+  });
+
+  test("Anlageart ausserhalb der Bereiche", () => {
+    expect(validatePlantNumber(228, 9911, ranges)).toEqual({
+      ok: false,
+      error: { code: "PR-08", reason: "plant-type-range", plantCode: 9911 },
+    });
+  });
+
+  test("falsche Länge", () => {
+    expect(validatePlantNumber(228, 211, ranges).ok).toBe(false);
+  });
+});
+
+describe("Schaltschrank-Nummern", () => {
+  test("Schreibweisen aus Anlagedatenbank und B5", () => {
+    const expected = { ok: true, value: { buildingGroup: 228, firstPlant: 1111, suffix: 0 } };
+    expect(parseCabinetNumber("228 1111 00")).toEqual(expected);
+    expect(parseCabinetNumber("228_1111_00")).toEqual(expected);
+    expect(parseCabinetNumber("228111100")).toEqual(expected);
+  });
+
+  test("Medienschrank 228 6500.01", () => {
+    expect(parseCabinetNumber("228 6500.01")).toEqual({
+      ok: true,
+      value: { buildingGroup: 228, firstPlant: 6500, suffix: 1 },
+    });
+    expect(formatCabinetNumber({ buildingGroup: 228, firstPlant: 6500, suffix: 1 })).toBe(
+      "228 6500.01",
+    );
+  });
+
+  test("Anzeigeform", () => {
+    expect(formatCabinetNumber({ buildingGroup: 228, firstPlant: 1111, suffix: 0 })).toBe(
+      "228 1111 00",
+    );
+  });
+
+  test("unbekanntes Format", () => {
+    expect(parseCabinetNumber("228-1111").ok).toBe(false);
+  });
+});
+
+describe("IPv4 (FA-207, PR-10)", () => {
+  test("führende Nullen aus der Referenzliste werden entfernt", () => {
+    expect(normalizeIpv4("010.014.147.110")).toEqual({ ok: true, value: "10.14.147.110" });
+  });
+
+  test("ungültige Adresse", () => {
+    expect(normalizeIpv4("10.14.147.256").ok).toBe(false);
+    expect(normalizeIpv4("10.14.147").ok).toBe(false);
+  });
+
+  test("Referenz-Controller AAA: Gateway im Subnetz", () => {
+    expect(
+      normalizeNetwork({
+        ipAddress: "010.014.147.110",
+        subnetMask: "255.255.255.00",
+        gateway: "010.014.147.254",
+      }),
+    ).toEqual({
+      ok: true,
+      value: {
+        ipAddress: "10.14.147.110",
+        subnetMask: "255.255.255.0",
+        gateway: "10.14.147.254",
+        gatewayOutsideSubnet: false,
+      },
+    });
+  });
+
+  test("Gateway ausserhalb des Subnetzes ist nur markiert", () => {
+    const result = normalizeNetwork({
+      ipAddress: "10.14.147.110",
+      subnetMask: "255.255.255.0",
+      gateway: "10.14.148.1",
+    });
+    expect(result.ok && result.value.gatewayOutsideSubnet).toBe(true);
+  });
+
+  test("nicht zusammenhängende Subnetzmaske ist ungültig", () => {
+    expect(
+      normalizeNetwork({
+        ipAddress: "10.14.147.110",
+        subnetMask: "255.0.255.0",
+        gateway: "10.14.147.254",
+      }),
+    ).toEqual({
+      ok: false,
+      error: {
+        code: "PR-10",
+        reason: "invalid-subnet-mask",
+        field: "subnetMask",
+        value: "255.0.255.0",
+      },
+    });
+  });
+
+  test("ungültiges Gateway wird am Gateway gemeldet", () => {
+    const result = normalizeNetwork({
+      ipAddress: "10.0.0.1",
+      subnetMask: "255.255.255.0",
+      gateway: "10.0.0.300",
+    });
+    expect(result.ok ? undefined : result.error.field).toBe("gateway");
+  });
+});
+
+describe("Medienschränke nur Anlageart 6500", () => {
+  test("Zusatz .01 bei einer anderen Anlage ist ungültig", () => {
+    expect(parseCabinetNumber("228 1111.01").ok).toBe(false);
+  });
+
+  test(".00 und Anlagen mit führender 0 sind ungültig", () => {
+    expect(parseCabinetNumber("228 6500.00").ok).toBe(false);
+    expect(parseCabinetNumber("228 0111 00").ok).toBe(false);
+  });
+});
