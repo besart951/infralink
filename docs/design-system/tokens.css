@@ -1,0 +1,104 @@
+/* InfraLink Design System — generated from tokens.json. Do not edit by hand. */
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap");
+
+:root, [data-theme="dark"] {
+  color-scheme: dark;
+  --bg-base: #09090b;
+  --bg-panel: #111114;
+  --bg-hover: #18181b;
+  --bg-inset: #0c0c0f;
+  --line: #27272a;
+  --line-strong: #3f3f46;
+  --ink: #f4f4f5;
+  --ink-soft: #d4d4d8;
+  --ink-muted: #a1a1aa;
+  --ink-faint: #85858e;
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-ink: #60a5fa;
+  --accent-soft: rgba(59,130,246,0.15);
+  --on-accent: #ffffff;
+  --ok: #34d399;
+  --ok-soft: rgba(16,185,129,0.15);
+  --bad: #f87171;
+  --bad-soft: rgba(239,68,68,0.15);
+  --warn: #fbbf24;
+  --warn-soft: rgba(245,158,11,0.12);
+  --sps: #fcd34d;
+  --cabinet: #34d399;
+  --role-u: #c4b5fd;
+  --role-u-soft: rgba(139,92,246,0.12);
+  --type-ai: #38bdf8;
+  --type-ao: #818cf8;
+  --type-av: #67e8f9;
+  --type-bi: #34d399;
+  --type-bo: #fbbf24;
+  --type-bv: #5eead4;
+  --type-mi: #c084fc;
+  --type-mo: #e879f9;
+  --type-mv: #a78bfa;
+  --type-other: #a1a1aa;
+  --shadow-dialog: 0 30px 80px rgba(0,0,0,0.65);
+  --shadow-toast: 0 10px 30px rgba(0,0,0,0.5);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --bg-base: #fafafa;
+  --bg-panel: #ffffff;
+  --bg-hover: #f4f4f5;
+  --bg-inset: #f4f4f5;
+  --line: #e4e4e7;
+  --line-strong: #d4d4d8;
+  --ink: #09090b;
+  --ink-soft: #27272a;
+  --ink-muted: #52525b;
+  --ink-faint: #6a6a73;
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-ink: #1d4ed8;
+  --accent-soft: rgba(37,99,235,0.10);
+  --on-accent: #ffffff;
+  --ok: #047857;
+  --ok-soft: rgba(4,120,87,0.10);
+  --bad: #b91c1c;
+  --bad-soft: rgba(185,28,28,0.10);
+  --warn: #b45309;
+  --warn-soft: rgba(180,83,9,0.10);
+  --sps: #b45309;
+  --cabinet: #047857;
+  --role-u: #6d28d9;
+  --role-u-soft: rgba(109,40,217,0.10);
+  --type-ai: #0369a1;
+  --type-ao: #4338ca;
+  --type-av: #0e7490;
+  --type-bi: #047857;
+  --type-bo: #b45309;
+  --type-bv: #0f766e;
+  --type-mi: #7e22ce;
+  --type-mo: #a21caf;
+  --type-mv: #6d28d9;
+  --type-other: #52525b;
+  --shadow-dialog: 0 24px 64px rgba(9,9,11,0.18);
+  --shadow-toast: 0 8px 24px rgba(9,9,11,0.12);
+}
+
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-indent: 40px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --radius-pill: 9999px;
+  --size-header: 48px;
+  --size-explorer: 288px;
+  --size-catalog: 360px;
+  --size-control: 30px;
+  --size-control-sm: 24px;
+  --font-sans: Inter, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}

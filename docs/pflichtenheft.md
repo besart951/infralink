@@ -1,0 +1,535 @@
+# Pflichtenheft InfraLink – GA-Objektliste
+
+Stand: 2026-12-08 · Besart Morina · Quelle: [Claude Doc](https://claude.ai/artifact/T96jvPNeoKQaPMPgJKypz1)
+
+InfraLink ersetzt die Excel-Datei «Beilage B5 GA-Masterobjektliste FZAG» (V2.2.3) vollständig durch eine mehrmandantenfähige Webanwendung. Heute entsteht pro Schaltschrank eine eigene .xlsm-Datei. Künftig liegen alle Schaltschränke, SPS-Controller, Feldgeräte und BACnet-Objekte in einer Datenbank, werden aus versionierten Vorlagen erzeugt und als B5-Excel, CSV/JSON und EDE exportiert.
+
+**Erster Mandant:** Flughafen Zürich AG (FZAG), Abteilung MTE. **Referenzprojekt:** Schaltschrank 228 1111 00 «Klimazentrale Busgate Süd» (IWS B15) mit 3 SPS, 1'890 BACnet-Objekten und 446 Feldgeräten.
+
+**Das MVP umfasst:**
+
+- Struktur Gebäudegruppe → Schaltschrank → SPS-Controller → Anlage → Feldgerät → BACnet-Objekt
+- Feldgeräte aus Vorlagen der «Definition AT Funktionen», nur mit Kombinationen aus B4
+- Rollen für Bauherr, Planer und Unternehmer mit Freigabe-Workflow pro SPS-Controller
+- Import bestehender B5-Dateien und der Anlagedatenbank
+- Export im B5-Format
+- Versionierte Verwaltung von Vorlagen, B2, B3 und B4
+
+**Wichtigste Entscheide:**
+
+| Thema | Entscheid |
+| --- | --- |
+| Mandanten | Mehrmandantenfähig. Vorlagen, B2/B3/B4 und Namensschema pro Mandant |
+| Stammdaten | Anlagedatenbank wird importiert. Neue Schaltschrank- und Anlagenummern werden vorgeschlagen und bleiben provisorisch, bis die IH-Koordination sie bestätigt |
+| Projekte | Die Struktur ist global. Ein Projekt bearbeitet ausgewählte Schaltschränke und übernimmt bei Abnahme eine neue Revision |
+| Vorlagen | Versioniert. Feldgeräte merken sich ihre Vorlagenversion, Updates werden vorgeschlagen |
+| B4 | Nur definierte Kombinationen sind wählbar. Fehlende werden per Antrag beim MTE nachgetragen |
+| Freigabe | Status pro SPS-Controller. Freigegebene Stände sind gesperrt |
+| Grösse | Über 100'000 BACnet-Objekte pro Projekt |
+| Hosting | Schweiz. Anmeldung per Microsoft Entra ID oder E-Mail/Magic Link |
+| Technik | Frontend mit React und TypeScript, Toolchain Vite+ (vp). Backend und Datenbank werden in einem ADR festgelegt |
+
+## 1 Einleitung
+
+### 1.1 Zweck
+
+Dieses Pflichtenheft legt fest, was InfraLink leisten muss, damit die FZAG die GA-Masterobjektliste in Excel für neue und laufende Projekte nicht mehr braucht. Es dient als Grundlage für Umsetzung, Test und Abnahme durch die FZAG.
+
+### 1.2 Anwendungsbereich
+
+InfraLink deckt die Erstellung und Pflege von GA-Objektlisten (FZAG-Dokumentart 42) über die SIA-Phasen 3 (Planung) und 5 (Ausführung) ab. Eingeschlossen sind Strukturverwaltung, Vorlagenverwaltung, Feldgeräte und BACnet-Objekte, Prüfregeln, Freigaben, Import und Export.
+
+Nicht im Umfang sind:
+
+- Programmierung oder Inbetriebnahme von SPS-Controllern
+- Direkte Kommunikation mit BACnet-Netzen
+- Erstellung von Elektroschemas
+- Die Vergabe offizieller Anlagenummern. Diese bleibt bei der IH-Koordination (VM.7/SAP); InfraLink schlägt Nummern nur vor
+
+### 1.3 Zielgruppe
+
+- Projektleitung und Fachdienst MTE der FZAG
+- Entwicklungsteam CodeLinks
+- Testerinnen und Tester
+- Planer- und Unternehmerfirmen als Endanwender
+
+### 1.4 Ausgangslage
+
+Pro Schaltschrank führen Planer und Unternehmer heute eine .xlsm-Datei mit Makros. Sie enthält:
+
+- ein Worksheet pro SPS-Controller («Projekt Controller AAA/BAA/CAA»)
+- die Vorlagen «Definition AT Funktionen»
+- die Beilagen B2 (Zustandstexte), B3 (Meldeklassen) und B4 (Bezeichnungen)
+- die ausgeblendete Tabelle «Abgleich\_Hierarchie B4»
+
+Das Referenzprojekt zeigt Fehler, die eine Tabelle nicht verhindert:
+
+- Ein Feldgerät ohne Anlagecode (`B015_228__AAA_R01Tem01`)
+- «Optional»-Kopfzeilen mit falschem Anlagecode (128-mal)
+- 34 von 359 Feldgeräten mit Kombinationen, die B4 nicht kennt
+- Uneinheitliche IP-Formate (`010.014.147.110` neben `10.14.147.112`)
+- `#N/A` in den Objektnamen der Mastervorlage
+
+### 1.5 Quellen
+
+Dieses Pflichtenheft stützt sich auf:
+
+- Beilage B5 GA-Masterobjektliste FZAG V2.2.3 (Mastervorlage)
+- Beispiel einer fertigen Objektliste: 228 1111 00, Stand April 2025
+- Nummerierungskatalog Elektro 2023 v2.0, MTE, genehmigt 22.06.2023
+- Anlagedatenbank «SK und Anlagen» (Blatt «Anlagen aktiv»)
+- Elektroschema AUSFÜHRUNG 228 1111 00 (swisspro, 16.03.2023)
+- Anforderungsaufnahme, Sprintprotokolle 01/02 und Sitzungstranskript vom 26.02.2025
+- Requirements-Engineering-Runden mit dem Projektverantwortlichen, Dezember 2026
+
+## 2 Allgemeine Beschreibung
+
+### 2.1 Produktperspektive
+
+InfraLink steht zwischen der zentralen Anlagedatenbank der FZAG (Schaltschränke und Anlagen aus VM.7/SAP) und den Abnehmern der GA-Objektliste: GMS/GLS-Integrator, SPS-Programmierer und Instandhaltung. InfraLink übernimmt Stammdaten per Import, ergänzt Controller, Feldgeräte und BACnet-Objekte und liefert die Objektliste als B5-Excel, CSV/JSON und EDE aus.
+
+### 2.2 Hierarchie
+
+Jedes BACnet-Objekt hängt an genau einem Feldgerät, jedes Feldgerät an genau einer Anlage eines SPS-Controllers. Ein Controller steuert mehrere Anlagen, im Referenzprojekt 9 Anlagearten auf Controller AAA und 13 auf BAA. Die Gebäudegruppe ist das Stammobjekt; IWS-Codes sind ihr n:m zugeordnet.
+
+```mermaid
+flowchart TD
+  IWS[IWS-Code<br/>B15] ---|n:m| GG[Gebäudegruppe<br/>228]
+  GG -->|1:n| SK[Schaltschrank<br/>228 1111 00]
+  PRJ[Projekt<br/>Phasen, Team, Zeitraum] -->|bearbeitet| SK
+  SK -->|1:n| AN[Anlage<br/>228 2111]
+  SK -->|1:n| SPS[SPS-Controller<br/>BAA]
+  SPS ---|steuert n| AN
+  AN --> RZ[Raum/Zone<br/>R03 = 1-146]
+  AN --> FD[Feldgerät<br/>R03Vtl14]
+  SPS --> FD
+  SPS --> MSTP[MS/TP-Gerät]
+  VL[Vorlage<br/>versioniert] -->|erzeugt| FD
+  FD -->|1:n| BO[BACnet-Objekt<br/>…_R03Vtl14_AO01]
+```
+
+Das Feldgerät ist der Knoten, an dem Controller, Anlage, Raum/Zone und Vorlage zusammenkommen; seine BACnet-Objekte erben daraus ihren Namen.
+
+### 2.3 Benutzerklassen und Rollen
+
+Benutzer gehören zu einer Firma. Jede Firma hat einen Typ: Bauherr, Planer oder Unternehmer. Pro Firmentyp gibt es eine Admin-Rolle und eine Mitarbeitenden-Rolle; die Admin-Rolle erbt alle Rechte der Mitarbeitenden ihrer Firma. Rechte gelten pro Projekt und hängen von der Phase ab.
+
+| Rolle | Firma | Darf |
+| --- | --- | --- |
+| Mandanten-Admin | Bauherr | Mandanteneinstellungen, Firmen, Benutzer, Namensschema; alle Rechte des Bauherrn |
+| Bauherr / MTE | Bauherr | Vorlagen, B2, B3, B4 pflegen und versionieren; B4-Anträge entscheiden; SPS prüfen, freigeben, abnehmen; Revision öffnen; alle Projekte lesen und bearbeiten |
+| Planer-Admin | Planer | Mitarbeitende der eigenen Firma verwalten und Projekten zuweisen; alle Rechte des Planers |
+| Planer | Planer | In Phase 3: Struktur, Feldgeräte und P-Objekte bearbeiten, SPS zur Prüfung einreichen, B4-Anträge stellen |
+| Unternehmer-Admin | Unternehmer | Mitarbeitende der eigenen Firma verwalten und Projekten zuweisen; alle Rechte des Unternehmers |
+| Unternehmer | Unternehmer | In Phase 5: U-Objekte, Feldgeräte-Spezifikation, BMK, B-PAT-Felder, Platzhalterwerte und Bemerkungen bearbeiten; SPS zur Abnahme einreichen |
+| Lesezugriff | beliebig | Zugewiesene Projekte ansehen und exportieren |
+
+### 2.4 Phasen und Status
+
+Der Status gilt pro SPS-Controller. Was freigegeben oder abgenommen ist, ist gesperrt; nur Bauherr/MTE kann eine Revision öffnen. Jede Freigabe und Abnahme speichert einen benannten Revisionsstand.
+
+| Status | Wer bearbeitet | Übergang |
+| --- | --- | --- |
+| Entwurf | Planer | «Zur Prüfung einreichen», nur ohne blockierende Prüffehler |
+| In Prüfung Phase 3 | Bauherr/MTE (kommentiert) | Freigeben oder zurückweisen |
+| Freigegeben Phase 3 | niemand (gesperrt) | «Ausführung starten» durch Bauherr/MTE |
+| Ausführung Phase 5 | Unternehmer, Planer nur lesend | «Zur Abnahme einreichen», nur ohne offene Platzhalter und Pflichtfelder |
+| In Prüfung Phase 5 | Bauherr/MTE (kommentiert) | Abnehmen oder zurückweisen |
+| Abgenommen | niemand (gesperrt) | «Revision öffnen» setzt auf Entwurf oder Ausführung zurück |
+
+### 2.5 Einschränkungen
+
+- Die offizielle Vergabe von Schaltschrank- und Anlagenummern liegt bei der IH-Koordination der FZAG.
+- Der B5-Export muss das bestehende Format einhalten, damit nachgelagerte Abläufe unverändert weiterlaufen.
+- Daten liegen in der Schweiz (Bauherr mit kritischer Infrastruktur).
+- In der ersten Einführungsphase nutzt die FZAG das Tool intern; das volle Berechtigungsmodell muss trotzdem von Beginn an im Datenmodell angelegt sein.
+
+## 3 Fachliches Datenmodell
+
+Die BACnet-Objekte werden als eigene Datensätze gespeichert, nicht bei jedem Aufruf aus der Vorlage berechnet. Nur so lassen sich Doubletten, Abweichungen, Revisionen und Exporte bei über 100'000 Objekten effizient prüfen. Jedes Feldgerät merkt sich, aus welcher Vorlagenversion es stammt und was davon abweicht.
+
+### 3.1 Entitäten
+
+| Entität | Wichtige Attribute | Beziehungen |
+| --- | --- | --- |
+| Mandant | Name, Namensschema, Standard-Katalogversionen | hat Firmen, Stammdaten, Kataloge |
+| Firma | Name, Typ (Bauherr, Planer, Unternehmer) | hat Benutzer |
+| Benutzer | Name, E-Mail, Anmeldeart (Entra ID, Magic Link) | gehört zu einer Firma; Rolle pro Projekt |
+| Gebäudegruppe | Nummer 001–999, Bezeichnung, Sektor | n:m IWS-Code; hat Schaltschränke |
+| IWS-Code | Buchstabe A–Z + Nummer 001–999 (B15 = B015) | n:m Gebäudegruppe |
+| Schaltschrank | Nummer, Bezeichnung (max. 40 Zeichen), Raum-Nr., IWS-Code, Status provisorisch/bestätigt | gehört zu einer Gebäudegruppe; hat Anlagen und SPS-Controller |
+| Anlage | Anlagenummer (7-stellig), Bezeichnung (max. 40), Raum-Nr., Status provisorisch/bestätigt | gehört zu einem Schaltschrank; Anlageart-Bereich bestimmt die Kategorie |
+| SPS-Controller | Buchstabe A–Z, Device Instance, Description, Location, IP, Subnetz, Gateway, VLAN (optional), Status | gehört immer zu genau einem Schaltschrank; steuert n Anlagen; hat MS/TP-Geräte |
+| MS/TP-Gerät | 2. und 3. Buchstabe des GA-Geräts, Bezeichnung | unter einem Controller; eigene Objektliste |
+| Raum/Zone | Kürzel Rnn/Znn (automatisch), Raum-Nr., Name | pro Anlage nummeriert; Feldgeräte verweisen darauf |
+| Feldgerät | Vorlage + Version, Anlageteil, Apparat, Position NN, Raum-Nr. bzw. Raum/Zone, Text-Individuell, BMK, Zuständigkeit P/U, aktive optionale Objekte, Platzhalterwerte, Spezifikation | gehört zu Controller (bzw. MS/TP-Gerät) + Anlage; hat BACnet-Objekte |
+| BACnet-Objekt | Typ, Adresse, Object Name, Description, Text-Fix, Zustandstext (B2), Meldeklasse (B3), Alarm/Definition, Ref.Obj., HW-Punkt (höchstens einer), GMS sichtbar, BMK, Einheit, Bemerkung, Zuständigkeit, Herkunft, Abweichungen | gehört zu einem Feldgerät |
+| Vorlage | Muster (z. B. AaaPueNN), Titel, Objekte (Basis/optional), Platzhalter, Version, Status | gehört zur Katalogversion «Definition AT Funktionen» |
+| Katalog | B2, B3, B4, Anlageart-Bereiche, Vorlagen; je mit Version | pro Mandant |
+| B4-Kombination | Anlageart-Bereich, Anlageteil, Apparat, Status aktiv/auslaufend | Teil von B4 |
+| B4-Antrag | Kombination, Begründung, Antragsteller, Entscheid | betrifft Feldgeräte im Entwurf |
+| Projekt | Name, Phase, Start, Ende, Team | bearbeitet ausgewählte Schaltschränke |
+| Revision | Name, Zeitpunkt, Auslöser, vollständiger Stand | pro SPS-Controller |
+| Audit-Eintrag | Wer, wann, Objekt, alt, neu | zu jeder Änderung |
+
+Drei Regeln der MTE prägen das Modell. Ein SPS-Controller existiert nur in einem Schaltschrank, nie ausserhalb. Die Raum-Nr. gehört zum Feldgerät; BACnet-Objekte haben keine eigene Raum-Nr. Ein HW-Datenpunkt (DO, AO, DI oder AI) gehört zu genau einem BACnet-Objekt und ist innerhalb des Feldgeräts eindeutig, wie in der Excel-Liste.
+
+### 3.2 Feldgeräte-Spezifikation
+
+Die Spezifikation darf leer bleiben, bis sie in Phase 5 Pflicht wird. Felder wie im Excel (Spalten AW–BG): Lieferant, Fabrikat, Typ, Motor/Ventil/Zusatzinfo, Grösse, Montageort, Phasen, AC/DC, Stromstärke, Leistung, Drehzahl. Einheiten werden normiert («24 V» statt «24V», «3 × 400 V» statt «3x400 V»).
+
+### 3.3 Nummerierung
+
+| Nummer | Aufbau | Beispiel | Regel |
+| --- | --- | --- | --- |
+| Anlagenummer | Gebäudegruppe + Anlageart + Laufnummer | 228 1111 | Keine Stelle mit 0 (111 1111 bis 999 9999); Endziffer 9 nur für Spezialfälle |
+| Schaltschrank-Nr. | Gebäudegruppe + erste Anlage im Schrank + 00 | 228 1111 00 | Medienschränke Anlageart 6500 mit .01, .02 …; eindeutig pro Gebäudegruppe; zweite Lüftung im gleichen Gebäude = 228 1112 00 |
+| GA-Gerät | Controller A–Z + MS/TP-Gerät A–Z + Geräteart A–Z | AAA, BAA, CAA | Controller-Buchstabe fortlaufend pro Schaltschrank; ohne MS/TP-Geräte «A» |
+| Device Instance | IWS-Nummer + Controller-Index + Gebäudegruppe | 15 00 228, 15 01 228 | Vorschlag, änderbar; eindeutig im Mandanten |
+| Position NN | 01–99 | ZulPue01 | Vorschlag: nächste freie Nummer pro Apparat, Anlage und Controller; änderbar |
+| Raum/Zone | R01–R99, Z01–Z99 | R03 | automatisch pro Anlage |
+
+### 3.4 Namensschema BACnet-Objekt
+
+Das Schema ist eine Mandanteneinstellung. Für die FZAG gilt der Nummerierungskatalog Elektro, Kapitel 1.2:
+
+| Stellen | Inhalt | Beispiel |
+| --- | --- | --- |
+| 1–4 | IWS-Buchstabe + IWS-Nummer | B015 |
+| 6–8 | Gebäudegruppe | 228 |
+| 10–13 | Anlageart + Laufnummer der Anlage des Feldgeräts | 2111 |
+| 15–17 | GA-Gerät | BAA |
+| 19–26 | Anlageteil + Apparat + Position | R03Vtl14 |
+| 28–31 | Objekttyp + Nummer (Adresse) | AO01 |
+
+Trennzeichen ist der Unterstrich: `B015_228_2111_BAA_R03Vtl14_AO01`. Der Device Name eines Controllers verwendet die erste Anlage des Schaltschranks: `B015_228_1111_BAA`.
+
+Die Description setzt sich zusammen aus Text Anlageteil + Apparat, Text-Individuell und Text-Fix, z. B. «Raum Ventil Decke 1-146 Stellwert». Text-Individuell steht in der Regel am Feldgerät und gilt für alle seine Objekte; pro Objekt darf er überschrieben werden.
+
+## 4 Funktionale Anforderungen
+
+Priorität: **M** = Muss (MVP), **S** = Soll (nach MVP), **K** = Kann. Jede Anforderung gilt als erfüllt, wenn ihr Akzeptanzkriterium im Test mit dem Referenzprojekt 228 1111 00 nachgewiesen ist.
+
+### 4.1 Mandant, Firmen und Benutzer
+
+| ID | Anforderung | Prio | Akzeptanzkriterium |
+| --- | --- | --- | --- |
+| FA-101 | Mandanten anlegen, jeder mit eigenen Katalogen, Stammdaten und Namensschema | M | Daten eines Mandanten sind für Benutzer eines anderen Mandanten weder sichtbar noch abfragbar |
+| FA-102 | Firmen mit Typ Bauherr, Planer oder Unternehmer verwalten | M | Firmen-Admin sieht und verwaltet nur die eigenen Mitarbeitenden |
+| FA-103 | Anmeldung per Microsoft Entra ID und per E-Mail/Magic Link | M | Ein FZAG-Konto meldet sich per SSO an, ein externer Planer per Magic Link |
+| FA-104 | Benutzer Projekten mit einer Rolle zuweisen | M | Rechte wirken nur im zugewiesenen Projekt und gemäss Phase (Kapitel 2.3, 2.4) |
+| FA-105 | Admin-Rollen erben die Rechte der Mitarbeitenden ihrer Firma | M | Ein Planer-Admin kann alles, was ein Planer darf, plus Benutzerverwaltung |
+
+### 4.2 Stammdaten und Struktur
+
+| ID | Anforderung | Prio | Akzeptanzkriterium |
+| --- | --- | --- | --- |
+| FA-201 | Gebäudegruppen mit n:m zugeordneten IWS-Codes verwalten | M | Gebäudegruppe 228 ist IWS B15 zugeordnet; A20 umfasst 131, 132, 133 |
+| FA-202 | Schaltschränke und Anlagen aus der Anlagedatenbank importieren | M | Siehe FA-601; 228 1111 00 erscheint mit 18 Anlagen und Raum-Nr. 1-125 |
+| FA-203 | Neue Schaltschrank- und Anlagenummern vorschlagen | M | Nächste freie Nummer pro Gebäudegruppe und Anlageart, z. B. 228 1112; Status «provisorisch» bis zur Bestätigung |
+| FA-204 | Provisorische Nummern bestätigen oder ändern | M | Bestätigen setzt Status «bestätigt»; eine Änderung benennt alle abhängigen Objektnamen um und protokolliert das |
+| FA-205 | SPS-Controller im Schaltschrank anlegen, Buchstabe automatisch | M | Dritter Controller in 228 1111 00 erhält «C»; Device Name `B015_228_1111_CAA` |
+| FA-206 | Device Instance vorschlagen | M | Vorschlag 1502228 für CAA; Doppelvergabe im Mandanten wird blockiert |
+| FA-207 | Kopfdaten pro Controller pflegen: Description, Location, IP, Subnetz, Gateway, VLAN optional | M | IP wird normiert gespeichert; Eingabe `010.014.147.110` ergibt `10.14.147.110` |
+| FA-208 | Einem Controller mehrere Anlagen zuordnen | M | Controller AAA steuert 1111, 1116, 1811, 3611–3614, 4211, 5712 |
+| FA-209 | MS/TP-Geräte unter einem Controller anlegen | M | MS/TP-Gerät erhält 2. Buchstaben, z. B. ABA, und eine eigene Objektliste |
+| FA-210 | Räume und Zonen pro Anlage verwalten | M | Neuer Raum «1-146 Ruheraum» erhält das nächste freie Kürzel R03 |
+
+### 4.3 Projekte
+
+| ID | Anforderung | Prio | Akzeptanzkriterium |
+| --- | --- | --- | --- |
+| FA-301 | Projekte mit Name, Zeitraum, Phase und Team anlegen | M | Start- und Enddatum werden zuverlässig gespeichert; Enddatum vor Start wird abgelehnt |
+| FA-302 | Einem Projekt Schaltschränke zuweisen | M | Das Projekt zeigt nur seine Schaltschränke; die globale Struktur zeigt alle |
+| FA-303 | Bei Abnahme den Stand der Schaltschränke als Revision übernehmen | M | Nach Abnahme ist die Revision in der globalen Struktur sichtbar |
+| FA-304 | Ein Schaltschrank ist zur selben Zeit höchstens in einem aktiven Projekt | S | Zweite Zuweisung wird mit Hinweis auf das andere Projekt verhindert |
+
+### 4.4 Vorlagen und Kataloge
+
+| ID | Anforderung | Prio | Akzeptanzkriterium |
+| --- | --- | --- | --- |
+| FA-401 | Vorlagen der «Definition AT Funktionen» pflegen: Basis- und optionale Objekte, Platzhalter | M | Vorlage AaaPueNN zeigt 9 Basis- und 4 optionale Objekte |
+| FA-402 | Kataloge versionieren: Vorlagen, B2, B3, B4, Anlageart-Bereiche | M | Master V2.2.3 ist die aktuelle Version; der Stand aus Projekt B015 ist als ältere Version vorhanden |
+| FA-403 | Neue Katalogversion veröffentlichen | M | Nur Bauherr/MTE; veröffentlichte Versionen sind unveränderlich |
+| FA-404 | B4-Einträge als «auslaufend» markieren | M | Auslaufende Einträge sind für neue Geräte nicht wählbar; bestehende Geräte erscheinen in der Liste «Ersatz nötig» |
+| FA-405 | Veraltete Feldgeräte erkennen und Update vorschlagen | M | Nach Vorlagenänderung zeigt das Projekt «n Geräte veraltet» und pro Gerät die Unterschiede; Übernahme nur bewusst |
+| FA-406 | B4-Antrag für eine fehlende Kombination stellen | M | Antrag mit Anlageart, Anlageteil, Apparat, Begründung; Gerät bleibt Entwurf mit Markierung «wartet auf B4-Freigabe» |
+| FA-407 | B4-Antrag entscheiden | M | Freigabe erzeugt neue B4-Version; Ablehnung verlangt Umstellung des Geräts |
+| FA-408 | Einheit pro analogem Objekt in der Vorlage | M | Vorlage AaaTemNN AI01 hat Einheit °C |
+
+### 4.5 Feldgeräte und BACnet-Objekte
+
+| ID | Anforderung | Prio | Akzeptanzkriterium |
+| --- | --- | --- | --- |
+| FA-501 | Feldgerät in Stufen erstellen: Controller, Anlage, Anlageteil, Apparat, Vorlage | M | Jede Stufe zeigt nur, was B4 für die vorherige Auswahl erlaubt |
+| FA-502 | Position NN vorschlagen, änderbar 01–99 | M | Nach R02Vtl13 schlägt das System Vtl14 vor; eine manuell gewählte Nummer wird übernommen, wenn der Name eindeutig bleibt |
+| FA-503 | Live-Vorschau aller Objektnamen vor dem Anlegen | M | Vorschau zeigt Name, Typ, Description und NC jedes Objekts |
+| FA-504 | Optionale Objekte pro Feldgerät ein- und ausschalten | M | Ausschalten entfernt das Objekt aus Liste und Export; Einschalten stellt es wieder her |
+| FA-505 | Text-Individuell pro Feldgerät, Überschreiben pro Objekt | M | «1-146» am Gerät erscheint in allen Descriptions des Geräts |
+| FA-506 | Felder pro Objekt überschreiben: Text-Fix, Zustandstext, NC, Alarm/Definition, GMS sichtbar | M | Überschriebene Felder sind markiert und zeigen den Vorlagenwert |
+| FA-507 | Eigene BACnet-Objekte ausserhalb der Vorlage anlegen | M | Eigene Objekte sind als Abweichung markiert und freigabepflichtig |
+| FA-508 | Platzhalter der Vorlage pro Gerät ausfüllen | M | `High_Limit = ???` wird zu `High_Limit = 150°C`; offene Platzhalter sind gelistet |
+| FA-509 | Feldgerät ohne Spezifikation anlegen | M | Spezifikation darf bis zur Abnahme Phase 5 leer bleiben |
+| FA-510 | BMK pro Feldgerät, optional pro HW-Objekt | M | Gerät R01Vtl01 trägt BMK 1020Y2 |
+| FA-511 | Bemerkung pro Objekt | M | Bemerkung erscheint im B5-Export in Spalte AT |
+| FA-512 | Feldgerät duplizieren mit nächster Position | M | Duplikat von R03Vtl14 wird R03Vtl15 mit allen Abweichungen |
+| FA-513 | Feldgerät und eigene Objekte löschen | M | Löschen ist nur im bearbeitbaren Status möglich und wird protokolliert |
+| FA-514 | Massenbearbeitung über mehrere Objekte | S | Mehrere Objekte markieren und ein Feld (z. B. GMS sichtbar) gemeinsam setzen |
+
+### 4.6 Ansicht, Suche und Bearbeitung
+
+| ID | Anforderung | Prio | Akzeptanzkriterium |
+| --- | --- | --- | --- |
+| FA-551 | Explorer: Baum Gebäudegruppe → Schaltschrank → Controller → Anlage mit Zählern | M | Jeder Knoten zeigt Anzahl Feldgeräte und Objekte |
+| FA-552 | Objektliste pro Controller mit Filter nach Typ, Anlage, Zuständigkeit, Abweichung, Fehlern | M | Filter und Suche liefern bei 20'000 Objekten in unter 1 s ein Ergebnis |
+| FA-553 | Zähler pro Objekttyp und HW-Punkte pro Controller | M | Werte stimmen mit Zeile 14 des Excel überein (AAA: 234 AV, 41 DO …) |
+| FA-554 | Inline-Bearbeitung mit Entwurfsstand und «Alle speichern» | M | Geänderte Felder sind markiert; Sammelspeichern validiert alles; Verlassen mit offenen Änderungen fragt nach |
+| FA-555 | Vorlagen-Bibliothek mit Suche und Kategorie-Filter | M | Suche «Pumpe» findet AaaPueNN, AaaPue01, SpaPueNN |
+
+### 4.7 Freigabe, Revisionen und Nachvollziehbarkeit
+
+| ID | Anforderung | Prio | Akzeptanzkriterium |
+| --- | --- | --- | --- |
+| FA-701 | Statusübergänge pro Controller gemäss Kapitel 2.4 | M | Unzulässige Übergänge sind nicht möglich, auch nicht über die API |
+| FA-702 | Einreichen nur ohne blockierende Prüffehler | M | Ein Controller mit Doublette kann nicht eingereicht werden |
+| FA-703 | Revisionsstände benennen, vergleichen, exportieren | M | Vergleich Rev. A gegen Rev. B zeigt hinzugefügte, entfernte und geänderte Objekte |
+| FA-704 | Audit-Log jeder Änderung mit Wer, Wann, Alt, Neu | M | Für jedes Objekt ist die vollständige Änderungshistorie abrufbar |
+| FA-705 | Kommentare an Controller, Feldgerät und Objekt | S | Prüfer kann ein Objekt kommentieren; Ersteller sieht offene Kommentare |
+| FA-706 | Sperre pro Feldgerät während der Bearbeitung, Live-Anzeige der Bearbeitenden | M | Zweite Person sieht «wird bearbeitet von …» und kann nicht gleichzeitig speichern |
+
+## 5 Prüfregeln und Validierung
+
+Das System prüft bei jedem Speichern und zeigt Fehler direkt am betroffenen Feld. **Blockiert** verhindert Speichern oder den genannten Statusübergang; **Warnung** wird angezeigt und beim Prüfen durch den Bauherrn sichtbar, verhindert aber nichts.
+
+| ID | Regel | Wirkung | Quelle |
+| --- | --- | --- | --- |
+| PR-01 | BACnet Object Name ist eindeutig pro SPS-Controller | Blockiert Speichern | Excel «Doublettenkontrolle» |
+| PR-02 | Object Name entspricht dem Namensschema des Mandanten (Kapitel 3.4), kein Teil leer | Blockiert Speichern | Fehler `B015_228__AAA_…` im Referenzprojekt |
+| PR-03 | Description höchstens 250 Zeichen, keine Zeilenumbrüche | Blockiert Speichern | RE-Entscheid, Nummerierungskatalog 3.1 |
+| PR-04 | Bezeichnung von Schaltschrank und Anlage höchstens 40 Zeichen, keine Zeilenumbrüche | Blockiert Speichern | Nummerierungskatalog 3.1 |
+| PR-05 | Bezeichnung ohne Punkt und Komma | Warnung | Nummerierungskatalog 3.1 («wenn möglich») |
+| PR-06 | Kombination Anlageteil + Apparat ist in B4 für den Anlageart-Bereich definiert | Nicht wählbar; bei Import oder offenem Antrag: blockiert Einreichen | Abgleich\_Hierarchie B4, RE-Entscheid |
+| PR-07 | Verwendeter B4-Eintrag ist auslaufend | Warnung, Eintrag in Liste «Ersatz nötig» | RE-Entscheid |
+| PR-08 | Anlagenummer 7-stellig, keine Stelle 0, Anlageart in einem gültigen Bereich | Blockiert Speichern | Nummerierungskatalog 3.1 |
+| PR-09 | Schaltschrank-Nr. eindeutig pro Gebäudegruppe; Device Instance eindeutig im Mandanten | Blockiert Speichern | Nummerierungskatalog 2.3, RE-Entscheid |
+| PR-10 | IP-Adresse, Subnetz und Gateway sind gültige IPv4-Adressen; Gateway liegt im Subnetz | Ungültig: blockiert; Gateway ausserhalb: Warnung | MTE |
+| PR-11 | IP-Adresse eindeutig im Mandanten | Warnung | MTE |
+| PR-12 | Objekttyp + Adresse eindeutig pro Feldgerät; Typ + Instanznummer eindeutig pro Controller | Blockiert Speichern | Voraussetzung EDE-Export |
+| PR-13 | Ref.Obj. verweist auf ein vorhandenes Objekt desselben Feldgeräts | Blockiert Speichern | Excel Spalte AM |
+| PR-14 | Zustandstext stammt aus B2; Meldeklasse existiert in B3 | Blockiert Speichern | Beilagen B2, B3 |
+| PR-15 | Keine offenen Platzhalter (`???`) | Blockiert Einreichen Phase 5 | Vorlagen mit 110 Grenzwert-Platzhaltern |
+| PR-16 | Pflichtfelder Phase 3: Anlage, Anlageteil, Apparat, Position, Vorlage, Raum/Zone bei Anlageteil R/Z | Blockiert Einreichen Phase 3 | MTE |
+| PR-17 | Pflichtfelder Phase 5: Kopfdaten des Controllers; Lieferant, Fabrikat und Typ für Feldgeräte mit HW-Punkten; BMK für Feldgeräte mit HW-Punkten | Blockiert Einreichen Phase 5 | MTE |
+| PR-18 | Abweichungen von der Vorlage (überschriebene Felder, eigene Objekte) | Warnung; beim Prüfen einzeln zu bestätigen | RE-Entscheid |
+| PR-19 | Feldgerät basiert auf veralteter Vorlagenversion | Hinweis mit Update-Vorschlag | RE-Entscheid |
+| PR-20 | Ein BACnet-Objekt hat höchstens einen HW-Punkt (DO, AO, DI oder AI) | Blockiert Speichern | MTE, Excel Spalten AP–AS |
+| PR-21 | Ein SPS-Controller gehört zu einem Schaltschrank | Blockiert Speichern | MTE |
+
+## 6 Import und Export
+
+Jeder Import zeigt vor der Übernahme einen Prüfbericht mit neuen, geänderten und fehlerhaften Datensätzen. Fehlerhafte Datensätze werden markiert übernommen, nicht verworfen. Jeder Export ist reproduzierbar: derselbe Revisionsstand ergibt dieselbe Datei.
+
+### 6.1 Import Anlagedatenbank
+
+Quelle ist das Blatt «Anlagen aktiv» (aktuell 4'259 Schaltschränke, 7'263 Anlagen).
+
+| Spalte | Ziel |
+| --- | --- |
+| IWS | IWS-Code, n:m zur Gebäudegruppe aus der Schaltschrank-Nr. |
+| Schaltschrank\_Nr | Schaltschrank-Nr. (z. B. 228 1111 00, Medienschrank 228 6500.01) |
+| Schaltschrankbezeichnung | Bezeichnung Schaltschrank |
+| R\_Nr\_S | Raum-Nr. Schaltschrank |
+| Anlage\_Nr | Anlagenummer |
+| Anlagebezeichnung | Bezeichnung Anlage |
+| R\_Nr\_AN | Raum-Nr. Anlage |
+| Anlageteil, Bemerkung, Bemerkung\_AN | Bemerkungsfelder |
+| HWDP\_SK | Bemerkung; HW-Datenpunkte werden immer am BACnet-Objekt geführt |
+
+Importierte Datensätze sind «bestätigt». Ein erneuter Import gleicht ab: neue Anlagen werden ergänzt, geänderte Bezeichnungen übernommen, eine provisorische Nummer, die nun in der Anlagedatenbank steht, wird bestätigt. Datensätze, die in InfraLink verwendet werden und im Import fehlen, werden nicht gelöscht, sondern gemeldet. Sonderfälle wie «xxx 0000 00 Kein Elektroschema im Archiv FZAG» und «Pseudo SK» werden importiert und als solche markiert.
+
+### 6.2 Import bestehender B5-Dateien
+
+Pro Datei werden alle Blätter «Projekt Controller …» gelesen:
+
+- Kopf: GA-Gerät, Schaltschrank-Nr., Device Name, Instance, Description, Location, IP, Subnetz, Gateway, VLAN falls vorhanden; IWS-Code, Gebäudegruppe und Anlageart aus Q15–Q17
+- Zeilen ab 19: eine Zeile ohne Objekttyp-Endung ist ein Feldgerät, eine mit Endung `_AI01` … `_TL99` ist ein BACnet-Objekt; «Optional»-Kopfzeilen gehören zum vorangehenden Feldgerät
+- Anlageteil, Apparat und Position aus den Rohspalten N, O, P, nicht aus Formelergebnissen; Anlagecode aus dem Objektnamen
+- Zuordnung zur Vorlage über Apparat, Variante und Objektadressen; Objekte ohne Vorlage werden «eigene Objekte», abweichende Felder werden Abweichungen
+- Die Datei bindet sich an die passende Katalogversion; für B015 ist das der Stand der fertigen Liste
+- Ungültige B4-Kombinationen, leere Anlagecodes und `#N/A` erscheinen im Prüfbericht und werden markiert übernommen
+
+Abnahmekriterium: Import und anschliessender B5-Export von 228 1111 00 ergeben inhaltlich dieselben Werte in allen Spalten B–BG (abgesehen von normierten IP-Adressen, korrigierten Optional-Kopfzeilen und dem Format von Datumswerten).
+
+### 6.3 Import von Katalogen
+
+Bauherr/MTE lädt eine B5-Mastervorlage hoch. InfraLink liest «Definition AT Funktionen», B2, B3, B4 und «Abgleich\_Hierarchie B4», zeigt die Unterschiede zur aktuellen Version (neue, geänderte, entfernte Vorlagen und Kombinationen) und veröffentlicht sie als neue Katalogversion. Entfernte B4-Einträge werden auslaufend, nicht gelöscht.
+
+### 6.4 Export B5-Excel
+
+Eine Datei pro Schaltschrank, ein Blatt pro SPS-Controller (bzw. MS/TP-Gerät), dazu die verwendeten Beilagen B2, B3, B4 und die Vorlagen der gebundenen Katalogversion. Format .xlsx ohne Makros (Annahme). Dateiname nach Nummerierungskatalog, Dokumentart 42: `E_228_1111_42_GA-Objektliste_2026_12_07.xlsx`.
+
+| Spalten | Inhalt |
+| --- | --- |
+| B, C | BACnet Object Name, Description |
+| D, E | Zustandstext (Kurzform aus B2), Meldeklasse |
+| F, G | BMK, GMS sichtbar («Nein» nur wenn ausgeblendet, sonst leer) |
+| H, I | Zuständigkeit P/U, Doublettenkontrolle (1) |
+| J–P | Anlageteil, Apparat (Text und Kürzel), Position |
+| Q, R, S, T | Text Anlageteil + Apparat, Text-Individuell, Text-Fix, Anzahl Zeichen |
+| U, V | leer (Aggregat, Pos. werden nicht geführt) |
+| W–AK | Objekttyp als 1, sonst «-» |
+| AL, AM, AN, AO | Adresse, Ref.Obj., Alarm/Definition, Zustandstext-Referenz |
+| AP–AS | HW-Punkte DO, AO, DI, AI |
+| AT | Bemerkung |
+| AU, AV | Letzte Änderung, Kürzel der ändernden Person |
+| AW–BG | Feldgeräte-Spezifikation (nur auf der Feldgerätezeile) |
+
+Zeile 14 enthält die Zähler pro Objekttyp und HW-Punkt. IP-Adressen werden ohne führende Nullen ausgegeben. Export ist für den aktuellen Stand und für jede Revision möglich.
+
+### 6.5 Export CSV und JSON
+
+- CSV: flache Objektliste pro Controller, Semikolon, UTF-8, Spalten wie B5
+- JSON: vollständige Struktur Gebäudegruppe bis BACnet-Objekt inklusive Spezifikation, Katalogversion und Schemaversion des Exports
+
+### 6.6 Export EDE
+
+Annahme bis zur Klärung mit dem GMS-Integrator: EDE 2.x nach BACnet Interest Group Europe, CSV mit Semikolon, vier Dateien pro Controller.
+
+| Datei | Inhalt aus InfraLink |
+| --- | --- |
+| EDE | Keyname, Device Instance, Object Name, Objekttyp, Instanznummer, Description, Hi/Low-Limit aus Alarm/Definition, Zustandstext-Referenz, Einheit |
+| StateTexts | Zustandstexte aus B2 mit Referenznummer |
+| UnitTexts | verwendete Einheiten |
+| ObjectTypes | verwendete BACnet-Objekttypen |
+
+EDE verlangt eine Instanznummer, die pro Controller und Typ eindeutig ist. Die Adresse (AI01) reicht dazu nicht, weil sie sich in jedem Feldgerät wiederholt. InfraLink vergibt deshalb beim ersten Speichern eine Instanznummer pro Typ und Controller und ändert sie danach nie mehr. Das Vergabeschema ist offen (Kapitel 9.2).
+
+## 7 Nicht-funktionale Anforderungen
+
+Die Zielwerte sind von der MTE bestätigt. Die Vertragsentwürfe (Hosting, Wartung, Lizenz) sind noch nicht verbindlich; ihre Werte sind hier nicht übernommen.
+
+### 7.1 Leistung und Mengen
+
+| ID | Anforderung | Zielwert |
+| --- | --- | --- |
+| NFA-101 | Projektgrösse | über 100'000 BACnet-Objekte pro Projekt, rund 150 und mehr SPS-Controller |
+| NFA-102 | Objektliste eines Controllers laden, filtern, suchen | unter 1 s bei 20'000 Objekten; Tabellen laden seitenweise bzw. virtualisiert |
+| NFA-103 | Feldgerät aus Vorlage anlegen inklusive Prüfregeln | unter 2 s |
+| NFA-104 | B5-Export eines Schaltschranks mit 2'000 Objekten | unter 30 s, als Hintergrundauftrag mit Fortschritt |
+| NFA-105 | B5-Import eines Schaltschranks mit 2'000 Objekten | unter 60 s inklusive Prüfbericht |
+
+### 7.2 Sicherheit und Datenschutz
+
+- Hosting und Datenhaltung in der Schweiz, inklusive Backups
+- Verschlüsselung bei Übertragung (TLS) und im Ruhezustand
+- Strikte Mandantentrennung auf Datenebene, serverseitig durchgesetzt
+- Rechte- und Status­prüfung serverseitig bei jedem Zugriff, auch über Schnittstellen
+- Anmeldung per Microsoft Entra ID (SSO) und E-Mail/Magic Link; Sitzungen laufen nach Inaktivität ab
+- Audit-Log unveränderlich und für Bauherr/MTE einsehbar
+- Einhaltung von Schweizer DSG; personenbezogene Daten beschränken sich auf Benutzerkonten
+- Backups täglich, Wiederherstellung getestet; Datenverlust höchstens 24 h, Wiederherstellung innert 8 h
+
+### 7.3 Benutzerfreundlichkeit
+
+- Desktop zuerst (ab 1280 px Breite); Tablet lesend nutzbar
+- Sprache Deutsch (de-CH) im MVP; weitere Sprachen vorbereitet
+- Inline-Bearbeitung in Listen ohne Dialoge, wie von der FZAG im Februar 2025 gewünscht
+- Stufenweise Auswahl beim Anlegen (Progressive Disclosure): nur wählbar, was die vorherige Auswahl erlaubt
+- Fehler am betroffenen Feld mit Klartext und Lösungshinweis
+- Bedienbar per Tastatur in Tabellen; Barrierefreiheit nach WCAG 2.1 AA
+
+### 7.4 Zusammenarbeit
+
+- Sperre pro Feldgerät während der Bearbeitung, automatische Freigabe nach Inaktivität
+- Live-Anzeige, wer an welchem Controller und Feldgerät arbeitet
+- Änderungen anderer erscheinen ohne Neuladen
+
+### 7.5 Betrieb
+
+- Verfügbarkeit während der Geschäftszeiten Mo–Fr 07:00–19:00 mindestens 99.5 % pro Monat
+- Updates ohne Datenverlust; Wartungsfenster ausserhalb der Geschäftszeiten angekündigt
+- Überwachung von Fehlern und Antwortzeiten
+- Vollständiger Datenexport eines Mandanten jederzeit möglich (JSON), damit kein Anbieter-Lock-in entsteht
+
+### 7.6 Wartbarkeit
+
+- Fachliche Regeln (Namensschema, Kataloge, Nummernvorschläge, Pflichtfelder pro Phase) sind konfigurierbar statt fest programmiert
+- Dokumentierte Programmierschnittstelle für alle Funktionen der Oberfläche
+- Datenbankänderungen versioniert und automatisiert
+- Automatisierte Tests mit dem Referenzprojekt 228 1111 00 als Testdatensatz
+- Frontend mit React und TypeScript, Toolchain Vite+ (vp: dev, check, test, build); Backend und Datenbank werden in einem ADR festgelegt
+
+## 8 Verifizierung und Abnahme
+
+Referenz für alle Tests ist Schaltschrank 228 1111 00 «Klimazentrale Busgate Süd» (IWS B15) aus der fertigen Objektliste. Die FZAG unterzeichnet wie bisher pro Sprint ein Protokoll mit Revision und Freigabe.
+
+### 8.1 Verifizierung
+
+| Test | Ablauf | Erwartetes Ergebnis | Deckt |
+| --- | --- | --- | --- |
+| T-01 | Anlagedatenbank importieren | 228 1111 00 mit Raum-Nr. 1-125 und 18 Anlagen (1111 bis 5712); B15 ist Gebäudegruppe 228 zugeordnet | FA-201, FA-202 |
+| T-02 | Fertige Objektliste B015 importieren | 3 Controller (AAA, BAA, CAA), 1'890 BACnet-Objekte; Prüfbericht nennt 34 unbekannte B4-Kombinationen und 1 Feldgerät ohne Anlagecode | Kapitel 6.2, PR-02, PR-06 |
+| T-03 | Import, dann B5-Export | Spalten B–BG inhaltlich gleich wie Original, ausser IP-Format, Optional-Kopfzeilen und Datumsformat | Kapitel 6.4 |
+| T-04 | Neues Ventil in Anlage 2111, Raum R03, Controller BAA anlegen | Vorschlag Position 32 (höchste vorhandene: R07Vtl31); Name `B015_228_2111_BAA_R03Vtl32_AO01` | FA-501, FA-502 |
+| T-05 | In Anlage 4211 Anlageteil Anl + Apparat Sol wählen | Nicht wählbar; Antrag möglich; nach Freigabe wählbar, neue B4-Version vorhanden | FA-406, FA-407, PR-06 |
+| T-06 | Zwei Feldgeräte mit gleichem Namen anlegen | Zweites Speichern blockiert mit Hinweis auf das erste | PR-01 |
+| T-07 | Planer bearbeitet Controller in Phase 5 | Nur lesend; Unternehmer kann U-Objekte und Spezifikation bearbeiten | FA-104, Kapitel 2.4 |
+| T-08 | Controller mit offenem `???` zur Abnahme einreichen | Einreichen blockiert, offene Platzhalter gelistet | PR-15 |
+| T-09 | Vorlage AaaPueNN um ein Objekt erweitern und veröffentlichen | Projekt zeigt betroffene Geräte als veraltet mit Unterschied; nichts ändert sich ohne Übernahme | FA-405 |
+| T-10 | Benutzer von Mandant A fragt Daten von Mandant B ab, auch per Schnittstelle | Kein Zugriff | FA-101, Kapitel 7.2 |
+| T-11 | Synthetisches Projekt mit 100'000 Objekten | Zielwerte aus Kapitel 7.1 eingehalten | NFA-101 bis NFA-105 |
+| T-12 | EDE-Export von Controller AAA beim GMS-Integrator einlesen | Import ohne Fehler | Kapitel 6.6 |
+| T-13 | Zwei Personen öffnen dasselbe Feldgerät | Zweite sieht die Sperre und die bearbeitende Person | FA-706 |
+
+### 8.2 Validierung
+
+Ein Pilotprojekt der FZAG läuft vollständig in InfraLink, parallel zur bisherigen Excel-Datei als Kontrolle. Validiert ist InfraLink, wenn Planer und Unternehmer die Objektliste ohne Excel erstellen, MTE sie prüft und freigibt und der GMS-Integrator den Export ohne Nacharbeit verwendet.
+
+## 9 Anhänge
+
+### 9.1 Glossar
+
+| Begriff | Bedeutung |
+| --- | --- |
+| Anlage | Technische Anlage mit 7-stelliger Nummer, z. B. 228 1111 Klimaanlage Busgate Süd |
+| Anlageart | Stellen 4–5 der Anlagenummer (z. B. 11 Lüftung, 21 Raumautomation, 36 Heizgruppe); bestimmt den Bereich in B4 |
+| Anlageteil | Dreistelliges Kürzel aus B4, z. B. Zul (Zuluft), R01 (Raum 1) |
+| Apparat | Dreistelliges Kürzel aus B4, z. B. Vtl (Ventil), Ven (Ventilator) |
+| B2, B3, B4 | Beilagen der GA-Masterobjektliste: Zustandstexte, Meldeklassen, Bezeichnungen |
+| BMK | Betriebsmittelkennzeichen aus dem Elektroschema, z. B. 1020Y2 |
+| B-PAT | Kopfdaten eines Controllers: Device Instance, Description, Location, IP, Subnetz, Gateway, VLAN |
+| Definition AT Funktionen | Vorlagenkatalog: welche BACnet-Objekte ein Feldgerätetyp hat |
+| EDE | Engineering Data Exchange, BACnet-Austauschformat für Objektlisten |
+| GA-Gerät | Dreibuchstabiger Code: Controller, MS/TP-Gerät, Geräteart (AAA, BAA …) |
+| Gebäudegruppe | Dreistellige Nummer nach Nummerierungskatalog, z. B. 228 = B15 Busgate Süd |
+| IWS-Code | Gebäudekennung nach IWS-Konzept, z. B. B15, im Objektnamen B015 |
+| MTE | Fachbereich der FZAG, Herausgeber der Richtlinien |
+| NC | Notification Class, Meldeklasse nach B3 |
+| P / U | Zuständigkeit Planer (SIA-Phase 3) bzw. Unternehmer (SIA-Phase 5) |
+| Platzhalter | Wert `???` in einer Vorlage, der pro Feldgerät ausgefüllt werden muss |
+| Text-Fix, Text-Individuell | Fester Text aus der Vorlage bzw. gerätespezifischer Zusatz (z. B. Raumnummer) |
+
+### 9.2 Offene Punkte
+
+| Nr. | Punkt | Klären mit |
+| --- | --- | --- |
+| OP-01 | Vergabeschema der BACnet-Instanznummern pro Controller und Typ | GMS-Integrator, MTE |
+| OP-02 | EDE-Version, Pflichtspalten, Einheitencodes | GMS-Integrator |
+| OP-03 | B5-Export als .xlsx ohne Makros zulässig | MTE |
+| OP-04 | Lizenzentwurf erlaubt nur internen Betrieb am Standort FZAG; Nutzung durch externe Planer und Unternehmer sowie weitere Mandanten vertraglich regeln | CodeLinks, FZAG |
+| OP-05 | Hosting-Anbieter in der Schweiz und Betriebswerte (Support, Reaktionszeiten) | CodeLinks, FZAG |
+
+### 9.3 Referenzen
+
+- [Beispiel fertige Objektliste 228 1111 00](https://drive.google.com/file/d/1mv9JKs6L92ZIHrA5ThPfppx0kcFqX84s/view?usp=drivesdk)
+- [E\_228\_1111\_42\_GA-Objektliste\_2023\_08\_21](https://drive.google.com/file/d/1zS2cmNsadnA2ESoFFS6KOcNqlHO0REEN/view?usp=drivesdk)
+- [Nummerierungskatalog Elektro 2023 v2.0](https://drive.google.com/file/d/1uinsR2ulkVggSpTIwOxZDbdl8RqFjdBL/view?usp=drivesdk)
+- [Anlagedatenbank SK und Anlagen](https://drive.google.com/file/d/1vSRNswRx7RvjDlko9ONqA7wWBlMYmPfn/view?usp=drivesdk)
+- [Elektroschema AUSFÜHRUNG 228 1111 00](https://drive.google.com/file/d/1_5FktA8gQDy60prziAU9nUz0bZegW4ru/view?usp=drivesdk)
+- [Sektoren und Bereiche E 000 0009 25](https://drive.google.com/file/d/13_B6iXVHI1LkD-GvQhTf5bpczRmy4TTr/view?usp=drivesdk)
+- [Exportvorlage](https://drive.google.com/file/d/1hjC6WI4bTst8dca6pBQLYinQUxruTq76/view?usp=drivesdk)
+- [Anforderungsaufnahme](https://drive.google.com/file/d/1HYcxxaDq35ClNRT8s_oDTndtkduw_hch/view?usp=drivesdk)
+- [Sprint 01](https://drive.google.com/file/d/1fcj2f3OnupMoUvP4_pCihcDx5ZUn5b82/view?usp=drivesdk), [Sprint 02](https://drive.google.com/file/d/1kzYnfHE7id07eVgQBGC0zptclqDX8CeB/view?usp=drivesdk)
+- [Sitzungszusammenfassung 26.02.2025](https://drive.google.com/file/d/1PGk-JFOgDKBbWJog25iVPERuo_OkDVas/view?usp=drivesdk), [Transkript](https://drive.google.com/file/d/12zfli3R9J9COFzEYFTbiigXKgohGXdzH/view?usp=drivesdk)
+- [Pflichtenheft-Vorlage](https://drive.google.com/file/d/1LVBoTe1koHze4E5EiQu6HL-fxKP1uh-n/view?usp=drivesdk)
+- Beilage B5 GA-Masterobjektliste FZAG V2.2.3 (Mastervorlage, im Chat übergeben)

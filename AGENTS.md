@@ -1,0 +1,136 @@
+# AGENTS.md – InfraLink
+
+Anweisungen für alle Coding-Agents (Claude Code, Codex, Gemini CLI, Copilot u. a.) in diesem Repository.
+
+## Projekt
+
+InfraLink ersetzt die Excel-Datei «Beilage B5 GA-Masterobjektliste FZAG» durch eine mehrmandantenfähige Webanwendung für Gebäudeautomation: Gebäudegruppen, Schaltschränke, SPS-Controller, Anlagen, Feldgeräte und BACnet-Objekte. Erster Mandant ist die Flughafen Zürich AG (MTE).
+
+**Massgebend ist das Pflichtenheft: [`docs/pflichtenheft.md`](docs/pflichtenheft.md).** Bei Widerspruch zwischen Code, Prototyp und Pflichtenheft gilt das Pflichtenheft. Referenziere Anforderungs-IDs (`FA-501`, `PR-06`, `NFA-102`) in Commits, PRs und Tests.
+
+Stand: Requirements abgeschlossen, noch kein Anwendungscode. Offene Punkte stehen im Pflichtenheft, Kapitel 9.2. Triff dort keine eigenen Annahmen, sondern frag nach.
+
+## Stack
+
+- **Toolchain: Vite+ (`vp`)** – Dev-Server, Build, Lint (Oxlint), Format (Oxfmt), Tests (Vitest) und Tasks aus einer CLI. Keine separaten ESLint-, Prettier- oder Jest-Setups einführen.
+- **Frontend: React + TypeScript** (strict).
+- **Backend und Datenbank:** noch offen, werden in einem ADR unter `docs/adr/` festgelegt. Nichts davon vorwegnehmen.
+
+Installation von `vp` (einmalig, global):
+
+```sh
+# Windows (PowerShell)
+irm https://vite.plus/ps1 | iex
+# macOS / Linux
+curl -fsSL https://vite.plus | bash
+```
+
+Befehle:
+
+| Zweck | Befehl |
+| --- | --- |
+| Projekt anlegen (React + TypeScript) | `vp create` |
+| Abhängigkeiten installieren | `vp install` |
+| Dev-Server | `vp dev` |
+| Format, Lint und Typen prüfen | `vp check` |
+| Tests | `vp test` |
+| Build / Vorschau | `vp build` / `vp preview` |
+| Git-Hooks und Agent-Integration | `vp config` |
+| Checks auf gestagten Dateien | `vp staged` |
+
+Bei Optionen, die hier fehlen: `vp help <befehl>` lesen statt raten. Vite+ entwickelt sich schnell; installierte Version mit `vp --version` prüfen.
+
+Vor jedem Abschluss einer Aufgabe: `vp check` und `vp test` müssen grün sein.
+
+## Fachmodell (Kurzfassung)
+
+Details und alle Regeln: Pflichtenheft, Kapitel 3 und 5.
+
+```
+Gebäudegruppe (228) ──n:m── IWS-Code (B15 → B015 im Namen)
+  └─ Schaltschrank (228 1111 00)
+       ├─ Anlage (228 2111) ── Raum/Zone (R03 = 1-146)
+       └─ SPS-Controller (A, B, C … → GA-Gerät AAA, BAA)
+            ├─ steuert n Anlagen
+            ├─ MS/TP-Gerät (2. Buchstabe)
+            └─ Feldgerät (gehört zu Controller + Anlage, erzeugt aus Vorlage)
+                 └─ BACnet-Objekt
+```
+
+Invarianten, die der Code nie verletzen darf:
+
+- Ein SPS-Controller existiert nur in einem Schaltschrank.
+- Die Raum-Nr. gehört zum Feldgerät, nie zum BACnet-Objekt.
+- Ein BACnet-Objekt hat höchstens einen HW-Punkt (DO, AO, DI oder AI).
+- Object Name ist eindeutig pro Controller und folgt dem Namensschema des Mandanten: `B015_228_2111_BAA_R03Vtl14_AO01`.
+- Anlageteil + Apparat sind nur in Kombinationen wählbar, die B4 für den Anlageart-Bereich definiert.
+- BACnet-Objekte werden gespeichert (materialisiert), nicht bei jedem Aufruf aus der Vorlage berechnet. Feldgeräte merken sich Vorlagenversion und Abweichungen.
+- Kataloge (Vorlagen, B2, B3, B4) sind versioniert; veröffentlichte Versionen sind unveränderlich.
+- Mandantentrennung, Rechte und Statusübergänge werden serverseitig durchgesetzt, nie nur in der UI.
+
+Bezeichner im Code auf Englisch. Vorschlag für die Zuordnung (bei Bedarf im ADR anpassen):
+
+| Fachbegriff | Code |
+| --- | --- |
+| Gebäudegruppe | `BuildingGroup` |
+| IWS-Code | `IwsCode` |
+| Schaltschrank | `ControlCabinet` |
+| Anlage | `Plant` |
+| SPS-Controller | `SpsController` |
+| MS/TP-Gerät | `MstpDevice` |
+| Raum/Zone | `Room` |
+| Feldgerät | `FieldDevice` |
+| BACnet-Objekt | `BacnetObject` |
+| Vorlage (Definition AT Funktionen) | `ObjectDataTemplate` |
+| Anlageteil / Apparat | `SystemPart` / `Apparatus` |
+
+UI-Texte auf Deutsch (de-CH, «ss» statt «ß»).
+
+## Code-Konventionen (TypeScript)
+
+- `strict` an, kein `any`, keine Non-Null-Assertions ohne Begründung.
+- Feste Wertemengen (Rollen, Status, Objekttypen, Phasen) als `as const`-Union mit exhaustiven `switch`: eine neue Variante muss überall einen Compile-Fehler auslösen, wo sie zu behandeln ist. Gespeichert und gefiltert wird als String.
+- Erwartbare Fehler als Discriminated-Union-Resultat (`{ ok: true, value } | { ok: false, error }`), nicht als geworfene Exceptions.
+- Komposition statt Vererbung; kein `extends` für Fachobjekte.
+- Fachlogik (Namensbildung, Prüfregeln, Nummernvorschläge) in reinen, getesteten Funktionen, getrennt von React-Komponenten.
+- Pragmatisch bleiben: keine Abstraktion ohne zweiten Anwendungsfall.
+- Tests nutzen das Referenzprojekt 228 1111 00 als Testdaten (Pflichtenheft, Kapitel 8).
+
+## Design System (verbindlich)
+
+Alle Oberflächen verwenden das **InfraLink Design System**, damit die App einheitlich aussieht wie der Prototyp.
+
+- Artefakt mit Live-Vorschauen: <https://claude.ai/artifact/Qzcse3RZzKFwNVmUAZdLeN>
+- Kopie im Repo: [`docs/design-system/`](docs/design-system/README.md). Lies zuerst dessen `README.md`.
+
+Regeln:
+
+- **Farben, Abstände, Radien, Schriften nur als Tokens** (`var(--bg-panel)`, `var(--space-4)`, `var(--radius-md)`, `var(--font-mono)`) aus `docs/design-system/tokens.css`. Keine Hex-Werte, keine eigenen Pixelwerte für Abstände im Komponentencode.
+- **Vorhandene Komponenten verwenden** statt neue zu erfinden: `Button`, `IconButton`, `SearchInput`, `Field`, `InlineInput`, `Toggle`, `Chip`, `TypeBadge`, `Flag`, `Tag`, `TypeRail`, `MetaBar`, `TreeNode`, `Breadcrumb`, `PanelHeader`, `FieldDeviceRow`, `ObjectTable`, `TemplateCard`, `Dialog`, `Toast`, `EmptyState`, `Icon`.
+- In der App werden sie als React-Komponenten in TypeScript umgesetzt, mit **denselben Namen, Props** (`docs/design-system/components.d.ts`) und **denselben Klassen** (Präfix `il-`, `docs/design-system/components.css`). `reference-bundle.js` dient nur zum Nachschlagen.
+- Fehlt eine Komponente: zuerst im Design System ergänzen (Artefakt, dann Repo-Kopie), danach in der App.
+- Dunkles Theme ist Standard (`data-theme="dark"`), helles Theme über `data-theme="light"`.
+- Layout wie im Prototyp: Header 48px, Explorer links 288px, Hauptspalte, Katalog rechts 360px; Feldgeräte als flache Zeilen mit aufklappbarer Objekttabelle, keine Karten in Karten.
+
+## UI-Arbeit
+
+- **Skill `modern-web-guidance` zuerst** bei jeder Arbeit an HTML, CSS oder clientseitigem JavaScript (Dialoge, Popover, Tabellen, Formulare, Validierung, Barrierefreiheit, Performance). Die Guidance hat Vorrang vor eigenen Gewohnheiten; bei Widerspruch gilt die Guidance.
+- **Baseline-Ziel dieses Projekts: Baseline Widely available.**
+- Native Plattformfunktionen vor Bibliotheken (`<dialog>`, Popover API, Container Queries, `:has()`).
+- Progressive Disclosure: beim Anlegen nur anzeigen, was die vorherige Auswahl erlaubt.
+- Inline-Bearbeitung in Listen mit Entwurfsstand, markierten Änderungen und «Alle speichern» (FA-554). Kein Speichern pro Feld.
+- Grosse Tabellen seitenweise bzw. virtualisiert laden (NFA-102: 20'000 Objekte unter 1 s).
+- Barrierefreiheit nach WCAG 2.1 AA; Tabellen per Tastatur bedienbar.
+- Bestehende Komponenten wiederverwenden, neue wiederverwendbar bauen.
+
+## Agent-Skills
+
+- Skills liegen in `.agents/skills/` (Codex, Gemini CLI, Copilot) und als Kopie in `.claude/skills/` (Claude Code). Versionen stehen in `skills-lock.json`.
+- Installiert: `modern-web-guidance` aus `GoogleChrome/modern-web-guidance`.
+- Aktualisieren: `npx skills update`; wiederherstellen: `npx skills install`. Danach die Kopie in `.claude/skills/` erneuern, denn Symlinks funktionieren unter Windows nicht zuverlässig.
+
+## Arbeitsweise
+
+- Vor UI-Änderungen, die gemergt werden sollen, Screenshots zeigen.
+- Keine Secrets, Kundendaten oder Original-Excel-Dateien der FZAG committen; Testdaten anonymisiert bzw. nur das freigegebene Referenzprojekt.
+- Änderungen am Fachmodell zuerst im Pflichtenheft nachführen, dann im Code.
