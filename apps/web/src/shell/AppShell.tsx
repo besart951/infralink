@@ -3,9 +3,10 @@ import { Link, Outlet, getRouteApi, useNavigate, useRouter } from "@tanstack/rea
 import { useCallback, useId, useRef, useState } from "react";
 import { sessionQuery, tenantsQuery } from "../api/queries.ts";
 import { authClient } from "../auth/auth-client.ts";
-import { EmptyState, Icon, IconButton, PanelHeader, SearchInput } from "../design-system/index.ts";
+import { EmptyState, Icon, IconButton, PanelHeader } from "../design-system/index.ts";
 import { ColorSchemeSetting } from "../theme/ColorSchemeSetting.tsx";
 import { Drawer } from "./Drawer.tsx";
+import { Explorer } from "./Explorer.tsx";
 
 const tenantRoute = getRouteApi("/m/$tenantId");
 
@@ -95,6 +96,12 @@ export function AppShell() {
           </ul>
         </div>
         <nav className="app-header-nav" aria-label="Bereiche">
+          <Link to="/m/$tenantId/struktur" params={{ tenantId }} className="il-btn il-btn-ghost">
+            Struktur
+          </Link>
+          <Link to="/m/$tenantId/projekte" params={{ tenantId }} className="il-btn il-btn-ghost">
+            Projekte
+          </Link>
           <Link to="/m/$tenantId/verwaltung" params={{ tenantId }} className="il-btn il-btn-ghost">
             Firmen und Benutzer
           </Link>
@@ -151,14 +158,7 @@ export function AppShell() {
         onClose={closeExplorer}
         trigger={explorerTrigger}
       >
-        <PanelHeader label="Anlagen-Explorer" />
-        <div className="app-panel-search">
-          <SearchInput placeholder="Gruppe, Schrank, Anlage …" label="Explorer durchsuchen" />
-        </div>
-        <EmptyState
-          title="Keine Gebäudegruppen"
-          text="Die Struktur erscheint nach dem Import der Anlagedatenbank."
-        />
+        <Explorer tenantId={tenantId} onNavigate={closeExplorer} />
       </Drawer>
       <main className="app-main">
         <Outlet key={tenantId} />

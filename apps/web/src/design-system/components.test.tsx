@@ -250,4 +250,37 @@ describe("Tree: Tastatur nach WAI-ARIA (#36)", () => {
     expect(document.activeElement).toBe(screen.getByRole("treeitem", { name: /1111 00/ }));
     expect(screen.getAllByRole("treeitem").filter((item) => item.tabIndex === 0)).toHaveLength(1);
   });
+
+  test("Leertaste löst erst beim Loslassen aus, wie bei <button> (Modern Web Guidance)", async () => {
+    const user = userEvent.setup();
+    render(<Explorer />);
+    await user.tab();
+    const building = screen.getByRole("treeitem", { name: /228/ });
+    await user.keyboard("[Space>]");
+    expect(building.getAttribute("aria-expanded")).toBe("false");
+    await user.keyboard("[/Space]");
+    expect(building.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  test("mit onToggle klappen Pfeiltasten nur auf, Enter aktiviert (WAI-ARIA Tree View)", async () => {
+    const user = userEvent.setup();
+    const toggled: Array<string> = [];
+    const activated: Array<string> = [];
+    render(
+      <Tree label="Anlagen">
+        <TreeNode
+          kind="cabinet"
+          code="1111 00"
+          name="Klimazentrale"
+          onToggle={() => toggled.push("1111")}
+          onClick={() => activated.push("1111")}
+        />
+      </Tree>,
+    );
+    await user.tab();
+    await user.keyboard("{ArrowRight}");
+    expect([toggled, activated]).toEqual([["1111"], []]);
+    await user.keyboard("{Enter}");
+    expect(activated).toEqual(["1111"]);
+  });
 });

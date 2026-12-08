@@ -9,7 +9,7 @@ export interface IconButtonProps extends React.ButtonHTMLAttributes<HTMLButtonEl
 export declare function IconButton(props: IconButtonProps): React.ReactElement;
 export interface SearchInputProps extends React.InputHTMLAttributes<HTMLInputElement> { label?: string }
 export declare function SearchInput(props: SearchInputProps): React.ReactElement;
-export interface FieldProps { label: string; id?: string; type?: 'text'|'email'; autoComplete?: string; name?: string; value?: string; defaultValue?: string; onChange?: React.ChangeEventHandler<HTMLInputElement|HTMLSelectElement>; placeholder?: string; required?: boolean; mono?: boolean; inputMode?: React.HTMLAttributes<HTMLInputElement>['inputMode']; maxLength?: number; options?: { value: string; label: string }[]; hint?: string; error?: string }
+export interface FieldProps { label: string; id?: string; type?: 'text'|'email'|'date'|'file'; accept?: string; min?: string; max?: string; autoComplete?: string; name?: string; value?: string; defaultValue?: string; onChange?: React.ChangeEventHandler<HTMLInputElement|HTMLSelectElement>; placeholder?: string; required?: boolean; mono?: boolean; inputMode?: React.HTMLAttributes<HTMLInputElement>['inputMode']; maxLength?: number; options?: { value: string; label: string }[]; hint?: string; error?: string }
 export declare function Field(props: FieldProps): React.ReactElement;
 export interface InlineInputProps extends React.InputHTMLAttributes<HTMLInputElement> { dirty?: boolean }
 export declare function InlineInput(props: InlineInputProps): React.ReactElement;
@@ -30,7 +30,7 @@ export interface MetaBarProps { items: MetaItem[] }
 export declare function MetaBar(props: MetaBarProps): React.ReactElement;
 export interface TreeProps { label: string; children?: React.ReactNode }
 export declare function Tree(props: TreeProps): React.ReactElement;
-export interface TreeNodeProps { kind: 'building'|'cabinet'|'sps'|'system'; code?: string; name: string; count?: string; open?: boolean; selected?: boolean; onClick?: () => void }
+export interface TreeNodeProps { kind: 'building'|'cabinet'|'sps'|'system'; code?: string; name: string; count?: string; open?: boolean; selected?: boolean; onClick?: () => void; onToggle?: () => void }
 export declare function TreeNode(props: TreeNodeProps): React.ReactElement;
 export interface BreadcrumbProps { items: { label: string; kind?: 'code'|'sps'|'system'|'current' }[] }
 export declare function Breadcrumb(props: BreadcrumbProps): React.ReactElement;

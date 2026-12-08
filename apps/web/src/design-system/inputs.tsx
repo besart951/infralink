@@ -29,8 +29,13 @@ export function SearchInput({ className, label, placeholder, ...rest }: SearchIn
 export type FieldProps = {
   label: string;
   id?: string;
-  /** Ergänzung zum Design System: Eingabetyp und Autovervollständigung (z. B. E-Mail beim Anmelden). */
-  type?: "text" | "email";
+  /** Eingabetyp: E-Mail beim Anmelden, Datum für Projekte (FA-301), Datei für Importe (Pflichtenheft 6). */
+  type?: "text" | "email" | "date" | "file";
+  /** Erlaubte Dateitypen bei `type="file"`, z. B. «.xlsx,.xlsm». */
+  accept?: string;
+  /** Grenzen bei `type="date"` im Format JJJJ-MM-TT. */
+  min?: string;
+  max?: string;
   autoComplete?: string;
   name?: string;
   value?: string;
@@ -55,6 +60,9 @@ export function Field({
   label,
   id,
   type,
+  accept,
+  min,
+  max,
   autoComplete,
   name,
   value,
@@ -100,6 +108,9 @@ export function Field({
           {...shared}
           className={cx("il-input", mono === true && "il-mono")}
           type={type ?? "text"}
+          accept={accept}
+          min={min}
+          max={max}
           autoComplete={autoComplete}
           placeholder={placeholder}
           inputMode={inputMode}

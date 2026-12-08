@@ -416,3 +416,68 @@ body {
   font-size: 12px;
   color: var(--ink-muted);
 }
+
+/* Struktur und Projekte (M5) */
+.app-note {
+  margin-block: 0;
+  max-inline-size: 80ch;
+  color: var(--ink-muted);
+}
+
+.app-preview {
+  display: block;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--bg-inset);
+}
+
+.app-form-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: var(--space-3);
+}
+
+.app-fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+.app-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-block: 0;
+}
+
+.app-import {
+  max-inline-size: 40rem;
+}
+
+.app-report {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.app-caption {
+  padding: var(--space-2) var(--space-4);
+  text-align: start;
+  caption-side: top;
+}
+
+.app-table-scroll {
+  /* Bezugsrahmen für visuell versteckte Texte in Kopfzellen, sonst verbreitern sie die Seite. */
+  position: relative;
+  overflow-x: auto;
+  min-inline-size: 0;
+}
+
+.app-view > .app-table-scroll {
+  margin-inline: 0;
+}

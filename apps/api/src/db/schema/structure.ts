@@ -94,6 +94,12 @@ export const controlCabinets = pgTable(
       .$type<NumberStatus>()
       .notNull()
       .default("provisional"),
+    /** Bemerkungen aus der Anlagedatenbank (Kapitel 6.1). */
+    remark: text("remark"),
+    /** Bemerkung aus der Anlagedatenbank; der Import ändert nur diese, nie `remark` (Pflichtenheft 6.1). */
+    importRemark: text("import_remark"),
+    /** Befund aus dem Import; fehlerhafte Datensätze werden markiert übernommen, nicht verworfen. */
+    importIssue: text("import_issue"),
   },
   (t) => [
     unique("control_cabinet_tenant_key").on(t.tenantId, t.id),
@@ -115,7 +121,11 @@ export const controlCabinets = pgTable(
         buildingGroupIwsCodes.iwsCodeId,
       ],
     }),
-    check("control_cabinet_first_plant_ck", sql`${t.firstPlant} between 1000 and 9999`),
+    // 0 nur für den markierten Sonderfall «xxx 0000 00 Kein Elektroschema im Archiv FZAG» (Pflichtenheft 6.1).
+    check(
+      "control_cabinet_first_plant_ck",
+      sql`${t.firstPlant} between 1000 and 9999 or (${t.firstPlant} = 0 and ${t.importIssue} is not null)`,
+    ),
     check("control_cabinet_suffix_ck", sql`${t.suffix} between 0 and 99`),
     check("control_cabinet_status_ck", sql`${t.numberStatus} in ('provisional', 'confirmed')`),
     check("control_cabinet_name_ck", sql`${t.name} !~ '[\\r\\n]'`),
@@ -139,6 +149,12 @@ export const plants = pgTable(
       .$type<NumberStatus>()
       .notNull()
       .default("provisional"),
+    /** Bemerkungen aus der Anlagedatenbank (Kapitel 6.1). */
+    remark: text("remark"),
+    /** Bemerkung aus der Anlagedatenbank; der Import ändert nur diese, nie `remark` (Pflichtenheft 6.1). */
+    importRemark: text("import_remark"),
+    /** Befund aus dem Import; fehlerhafte Datensätze werden markiert übernommen, nicht verworfen. */
+    importIssue: text("import_issue"),
   },
   (t) => [
     unique("plant_tenant_key").on(t.tenantId, t.id),

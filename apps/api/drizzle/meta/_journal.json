@@ -29,6 +29,41 @@
       "when": 1796744624485,
       "tag": "0003_member_access",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796753055473,
+      "tag": "0004_structure_projects",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796753056229,
+      "tag": "0005_single_active_project",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796754179949,
+      "tag": "0006_cabinet_without_schema",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796756974645,
+      "tag": "0007_import_remark",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796756981326,
+      "tag": "0008_lock_project_on_assign",
+      "breakpoints": true
     }
   ]
 }

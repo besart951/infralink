@@ -94,7 +94,11 @@ a.il-btn { text-decoration: none; }
 .il-tree-node:hover { background: var(--bg-hover); }
 .il-tree-node[aria-selected="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
 .il-tree-chev { width: 12px; height: 12px; color: var(--ink-faint); transition: transform .15s; }
-.il-tree-chev[data-open="true"] { transform: rotate(90deg); }
+.il-tree-chev[data-open="true"],
+.il-tree-node[aria-expanded="true"] > .il-tree-chev { transform: rotate(90deg); }
+/* Eigenes Chevron zum Auf- und Zuklappen (onToggle): Trefferfläche 24 px (WCAG 2.5.8). */
+span.il-tree-chev { display: inline-flex; flex: none; box-sizing: content-box; padding: 6px; margin: -6px; cursor: pointer; }
+span.il-tree-chev > svg { width: 100%; height: 100%; }
 .il-tree-code { font-family: var(--font-mono); font-size: 11px; font-weight: 500; flex: none; }
 .il-tree-name { color: var(--ink-faint); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .il-tree-node[aria-selected="true"] .il-tree-name { color: var(--accent-ink); }

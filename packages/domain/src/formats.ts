@@ -67,9 +67,11 @@ export function parseCabinetNumber(value: string): Result<CabinetNumber, Cabinet
 /** Anzeigeform: `228 1111 00` bzw. Medienschrank `228 6500.01`. */
 export function formatCabinetNumber(cabinet: CabinetNumber): string {
   const group = String(cabinet.buildingGroup).padStart(3, "0");
+  // Vierstellig, damit der Import-Sonderfall «228 0000 00» lesbar bleibt (Pflichtenheft 6.1).
+  const plant = String(cabinet.firstPlant).padStart(4, "0");
   return cabinet.suffix === 0
-    ? `${group} ${cabinet.firstPlant} 00`
-    : `${group} ${cabinet.firstPlant}.${String(cabinet.suffix).padStart(2, "0")}`;
+    ? `${group} ${plant} 00`
+    : `${group} ${plant}.${String(cabinet.suffix).padStart(2, "0")}`;
 }
 
 export type Ipv4Error = {

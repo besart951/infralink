@@ -231,7 +231,7 @@ Priorität: **M** = Muss (MVP), **S** = Soll (nach MVP), **K** = Kann. Jede Anfo
 | FA-201 | Gebäudegruppen mit n:m zugeordneten IWS-Codes verwalten | M | Gebäudegruppe 228 ist IWS B15 zugeordnet; A20 umfasst 131, 132, 133 |
 | FA-202 | Schaltschränke und Anlagen aus der Anlagedatenbank importieren | M | Siehe FA-601; 228 1111 00 erscheint mit 18 Anlagen und Raum-Nr. 1-125 |
 | FA-203 | Neue Schaltschrank- und Anlagenummern vorschlagen | M | Nächste freie Nummer pro Gebäudegruppe und Anlageart, z. B. 228 1112; Status «provisorisch» bis zur Bestätigung |
-| FA-204 | Provisorische Nummern bestätigen oder ändern | M | Bestätigen setzt Status «bestätigt»; eine Änderung benennt alle abhängigen Objektnamen um und protokolliert das |
+| FA-204 | Provisorische Nummern bestätigen oder ändern | M | Bestätigen setzt Status «bestätigt»; eine Änderung benennt alle abhängigen Objektnamen um und protokolliert das. Ändert sich die Nummer der ersten Anlage oder die Schaltschrank-Nr., fragt InfraLink, ob die andere Nummer den neuen Wert übernimmt (geklärt am 8.12.2026). Den IWS-Code eines Schaltschranks dürfen auch Planer in Phase 3 ändern |
 | FA-205 | SPS-Controller im Schaltschrank anlegen, Buchstabe automatisch | M | Dritter Controller in 228 1111 00 erhält «C»; Device Name `B015_228_1111_CAA` |
 | FA-206 | Device Instance vorschlagen | M | Vorschlag 1502228 für CAA; Doppelvergabe im Mandanten wird blockiert |
 | FA-207 | Kopfdaten pro Controller pflegen: Description, Location, IP, Subnetz, Gateway, VLAN optional | M | IP wird normiert gespeichert; Eingabe `010.014.147.110` ergibt `10.14.147.110` |
@@ -246,7 +246,7 @@ Priorität: **M** = Muss (MVP), **S** = Soll (nach MVP), **K** = Kann. Jede Anfo
 | FA-301 | Projekte mit Name, Zeitraum, Phase und Team anlegen | M | Start- und Enddatum werden zuverlässig gespeichert; Enddatum vor Start wird abgelehnt |
 | FA-302 | Einem Projekt Schaltschränke zuweisen | M | Das Projekt zeigt nur seine Schaltschränke; die globale Struktur zeigt alle |
 | FA-303 | Bei Abnahme den Stand der Schaltschränke als Revision übernehmen | M | Nach Abnahme ist die Revision in der globalen Struktur sichtbar |
-| FA-304 | Ein Schaltschrank ist zur selben Zeit höchstens in einem aktiven Projekt | S | Zweite Zuweisung wird mit Hinweis auf das andere Projekt verhindert |
+| FA-304 | Ein Schaltschrank ist zur selben Zeit höchstens in einem aktiven Projekt | S | Zweite Zuweisung wird mit Hinweis auf das andere Projekt verhindert. Aktiv ist ein Projekt, bis es abgeschlossen wird; Abschliessen gibt seine Schaltschränke frei (geklärt am 8.12.2026) |
 
 ### 4.4 Vorlagen und Kataloge
 
@@ -337,7 +337,7 @@ Jeder Import zeigt vor der Übernahme einen Prüfbericht mit neuen, geänderten 
 
 ### 6.1 Import Anlagedatenbank
 
-Quelle ist das Blatt «Anlagen aktiv» (aktuell 4'259 Schaltschränke, 7'263 Anlagen).
+Quelle ist das Blatt «Anlagen aktiv» (aktuell 4'259 Schaltschränke, 7'263 Anlagen), geliefert als Excel-Datei (.xlsx) (geklärt am 8.12.2026).
 
 | Spalte | Ziel |
 | --- | --- |
@@ -351,7 +351,7 @@ Quelle ist das Blatt «Anlagen aktiv» (aktuell 4'259 Schaltschränke, 7'263 Anl
 | Anlageteil, Bemerkung, Bemerkung\_AN | Bemerkungsfelder |
 | HWDP\_SK | Bemerkung; HW-Datenpunkte werden immer am BACnet-Objekt geführt |
 
-Importierte Datensätze sind «bestätigt». Ein erneuter Import gleicht ab: neue Anlagen werden ergänzt, geänderte Bezeichnungen übernommen, eine provisorische Nummer, die nun in der Anlagedatenbank steht, wird bestätigt. Datensätze, die in InfraLink verwendet werden und im Import fehlen, werden nicht gelöscht, sondern gemeldet. Sonderfälle wie «xxx 0000 00 Kein Elektroschema im Archiv FZAG» und «Pseudo SK» werden importiert und als solche markiert.
+Importierte Datensätze sind «bestätigt». Ein erneuter Import gleicht ab: neue Anlagen werden ergänzt, geänderte Bezeichnungen übernommen, eine provisorische Nummer, die nun in der Anlagedatenbank steht, wird bestätigt. Datensätze, die in InfraLink verwendet werden und im Import fehlen, werden nicht gelöscht, sondern gemeldet. Sonderfälle wie «xxx 0000 00 Kein Elektroschema im Archiv FZAG» und «Pseudo SK» werden importiert und als solche markiert. Eine Schaltschrank-Nr. mit 0000 ist nur als markierter Sonderfall zulässig. Eine Anlagenummer mit einer Stelle 0 wird mit Hinweis auf PR-08 markiert übernommen. Unlesbare Nummern und Anlagen einer fremden Gebäudegruppe erscheinen mit Zeilennummer als Fehler im Prüfbericht. Eine Anlage, die in InfraLink unter einem anderen Schaltschrank liegt, wird nicht verschoben, sondern gemeldet. Die Bemerkungen aus der Anlagedatenbank werden getrennt von der eigenen Bemerkung in InfraLink geführt; der Import ändert nur seine (geklärt am 8.12.2026).
 
 ### 6.2 Import bestehender B5-Dateien
 

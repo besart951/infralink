@@ -1,0 +1,289 @@
+import type { Result } from "@infralink/domain";
+import { err, ok } from "@infralink/domain";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { recordChange } from "../db/change-log.ts";
+import type { TenantTx } from "../db/database.ts";
+import type { WriteError } from "../db/guarded.ts";
+import { guarded } from "../db/guarded.ts";
+import type { AuditValues } from "../db/schema/audit-values.ts";
+import { controllerPlants, mstpDevices, spsControllers } from "../db/schema/index.ts";
+import type { Actor } from "./actor.ts";
+
+export type ControllerRow = typeof spsControllers.$inferSelect;
+export type MstpRow = typeof mstpDevices.$inferSelect;
+
+/** Kopfdaten eines Controllers, normiert gespeichert (FA-207). */
+export type ControllerHeader = {
+  readonly description: string;
+  readonly location: string;
+  readonly ipAddress: string;
+  readonly subnetMask: string;
+  readonly gateway: string;
+  readonly vlan: string | null;
+};
+
+function audit(row: ControllerRow): AuditValues {
+  return {
+    letter: row.letter,
+    deviceInstance: row.deviceInstance,
+    description: row.description,
+    location: row.location,
+    ipAddress: row.ipAddress,
+    subnetMask: row.subnetMask,
+    gateway: row.gateway,
+    vlan: row.vlan,
+  };
+}
+
+/** SPS-Controller eines Schaltschranks mit gesteuerten Anlagen (FA-205 bis FA-208, PR-21). */
+export class ControllerRepository {
+  async listByCabinet(
+    tx: TenantTx,
+    controlCabinetId: string,
+  ): Promise<ReadonlyArray<ControllerRow>> {
+    return tx
+      .select()
+      .from(spsControllers)
+      .where(eq(spsControllers.controlCabinetId, controlCabinetId))
+      .orderBy(asc(spsControllers.letter));
+  }
+
+  async find(tx: TenantTx, id: string): Promise<ControllerRow | undefined> {
+    const [row] = await tx.select().from(spsControllers).where(eq(spsControllers.id, id));
+    return row;
+  }
+
+  /** Belegte Device Instances im Mandanten, für Vorschlag und PR-09. */
+  async instanceTaken(tx: TenantTx, deviceInstance: number, exceptId?: string): Promise<boolean> {
+    const rows = await tx
+      .select({ id: spsControllers.id })
+      .from(spsControllers)
+      .where(eq(spsControllers.deviceInstance, deviceInstance));
+    return rows.some((row) => row.id !== exceptId);
+  }
+
+  async plantIds(
+    tx: TenantTx,
+    controllerIds: ReadonlyArray<string>,
+  ): Promise<ReadonlyMap<string, ReadonlyArray<string>>> {
+    const result = new Map<string, Array<string>>();
+    if (controllerIds.length === 0) {
+      return result;
+    }
+    const rows = await tx
+      .select({ controllerId: controllerPlants.controllerId, plantId: controllerPlants.plantId })
+      .from(controllerPlants)
+      .where(inArray(controllerPlants.controllerId, [...controllerIds]));
+    for (const row of rows) {
+      result.set(row.controllerId, [...(result.get(row.controllerId) ?? []), row.plantId]);
+    }
+    return result;
+  }
+
+  async create(
+    tx: TenantTx,
+    actor: Actor,
+    values: ControllerHeader & {
+      readonly controlCabinetId: string;
+      readonly letter: string;
+      readonly deviceInstance: number;
+    },
+  ): Promise<Result<ControllerRow, WriteError>> {
+    const inserted = await guarded(tx, (savepoint) =>
+      savepoint
+        .insert(spsControllers)
+        .values({ tenantId: actor.tenantId, ...values })
+        .returning(),
+    );
+    if (!inserted.ok) {
+      return inserted;
+    }
+    const [row] = inserted.value;
+    if (row === undefined) {
+      return err({ code: "NOT_FOUND" });
+    }
+    await recordChange(tx, {
+      ...actor,
+      entity: "sps_controller",
+      entityId: row.id,
+      operation: "create",
+      version: row.version,
+      oldValues: undefined,
+      newValues: audit(row),
+    });
+    return ok(row);
+  }
+
+  async update(
+    tx: TenantTx,
+    actor: Actor,
+    before: ControllerRow,
+    expectedVersion: number,
+    values: ControllerHeader & { readonly deviceInstance: number },
+  ): Promise<Result<ControllerRow, WriteError>> {
+    if (before.version !== expectedVersion) {
+      return err({ code: "VERSION_CONFLICT" });
+    }
+    const updated = await guarded(tx, (savepoint) =>
+      savepoint
+        .update(spsControllers)
+        .set({ ...values, version: sql`${spsControllers.version} + 1`, updatedAt: sql`now()` })
+        .where(and(eq(spsControllers.id, before.id), eq(spsControllers.version, expectedVersion)))
+        .returning(),
+    );
+    if (!updated.ok) {
+      return updated;
+    }
+    const [row] = updated.value;
+    if (row === undefined) {
+      return err({ code: "VERSION_CONFLICT" });
+    }
+    await recordChange(tx, {
+      ...actor,
+      entity: "sps_controller",
+      entityId: row.id,
+      operation: "update",
+      version: row.version,
+      oldValues: audit(before),
+      newValues: audit(row),
+    });
+    return ok(row);
+  }
+
+  /**
+   * Setzt die gesteuerten Anlagen. Nur Anlagen desselben Schaltschranks (FA-208, FK); eine Anlage mit Feldgeräten
+   * dieses Controllers lässt sich nicht entfernen (FK von field_device).
+   */
+  async setPlants(
+    tx: TenantTx,
+    actor: Actor,
+    controller: ControllerRow,
+    plantIds: ReadonlyArray<string>,
+  ): Promise<Result<undefined, WriteError>> {
+    const current = (await this.plantIds(tx, [controller.id])).get(controller.id) ?? [];
+    const before = new Set(current);
+    const after = new Set(plantIds);
+    const added = [...after].filter((id) => !before.has(id));
+    const removed = [...before].filter((id) => !after.has(id));
+    if (added.length === 0 && removed.length === 0) {
+      return ok(undefined);
+    }
+    const written = await guarded(tx, async (savepoint) => {
+      if (removed.length > 0) {
+        await savepoint
+          .delete(controllerPlants)
+          .where(
+            and(
+              eq(controllerPlants.controllerId, controller.id),
+              inArray(controllerPlants.plantId, removed),
+            ),
+          );
+      }
+      if (added.length > 0) {
+        await savepoint.insert(controllerPlants).values(
+          added.map((plantId) => ({
+            tenantId: actor.tenantId,
+            controllerId: controller.id,
+            plantId,
+            controlCabinetId: controller.controlCabinetId,
+          })),
+        );
+      }
+    });
+    if (!written.ok) {
+      return written;
+    }
+    await recordChange(tx, {
+      ...actor,
+      entity: "sps_controller",
+      entityId: controller.id,
+      operation: "update",
+      version: controller.version,
+      oldValues: { plantIds: [...before].sort() },
+      newValues: { plantIds: [...after].sort() },
+    });
+    return ok(undefined);
+  }
+}
+
+/** MS/TP-Geräte unter einem Controller, 2. Buchstabe B–Z (FA-209). */
+export class MstpRepository {
+  async listByControllers(
+    tx: TenantTx,
+    controllerIds: ReadonlyArray<string>,
+  ): Promise<ReadonlyArray<MstpRow>> {
+    if (controllerIds.length === 0) {
+      return [];
+    }
+    return tx
+      .select()
+      .from(mstpDevices)
+      .where(inArray(mstpDevices.controllerId, [...controllerIds]))
+      .orderBy(asc(mstpDevices.letter));
+  }
+
+  async find(tx: TenantTx, id: string): Promise<MstpRow | undefined> {
+    const [row] = await tx.select().from(mstpDevices).where(eq(mstpDevices.id, id));
+    return row;
+  }
+
+  async create(
+    tx: TenantTx,
+    actor: Actor,
+    values: { readonly controllerId: string; readonly letter: string; readonly name: string },
+  ): Promise<Result<MstpRow, WriteError>> {
+    const inserted = await guarded(tx, (savepoint) =>
+      savepoint
+        .insert(mstpDevices)
+        .values({ tenantId: actor.tenantId, ...values })
+        .returning(),
+    );
+    if (!inserted.ok) {
+      return inserted;
+    }
+    const [row] = inserted.value;
+    if (row === undefined) {
+      return err({ code: "NOT_FOUND" });
+    }
+    await recordChange(tx, {
+      ...actor,
+      entity: "mstp_device",
+      entityId: row.id,
+      operation: "create",
+      version: row.version,
+      oldValues: undefined,
+      newValues: { letter: row.letter, name: row.name },
+    });
+    return ok(row);
+  }
+
+  async rename(
+    tx: TenantTx,
+    actor: Actor,
+    before: MstpRow,
+    expectedVersion: number,
+    name: string,
+  ): Promise<Result<MstpRow, WriteError>> {
+    if (before.version !== expectedVersion) {
+      return err({ code: "VERSION_CONFLICT" });
+    }
+    const [row] = await tx
+      .update(mstpDevices)
+      .set({ name, version: sql`${mstpDevices.version} + 1`, updatedAt: sql`now()` })
+      .where(and(eq(mstpDevices.id, before.id), eq(mstpDevices.version, expectedVersion)))
+      .returning();
+    if (row === undefined) {
+      return err({ code: "VERSION_CONFLICT" });
+    }
+    await recordChange(tx, {
+      ...actor,
+      entity: "mstp_device",
+      entityId: row.id,
+      operation: "update",
+      version: row.version,
+      oldValues: { name: before.name },
+      newValues: { name: row.name },
+    });
+    return ok(row);
+  }
+}

@@ -12,8 +12,11 @@ import { sessionQuery, tenantsQuery } from "./api/queries.ts";
 import { EmptyState } from "./design-system/index.ts";
 import { Toaster } from "./feedback/toaster.tsx";
 import { AdministrationPage } from "./pages/AdministrationPage.tsx";
+import { CabinetPage } from "./pages/CabinetPage.tsx";
 import { ControllerView } from "./pages/ControllerView.tsx";
+import { ProjectsPage } from "./pages/ProjectsPage.tsx";
 import { SignInPage } from "./pages/SignInPage.tsx";
+import { StructurePage } from "./pages/StructurePage.tsx";
 import { TenantChooser } from "./pages/TenantChooser.tsx";
 import { AppShell } from "./shell/AppShell.tsx";
 
@@ -82,6 +85,24 @@ const administrationRoute = createRoute({
   component: AdministrationPage,
 });
 
+const structureRoute = createRoute({
+  getParentRoute: () => tenantRoute,
+  path: "/struktur",
+  component: StructurePage,
+});
+
+const projectsRoute = createRoute({
+  getParentRoute: () => tenantRoute,
+  path: "/projekte",
+  component: ProjectsPage,
+});
+
+const cabinetRoute = createRoute({
+  getParentRoute: () => tenantRoute,
+  path: "/schraenke/$cabinetId",
+  component: CabinetPage,
+});
+
 /** Filter einer Controller-Ansicht in der URL (#32): Text und Objekttyp. */
 export type ControllerSearch = { readonly q?: string; readonly typ?: BacnetObjectType };
 
@@ -110,7 +131,14 @@ const controllerRoute = createRoute({
 export const routeTree = rootRoute.addChildren([
   signInRoute,
   indexRoute,
-  tenantRoute.addChildren([tenantHomeRoute, administrationRoute, controllerRoute]),
+  tenantRoute.addChildren([
+    tenantHomeRoute,
+    administrationRoute,
+    structureRoute,
+    projectsRoute,
+    cabinetRoute,
+    controllerRoute,
+  ]),
 ]);
 
 export function createAppRouter(queryClient: QueryClient) {

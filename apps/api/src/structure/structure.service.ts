@@ -1,0 +1,1369 @@
+import type {
+  CabinetAssignment,
+  IwsCode,
+  NameError,
+  NumberStatus,
+  NumberingError,
+  PlantCodeRange,
+  Result,
+  RoomKind,
+} from "@infralink/domain";
+import {
+  buildDeviceName,
+  canEditMasterData,
+  canEditStructure,
+  canViewCabinet,
+  err,
+  formatCabinetNumber,
+  formatGaDevice,
+  formatRoomCode,
+  isValidDeviceInstance,
+  normalizeIpv4,
+  normalizeNetwork,
+  ok,
+  suggestControllerLetter,
+  suggestDeviceInstance,
+  suggestMediaCabinetSuffix,
+  suggestPlantCode,
+  suggestRoomIndex,
+  validatePlantNumber,
+} from "@infralink/domain";
+import { Injectable } from "@nestjs/common";
+import { DatabaseClient } from "../db/database.client.ts";
+import type { TenantTx } from "../db/database.ts";
+import type { WriteError } from "../db/guarded.ts";
+import { inTenantResult, inTenantTransaction } from "../db/tenant-transactions.ts";
+import type { TenantContext } from "../tenancy/tenant-context.ts";
+import type { Actor } from "./actor.ts";
+import {
+  BuildingGroupIwsRepository,
+  BuildingGroupRepository,
+} from "./building-group.repository.ts";
+import type { BuildingGroupRow, BuildingGroupWithIws } from "./building-group.repository.ts";
+import { CabinetRepository } from "./cabinet.repository.ts";
+import type { CabinetRow } from "./cabinet.repository.ts";
+import { CatalogRangeRepository } from "./catalog-ranges.repository.ts";
+import { ControllerRepository, MstpRepository } from "./controller.repository.ts";
+import type { ControllerHeader, ControllerRow, MstpRow } from "./controller.repository.ts";
+import { CountsRepository, countsOf } from "./counts.repository.ts";
+import type { Counts } from "./counts.repository.ts";
+import { IwsCodeRepository } from "./iws-code.repository.ts";
+import type { IwsCodeRow } from "./iws-code.repository.ts";
+import { ObjectNameRepository } from "./object-names.repository.ts";
+import type { RenameOutcome } from "./object-names.repository.ts";
+import { PlantRepository, RoomRepository } from "./plant.repository.ts";
+import type { PlantRow, RoomRow } from "./plant.repository.ts";
+import { ProjectRepository } from "./project.repository.ts";
+
+/** Erwartbare Fehler der Struktur; der Controller übersetzt sie in HTTP (AGENTS.md). */
+export type StructureError =
+  | { readonly code: "FORBIDDEN" }
+  | { readonly code: "NOT_FOUND" }
+  | { readonly code: "VERSION_CONFLICT" }
+  | { readonly code: "DUPLICATE"; readonly constraint: string }
+  | { readonly code: "INVALID_REFERENCE"; readonly constraint: string }
+  | { readonly code: "CHECK_FAILED"; readonly constraint: string }
+  | { readonly code: "FA-304"; readonly project: string }
+  | { readonly code: "PR-08"; readonly reason: "format" | "zero-digit" | "plant-type-range" }
+  | { readonly code: "PR-09"; readonly reason: "instance-taken" | "out-of-range" }
+  | {
+      readonly code: "PR-10";
+      readonly field: "ipAddress" | "subnetMask" | "gateway";
+      readonly value: string;
+    }
+  | { readonly code: "NO_FREE_NUMBER"; readonly scope: string }
+  | { readonly code: "IWS_REQUIRED" }
+  | { readonly code: "CONFIRMED" }
+  | { readonly code: "PROJECT_CLOSED" }
+  | { readonly code: "IWS_IN_USE" }
+  | { readonly code: "IWS_HAS_OBJECTS" }
+  | { readonly code: "MEDIA_CABINET" }
+  | { readonly code: "PLANT_ELSEWHERE"; readonly cabinet: string };
+
+const FORBIDDEN = { code: "FORBIDDEN" } as const;
+const NOTHING_RENAMED: RenameOutcome = { renamed: 0, skipped: [] };
+const NOT_FOUND = { code: "NOT_FOUND" } as const;
+
+function actorOf(context: TenantContext): Actor {
+  return { tenantId: context.tenantId, actorId: context.userId };
+}
+
+function fromWrite(error: WriteError): StructureError {
+  return error;
+}
+
+/** Keine Stelle 0 und 7-stellig; ohne veröffentlichten Katalog gilt jeder Code 1111–9999 als Bereich. */
+const FORMAT_ONLY: ReadonlyArray<PlantCodeRange> = [{ from: 1000, to: 9999 }];
+
+export type CabinetSummary = CabinetRow & {
+  readonly number: string;
+  readonly counts: Counts;
+  readonly canEdit: boolean;
+};
+
+export type BuildingGroupSummary = BuildingGroupWithIws & {
+  readonly cabinetCount: number;
+  readonly counts: Counts;
+};
+
+type ControllerView = ControllerRow & {
+  readonly deviceName: string | undefined;
+  readonly plantIds: ReadonlyArray<string>;
+  readonly counts: Counts;
+  readonly mstpDevices: ReadonlyArray<MstpRow & { readonly gaDevice: string }>;
+};
+
+export type CabinetDetail = CabinetSummary & {
+  readonly buildingGroup: BuildingGroupRow;
+  readonly iwsCode: IwsCodeRow | undefined;
+  readonly plants: ReadonlyArray<PlantRow & { readonly number: string; readonly counts: Counts }>;
+  readonly controllers: ReadonlyArray<ControllerView>;
+};
+
+type RenumberedPlant = {
+  readonly plant: PlantRow;
+  readonly rename: RenameOutcome;
+  /** Die Schaltschrank-Nr. ist mitgegangen, weil es die erste Anlage war. */
+  readonly cabinetRenumbered: boolean;
+};
+
+export type Suggestions = {
+  readonly plantCode: number;
+  readonly cabinetNumber: string;
+};
+
+export type ControllerInput = {
+  readonly description: string;
+  readonly location: string;
+  readonly ipAddress: string;
+  readonly subnetMask: string;
+  readonly gateway: string;
+  readonly vlan: string | null;
+  readonly deviceInstance?: number;
+};
+
+export type ControllerSaved = {
+  readonly controller: ControllerRow;
+  /** Gateway ausserhalb des Subnetzes ist eine Warnung, kein Fehler (PR-10). */
+  readonly gatewayOutsideSubnet: boolean;
+};
+
+type CabinetAccess = {
+  readonly cabinet: CabinetRow;
+  readonly assignments: ReadonlyArray<CabinetAssignment>;
+};
+
+type MstpView = MstpRow & { readonly gaDevice: string };
+
+/** GA-Gerät eines MS/TP-Geräts, z. B. ABA (FA-209). */
+function withGaDevice(row: MstpRow, controllerLetter: string): MstpView {
+  const ga = formatGaDevice(controllerLetter, row.letter, row.deviceTypeLetter);
+  return { ...row, gaDevice: ga.ok ? ga.value : "" };
+}
+
+function sum(values: Iterable<Counts>): Counts {
+  let fieldDevices = 0;
+  let objects = 0;
+  for (const value of values) {
+    fieldDevices += value.fieldDevices;
+    objects += value.objects;
+  }
+  return { fieldDevices, objects };
+}
+
+function plantNumber(group: number, code: number): string {
+  return `${String(group).padStart(3, "0")} ${code}`;
+}
+
+function numberingError(error: NumberingError): StructureError {
+  return { code: "NO_FREE_NUMBER", scope: error.scope };
+}
+
+/** Kopfdaten normieren; leere Felder bleiben leer, bis PR-17 sie in Phase 5 verlangt (FA-207, PR-10). */
+function normalizeHeader(
+  input: ControllerInput,
+): Result<
+  { readonly header: ControllerHeader; readonly gatewayOutsideSubnet: boolean },
+  StructureError
+> {
+  const trimmed = {
+    ipAddress: input.ipAddress.trim(),
+    subnetMask: input.subnetMask.trim(),
+    gateway: input.gateway.trim(),
+  };
+  const base = {
+    description: input.description.trim(),
+    location: input.location.trim(),
+    vlan: input.vlan === null || input.vlan.trim() === "" ? null : input.vlan.trim(),
+  };
+  if (trimmed.ipAddress !== "" && trimmed.subnetMask !== "" && trimmed.gateway !== "") {
+    const network = normalizeNetwork(trimmed);
+    if (!network.ok) {
+      return err({ code: "PR-10", field: network.error.field, value: network.error.value });
+    }
+    const { gatewayOutsideSubnet, ...addresses } = network.value;
+    return ok({ header: { ...base, ...addresses }, gatewayOutsideSubnet });
+  }
+  const fields = ["ipAddress", "subnetMask", "gateway"] as const;
+  const normalized = { ipAddress: "", subnetMask: "", gateway: "" };
+  for (const field of fields) {
+    const value = trimmed[field];
+    if (value !== "") {
+      const ip = normalizeIpv4(value);
+      if (!ip.ok) {
+        return err({ code: "PR-10", field, value });
+      }
+      normalized[field] = ip.value;
+    }
+  }
+  return ok({ header: { ...base, ...normalized }, gatewayOutsideSubnet: false });
+}
+
+/**
+ * Struktur aus Gebäudegruppen, IWS-Codes, Schaltschränken, Anlagen, Räumen, Controllern und MS/TP-Geräten
+ * (Pflichtenheft 3.3, FA-201 bis FA-210, FA-551). Rechte über `packages/domain`, serverseitig bei jedem Zugriff.
+ */
+@Injectable()
+export class StructureService {
+  constructor(
+    private readonly database: DatabaseClient,
+    private readonly groups: BuildingGroupRepository,
+    private readonly groupIws: BuildingGroupIwsRepository,
+    private readonly iwsCodes: IwsCodeRepository,
+    private readonly cabinets: CabinetRepository,
+    private readonly plants: PlantRepository,
+    private readonly rooms: RoomRepository,
+    private readonly controllers: ControllerRepository,
+    private readonly mstp: MstpRepository,
+    private readonly projects: ProjectRepository,
+    private readonly counts: CountsRepository,
+    private readonly names: ObjectNameRepository,
+    private readonly ranges: CatalogRangeRepository,
+  ) {}
+
+  private transaction<T>(context: TenantContext, work: (tx: TenantTx) => Promise<T>): Promise<T> {
+    return inTenantTransaction(this.database.db, context.tenantId, work);
+  }
+
+  /** Schreibende Arbeit: ein Fehlerresultat rollt alles zurück, auch Audit und Outbox. */
+  private write<T>(
+    context: TenantContext,
+    work: (tx: TenantTx) => Promise<Result<T, StructureError>>,
+  ): Promise<Result<T, StructureError>> {
+    return inTenantResult(this.database.db, context.tenantId, work);
+  }
+
+  // ── Sichtbarkeit und Rechte ──────────────────────────────────────────────
+
+  private async access(
+    tx: TenantTx,
+    context: TenantContext,
+    cabinet: CabinetRow | undefined,
+  ): Promise<Result<CabinetAccess, StructureError>> {
+    if (cabinet === undefined) {
+      return err(NOT_FOUND);
+    }
+    const assignments =
+      (await this.projects.assignmentsFor(tx, context.userId, [cabinet.id])).get(cabinet.id) ?? [];
+    // Wer den Schaltschrank nicht sehen darf, erfährt auch nicht, dass es ihn gibt.
+    return canViewCabinet(context.member, assignments)
+      ? ok({ cabinet, assignments })
+      : err(NOT_FOUND);
+  }
+
+  private async editable(
+    tx: TenantTx,
+    context: TenantContext,
+    cabinet: CabinetRow | undefined,
+  ): Promise<Result<CabinetRow, StructureError>> {
+    const access = await this.access(tx, context, cabinet);
+    if (!access.ok) {
+      return access;
+    }
+    return canEditStructure(context.member, access.value.assignments)
+      ? ok(access.value.cabinet)
+      : err(FORBIDDEN);
+  }
+
+  /** Bestätigte Nummern ändert nur der Bauherr (FA-204). */
+  private numberChangeAllowed(context: TenantContext, status: NumberStatus): boolean {
+    return status === "provisional" || canEditMasterData(context.member);
+  }
+
+  private async visibleCabinets(
+    tx: TenantTx,
+    context: TenantContext,
+    rows: ReadonlyArray<CabinetRow>,
+    projectId: string | undefined,
+  ): Promise<ReadonlyArray<{ readonly row: CabinetRow; readonly canEdit: boolean }>> {
+    const ids = rows.map((row) => row.id);
+    // Der Bauherr sieht und bearbeitet alles; die Zuweisungen braucht es nur für andere (FA-104).
+    const assignments = canEditMasterData(context.member)
+      ? new Map<string, ReadonlyArray<CabinetAssignment>>()
+      : await this.projects.assignmentsFor(tx, context.userId, ids);
+    const inProject =
+      projectId === undefined ? undefined : new Set(await this.projects.cabinetIds(tx, projectId));
+    return rows.flatMap((row) => {
+      const own = assignments.get(row.id) ?? [];
+      if (
+        !canViewCabinet(context.member, own) ||
+        (inProject !== undefined && !inProject.has(row.id))
+      ) {
+        return [];
+      }
+      return [{ row, canEdit: canEditStructure(context.member, own) }];
+    });
+  }
+
+  // ── Gebäudegruppen und IWS-Codes (FA-201) ────────────────────────────────
+
+  async listBuildingGroups(
+    context: TenantContext,
+    projectId: string | undefined,
+  ): Promise<ReadonlyArray<BuildingGroupSummary>> {
+    return this.transaction(context, async (tx) => {
+      const groups = await this.groupIws.listWithIws(tx);
+      const allCabinets = await this.cabinets.listAll(tx);
+      const visible = await this.visibleCabinets(tx, context, allCabinets, projectId);
+      const counts = await this.counts.perCabinet(
+        tx,
+        visible.map((entry) => entry.row.id),
+      );
+      const owner = canEditMasterData(context.member) && projectId === undefined;
+      return groups.flatMap((group) => {
+        const own = visible.filter((entry) => entry.row.buildingGroupId === group.id);
+        // Planer und Unternehmer sehen nur Gruppen mit Schaltschränken ihrer Projekte (FA-302).
+        if (!owner && own.length === 0) {
+          return [];
+        }
+        return [
+          {
+            ...group,
+            cabinetCount: own.length,
+            counts: sum(own.map((entry) => countsOf(counts, entry.row.id))),
+          },
+        ];
+      });
+    });
+  }
+
+  async createBuildingGroup(
+    context: TenantContext,
+    values: { readonly number: number; readonly name: string; readonly sector: string | null },
+    iwsCodeIds: ReadonlyArray<string> | undefined,
+  ): Promise<Result<BuildingGroupRow, StructureError>> {
+    if (!canEditMasterData(context.member)) {
+      return err(FORBIDDEN);
+    }
+    return this.write(context, async (tx) => {
+      const created = await this.groups.create(tx, actorOf(context), values);
+      if (!created.ok) {
+        return created.error.code === "DUPLICATE"
+          ? err({ code: "DUPLICATE", constraint: "building_group_number_uq" })
+          : err(fromWrite({ code: "NOT_FOUND" }));
+      }
+      // Gruppe und IWS-Codes in einer Transaktion: scheitert die Zuordnung, entsteht auch keine Gruppe.
+      const linked = await this.linkIws(tx, context, created.value, iwsCodeIds);
+      return linked.ok ? created : linked;
+    });
+  }
+
+  async updateBuildingGroup(
+    context: TenantContext,
+    id: string,
+    version: number,
+    values: { readonly name: string; readonly sector: string | null },
+    iwsCodeIds: ReadonlyArray<string> | undefined,
+  ): Promise<Result<BuildingGroupRow, StructureError>> {
+    if (!canEditMasterData(context.member)) {
+      return err(FORBIDDEN);
+    }
+    return this.write(context, async (tx) => {
+      const updated = await this.groupIws.update(tx, actorOf(context), id, version, values);
+      if (!updated.ok) {
+        return err(fromWrite(updated.error));
+      }
+      const linked = await this.linkIws(tx, context, updated.value, iwsCodeIds);
+      return linked.ok ? updated : linked;
+    });
+  }
+
+  private async linkIws(
+    tx: TenantTx,
+    context: TenantContext,
+    group: BuildingGroupRow,
+    iwsCodeIds: ReadonlyArray<string> | undefined,
+  ): Promise<Result<undefined, StructureError>> {
+    if (iwsCodeIds === undefined) {
+      return ok(undefined);
+    }
+    const written = await this.groupIws.setIwsCodes(tx, actorOf(context), group, iwsCodeIds);
+    if (written.ok) {
+      return written;
+    }
+    // Entfernen scheitert am Fremdschlüssel, solange ein Schaltschrank der Gruppe den Code nutzt.
+    return err(
+      written.error.code === "INVALID_REFERENCE" &&
+        written.error.constraint === "control_cabinet_iws_code_fk"
+        ? { code: "IWS_IN_USE" }
+        : fromWrite(written.error),
+    );
+  }
+
+  async setBuildingGroupIws(
+    context: TenantContext,
+    id: string,
+    iwsCodeIds: ReadonlyArray<string>,
+  ): Promise<Result<undefined, StructureError>> {
+    if (!canEditMasterData(context.member)) {
+      return err(FORBIDDEN);
+    }
+    return this.write(context, async (tx) => {
+      const group = await this.groupIws.find(tx, id);
+      return group === undefined ? err(NOT_FOUND) : this.linkIws(tx, context, group, iwsCodeIds);
+    });
+  }
+
+  async listIwsCodes(context: TenantContext): Promise<ReadonlyArray<IwsCodeRow>> {
+    return this.transaction(context, (tx) => this.iwsCodes.list(tx));
+  }
+
+  async createIwsCode(
+    context: TenantContext,
+    values: IwsCode,
+  ): Promise<Result<IwsCodeRow, StructureError>> {
+    if (!canEditMasterData(context.member)) {
+      return err(FORBIDDEN);
+    }
+    return this.write(context, async (tx) => {
+      const created = await this.iwsCodes.create(tx, actorOf(context), values);
+      return created.ok ? created : err(fromWrite(created.error));
+    });
+  }
+
+  /** Ein geänderter IWS-Code benennt alle abhängigen Objektnamen um und protokolliert das (FA-201, FA-204). */
+  async changeIwsCode(
+    context: TenantContext,
+    id: string,
+    version: number,
+    values: IwsCode,
+  ): Promise<
+    Result<{ readonly iwsCode: IwsCodeRow; readonly rename: RenameOutcome }, StructureError>
+  > {
+    if (!canEditMasterData(context.member)) {
+      return err(FORBIDDEN);
+    }
+    return this.write(context, async (tx) => {
+      const before = await this.iwsCodes.find(tx, id);
+      if (before === undefined) {
+        return err(NOT_FOUND);
+      }
+      const changed = await this.iwsCodes.change(tx, actorOf(context), before, version, values);
+      if (!changed.ok) {
+        return err(fromWrite(changed.error));
+      }
+      const rename =
+        before.letter === values.letter && before.number === values.number
+          ? ok(NOTHING_RENAMED)
+          : await this.names.renameForIws(tx, actorOf(context), id, { iws: values });
+      return rename.ok
+        ? ok({ iwsCode: changed.value, rename: rename.value })
+        : err(fromWrite(rename.error));
+    });
+  }
+
+  // ── Schaltschränke (Pflichtenheft 3.3, FA-203, FA-204) ───────────────────
+
+  async listCabinets(
+    context: TenantContext,
+    buildingGroupId: string,
+    projectId: string | undefined,
+  ): Promise<Result<ReadonlyArray<CabinetSummary>, StructureError>> {
+    return this.write(context, async (tx) => {
+      const group = await this.groupIws.find(tx, buildingGroupId);
+      if (group === undefined) {
+        return err(NOT_FOUND);
+      }
+      const rows = await this.cabinets.listByGroup(tx, buildingGroupId);
+      const visible = await this.visibleCabinets(tx, context, rows, projectId);
+      const counts = await this.counts.perCabinet(
+        tx,
+        visible.map((entry) => entry.row.id),
+      );
+      return ok(
+        visible.map(({ row, canEdit }) => ({
+          ...row,
+          number: formatCabinetNumber({ buildingGroup: group.number, ...row }),
+          counts: countsOf(counts, row.id),
+          canEdit,
+        })),
+      );
+    });
+  }
+
+  /** Nächste freie Anlagenummer und Schaltschrank-Nr. pro Gebäudegruppe und Anlageart (FA-203). */
+  async suggest(
+    context: TenantContext,
+    buildingGroupId: string,
+    plantType: number,
+  ): Promise<Result<Suggestions, StructureError>> {
+    // Nur wer Struktur anlegen kann (Bauherr, Planer), sieht die belegten Nummern einer Gruppe.
+    if (context.member.companyType === "contractor") {
+      return err(FORBIDDEN);
+    }
+    return this.write(context, async (tx) => {
+      const group = await this.groupIws.find(tx, buildingGroupId);
+      if (group === undefined) {
+        return err(NOT_FOUND);
+      }
+      const code = suggestPlantCode(plantType, await this.plants.codesInGroup(tx, group.id));
+      if (!code.ok) {
+        return err(numberingError(code.error));
+      }
+      return ok({
+        plantCode: code.value,
+        cabinetNumber: formatCabinetNumber({
+          buildingGroup: group.number,
+          firstPlant: code.value,
+          suffix: 0,
+        }),
+      });
+    });
+  }
+
+  private async checkPlantNumber(
+    tx: TenantTx,
+    group: BuildingGroupRow,
+    code: number,
+  ): Promise<Result<undefined, StructureError>> {
+    const ranges = (await this.ranges.publishedPlantRanges(tx)) ?? FORMAT_ONLY;
+    const valid = validatePlantNumber(group.number, code, ranges);
+    return valid.ok ? ok(undefined) : err({ code: "PR-08", reason: valid.error.reason });
+  }
+
+  /**
+   * Neuer Schaltschrank mit provisorischer Nummer (FA-203). Ein normaler Schrank trägt die Nummer seiner ersten
+   * Anlage, die gleich mit angelegt wird; ein Medienschrank 6500 erhält den nächsten Zusatz .01, .02 …
+   * Bauherr legt überall an; ein Planer nur in einem eigenen offenen Projekt der Phase 3, das den Schrank aufnimmt.
+   */
+  async createCabinet(
+    context: TenantContext,
+    buildingGroupId: string,
+    input: {
+      readonly kind: "standard" | "media";
+      readonly firstPlant?: number;
+      readonly plantType?: number;
+      readonly name: string;
+      readonly plantName?: string;
+      readonly roomNumber: string | null;
+      readonly iwsCodeId: string | null;
+      readonly projectId?: string;
+    },
+  ): Promise<Result<CabinetRow, StructureError>> {
+    return this.write(context, async (tx) => {
+      const actor = actorOf(context);
+      const group = await this.groupIws.find(tx, buildingGroupId);
+      if (group === undefined) {
+        return err(NOT_FOUND);
+      }
+      const project =
+        input.projectId === undefined ? undefined : await this.projects.find(tx, input.projectId);
+      if (input.projectId !== undefined && project === undefined) {
+        return err(NOT_FOUND);
+      }
+      if (project?.status === "closed") {
+        return err({ code: "PROJECT_CLOSED" });
+      }
+      const access =
+        project === undefined
+          ? []
+          : await this.projects.assignmentsForProject(tx, context.userId, project.id);
+      if (!canEditMasterData(context.member) && !canEditStructure(context.member, access)) {
+        return err(FORBIDDEN);
+      }
+      let firstPlant: number;
+      let suffix = 0;
+      switch (input.kind) {
+        case "media": {
+          const existing = await this.cabinets.listByGroup(tx, group.id);
+          const next = suggestMediaCabinetSuffix(
+            existing.filter((row) => row.firstPlant === 6500).map((row) => row.suffix),
+          );
+          if (!next.ok) {
+            return err(numberingError(next.error));
+          }
+          firstPlant = 6500;
+          suffix = next.value;
+          break;
+        }
+        case "standard": {
+          if (input.firstPlant !== undefined) {
+            firstPlant = input.firstPlant;
+          } else {
+            const next = suggestPlantCode(
+              input.plantType ?? 0,
+              await this.plants.codesInGroup(tx, group.id),
+            );
+            if (!next.ok) {
+              return err(numberingError(next.error));
+            }
+            firstPlant = next.value;
+          }
+          const valid = await this.checkPlantNumber(tx, group, firstPlant);
+          if (!valid.ok) {
+            return valid;
+          }
+          break;
+        }
+        default:
+          return input.kind satisfies never;
+      }
+      const created = await this.cabinets.create(tx, actor, {
+        buildingGroupId: group.id,
+        firstPlant,
+        suffix,
+        name: input.name,
+        roomNumber: input.roomNumber,
+        iwsCodeId: input.iwsCodeId,
+        remark: null,
+        numberStatus: "provisional",
+      });
+      if (!created.ok) {
+        return err(fromWrite(created.error));
+      }
+      if (input.kind === "standard") {
+        const plant = await this.plants.create(tx, actor, {
+          buildingGroupId: group.id,
+          controlCabinetId: created.value.id,
+          code: firstPlant,
+          name: input.plantName ?? input.name,
+          roomNumber: input.roomNumber,
+          remark: null,
+          numberStatus: "provisional",
+        });
+        if (!plant.ok) {
+          return err(fromWrite(plant.error));
+        }
+      }
+      if (project !== undefined) {
+        const added = await this.projects.addCabinet(tx, actor, project, created.value.id);
+        if (!added.ok) {
+          return err(fromWrite(added.error));
+        }
+      }
+      return created;
+    });
+  }
+
+  async cabinet(
+    context: TenantContext,
+    id: string,
+  ): Promise<Result<CabinetDetail, StructureError>> {
+    return this.write(context, async (tx) => {
+      const access = await this.access(tx, context, await this.cabinets.find(tx, id));
+      if (!access.ok) {
+        return access;
+      }
+      const { cabinet, assignments } = access.value;
+      const group = await this.groupIws.find(tx, cabinet.buildingGroupId);
+      if (group === undefined) {
+        return err(NOT_FOUND);
+      }
+      const iwsCode =
+        cabinet.iwsCodeId === null ? undefined : await this.iwsCodes.find(tx, cabinet.iwsCodeId);
+      const plantRows = await this.plants.listByCabinet(tx, cabinet.id);
+      const controllerRows = await this.controllers.listByCabinet(tx, cabinet.id);
+      const controllerIds = controllerRows.map((row) => row.id);
+      const [plantCounts, controllerCounts, cabinetCounts, plantIds, mstpRows] = [
+        await this.counts.perPlant(
+          tx,
+          plantRows.map((row) => row.id),
+        ),
+        await this.counts.perController(tx, controllerIds),
+        await this.counts.perCabinet(tx, [cabinet.id]),
+        await this.controllers.plantIds(tx, controllerIds),
+        await this.mstp.listByControllers(tx, controllerIds),
+      ];
+      return ok({
+        ...cabinet,
+        number: formatCabinetNumber({ buildingGroup: group.number, ...cabinet }),
+        counts: countsOf(cabinetCounts, cabinet.id),
+        canEdit: canEditStructure(context.member, assignments),
+        buildingGroup: group,
+        iwsCode,
+        plants: plantRows.map((row) => ({
+          ...row,
+          number: plantNumber(group.number, row.code),
+          counts: countsOf(plantCounts, row.id),
+        })),
+        controllers: controllerRows.map((row) => {
+          const deviceName =
+            iwsCode === undefined
+              ? undefined
+              : this.deviceName(iwsCode, group.number, cabinet.firstPlant, row.letter);
+          return {
+            ...row,
+            deviceName,
+            plantIds: plantIds.get(row.id) ?? [],
+            counts: countsOf(controllerCounts, row.id),
+            mstpDevices: mstpRows
+              .filter((device) => device.controllerId === row.id)
+              .map((device) => withGaDevice(device, row.letter)),
+          };
+        }),
+      });
+    });
+  }
+
+  /** Device Name, z. B. `B015_228_1111_CAA` (FA-205); ohne gültige Bausteine `undefined`. */
+  private deviceName(
+    iws: IwsCode,
+    group: number,
+    firstPlant: number,
+    letter: string,
+  ): string | undefined {
+    const ga = formatGaDevice(letter);
+    if (!ga.ok) {
+      return undefined;
+    }
+    const name: Result<string, NameError> = buildDeviceName({
+      iws,
+      buildingGroup: group,
+      plant: firstPlant,
+      gaDevice: ga.value,
+    });
+    return name.ok ? name.value : undefined;
+  }
+
+  /** Name, Raum, IWS-Code und Bemerkung; ein neuer IWS-Code benennt die Objekte des Schranks um. */
+  async updateCabinet(
+    context: TenantContext,
+    id: string,
+    version: number,
+    values: {
+      readonly name: string;
+      readonly roomNumber: string | null;
+      readonly iwsCodeId: string | null;
+      readonly remark: string | null;
+    },
+  ): Promise<Result<CabinetRow, StructureError>> {
+    return this.write(context, async (tx) => {
+      const editable = await this.editable(tx, context, await this.cabinets.find(tx, id));
+      if (!editable.ok) {
+        return editable;
+      }
+      const before = editable.value;
+      if (values.iwsCodeId === null && before.iwsCodeId !== null) {
+        // Ohne IWS-Code lassen sich gespeicherte Object Names nicht mehr bilden (PR-02).
+        const counts = await this.counts.perCabinet(tx, [before.id]);
+        if (countsOf(counts, before.id).objects > 0) {
+          return err({ code: "IWS_HAS_OBJECTS" });
+        }
+      }
+      const updated = await this.cabinets.update(tx, actorOf(context), before, version, values);
+      if (!updated.ok) {
+        return err(fromWrite(updated.error));
+      }
+      if (values.iwsCodeId !== null && values.iwsCodeId !== before.iwsCodeId) {
+        const iws = await this.iwsCodes.find(tx, values.iwsCodeId);
+        if (iws !== undefined) {
+          const rename = await this.names.renameForCabinet(tx, actorOf(context), before.id, {
+            iws: { letter: iws.letter, number: iws.number },
+          });
+          if (!rename.ok) {
+            return err(fromWrite(rename.error));
+          }
+        }
+      }
+      return updated;
+    });
+  }
+
+  /**
+   * Schaltschrank-Nr. ändern (FA-204); bestätigte nur durch den Bauherrn. Medienschränke bleiben 6500. Auf Wunsch
+   * erhält die erste Anlage dieselbe neue Nummer (die Oberfläche fragt nach, geklärt am 8.12.2026).
+   */
+  async renumberCabinet(
+    context: TenantContext,
+    id: string,
+    version: number,
+    firstPlant: number,
+    withPlant: boolean,
+  ): Promise<
+    Result<{ readonly cabinet: CabinetRow; readonly rename: RenameOutcome }, StructureError>
+  > {
+    return this.write(context, async (tx) => {
+      const editable = await this.editable(tx, context, await this.cabinets.find(tx, id));
+      if (!editable.ok) {
+        return editable;
+      }
+      const before = editable.value;
+      if (!this.numberChangeAllowed(context, before.numberStatus)) {
+        return err({ code: "CONFIRMED" });
+      }
+      if (before.suffix !== 0) {
+        return err({ code: "MEDIA_CABINET" });
+      }
+      const group = await this.groupIws.find(tx, before.buildingGroupId);
+      if (group === undefined) {
+        return err(NOT_FOUND);
+      }
+      const valid = await this.checkPlantNumber(tx, group, firstPlant);
+      if (!valid.ok) {
+        return valid;
+      }
+      const owner = await this.plants.findByCode(tx, group.id, firstPlant);
+      if (owner !== undefined && owner.controlCabinetId !== before.id) {
+        return err({
+          code: "PLANT_ELSEWHERE",
+          cabinet: await this.cabinetNumberOf(tx, group, owner.controlCabinetId),
+        });
+      }
+      const updated = await this.cabinets.update(tx, actorOf(context), before, version, {
+        firstPlant,
+      });
+      if (!updated.ok) {
+        return err(fromWrite(updated.error));
+      }
+      const first = withPlant
+        ? await this.plants.findByCode(tx, group.id, before.firstPlant)
+        : undefined;
+      if (
+        first === undefined ||
+        first.controlCabinetId !== before.id ||
+        first.code === firstPlant
+      ) {
+        return ok({ cabinet: updated.value, rename: NOTHING_RENAMED });
+      }
+      const changed = await this.changePlantCode(
+        tx,
+        context,
+        group,
+        first,
+        first.version,
+        firstPlant,
+      );
+      return changed.ok ? ok({ cabinet: updated.value, rename: changed.value.rename }) : changed;
+    });
+  }
+
+  private async cabinetNumberOf(
+    tx: TenantTx,
+    group: BuildingGroupRow,
+    cabinetId: string,
+  ): Promise<string> {
+    const cabinet = await this.cabinets.find(tx, cabinetId);
+    return cabinet === undefined
+      ? ""
+      : formatCabinetNumber({ buildingGroup: group.number, ...cabinet });
+  }
+
+  /** Anlagenummer ändern samt Objektnamen; Rechte und PR-08 prüfen die Aufrufer gemeinsam mit diesem Schritt. */
+  private async changePlantCode(
+    tx: TenantTx,
+    context: TenantContext,
+    group: BuildingGroupRow,
+    plant: PlantRow,
+    version: number,
+    code: number,
+  ): Promise<Result<{ readonly plant: PlantRow; readonly rename: RenameOutcome }, StructureError>> {
+    if (!this.numberChangeAllowed(context, plant.numberStatus)) {
+      return err({ code: "CONFIRMED" });
+    }
+    const valid = await this.checkPlantNumber(tx, group, code);
+    if (!valid.ok) {
+      return valid;
+    }
+    const updated = await this.plants.update(tx, actorOf(context), plant, version, { code });
+    if (!updated.ok) {
+      return err(fromWrite(updated.error));
+    }
+    if (plant.code === code) {
+      return ok({ plant: updated.value, rename: NOTHING_RENAMED });
+    }
+    const rename = await this.names.renameForPlant(tx, actorOf(context), plant.id, { plant: code });
+    return rename.ok
+      ? ok({ plant: updated.value, rename: rename.value })
+      : err(fromWrite(rename.error));
+  }
+
+  /** Provisorische Nummer bestätigen, nur Bauherr (FA-204). */
+  async confirmCabinet(
+    context: TenantContext,
+    id: string,
+    version: number,
+  ): Promise<Result<CabinetRow, StructureError>> {
+    if (!canEditMasterData(context.member)) {
+      return err(FORBIDDEN);
+    }
+    return this.write(context, async (tx) => {
+      const before = await this.cabinets.find(tx, id);
+      if (before === undefined) {
+        return err(NOT_FOUND);
+      }
+      const updated = await this.cabinets.update(tx, actorOf(context), before, version, {
+        numberStatus: "confirmed",
+      });
+      return updated.ok ? updated : err(fromWrite(updated.error));
+    });
+  }
+
+  // ── Anlagen und Räume (PR-08, FA-203, FA-204, FA-210) ────────────────────
+
+  async createPlant(
+    context: TenantContext,
+    cabinetId: string,
+    input: {
+      readonly code?: number;
+      readonly plantType?: number;
+      readonly name: string;
+      readonly roomNumber: string | null;
+    },
+  ): Promise<Result<PlantRow, StructureError>> {
+    return this.write(context, async (tx) => {
+      const editable = await this.editable(tx, context, await this.cabinets.find(tx, cabinetId));
+      if (!editable.ok) {
+        return editable;
+      }
+      const cabinet = editable.value;
+      const group = await this.groupIws.find(tx, cabinet.buildingGroupId);
+      if (group === undefined) {
+        return err(NOT_FOUND);
+      }
+      let code: number;
+      if (input.code === undefined) {
+        const next = suggestPlantCode(
+          input.plantType ?? 0,
+          await this.plants.codesInGroup(tx, group.id),
+        );
+        if (!next.ok) {
+          return err(numberingError(next.error));
+        }
+        code = next.value;
+      } else {
+        code = input.code;
+      }
+      const valid = await this.checkPlantNumber(tx, group, code);
+      if (!valid.ok) {
+        return valid;
+      }
+      const created = await this.plants.create(tx, actorOf(context), {
+        buildingGroupId: group.id,
+        controlCabinetId: cabinet.id,
+        code,
+        name: input.name,
+        roomNumber: input.roomNumber,
+        remark: null,
+        numberStatus: "provisional",
+      });
+      return created.ok ? created : err(fromWrite(created.error));
+    });
+  }
+
+  private async plantContext(
+    tx: TenantTx,
+    context: TenantContext,
+    plantId: string,
+  ): Promise<Result<{ readonly plant: PlantRow; readonly cabinet: CabinetRow }, StructureError>> {
+    const plant = await this.plants.find(tx, plantId);
+    if (plant === undefined) {
+      return err(NOT_FOUND);
+    }
+    const editable = await this.editable(
+      tx,
+      context,
+      await this.cabinets.find(tx, plant.controlCabinetId),
+    );
+    return editable.ok ? ok({ plant, cabinet: editable.value }) : editable;
+  }
+
+  async updatePlant(
+    context: TenantContext,
+    plantId: string,
+    version: number,
+    values: {
+      readonly name: string;
+      readonly roomNumber: string | null;
+      readonly remark: string | null;
+    },
+  ): Promise<Result<PlantRow, StructureError>> {
+    return this.write(context, async (tx) => {
+      const found = await this.plantContext(tx, context, plantId);
+      if (!found.ok) {
+        return found;
+      }
+      const updated = await this.plants.update(
+        tx,
+        actorOf(context),
+        found.value.plant,
+        version,
+        values,
+      );
+      return updated.ok ? updated : err(fromWrite(updated.error));
+    });
+  }
+
+  /**
+   * Anlagenummer ändern; alle Objektnamen der Anlage werden umbenannt und protokolliert (FA-204). Ist es die erste
+   * Anlage des Schranks, ändert sich auf Wunsch auch die Schaltschrank-Nr. (die Oberfläche fragt nach).
+   */
+  async renumberPlant(
+    context: TenantContext,
+    plantId: string,
+    version: number,
+    code: number,
+    withCabinet: boolean,
+  ): Promise<
+    Result<
+      {
+        readonly plant: PlantRow;
+        readonly rename: RenameOutcome;
+        readonly cabinetRenumbered: boolean;
+      },
+      StructureError
+    >
+  > {
+    return this.write(context, async (tx): Promise<Result<RenumberedPlant, StructureError>> => {
+      const found = await this.plantContext(tx, context, plantId);
+      if (!found.ok) {
+        return found;
+      }
+      const { plant, cabinet } = found.value;
+      const group = await this.groupIws.find(tx, plant.buildingGroupId);
+      if (group === undefined) {
+        return err(NOT_FOUND);
+      }
+      const changed = await this.changePlantCode(tx, context, group, plant, version, code);
+      if (!changed.ok) {
+        return changed;
+      }
+      const follows =
+        withCabinet &&
+        cabinet.suffix === 0 &&
+        cabinet.firstPlant === plant.code &&
+        plant.code !== code;
+      if (!follows) {
+        return ok({ ...changed.value, cabinetRenumbered: false });
+      }
+      if (!this.numberChangeAllowed(context, cabinet.numberStatus)) {
+        return err({ code: "CONFIRMED" });
+      }
+      const renumbered = await this.cabinets.update(
+        tx,
+        actorOf(context),
+        cabinet,
+        cabinet.version,
+        {
+          firstPlant: code,
+        },
+      );
+      return renumbered.ok
+        ? ok({ ...changed.value, cabinetRenumbered: true })
+        : err(fromWrite(renumbered.error));
+    });
+  }
+
+  async confirmPlant(
+    context: TenantContext,
+    plantId: string,
+    version: number,
+  ): Promise<Result<PlantRow, StructureError>> {
+    if (!canEditMasterData(context.member)) {
+      return err(FORBIDDEN);
+    }
+    return this.write(context, async (tx) => {
+      const plant = await this.plants.find(tx, plantId);
+      if (plant === undefined) {
+        return err(NOT_FOUND);
+      }
+      const updated = await this.plants.update(tx, actorOf(context), plant, version, {
+        numberStatus: "confirmed",
+      });
+      return updated.ok ? updated : err(fromWrite(updated.error));
+    });
+  }
+
+  async listRooms(
+    context: TenantContext,
+    plantId: string,
+  ): Promise<Result<ReadonlyArray<RoomRow & { readonly code: string }>, StructureError>> {
+    return this.write(context, async (tx) => {
+      const plant = await this.plants.find(tx, plantId);
+      if (plant === undefined) {
+        return err(NOT_FOUND);
+      }
+      const access = await this.access(
+        tx,
+        context,
+        await this.cabinets.find(tx, plant.controlCabinetId),
+      );
+      if (!access.ok) {
+        return access;
+      }
+      const rows = await this.rooms.listByPlant(tx, plant.id);
+      return ok(rows.map((row) => ({ ...row, code: formatRoomCode(row.kind, row.index) })));
+    });
+  }
+
+  /** Neuer Raum bzw. neue Zone erhält das nächste freie Kürzel, z. B. R03 (FA-210). */
+  async createRoom(
+    context: TenantContext,
+    plantId: string,
+    input: { readonly kind: RoomKind; readonly roomNumber: string; readonly name: string },
+  ): Promise<Result<RoomRow, StructureError>> {
+    return this.write(context, async (tx) => {
+      const found = await this.plantContext(tx, context, plantId);
+      if (!found.ok) {
+        return found;
+      }
+      const existing = await this.rooms.listByPlant(tx, plantId);
+      const index = suggestRoomIndex(
+        input.kind,
+        existing.filter((row) => row.kind === input.kind).map((row) => row.index),
+      );
+      if (!index.ok) {
+        return err(numberingError(index.error));
+      }
+      const created = await this.rooms.create(tx, actorOf(context), {
+        plantId,
+        kind: input.kind,
+        index: index.value,
+        roomNumber: input.roomNumber,
+        name: input.name,
+      });
+      return created.ok ? created : err(fromWrite(created.error));
+    });
+  }
+
+  async updateRoom(
+    context: TenantContext,
+    roomId: string,
+    version: number,
+    values: { readonly roomNumber: string; readonly name: string },
+  ): Promise<Result<RoomRow, StructureError>> {
+    return this.write(context, async (tx) => {
+      const room = await this.rooms.find(tx, roomId);
+      if (room === undefined) {
+        return err(NOT_FOUND);
+      }
+      const found = await this.plantContext(tx, context, room.plantId);
+      if (!found.ok) {
+        return found;
+      }
+      const updated = await this.rooms.update(tx, actorOf(context), room, version, values);
+      return updated.ok ? updated : err(fromWrite(updated.error));
+    });
+  }
+
+  // ── Controller und MS/TP-Geräte (FA-205 bis FA-209, PR-09, PR-10, PR-21) ─
+
+  private async instanceFor(
+    tx: TenantTx,
+    cabinet: CabinetRow,
+    letter: string,
+    requested: number | undefined,
+    exceptId?: string,
+  ): Promise<Result<number, StructureError>> {
+    let value: number;
+    if (requested === undefined) {
+      if (cabinet.iwsCodeId === null) {
+        return err({ code: "IWS_REQUIRED" });
+      }
+      const iws = await this.iwsCodes.find(tx, cabinet.iwsCodeId);
+      const group = await this.groupIws.find(tx, cabinet.buildingGroupId);
+      if (iws === undefined || group === undefined) {
+        return err(NOT_FOUND);
+      }
+      const suggested = suggestDeviceInstance(iws.number, letter, group.number);
+      if (!suggested.ok) {
+        return err({ code: "PR-09", reason: "out-of-range" });
+      }
+      value = suggested.value;
+    } else {
+      value = requested;
+    }
+    if (!isValidDeviceInstance(value)) {
+      return err({ code: "PR-09", reason: "out-of-range" });
+    }
+    if (await this.controllers.instanceTaken(tx, value, exceptId)) {
+      return err({ code: "PR-09", reason: "instance-taken" });
+    }
+    return ok(value);
+  }
+
+  /** Controller mit nächstem Buchstaben und vorgeschlagener Device Instance (FA-205, FA-206). */
+  async createController(
+    context: TenantContext,
+    cabinetId: string,
+    input: ControllerInput & { readonly plantIds: ReadonlyArray<string> },
+  ): Promise<Result<ControllerSaved, StructureError>> {
+    return this.write(context, async (tx) => {
+      const editable = await this.editable(tx, context, await this.cabinets.find(tx, cabinetId));
+      if (!editable.ok) {
+        return editable;
+      }
+      const cabinet = editable.value;
+      const header = normalizeHeader(input);
+      if (!header.ok) {
+        return header;
+      }
+      const existing = await this.controllers.listByCabinet(tx, cabinet.id);
+      const letter = suggestControllerLetter(existing.map((row) => row.letter));
+      if (!letter.ok) {
+        return err(numberingError(letter.error));
+      }
+      const instance = await this.instanceFor(tx, cabinet, letter.value, input.deviceInstance);
+      if (!instance.ok) {
+        return instance;
+      }
+      const created = await this.controllers.create(tx, actorOf(context), {
+        ...header.value.header,
+        controlCabinetId: cabinet.id,
+        letter: letter.value,
+        deviceInstance: instance.value,
+      });
+      if (!created.ok) {
+        return err(fromWrite(created.error));
+      }
+      const linked = await this.controllers.setPlants(
+        tx,
+        actorOf(context),
+        created.value,
+        input.plantIds,
+      );
+      if (!linked.ok) {
+        return err(fromWrite(linked.error));
+      }
+      return ok({
+        controller: created.value,
+        gatewayOutsideSubnet: header.value.gatewayOutsideSubnet,
+      });
+    });
+  }
+
+  private async controllerContext(
+    tx: TenantTx,
+    context: TenantContext,
+    controllerId: string,
+  ): Promise<
+    Result<{ readonly controller: ControllerRow; readonly cabinet: CabinetRow }, StructureError>
+  > {
+    const controller = await this.controllers.find(tx, controllerId);
+    if (controller === undefined) {
+      return err(NOT_FOUND);
+    }
+    const editable = await this.editable(
+      tx,
+      context,
+      await this.cabinets.find(tx, controller.controlCabinetId),
+    );
+    return editable.ok ? ok({ controller, cabinet: editable.value }) : editable;
+  }
+
+  async updateController(
+    context: TenantContext,
+    controllerId: string,
+    version: number,
+    input: ControllerInput & { readonly deviceInstance: number },
+  ): Promise<Result<ControllerSaved, StructureError>> {
+    return this.write(context, async (tx) => {
+      const found = await this.controllerContext(tx, context, controllerId);
+      if (!found.ok) {
+        return found;
+      }
+      const { controller, cabinet } = found.value;
+      const header = normalizeHeader(input);
+      if (!header.ok) {
+        return header;
+      }
+      const instance = await this.instanceFor(
+        tx,
+        cabinet,
+        controller.letter,
+        input.deviceInstance,
+        controller.id,
+      );
+      if (!instance.ok) {
+        return instance;
+      }
+      const updated = await this.controllers.update(tx, actorOf(context), controller, version, {
+        ...header.value.header,
+        deviceInstance: instance.value,
+      });
+      return updated.ok
+        ? ok({ controller: updated.value, gatewayOutsideSubnet: header.value.gatewayOutsideSubnet })
+        : err(fromWrite(updated.error));
+    });
+  }
+
+  /** Gesteuerte Anlagen setzen; nur Anlagen des eigenen Schaltschranks (FA-208). */
+  async setControllerPlants(
+    context: TenantContext,
+    controllerId: string,
+    plantIds: ReadonlyArray<string>,
+  ): Promise<Result<undefined, StructureError>> {
+    return this.write(context, async (tx) => {
+      const found = await this.controllerContext(tx, context, controllerId);
+      if (!found.ok) {
+        return found;
+      }
+      const written = await this.controllers.setPlants(
+        tx,
+        actorOf(context),
+        found.value.controller,
+        plantIds,
+      );
+      return written.ok ? written : err(fromWrite(written.error));
+    });
+  }
+
+  /** MS/TP-Gerät mit nächstem 2. Buchstaben ab B, z. B. ABA (FA-209). */
+  async createMstp(
+    context: TenantContext,
+    controllerId: string,
+    name: string,
+  ): Promise<Result<MstpView, StructureError>> {
+    return this.write(context, async (tx) => {
+      const found = await this.controllerContext(tx, context, controllerId);
+      if (!found.ok) {
+        return found;
+      }
+      const existing = await this.mstp.listByControllers(tx, [controllerId]);
+      // Der 2. Buchstabe A steht für den Controller selbst; MS/TP-Geräte beginnen bei B.
+      const letter = suggestControllerLetter(["A", ...existing.map((row) => row.letter)]);
+      if (!letter.ok) {
+        return err(numberingError(letter.error));
+      }
+      const created = await this.mstp.create(tx, actorOf(context), {
+        controllerId,
+        letter: letter.value,
+        name,
+      });
+      return created.ok
+        ? ok(withGaDevice(created.value, found.value.controller.letter))
+        : err(fromWrite(created.error));
+    });
+  }
+
+  async renameMstp(
+    context: TenantContext,
+    mstpId: string,
+    version: number,
+    name: string,
+  ): Promise<Result<MstpView, StructureError>> {
+    return this.write(context, async (tx) => {
+      const device = await this.mstp.find(tx, mstpId);
+      if (device === undefined) {
+        return err(NOT_FOUND);
+      }
+      const found = await this.controllerContext(tx, context, device.controllerId);
+      if (!found.ok) {
+        return found;
+      }
+      const renamed = await this.mstp.rename(tx, actorOf(context), device, version, name);
+      return renamed.ok
+        ? ok(withGaDevice(renamed.value, found.value.controller.letter))
+        : err(fromWrite(renamed.error));
+    });
+  }
+}
