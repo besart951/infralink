@@ -1,26 +1,174 @@
 import { describe, expect, test } from "vite-plus/test";
-import { formatIwsSegment } from "../src/index.ts";
+import type { ObjectNameParts } from "../src/index.ts";
+import {
+  buildDeviceName,
+  buildFieldDeviceName,
+  buildObjectName,
+  formatGaDevice,
+  formatIwsSegment,
+  parseObjectName,
+} from "../src/index.ts";
 
-describe("formatIwsSegment (Pflichtenheft 3.4)", () => {
-  test("Referenzprojekt 228 1111 00: B15 wird zu B015", () => {
+/** Referenzprojekt 228 1111 00, Controller BAA, Ventil R03Vtl14 (Pflichtenheft 3.4). */
+const valve: ObjectNameParts = {
+  iws: { letter: "B", number: 15 },
+  buildingGroup: 228,
+  plant: 2111,
+  gaDevice: "BAA",
+  systemPart: "R03",
+  apparatus: "Vtl",
+  position: 14,
+  objectType: "AO",
+  address: 1,
+};
+
+describe("formatIwsSegment", () => {
+  test("B15 wird zu B015", () => {
     expect(formatIwsSegment({ letter: "B", number: 15 })).toEqual({ ok: true, value: "B015" });
   });
 
-  test("dreistellige Nummer bleibt unverändert", () => {
-    expect(formatIwsSegment({ letter: "B", number: 115 })).toEqual({ ok: true, value: "B115" });
-  });
-
-  test("ungültiger Buchstabe ist ein Fehler, keine Exception", () => {
+  test("ungültige Werte ergeben PR-02, keine Exception", () => {
     expect(formatIwsSegment({ letter: "b", number: 15 })).toEqual({
       ok: false,
-      error: { code: "IWS_LETTER_INVALID", letter: "b" },
+      error: { code: "PR-02", segment: "iws", value: "b15" },
+    });
+    expect(formatIwsSegment({ letter: "B", number: 1000 }).ok).toBe(false);
+  });
+});
+
+describe("formatGaDevice", () => {
+  test("Controller ohne MS/TP-Gerät", () => {
+    expect(formatGaDevice("C")).toEqual({ ok: true, value: "CAA" });
+  });
+
+  test("MS/TP-Gerät erhält den 2. Buchstaben (FA-209)", () => {
+    expect(formatGaDevice("A", "B")).toEqual({ ok: true, value: "ABA" });
+  });
+});
+
+describe("Namen bilden", () => {
+  test("Object Name nach Nummerierungskatalog 1.2", () => {
+    expect(buildObjectName(valve)).toEqual({ ok: true, value: "B015_228_2111_BAA_R03Vtl14_AO01" });
+  });
+
+  test("Feldgerät endet nach Anlageteil, Apparat und Position", () => {
+    expect(buildFieldDeviceName(valve)).toEqual({ ok: true, value: "B015_228_2111_BAA_R03Vtl14" });
+  });
+
+  test("Device Name nutzt die erste Anlage des Schaltschranks", () => {
+    expect(buildDeviceName({ ...valve, plant: 1111 })).toEqual({
+      ok: true,
+      value: "B015_228_1111_BAA",
     });
   });
 
-  test("Nummer ausserhalb 1–999 ist ein Fehler", () => {
-    expect(formatIwsSegment({ letter: "B", number: 1000 })).toEqual({
+  test("Referenzliste: SGK Automationsstation", () => {
+    expect(
+      buildObjectName({
+        ...valve,
+        plant: 1111,
+        gaDevice: "AAA",
+        systemPart: "Sgk",
+        apparatus: "Aut",
+        position: 1,
+        objectType: "AV",
+        address: 2,
+      }),
+    ).toEqual({ ok: true, value: "B015_228_1111_AAA_SgkAut01_AV02" });
+  });
+
+  test("leerer Anlagecode ergibt PR-02 wie im Referenzfehler B015_228__AAA", () => {
+    expect(buildObjectName({ ...valve, plant: Number.NaN })).toEqual({
       ok: false,
-      error: { code: "IWS_NUMBER_OUT_OF_RANGE", number: 1000 },
+      error: { code: "PR-02", segment: "plant", value: "NaN" },
+    });
+  });
+
+  test("ein anderes Mandantenschema mit anderem Trennzeichen", () => {
+    const scheme = {
+      separator: "-",
+      segments: ["buildingGroup", "plant", "gaDevice", "deviceTag", "object"],
+    } as const;
+    expect(buildObjectName(valve, scheme)).toEqual({
+      ok: true,
+      value: "228-2111-BAA-R03Vtl14-AO01",
+    });
+  });
+});
+
+describe("parseObjectName", () => {
+  test("zerlegt den Namen wieder in seine Teile", () => {
+    expect(parseObjectName("B015_228_2111_BAA_R03Vtl14_AO01")).toEqual({ ok: true, value: valve });
+  });
+
+  test("leerer Teil ergibt PR-02", () => {
+    expect(parseObjectName("B015_228__AAA_SgkAut01_AV01")).toEqual({
+      ok: false,
+      error: { code: "PR-02", segment: "plant", value: "" },
+    });
+  });
+
+  test("unbekannter Objekttyp ergibt PR-02", () => {
+    expect(parseObjectName("B015_228_2111_BAA_R03Vtl14_XX01").ok).toBe(false);
+  });
+
+  test("zu viele Teile ergeben PR-02", () => {
+    expect(parseObjectName("B015_228_2111_BAA_R03Vtl14_AO01_X").ok).toBe(false);
+  });
+});
+
+describe("NC dreistellig = Meldeklasse (Pflichtenheft 3.4)", () => {
+  test("NC007 wie in der Referenzliste", () => {
+    expect(
+      buildObjectName({
+        ...valve,
+        plant: 1111,
+        gaDevice: "AAA",
+        systemPart: "Sgk",
+        apparatus: "Aut",
+        position: 1,
+        objectType: "NC",
+        address: 7,
+      }),
+    ).toEqual({
+      ok: true,
+      value: "B015_228_1111_AAA_SgkAut01_NC007",
+    });
+  });
+
+  test("NC224 wird gelesen und wieder gebildet", () => {
+    const parsed = parseObjectName("B015_228_1111_AAA_SgkAut01_NC224");
+    expect(parsed.ok && parsed.value.objectType).toBe("NC");
+    expect(parsed.ok && parsed.value.address).toBe(224);
+  });
+
+  test("zweistellige NC-Adresse und dreistellige AV-Adresse sind ungültig", () => {
+    expect(parseObjectName("B015_228_1111_AAA_SgkAut01_NC07").ok).toBe(false);
+    expect(parseObjectName("B015_228_1111_AAA_SgkAut01_AV001").ok).toBe(false);
+  });
+});
+
+describe("Schema eines anderen Mandanten (FA-101)", () => {
+  test("Bilden und Zerlegen ohne IWS-Teil ergeben dieselben Bausteine", () => {
+    const scheme = {
+      separator: "-",
+      segments: ["buildingGroup", "plant", "gaDevice", "deviceTag", "object"],
+    } as const;
+    const name = buildObjectName(valve, scheme);
+    expect(name.ok).toBe(true);
+    const parsed = name.ok ? parseObjectName(name.value, scheme) : undefined;
+    expect(parsed).toEqual({
+      ok: true,
+      value: {
+        buildingGroup: 228,
+        plant: 2111,
+        gaDevice: "BAA",
+        systemPart: "R03",
+        apparatus: "Vtl",
+        position: 14,
+        objectType: "AO",
+        address: 1,
+      },
     });
   });
 });

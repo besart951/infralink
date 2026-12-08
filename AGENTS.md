@@ -6,7 +6,7 @@ Anweisungen für alle Coding-Agents (Claude Code, Codex, Gemini CLI, Copilot u. 
 
 InfraLink ersetzt die Excel-Datei «Beilage B5 GA-Masterobjektliste FZAG» durch eine mehrmandantenfähige Webanwendung für Gebäudeautomation: Gebäudegruppen, Schaltschränke, SPS-Controller, Anlagen, Feldgeräte und BACnet-Objekte. Erster Mandant ist die Flughafen Zürich AG (MTE).
 
-**Massgebend ist das Pflichtenheft: [`docs/pflichtenheft.md`](docs/pflichtenheft.md).** Bei Widerspruch zwischen Code, Prototyp und Pflichtenheft gilt das Pflichtenheft. Referenziere Anforderungs-IDs (`FA-501`, `PR-06`, `NFA-102`) in Commits, PRs und Tests.
+**Massgebend ist das Pflichtenheft: [`docs/pflichtenheft.md`](docs/pflichtenheft.md).** Bei Widerspruch zwischen Code, Prototyp und Pflichtenheft gilt das Pflichtenheft. Bei fachlichen Regeln ist die fertige Excel-Referenzliste 228 1111 00 führend: Widerspricht ihr eine Regel im Pflichtenheft, zuerst nachfragen und das Pflichtenheft nachführen. Referenziere Anforderungs-IDs (`FA-501`, `PR-06`, `NFA-102`) in Commits, PRs und Tests.
 
 Stand: Requirements abgeschlossen, Architektur in [ADR 0001](docs/adr/0001-backend-datenbank-auth-hosting.md) und [ADR 0002](docs/adr/0002-monorepo-datenzugriff-api-frontend.md) festgelegt. Das Monorepo ist aufgesetzt (Web-Shell, NestJS mit Health-Endpunkt, erste Fachfunktion); die Fachlogik folgt. Offene Punkte stehen im Pflichtenheft, Kapitel 9.2. Triff dort keine eigenen Annahmen, sondern frag nach.
 
@@ -76,7 +76,8 @@ Invarianten, die der Code nie verletzen darf:
 
 - Ein SPS-Controller existiert nur in einem Schaltschrank.
 - Die Raum-Nr. gehört zum Feldgerät, nie zum BACnet-Objekt.
-- Ein BACnet-Objekt hat höchstens einen HW-Punkt (DO, AO, DI oder AI).
+- HW-Punkte als Anzahl pro Typ (DO, AO, DI, AI) am BACnet-Objekt, wie Excel-Spalten AP–AS (BO01 Freigabe DO 1 + DI 1, MI01 Betriebswahl DI 3, PR-20).
+- Objektadresse zweistellig, bei NC dreistellig = Meldeklasse (`_NC007`).
 - Object Name ist eindeutig pro Controller und folgt dem Namensschema des Mandanten: `B015_228_2111_BAA_R03Vtl14_AO01`.
 - Anlageteil + Apparat sind nur in Kombinationen wählbar, die B4 für den Anlageart-Bereich definiert.
 - BACnet-Objekte werden gespeichert (materialisiert), nicht bei jedem Aufruf aus der Vorlage berechnet. Feldgeräte merken sich Vorlagenversion und Abweichungen.
