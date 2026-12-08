@@ -182,23 +182,16 @@ export function buildObjectName(
   return buildName(scheme, parts, "object");
 }
 
+/** Zwischenstand beim Zerlegen: Bausteine, soweit schon gelesen. */
+type ParsedParts = { -readonly [K in keyof ObjectNameParts]?: ObjectNameParts[K] };
+
 /** Zerlegt einen vollständigen Object Name in seine Bausteine; leere oder ungültige Teile ergeben PR-02. */
 export function parseObjectName(
   name: string,
   scheme = FZAG_NAMING_SCHEME,
 ): Result<ObjectNameParts, NameError> {
   const values = name.split(scheme.separator);
-  const parts: {
-    iws?: IwsCode;
-    buildingGroup?: number;
-    plant?: number;
-    gaDevice?: string;
-    systemPart?: string;
-    apparatus?: string;
-    position?: number;
-    objectType?: BacnetObjectType;
-    address?: number;
-  } = {};
+  const parts: ParsedParts = {};
   for (const [index, segment] of scheme.segments.entries()) {
     const value = values[index] ?? "";
     switch (segment) {
