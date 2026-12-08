@@ -2,7 +2,7 @@ import type {
   B4EntryStatus,
   BacnetObjectType,
   ControllerStatus,
-  HwPoint,
+  HwPointCounts,
   NumberStatus,
   ObjectOrigin,
   Responsibility,
@@ -119,10 +119,11 @@ export type TemplateObject = {
   readonly notificationClass?: number;
   readonly alarmDefinition?: string;
   readonly refObject?: string;
-  /** HW-Punkte, jeder Typ höchstens einmal; BO01 Freigabe führt DO + DI (PR-20, Excel führend). */
-  readonly hwPoints: ReadonlyArray<HwPoint>;
+  /** HW-Punkte als Anzahl pro Typ, wie Excel-Spalten AP–AS (PR-20). */
+  readonly hwPoints: HwPointCounts;
   readonly unit?: string;
-  readonly note?: string;
+  /** Bemerkung aus der Vorlage, wird zur Bemerkung des Objekts (Spalte AT, FA-511). */
+  readonly remark?: string;
   readonly gmsVisible: boolean;
   readonly optional: boolean;
   readonly responsibility: Responsibility;
@@ -163,8 +164,18 @@ export type FieldDevice = {
   readonly bmk?: string;
   readonly responsibility: Responsibility;
   readonly template: { readonly pattern: string; readonly version: number };
+  /** Eingeschaltete optionale Objekte als Adressen wie BI20 (FA-504). */
+  readonly enabledOptionals: ReadonlyArray<string>;
+  /** Ausgefüllte Platzhalter pro Objektadresse (FA-508). */
+  readonly placeholderValues: Readonly<Record<string, PlaceholderValues>>;
   readonly specification: FieldDeviceSpecification;
   readonly objects: ReadonlyArray<BacnetObject>;
+};
+
+/** Werte für `???` eines Objekts, pro Feld in der Reihenfolge ihres Vorkommens. */
+export type PlaceholderValues = {
+  readonly alarmDefinition?: ReadonlyArray<string>;
+  readonly remark?: ReadonlyArray<string>;
 };
 
 /** Materialisiertes BACnet-Objekt. Ohne Raum-Nr. */
@@ -179,7 +190,7 @@ export type BacnetObject = {
   readonly notificationClass?: number;
   readonly alarmDefinition?: string;
   readonly refObject?: string;
-  readonly hwPoints: ReadonlyArray<HwPoint>;
+  readonly hwPoints: HwPointCounts;
   readonly gmsVisible: boolean;
   readonly bmk?: string;
   readonly unit?: string;

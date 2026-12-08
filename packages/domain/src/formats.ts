@@ -46,7 +46,8 @@ export type CabinetNumberError = { readonly code: "CABINET_NUMBER_FORMAT"; reado
  * Medienschrank `228 6500.01`.
  */
 export function parseCabinetNumber(value: string): Result<CabinetNumber, CabinetNumberError> {
-  const media = /^(\d{3})[\s_]?(\d{4})\.(\d{2})$/.exec(value.trim());
+  const media = /^(\d{3})[\s_]?(6500)\.(\d{2})$/.exec(value.trim());
+  // Zusatz .01, .02 … nur für Medienschränke der Anlageart 6500 (Pflichtenheft 3.3).
   if (media?.[1] !== undefined && media[2] !== undefined && media[3] !== undefined) {
     return ok({
       buildingGroup: Number(media[1]),
@@ -88,9 +89,13 @@ function toInt(ip: string): number {
   return ip.split(".").reduce((acc, part) => acc * 256 + Number(part), 0);
 }
 
-export type NetworkError =
-  | Ipv4Error
-  | { readonly code: "PR-10"; readonly reason: "invalid-subnet-mask"; readonly value: string };
+/** Ungültige Netzwerkangabe mit dem betroffenen Feld, damit die Oberfläche den Fehler dort zeigt. */
+export type NetworkError = {
+  readonly code: "PR-10";
+  readonly reason: "invalid-ipv4" | "invalid-subnet-mask";
+  readonly field: keyof NetworkConfig;
+  readonly value: string;
+};
 
 export type NetworkConfig = {
   readonly ipAddress: string;
@@ -110,21 +115,31 @@ export type NormalizedNetwork = NetworkConfig & {
 export function normalizeNetwork(config: NetworkConfig): Result<NormalizedNetwork, NetworkError> {
   const ip = normalizeIpv4(config.ipAddress);
   if (!ip.ok) {
-    return ip;
+    return err({ ...ip.error, field: "ipAddress" });
   }
   const mask = normalizeIpv4(config.subnetMask);
   if (!mask.ok) {
-    return err({ code: "PR-10", reason: "invalid-subnet-mask", value: config.subnetMask });
+    return err({
+      code: "PR-10",
+      reason: "invalid-subnet-mask",
+      field: "subnetMask",
+      value: config.subnetMask,
+    });
   }
   const maskInt = toInt(mask.value);
   const inverted = (~maskInt >>> 0) + 1;
   // Eine gültige Maske hat zusammenhängende Einsen: das invertierte Plus eins ist eine Zweierpotenz.
   if ((inverted & (inverted - 1)) !== 0) {
-    return err({ code: "PR-10", reason: "invalid-subnet-mask", value: config.subnetMask });
+    return err({
+      code: "PR-10",
+      reason: "invalid-subnet-mask",
+      field: "subnetMask",
+      value: config.subnetMask,
+    });
   }
   const gateway = normalizeIpv4(config.gateway);
   if (!gateway.ok) {
-    return gateway;
+    return err({ ...gateway.error, field: "gateway" });
   }
   const network = (toInt(ip.value) & maskInt) >>> 0;
   const gatewayNetwork = (toInt(gateway.value) & maskInt) >>> 0;

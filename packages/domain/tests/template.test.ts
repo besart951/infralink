@@ -27,7 +27,7 @@ describe("Vorlage AaaPueNN (FA-401)", () => {
       name: pump,
       systemPartApparatusText: "Vorlauf Pumpe",
       enabledOptionals: none,
-      placeholderValues: new Map(),
+      placeholderValues: {},
     });
     expect(result.ok).toBe(true);
     if (!result.ok) {
@@ -50,7 +50,7 @@ describe("Vorlage AaaPueNN (FA-401)", () => {
       name: pump,
       systemPartApparatusText: "Vorlauf Pumpe",
       enabledOptionals: enabled,
-      placeholderValues: new Map(),
+      placeholderValues: {},
     });
     expect(result.ok && result.value.objects.map((object) => object.objectName)).toContain(
       "B015_228_3614_AAA_VrlPue01_BI20",
@@ -77,10 +77,15 @@ describe("Platzhalter (FA-508, PR-15)", () => {
       name: { ...pump, systemPart: "Zul", apparatus: "Tem" },
       systemPartApparatusText: "Zuluft Temperatur",
       enabledOptionals: none,
-      placeholderValues: new Map([["AI01", ["28", "12"]]]),
+      placeholderValues: { AI01: { alarmDefinition: ["28", "12"] } },
     });
     expect(result.ok && result.value.openPlaceholders).toEqual([
-      { address: "AV01", open: 2, text: "Alarm = High_Limit = ???, Low_Limit = ???" },
+      {
+        address: "AV01",
+        field: "alarmDefinition",
+        open: 2,
+        text: "Alarm = High_Limit = ???, Low_Limit = ???",
+      },
     ]);
     expect(result.ok && result.value.objects[0]?.alarmDefinition).toBe(
       "Alarm = High_Limit = 28, Low_Limit = 12",
@@ -99,7 +104,7 @@ describe("Fehler", () => {
       name: { ...pump, position: 0 },
       systemPartApparatusText: "Vorlauf Pumpe",
       enabledOptionals: none,
-      placeholderValues: new Map(),
+      placeholderValues: {},
     });
     expect(result.ok ? undefined : result.error.code).toBe("PR-02");
   });
@@ -110,7 +115,7 @@ describe("Fehler", () => {
       name: pump,
       systemPartApparatusText: "x".repeat(245),
       enabledOptionals: none,
-      placeholderValues: new Map(),
+      placeholderValues: {},
     });
     expect(result.ok ? undefined : result.error).toMatchObject({ code: "PR-03", address: "BO01" });
   });

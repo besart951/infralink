@@ -23,9 +23,25 @@ export const BACNET_OBJECT_TYPES = [
 ] as const;
 export type BacnetObjectType = (typeof BACNET_OBJECT_TYPES)[number];
 
-/** Hardware-Datenpunkte in der Reihenfolge der B5-Spalten AP–AS. Jeder höchstens einmal pro BACnet-Objekt (PR-20). */
+/** Hardware-Datenpunkte in der Reihenfolge der B5-Spalten AP–AS. */
 export const HW_POINTS = ["DO", "AO", "DI", "AI"] as const;
 export type HwPoint = (typeof HW_POINTS)[number];
+
+/**
+ * Anzahl HW-Punkte pro Typ an einem BACnet-Objekt, wie Excel-Spalten AP–AS (PR-20):
+ * BO01 Freigabe { DO: 1, DI: 1 }, MI01 Betriebswahl { DI: 3 }. Fehlende Typen zählen 0.
+ */
+export type HwPointCounts = Readonly<Partial<Record<HwPoint, number>>>;
+
+/** Summe aller HW-Punkte eines Objekts. */
+export function totalHwPoints(counts: HwPointCounts): number {
+  return HW_POINTS.reduce((sum, point) => sum + (counts[point] ?? 0), 0);
+}
+
+/** Stellen der Objektadresse: zweistellig, bei NC dreistellig = Meldeklasse (`_NC007`, Pflichtenheft 3.4). */
+export function addressWidth(type: BacnetObjectType): 2 | 3 {
+  return type === "NC" ? 3 : 2;
+}
 
 /** Zuständigkeit: Planer (SIA-Phase 3) oder Unternehmer (SIA-Phase 5). */
 export const RESPONSIBILITIES = ["P", "U"] as const;

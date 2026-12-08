@@ -112,7 +112,27 @@ describe("IPv4 (FA-207, PR-10)", () => {
       }),
     ).toEqual({
       ok: false,
-      error: { code: "PR-10", reason: "invalid-subnet-mask", value: "255.0.255.0" },
+      error: {
+        code: "PR-10",
+        reason: "invalid-subnet-mask",
+        field: "subnetMask",
+        value: "255.0.255.0",
+      },
     });
+  });
+
+  test("ungültiges Gateway wird am Gateway gemeldet", () => {
+    const result = normalizeNetwork({
+      ipAddress: "10.0.0.1",
+      subnetMask: "255.255.255.0",
+      gateway: "10.0.0.300",
+    });
+    expect(result.ok ? undefined : result.error.field).toBe("gateway");
+  });
+});
+
+describe("Medienschränke nur Anlageart 6500", () => {
+  test("Zusatz .01 bei einer anderen Anlage ist ungültig", () => {
+    expect(parseCabinetNumber("228 1111.01").ok).toBe(false);
   });
 });

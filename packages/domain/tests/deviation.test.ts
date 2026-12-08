@@ -22,7 +22,7 @@ function expand(template: ObjectDataTemplate): ReadonlyArray<BacnetObject> {
     },
     systemPartApparatusText: "Vorlauf Pumpe",
     enabledOptionals: new Set(),
-    placeholderValues: new Map(),
+    placeholderValues: {},
   });
   if (!result.ok) {
     throw new Error("Expansion im Test fehlgeschlagen");
@@ -78,7 +78,7 @@ describe("Vorlagen-Update (FA-405, T-09)", () => {
         type: "AV",
         address: 30,
         textFix: "Drehzahl",
-        hwPoints: [],
+        hwPoints: {},
         gmsVisible: true,
         optional: false,
         responsibility: "P",

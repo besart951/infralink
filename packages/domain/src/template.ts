@@ -1,23 +1,34 @@
 import type { DescriptionError } from "./description.ts";
 import { composeDescription } from "./description.ts";
-import type { BacnetObject, ObjectDataTemplate, TemplateObject } from "./model.ts";
+import type {
+  BacnetObject,
+  ObjectDataTemplate,
+  PlaceholderValues,
+  TemplateObject,
+} from "./model.ts";
 import type { FieldDeviceNameParts, NameError } from "./naming.ts";
 import { buildFieldDeviceName, buildObjectName, FZAG_NAMING_SCHEME } from "./naming.ts";
 import type { Result } from "./result.ts";
 import { err, ok } from "./result.ts";
 import type { BacnetObjectType } from "./values.ts";
+import { addressWidth } from "./values.ts";
 
 /** Platzhalter in Vorlagen, der pro Feldgerät ausgefüllt werden muss (FA-508, PR-15). */
 export const PLACEHOLDER = "???";
 
-/** Adresse eines Objekts im Feldgerät, z. B. AO01. */
+/** Adresse eines Objekts im Feldgerät, z. B. AO01; bei NC dreistellig, z. B. NC007. */
 export function objectAddress(type: BacnetObjectType, address: number): string {
-  return `${type}${String(address).padStart(2, "0")}`;
+  return `${type}${String(address).padStart(addressWidth(type), "0")}`;
 }
 
-/** Offener Platzhalter: Objektadresse und wie viele `???` dort noch stehen. */
+/** Felder, in denen Vorlagen Platzhalter `???` enthalten: Alarm/Definition (Spalte AN) und Bemerkung (Spalte AT). */
+export const PLACEHOLDER_FIELDS = ["alarmDefinition", "remark"] as const;
+export type PlaceholderField = (typeof PLACEHOLDER_FIELDS)[number];
+
+/** Offener Platzhalter: Objektadresse, Feld und wie viele `???` dort noch stehen. */
 export type OpenPlaceholder = {
   readonly address: string;
+  readonly field: PlaceholderField;
   readonly open: number;
   readonly text: string;
 };
@@ -30,8 +41,8 @@ export type FieldDeviceInput = {
   readonly textIndividual?: string;
   /** Eingeschaltete optionale Objekte, als Adressen wie BI20 (FA-504). */
   readonly enabledOptionals: ReadonlySet<string>;
-  /** Werte für `???` pro Objektadresse, in der Reihenfolge ihres Vorkommens (FA-508). */
-  readonly placeholderValues: ReadonlyMap<string, ReadonlyArray<string>>;
+  /** Werte für `???` pro Objektadresse und Feld, in der Reihenfolge ihres Vorkommens (FA-508). */
+  readonly placeholderValues: Readonly<Record<string, PlaceholderValues>>;
 };
 
 export type ExpandedFieldDevice = {
@@ -99,17 +110,22 @@ export function expandFieldDevice(
     if (!description.ok) {
       return err({ ...description.error, address });
     }
-    const values = input.placeholderValues.get(address) ?? [];
+    const values = input.placeholderValues[address] ?? {};
     const alarmDefinition =
       templateObject.alarmDefinition === undefined
         ? undefined
-        : fillPlaceholders(templateObject.alarmDefinition, values);
-    if (alarmDefinition !== undefined && countPlaceholders(alarmDefinition) > 0) {
-      openPlaceholders.push({
-        address,
-        open: countPlaceholders(alarmDefinition),
-        text: alarmDefinition,
-      });
+        : fillPlaceholders(templateObject.alarmDefinition, values.alarmDefinition ?? []);
+    const remark =
+      templateObject.remark === undefined
+        ? undefined
+        : fillPlaceholders(templateObject.remark, values.remark ?? []);
+    for (const [field, text] of [
+      ["alarmDefinition", alarmDefinition],
+      ["remark", remark],
+    ] as const) {
+      if (text !== undefined && countPlaceholders(text) > 0) {
+        openPlaceholders.push({ address, field, open: countPlaceholders(text), text });
+      }
     }
     objects.push({
       type: templateObject.type,
@@ -125,6 +141,7 @@ export function expandFieldDevice(
       hwPoints: templateObject.hwPoints,
       gmsVisible: templateObject.gmsVisible,
       unit: templateObject.unit,
+      remark,
       responsibility: templateObject.responsibility,
       origin: "template",
     });

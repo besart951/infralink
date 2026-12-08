@@ -16,7 +16,9 @@ import {
   FZAG_NAMING_SCHEME,
   parseObjectName,
 } from "../naming.ts";
-import { countPlaceholders, objectAddress } from "../template.ts";
+import { isValidDeviceInstance } from "../numbering.ts";
+import { countPlaceholders, objectAddress, PLACEHOLDER_FIELDS } from "../template.ts";
+import { HW_POINTS, totalHwPoints } from "../values.ts";
 import type { Finding, FindingTarget, RuleId, Severity } from "./finding.ts";
 
 /** Alles, was die Prüfregeln für einen SPS-Controller brauchen. */
@@ -75,6 +77,10 @@ function add(
   });
 }
 
+function isBlank(value: string | undefined): boolean {
+  return value === undefined || value.trim() === "";
+}
+
 /** Zustandstext «-; -; …» aus der Excel-Liste bedeutet: kein Zustandstext. */
 function hasStateText(stateText: string | undefined): stateText is string {
   return stateText !== undefined && /[^\s;-]/.test(stateText);
@@ -91,6 +97,38 @@ function checkController(context: Context): void {
       "Controller einem Schaltschrank zuordnen.",
     );
   }
+  const header = input.header;
+  const missingHeader = (
+    [
+      ["description", "Device Description", header.description],
+      ["location", "Device Location", header.location],
+      ["ipAddress", "IP-Adresse", header.ipAddress],
+      ["subnetMask", "Subnetz", header.subnetMask],
+      ["gateway", "Gateway", header.gateway],
+    ] as const
+  ).filter(([, , value]) => value.trim() === "");
+  for (const [field, label] of missingHeader) {
+    add(
+      context,
+      "PR-17",
+      "blocks-submit-phase-5",
+      `${label} des Controllers fehlt.`,
+      `${label} eintragen.`,
+      {
+        field,
+      },
+    );
+  }
+  if (!isValidDeviceInstance(header.deviceInstance)) {
+    add(
+      context,
+      "PR-09",
+      "blocks-save",
+      `Device Instance ${header.deviceInstance} liegt ausserhalb des BACnet-Bereichs 0–4'194'302.`,
+      "Eine Device Instance im gültigen Bereich wählen.",
+      { field: "deviceInstance" },
+    );
+  }
   if (input.tenant.deviceInstances.has(input.header.deviceInstance)) {
     add(
       context,
@@ -101,6 +139,13 @@ function checkController(context: Context): void {
       { field: "deviceInstance" },
     );
   }
+  if (
+    missingHeader.some(
+      ([field]) => field === "ipAddress" || field === "subnetMask" || field === "gateway",
+    )
+  ) {
+    return;
+  }
   const network = normalizeNetwork(input.header);
   if (!network.ok) {
     add(
@@ -109,7 +154,7 @@ function checkController(context: Context): void {
       "blocks-save",
       `Ungültige Netzwerkangabe: ${network.error.value}.`,
       "IPv4-Adressen im Format 10.14.147.110 und eine gültige Subnetzmaske eingeben.",
-      { field: network.error.reason === "invalid-subnet-mask" ? "subnetMask" : "ipAddress" },
+      { field: network.error.field },
     );
     return;
   }
@@ -205,28 +250,32 @@ function checkObject(
       { ...target, field: "notificationClass" },
     );
   }
-  const duplicates = object.hwPoints.filter(
-    (point, index) => object.hwPoints.indexOf(point) !== index,
-  );
-  if (duplicates.length > 0) {
+  const invalidCounts = HW_POINTS.filter((point) => {
+    const count = object.hwPoints[point];
+    return count !== undefined && (!Number.isInteger(count) || count < 0);
+  });
+  if (invalidCounts.length > 0) {
     add(
       context,
       "PR-20",
       "blocks-save",
-      `HW-Punkt ${duplicates.join(", ")} ist am Objekt mehrfach eingetragen.`,
-      "Jeden HW-Punkt (DO, AO, DI, AI) höchstens einmal pro Objekt führen.",
+      `Ungültige Anzahl HW-Punkte bei ${invalidCounts.join(", ")}.`,
+      "Pro HW-Typ eine ganze Anzahl ab 0 eintragen.",
       { ...target, field: "hwPoints" },
     );
   }
-  if (object.alarmDefinition !== undefined && countPlaceholders(object.alarmDefinition) > 0) {
-    add(
-      context,
-      "PR-15",
-      "blocks-submit-phase-5",
-      `Offener Platzhalter: ${object.alarmDefinition}.`,
-      "Die Werte für ??? eintragen.",
-      { ...target, field: "alarmDefinition" },
-    );
+  for (const field of PLACEHOLDER_FIELDS) {
+    const text = object[field];
+    if (text !== undefined && countPlaceholders(text) > 0) {
+      add(
+        context,
+        "PR-15",
+        "blocks-submit-phase-5",
+        `Offener Platzhalter: ${text}.`,
+        "Die Werte für ??? eintragen.",
+        { ...target, field },
+      );
+    }
   }
 }
 
@@ -234,12 +283,24 @@ function checkFieldDevice(
   context: Context,
   device: FieldDevice,
   seenObjectNames: Map<string, string>,
+  seenDeviceNames: Set<string>,
 ): void {
   const { input, scheme } = context;
   const deviceName = buildFieldDeviceName({ ...input.name, ...device }, scheme);
   const fieldDevice = deviceName.ok
     ? deviceName.value
     : `${device.systemPart}${device.apparatus}${String(device.position).padStart(2, "0")}`;
+  if (deviceName.ok && seenDeviceNames.has(fieldDevice)) {
+    add(
+      context,
+      "PR-01",
+      "blocks-save",
+      `Feldgerät ${fieldDevice} ist im Controller doppelt.`,
+      "Position des Feldgeräts ändern.",
+      { fieldDevice },
+    );
+  }
+  seenDeviceNames.add(fieldDevice);
   if (!deviceName.ok) {
     add(
       context,
@@ -321,16 +382,21 @@ function checkFieldDevice(
     );
   }
 
-  const hasHwPoints = device.objects.some((object) => object.hwPoints.length > 0);
-  if (hasHwPoints) {
+  const hwObjects = device.objects.filter((object) => totalHwPoints(object.hwPoints) > 0);
+  if (hwObjects.length > 0) {
+    // BMK am Gerät oder an jedem HW-Objekt (FA-510).
+    const bmk =
+      isBlank(device.bmk) && hwObjects.some((object) => isBlank(object.bmk))
+        ? undefined
+        : "vorhanden";
     const missing = (
       [
         ["supplier", "Lieferant", device.specification.supplier],
         ["make", "Fabrikat", device.specification.make],
         ["model", "Typ", device.specification.model],
-        ["bmk", "BMK", device.bmk],
+        ["bmk", "BMK", bmk],
       ] as const
-    ).filter(([, , value]) => value === undefined || value.trim() === "");
+    ).filter(([, , value]) => isBlank(value));
     for (const [field, label] of missing) {
       add(
         context,
@@ -445,8 +511,9 @@ export function checkControllerRules(input: ControllerCheckInput): ReadonlyArray
   const context: Context = { input, scheme, controller: input.name.gaDevice, findings: [] };
   checkController(context);
   const seenObjectNames = new Map<string, string>();
+  const seenDeviceNames = new Set<string>();
   for (const device of input.fieldDevices) {
-    checkFieldDevice(context, device, seenObjectNames);
+    checkFieldDevice(context, device, seenObjectNames, seenDeviceNames);
   }
   checkInstanceNumbers(context);
   return context.findings;

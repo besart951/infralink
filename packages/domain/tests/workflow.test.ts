@@ -47,6 +47,14 @@ describe("Statusübergänge (FA-701, Pflichtenheft 2.4)", () => {
     });
   });
 
+  test("Freigabe Phase 3 lässt sich als Revision zurück auf Entwurf öffnen", () => {
+    expect(applyControllerAction("released-phase-3", "reopen-to-draft", "owner")).toEqual({
+      ok: true,
+      value: "draft",
+    });
+    expect(applyControllerAction("released-phase-3", "reopen-to-draft", "planner").ok).toBe(false);
+  });
+
   test("unzulässiger Übergang ist ein Fehler", () => {
     expect(applyControllerAction("draft", "accept", "owner")).toEqual({
       ok: false,
@@ -82,6 +90,11 @@ describe("Bearbeitungsrechte (FA-104, FA-105, T-07)", () => {
     expect(canEdit("contractor", "execution-phase-5", "u-object")).toBe(true);
     expect(canEdit("contractor", "execution-phase-5", "execution-data")).toBe(true);
     expect(canEdit("contractor", "execution-phase-5", "p-object")).toBe(false);
+  });
+
+  test("Planer bearbeitet im Entwurf P- und U-Objekte, aber keine Ausführungsdaten", () => {
+    expect(canEdit("planner", "draft", "u-object")).toBe(true);
+    expect(canEdit("planner", "draft", "execution-data")).toBe(false);
   });
 
   test("Planer-Admin erbt die Rechte des Planers", () => {

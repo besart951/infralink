@@ -74,7 +74,8 @@ Invarianten, die der Code nie verletzen darf:
 
 - Ein SPS-Controller existiert nur in einem Schaltschrank.
 - Die Raum-Nr. gehört zum Feldgerät, nie zum BACnet-Objekt.
-- Jeder HW-Punkt (DO, AO, DI, AI) höchstens einmal pro BACnet-Objekt; mehrere verschiedene sind erlaubt (BO01 Freigabe mit DO + DI, PR-20).
+- HW-Punkte als Anzahl pro Typ (DO, AO, DI, AI) am BACnet-Objekt, wie Excel-Spalten AP–AS (BO01 Freigabe DO 1 + DI 1, MI01 Betriebswahl DI 3, PR-20).
+- Objektadresse zweistellig, bei NC dreistellig = Meldeklasse (`_NC007`).
 - Object Name ist eindeutig pro Controller und folgt dem Namensschema des Mandanten: `B015_228_2111_BAA_R03Vtl14_AO01`.
 - Anlageteil + Apparat sind nur in Kombinationen wählbar, die B4 für den Anlageart-Bereich definiert.
 - BACnet-Objekte werden gespeichert (materialisiert), nicht bei jedem Aufruf aus der Vorlage berechnet. Feldgeräte merken sich Vorlagenversion und Abweichungen.

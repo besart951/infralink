@@ -1,5 +1,6 @@
 import type { PlantNumberError } from "../formats.ts";
-import { validatePlantNumber } from "../formats.ts";
+import { formatCabinetNumber, parseCabinetNumber, validatePlantNumber } from "../formats.ts";
+import { assertNever } from "../values.ts";
 import type { PlantCodeRange } from "../model.ts";
 import type { Finding, FindingTarget } from "./finding.ts";
 
@@ -29,6 +30,12 @@ function checkName(name: string, target: FindingTarget): ReadonlyArray<Finding> 
   return findings;
 }
 
+/** Schreibweisen wie 228_1111_00 und 228 1111 00 gelten als dieselbe Nummer. */
+function normalizeCabinetNumber(value: string): string {
+  const parsed = parseCabinetNumber(value);
+  return parsed.ok ? formatCabinetNumber(parsed.value) : value.trim();
+}
+
 /** Prüft einen Schaltschrank: Bezeichnung (PR-04, PR-05) und eindeutige Nummer pro Gebäudegruppe (PR-09). */
 export function checkCabinetRules(
   cabinet: { readonly number: string; readonly name: string },
@@ -36,7 +43,8 @@ export function checkCabinetRules(
 ): ReadonlyArray<Finding> {
   const target = { cabinet: cabinet.number };
   const findings = [...checkName(cabinet.name, target)];
-  if (otherNumbersInBuildingGroup.has(cabinet.number)) {
+  const others = new Set([...otherNumbersInBuildingGroup].map(normalizeCabinetNumber));
+  if (others.has(normalizeCabinetNumber(cabinet.number))) {
     findings.push({
       rule: "PR-09",
       severity: "blocks-save",
@@ -56,10 +64,8 @@ function plantMessage(error: PlantNumberError): string {
       return `Anlagenummer ${error.value} enthält eine 0.`;
     case "plant-type-range":
       return `Anlagecode ${error.plantCode} liegt in keinem gültigen Anlageart-Bereich.`;
-    default: {
-      const unhandled: never = error;
-      return unhandled;
-    }
+    default:
+      return assertNever(error);
   }
 }
 

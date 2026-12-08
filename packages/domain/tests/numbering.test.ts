@@ -26,6 +26,17 @@ describe("suggestPlantCode (FA-203)", () => {
     expect(suggestPlantCode(11, [1118])).toEqual({ ok: true, value: 1121 });
   });
 
+  test("Teilbereich der Anlageart aus B4: Abwasserhebeanlagen 5411–5449", () => {
+    expect(suggestPlantCode(54, [5411, 5448], { from: 5411, to: 5449 })).toEqual({
+      ok: true,
+      value: 5412,
+    });
+    expect(suggestPlantCode(54, [5411, 5448], { from: 5451, to: 5499 })).toEqual({
+      ok: true,
+      value: 5451,
+    });
+  });
+
   test("ungültige Anlageart mit 0", () => {
     expect(suggestPlantCode(10, []).ok).toBe(false);
   });
@@ -47,11 +58,25 @@ describe("suggestControllerLetter (FA-205)", () => {
 
 describe("suggestDeviceInstance (FA-206)", () => {
   test("Referenz AAA: 1500228", () => {
-    expect(suggestDeviceInstance(15, "A", 228)).toBe(1_500_228);
+    expect(suggestDeviceInstance(15, "A", 228)).toEqual({ ok: true, value: 1_500_228 });
   });
 
   test("CAA: 1502228", () => {
-    expect(suggestDeviceInstance(15, "C", 228)).toBe(1_502_228);
+    expect(suggestDeviceInstance(15, "C", 228)).toEqual({ ok: true, value: 1_502_228 });
+  });
+
+  test("ab IWS-Nummer 42 ausserhalb des BACnet-Bereichs (PR-09)", () => {
+    expect(suggestDeviceInstance(42, "A", 228)).toEqual({
+      ok: false,
+      error: { code: "PR-09", reason: "out-of-range", value: 4_200_228 },
+    });
+  });
+
+  test("ungültiger Controller-Buchstabe ist ein Fehler statt NaN", () => {
+    expect(suggestDeviceInstance(15, "a", 228)).toEqual({
+      ok: false,
+      error: { code: "CONTROLLER_LETTER_INVALID", letter: "a" },
+    });
   });
 });
 

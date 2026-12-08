@@ -1,3 +1,5 @@
+import { assertNever } from "../values.ts";
+
 /** Befunde der Prüfregeln PR-01 bis PR-21 (Pflichtenheft Kapitel 5). */
 
 export const RULE_IDS = [
@@ -79,10 +81,8 @@ function blocks(severity: Severity, action: CheckAction): boolean {
     case "warning":
     case "hint":
       return false;
-    default: {
-      const unhandled: never = severity;
-      return unhandled;
-    }
+    default:
+      return assertNever(severity);
   }
 }
 

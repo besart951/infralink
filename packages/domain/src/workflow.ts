@@ -40,7 +40,7 @@ function groupOf(role: Role): RoleGroup {
 }
 
 type Transition = {
-  readonly from: ControllerStatus;
+  readonly from: ReadonlyArray<ControllerStatus>;
   readonly to: ControllerStatus;
   readonly by: ReadonlyArray<RoleGroup>;
 };
@@ -48,23 +48,24 @@ type Transition = {
 function transitionOf(action: ControllerAction): Transition {
   switch (action) {
     case "submit-phase-3":
-      return { from: "draft", to: "review-phase-3", by: ["planner", "owner"] };
+      return { from: ["draft"], to: "review-phase-3", by: ["planner", "owner"] };
     case "release-phase-3":
-      return { from: "review-phase-3", to: "released-phase-3", by: ["owner"] };
+      return { from: ["review-phase-3"], to: "released-phase-3", by: ["owner"] };
     case "reject-phase-3":
-      return { from: "review-phase-3", to: "draft", by: ["owner"] };
+      return { from: ["review-phase-3"], to: "draft", by: ["owner"] };
     case "start-execution":
-      return { from: "released-phase-3", to: "execution-phase-5", by: ["owner"] };
+      return { from: ["released-phase-3"], to: "execution-phase-5", by: ["owner"] };
     case "submit-phase-5":
-      return { from: "execution-phase-5", to: "review-phase-5", by: ["contractor", "owner"] };
+      return { from: ["execution-phase-5"], to: "review-phase-5", by: ["contractor", "owner"] };
     case "accept":
-      return { from: "review-phase-5", to: "accepted", by: ["owner"] };
+      return { from: ["review-phase-5"], to: "accepted", by: ["owner"] };
     case "reject-phase-5":
-      return { from: "review-phase-5", to: "execution-phase-5", by: ["owner"] };
+      return { from: ["review-phase-5"], to: "execution-phase-5", by: ["owner"] };
     case "reopen-to-draft":
-      return { from: "accepted", to: "draft", by: ["owner"] };
+      // Revision öffnen: auch eine Freigabe Phase 3 lässt sich zurücknehmen (Pflichtenheft 2.4).
+      return { from: ["accepted", "released-phase-3"], to: "draft", by: ["owner"] };
     case "reopen-to-execution":
-      return { from: "accepted", to: "execution-phase-5", by: ["owner"] };
+      return { from: ["accepted"], to: "execution-phase-5", by: ["owner"] };
     default:
       return assertNever(action);
   }
@@ -88,7 +89,7 @@ export function applyControllerAction(
   role: Role,
 ): Result<ControllerStatus, TransitionError> {
   const transition = transitionOf(action);
-  if (transition.from !== status) {
+  if (!transition.from.includes(status)) {
     return err({ code: "INVALID_TRANSITION", action, status });
   }
   if (!transition.by.includes(groupOf(role))) {
@@ -132,7 +133,7 @@ export function isLocked(status: ControllerStatus): boolean {
 
 /**
  * Darf eine Rolle im aktuellen Status diesen Bereich bearbeiten? Gilt serverseitig bei jedem Zugriff (FA-104).
- * Planer bearbeiten im Entwurf Struktur und P-Objekte; in Phase 5 sind sie nur lesend (T-07).
+ * Planer bearbeiten im Entwurf Struktur, P- und U-Objekte; in Phase 5 sind sie nur lesend (T-07).
  * Unternehmer bearbeiten in der Ausführung U-Objekte und Ausführungsdaten.
  * Bauherr/MTE bearbeitet alles, solange der Stand nicht gesperrt ist.
  */
@@ -145,7 +146,7 @@ export function canEdit(role: Role, status: ControllerStatus, scope: EditScope):
     case "owner":
       return true;
     case "planner":
-      return status === "draft" && (scope === "structure" || scope === "p-object");
+      return status === "draft" && scope !== "execution-data";
     case "contractor":
       return status === "execution-phase-5" && (scope === "u-object" || scope === "execution-data");
     case "read-only":

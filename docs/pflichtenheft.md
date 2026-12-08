@@ -121,7 +121,7 @@ Benutzer gehören zu einer Firma. Jede Firma hat einen Typ: Bauherr, Planer oder
 | Mandanten-Admin | Bauherr | Mandanteneinstellungen, Firmen, Benutzer, Namensschema; alle Rechte des Bauherrn |
 | Bauherr / MTE | Bauherr | Vorlagen, B2, B3, B4 pflegen und versionieren; B4-Anträge entscheiden; SPS prüfen, freigeben, abnehmen; Revision öffnen; alle Projekte lesen und bearbeiten |
 | Planer-Admin | Planer | Mitarbeitende der eigenen Firma verwalten und Projekten zuweisen; alle Rechte des Planers |
-| Planer | Planer | In Phase 3: Struktur, Feldgeräte und P-Objekte bearbeiten, SPS zur Prüfung einreichen, B4-Anträge stellen |
+| Planer | Planer | In Phase 3: Struktur, Feldgeräte, P- und U-Objekte bearbeiten, SPS zur Prüfung einreichen, B4-Anträge stellen |
 | Unternehmer-Admin | Unternehmer | Mitarbeitende der eigenen Firma verwalten und Projekten zuweisen; alle Rechte des Unternehmers |
 | Unternehmer | Unternehmer | In Phase 5: U-Objekte, Feldgeräte-Spezifikation, BMK, B-PAT-Felder, Platzhalterwerte und Bemerkungen bearbeiten; SPS zur Abnahme einreichen |
 | Lesezugriff | beliebig | Zugewiesene Projekte ansehen und exportieren |
@@ -134,7 +134,7 @@ Der Status gilt pro SPS-Controller. Was freigegeben oder abgenommen ist, ist ges
 | --- | --- | --- |
 | Entwurf | Planer | «Zur Prüfung einreichen», nur ohne blockierende Prüffehler |
 | In Prüfung Phase 3 | Bauherr/MTE (kommentiert) | Freigeben oder zurückweisen |
-| Freigegeben Phase 3 | niemand (gesperrt) | «Ausführung starten» durch Bauherr/MTE |
+| Freigegeben Phase 3 | niemand (gesperrt) | «Ausführung starten» oder «Revision öffnen» (zurück auf Entwurf) durch Bauherr/MTE |
 | Ausführung Phase 5 | Unternehmer, Planer nur lesend | «Zur Abnahme einreichen», nur ohne offene Platzhalter und Pflichtfelder |
 | In Prüfung Phase 5 | Bauherr/MTE (kommentiert) | Abnehmen oder zurückweisen |
 | Abgenommen | niemand (gesperrt) | «Revision öffnen» setzt auf Entwurf oder Ausführung zurück |
@@ -165,7 +165,7 @@ Die BACnet-Objekte werden als eigene Datensätze gespeichert, nicht bei jedem Au
 | MS/TP-Gerät | 2. und 3. Buchstabe des GA-Geräts, Bezeichnung | unter einem Controller; eigene Objektliste |
 | Raum/Zone | Kürzel Rnn/Znn (automatisch), Raum-Nr., Name | pro Anlage nummeriert; Feldgeräte verweisen darauf |
 | Feldgerät | Vorlage + Version, Anlageteil, Apparat, Position NN, Raum-Nr. bzw. Raum/Zone, Text-Individuell, BMK, Zuständigkeit P/U, aktive optionale Objekte, Platzhalterwerte, Spezifikation | gehört zu Controller (bzw. MS/TP-Gerät) + Anlage; hat BACnet-Objekte |
-| BACnet-Objekt | Typ, Adresse, Object Name, Description, Text-Fix, Zustandstext (B2), Meldeklasse (B3), Alarm/Definition, Ref.Obj., HW-Punkte (DO, AO, DI, AI, je höchstens einmal), GMS sichtbar, BMK, Einheit, Bemerkung, Zuständigkeit, Herkunft, Abweichungen | gehört zu einem Feldgerät |
+| BACnet-Objekt | Typ, Adresse, Object Name, Description, Text-Fix, Zustandstext (B2), Meldeklasse (B3), Alarm/Definition, Ref.Obj., HW-Punkte (Anzahl pro DO, AO, DI, AI), GMS sichtbar, BMK, Einheit, Bemerkung, Zuständigkeit, Herkunft, Abweichungen | gehört zu einem Feldgerät |
 | Vorlage | Muster (z. B. AaaPueNN), Titel, Objekte (Basis/optional), Platzhalter, Version, Status | gehört zur Katalogversion «Definition AT Funktionen» |
 | Katalog | B2, B3, B4, Anlageart-Bereiche, Vorlagen; je mit Version | pro Mandant |
 | B4-Kombination | Anlageart-Bereich, Anlageteil, Apparat, Status aktiv/auslaufend | Teil von B4 |
@@ -174,7 +174,7 @@ Die BACnet-Objekte werden als eigene Datensätze gespeichert, nicht bei jedem Au
 | Revision | Name, Zeitpunkt, Auslöser, vollständiger Stand | pro SPS-Controller |
 | Audit-Eintrag | Wer, wann, Objekt, alt, neu | zu jeder Änderung |
 
-Drei Regeln der MTE prägen das Modell. Ein SPS-Controller existiert nur in einem Schaltschrank, nie ausserhalb. Die Raum-Nr. gehört zum Feldgerät; BACnet-Objekte haben keine eigene Raum-Nr. Ein HW-Datenpunkt gehört zu genau einem BACnet-Objekt. Ein Objekt kann mehrere HW-Punkte haben, jeden Typ (DO, AO, DI, AI) aber höchstens einmal, wie in der Excel-Liste: die Freigabe BO01 einer Pumpe oder eines Ventilators führt DO für den Befehl und DI für die Rückmeldung. Bei Regeln ist die fertige Excel-Liste führend.
+Drei Regeln der MTE prägen das Modell. Ein SPS-Controller existiert nur in einem Schaltschrank, nie ausserhalb. Die Raum-Nr. gehört zum Feldgerät; BACnet-Objekte haben keine eigene Raum-Nr. Ein HW-Datenpunkt gehört zu genau einem BACnet-Objekt. Ein Objekt führt pro Typ (DO, AO, DI, AI) eine Anzahl, wie in den Excel-Spalten AP–AS: die Freigabe BO01 einer Pumpe führt DO 1 und DI 1, die Betriebswahl MI01 Auto/Aus/Ein DI 3. Die Zähler in Zeile 14 sind die Summen. Bei Regeln ist die fertige Excel-Liste führend.
 
 ### 3.2 Feldgeräte-Spezifikation
 
@@ -202,7 +202,7 @@ Das Schema ist eine Mandanteneinstellung. Für die FZAG gilt der Nummerierungska
 | 10–13 | Anlageart + Laufnummer der Anlage des Feldgeräts | 2111 |
 | 15–17 | GA-Gerät | BAA |
 | 19–26 | Anlageteil + Apparat + Position | R03Vtl14 |
-| 28–31 | Objekttyp + Nummer (Adresse) | AO01 |
+| 28–31 (NC: 28–32) | Objekttyp + Adresse, zweistellig; bei NC dreistellig = Meldeklasse | AO01, NC007 |
 
 Trennzeichen ist der Unterstrich: `B015_228_2111_BAA_R03Vtl14_AO01`. Der Device Name eines Controllers verwendet die erste Anlage des Schaltschranks: `B015_228_1111_BAA`.
 
@@ -326,7 +326,7 @@ Das System prüft bei jedem Speichern und zeigt Fehler direkt am betroffenen Fel
 | PR-17 | Pflichtfelder Phase 5: Kopfdaten des Controllers; Lieferant, Fabrikat und Typ für Feldgeräte mit HW-Punkten; BMK für Feldgeräte mit HW-Punkten | Blockiert Einreichen Phase 5 | MTE |
 | PR-18 | Abweichungen von der Vorlage (überschriebene Felder, eigene Objekte) | Warnung; beim Prüfen einzeln zu bestätigen | RE-Entscheid |
 | PR-19 | Feldgerät basiert auf veralteter Vorlagenversion | Hinweis mit Update-Vorschlag | RE-Entscheid |
-| PR-20 | Jeder HW-Punkt (DO, AO, DI, AI) höchstens einmal pro BACnet-Objekt; mehrere verschiedene sind erlaubt, z. B. BO01 Freigabe mit DO + DI | Blockiert Speichern | Excel Spalten AP–AS (je 1 oder «-»), Referenzliste 228 1111 00 |
+| PR-20 | HW-Punkte als ganze Anzahl ≥ 0 pro Typ (DO, AO, DI, AI); mehrere Typen pro Objekt erlaubt, z. B. BO01 Freigabe DO 1 + DI 1, MI01 Betriebswahl DI 3 | Blockiert Speichern | Excel Spalten AP–AS, Referenzliste 228 1111 00 |
 | PR-21 | Ein SPS-Controller gehört zu einem Schaltschrank | Blockiert Speichern | MTE |
 
 ## 6 Import und Export
@@ -356,7 +356,7 @@ Importierte Datensätze sind «bestätigt». Ein erneuter Import gleicht ab: neu
 Pro Datei werden alle Blätter «Projekt Controller …» gelesen:
 
 - Kopf: GA-Gerät, Schaltschrank-Nr., Device Name, Instance, Description, Location, IP, Subnetz, Gateway, VLAN falls vorhanden; IWS-Code, Gebäudegruppe und Anlageart aus Q15–Q17
-- Zeilen ab 19: eine Zeile ohne Objekttyp-Endung ist ein Feldgerät, eine mit Endung `_AI01` … `_TL99` ist ein BACnet-Objekt; «Optional»-Kopfzeilen gehören zum vorangehenden Feldgerät
+- Zeilen ab 19: eine Zeile ohne Objekttyp-Endung ist ein Feldgerät, eine mit Endung `_AI01` … `_TL99` (NC dreistellig, z. B. `_NC007`) ist ein BACnet-Objekt; «Optional»-Kopfzeilen gehören zum vorangehenden Feldgerät
 - Anlageteil, Apparat und Position aus den Rohspalten N, O, P, nicht aus Formelergebnissen; Anlagecode aus dem Objektnamen
 - Zuordnung zur Vorlage über Apparat, Variante und Objektadressen; Objekte ohne Vorlage werden «eigene Objekte», abweichende Felder werden Abweichungen
 - Die Datei bindet sich an die passende Katalogversion; für B015 ist das der Stand der fertigen Liste

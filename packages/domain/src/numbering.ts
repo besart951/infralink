@@ -1,3 +1,4 @@
+import type { PlantCodeRange } from "./model.ts";
 import type { Result } from "./result.ts";
 import { err, ok } from "./result.ts";
 import type { RoomKind } from "./values.ts";
@@ -53,6 +54,8 @@ function hasNoZeroDigit(value: number): boolean {
 export function suggestPlantCode(
   plantType: number,
   existingCodes: Iterable<number>,
+  /** Teilbereich der Anlageart aus B4, z. B. 5411–5449 Abwasserhebeanlagen innerhalb von 54. */
+  range?: PlantCodeRange,
 ): Result<number, NumberingError> {
   const scope = `Anlageart ${plantType}`;
   if (
@@ -66,12 +69,15 @@ export function suggestPlantCode(
   const runs = [...existingCodes].flatMap((code) =>
     Math.trunc(code / 100) === plantType ? [code % 100] : [],
   );
+  const inRange = (value: number): boolean =>
+    range === undefined ||
+    (plantType * 100 + value >= range.from && plantType * 100 + value <= range.to);
   const run = nextAfterHighest(
-    runs,
+    runs.filter(inRange),
     11,
     98,
     scope,
-    (value) => hasNoZeroDigit(value) && value % 10 !== 9,
+    (value) => hasNoZeroDigit(value) && value % 10 !== 9 && inRange(value),
   );
   return run.ok ? ok(plantType * 100 + run.value) : run;
 }
@@ -100,17 +106,37 @@ export function controllerIndex(letter: string): number {
   return LETTERS.indexOf(letter);
 }
 
+/** Höchste zulässige BACnet Device Instance (22 Bit, 4'194'303 ist reserviert). */
+export const MAX_DEVICE_INSTANCE = 4_194_302;
+
+export type DeviceInstanceError =
+  | { readonly code: "CONTROLLER_LETTER_INVALID"; readonly letter: string }
+  | { readonly code: "PR-09"; readonly reason: "out-of-range"; readonly value: number };
+
 /**
  * Device Instance = IWS-Nummer + Controller-Index (zweistellig) + Gebäudegruppe (dreistellig).
  * B15, Controller C, Gebäudegruppe 228 ergibt 1502228 (FA-206). Eindeutigkeit im Mandanten prüft PR-09.
+ * Ab IWS-Nummer 42 überschreitet das Schema den BACnet-Bereich; dann ist eine manuelle Instance nötig.
  */
 export function suggestDeviceInstance(
   iwsNumber: number,
   controllerLetter: string,
   buildingGroup: number,
-): number {
-  const index = String(controllerIndex(controllerLetter)).padStart(2, "0");
-  return Number(`${iwsNumber}${index}${String(buildingGroup).padStart(3, "0")}`);
+): Result<number, DeviceInstanceError> {
+  const indexValue = controllerIndex(controllerLetter);
+  if (indexValue < 0 || controllerLetter.length !== 1) {
+    return err({ code: "CONTROLLER_LETTER_INVALID", letter: controllerLetter });
+  }
+  const index = String(indexValue).padStart(2, "0");
+  const value = Number(`${iwsNumber}${index}${String(buildingGroup).padStart(3, "0")}`);
+  return isValidDeviceInstance(value)
+    ? ok(value)
+    : err({ code: "PR-09", reason: "out-of-range", value });
+}
+
+/** Liegt die Device Instance im BACnet-Bereich 0–4'194'302? */
+export function isValidDeviceInstance(value: number): boolean {
+  return Number.isInteger(value) && value >= 0 && value <= MAX_DEVICE_INSTANCE;
 }
 
 /**

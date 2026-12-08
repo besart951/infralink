@@ -116,3 +116,59 @@ describe("parseObjectName", () => {
     expect(parseObjectName("B015_228_2111_BAA_R03Vtl14_AO01_X").ok).toBe(false);
   });
 });
+
+describe("NC dreistellig = Meldeklasse (Pflichtenheft 3.4)", () => {
+  test("NC007 wie in der Referenzliste", () => {
+    expect(
+      buildObjectName({
+        ...valve,
+        plant: 1111,
+        gaDevice: "AAA",
+        systemPart: "Sgk",
+        apparatus: "Aut",
+        position: 1,
+        objectType: "NC",
+        address: 7,
+      }),
+    ).toEqual({
+      ok: true,
+      value: "B015_228_1111_AAA_SgkAut01_NC007",
+    });
+  });
+
+  test("NC224 wird gelesen und wieder gebildet", () => {
+    const parsed = parseObjectName("B015_228_1111_AAA_SgkAut01_NC224");
+    expect(parsed.ok && parsed.value.objectType).toBe("NC");
+    expect(parsed.ok && parsed.value.address).toBe(224);
+  });
+
+  test("zweistellige NC-Adresse und dreistellige AV-Adresse sind ungültig", () => {
+    expect(parseObjectName("B015_228_1111_AAA_SgkAut01_NC07").ok).toBe(false);
+    expect(parseObjectName("B015_228_1111_AAA_SgkAut01_AV001").ok).toBe(false);
+  });
+});
+
+describe("Schema eines anderen Mandanten (FA-101)", () => {
+  test("Bilden und Zerlegen ohne IWS-Teil ergeben dieselben Bausteine", () => {
+    const scheme = {
+      separator: "-",
+      segments: ["buildingGroup", "plant", "gaDevice", "deviceTag", "object"],
+    } as const;
+    const name = buildObjectName(valve, scheme);
+    expect(name.ok).toBe(true);
+    const parsed = name.ok ? parseObjectName(name.value, scheme) : undefined;
+    expect(parsed).toEqual({
+      ok: true,
+      value: {
+        buildingGroup: 228,
+        plant: 2111,
+        gaDevice: "BAA",
+        systemPart: "R03",
+        apparatus: "Vtl",
+        position: 14,
+        objectType: "AO",
+        address: 1,
+      },
+    });
+  });
+});

@@ -26,7 +26,7 @@ function device(overrides: Partial<FieldDevice> = {}): FieldDevice {
     name: { ...name, plant, systemPart, apparatus, position },
     systemPartApparatusText: "Vorlauf Pumpe",
     enabledOptionals: new Set(),
-    placeholderValues: new Map([["EE01", ["10000 h"]]]),
+    placeholderValues: { EE01: { remark: ["10000 h"] } },
   });
   if (!expanded.ok) {
     throw new Error("Testgerät ungültig");
@@ -39,6 +39,8 @@ function device(overrides: Partial<FieldDevice> = {}): FieldDevice {
     responsibility: "P",
     bmk: "1020Y2",
     template: { pattern: "AaaPueNN", version: 1 },
+    enabledOptionals: [],
+    placeholderValues: { EE01: { remark: ["10000 h"] } },
     specification: { supplier: "Grundfos", make: "Magna3", model: "40-120" },
     objects: expanded.value.objects,
     ...overrides,
@@ -97,7 +99,7 @@ describe("gültiger Controller", () => {
   test("Referenzdaten ergeben keine Befunde, auch BO01 mit DO + DI (PR-20, Excel führend)", () => {
     const findings = checkControllerRules(input());
     expect(findings).toEqual([]);
-    expect(device().objects[0]?.hwPoints).toEqual(["DO", "DI"]);
+    expect(device().objects[0]?.hwPoints).toEqual({ DO: 1, DI: 1 });
   });
 });
 
@@ -180,7 +182,7 @@ describe("Objektregeln", () => {
   test("PR-20: derselbe HW-Punkt zweimal am Objekt", () => {
     const base = device();
     const objects = base.objects.map((object, index) =>
-      index === 0 ? { ...object, hwPoints: ["DO", "DO"] as const } : object,
+      index === 0 ? { ...object, hwPoints: { DO: -1 } } : object,
     );
     expect(rules(checkControllerRules(input({ fieldDevices: [{ ...base, objects }] })))).toContain(
       "PR-20",
@@ -207,7 +209,7 @@ describe("Feldgeräte- und Phasenregeln", () => {
       name: { ...name, plant: 2111, systemPart: "R03", apparatus: "Tem", position: 1 },
       systemPartApparatusText: "Raum Temperatur",
       enabledOptionals: new Set(),
-      placeholderValues: new Map(),
+      placeholderValues: {},
     });
     if (!expanded.ok) {
       throw new Error("ungültig");
@@ -237,6 +239,36 @@ describe("Feldgeräte- und Phasenregeln", () => {
     const findings = checkControllerRules(input({ fieldDevices: [bare] }));
     expect(findings.filter((finding) => finding.rule === "PR-17")).toHaveLength(4);
     expect(blockingFindings(findings, "save")).toEqual([]);
+  });
+
+  test("PR-17: BMK an allen HW-Objekten genügt (FA-510)", () => {
+    const base = device({ bmk: undefined });
+    const objects = base.objects.map((object) => ({ ...object, bmk: "1020Y2" }));
+    expect(
+      rules(checkControllerRules(input({ fieldDevices: [{ ...base, objects }] }))),
+    ).not.toContain("PR-17");
+  });
+
+  test("PR-17: leere Kopfdaten wie bei CAA (Device Description «  »)", () => {
+    const header = { ...input().header, description: " " };
+    expect(checkControllerRules(input({ header }))).toMatchObject([
+      { rule: "PR-17", severity: "blocks-submit-phase-5", target: { field: "description" } },
+    ]);
+  });
+
+  test("PR-15: Platzhalter in der Bemerkung", () => {
+    const base = device({ placeholderValues: {} });
+    const objects = base.objects.map((object) =>
+      object.type === "EE" ? { ...object, remark: "Instandhaltungsmeldung bei ???" } : object,
+    );
+    expect(checkControllerRules(input({ fieldDevices: [{ ...base, objects }] }))).toMatchObject([
+      { rule: "PR-15", target: { field: "remark" } },
+    ]);
+  });
+
+  test("PR-01: zwei Feldgeräte mit gleichem Namen auch ohne Objekte (T-06)", () => {
+    const empty = device({ objects: [] });
+    expect(rules(checkControllerRules(input({ fieldDevices: [empty, empty] })))).toEqual(["PR-01"]);
   });
 
   test("PR-18: Abweichungen sind Warnungen", () => {
@@ -271,6 +303,11 @@ describe("Controllerregeln", () => {
     ]);
   });
 
+  test("PR-09: Device Instance ausserhalb des BACnet-Bereichs", () => {
+    const header = { ...input().header, deviceInstance: 4_200_228 };
+    expect(rules(checkControllerRules(input({ header })))).toEqual(["PR-09"]);
+  });
+
   test("PR-21: Controller ohne Schaltschrank", () => {
     expect(rules(checkControllerRules(input({ cabinetNumber: undefined })))).toEqual(["PR-21"]);
   });
@@ -289,6 +326,17 @@ describe("Struktur (PR-04, PR-05, PR-08, PR-09)", () => {
         checkCabinetRules(
           { number: "228 1111 00", name: "Klimazentrale" },
           new Set(["228 1111 00"]),
+        ),
+      ),
+    ).toEqual(["PR-09"]);
+  });
+
+  test("Schaltschrank-Nr. doppelt in anderer Schreibweise (228_1111_00)", () => {
+    expect(
+      rules(
+        checkCabinetRules(
+          { number: "228 1111 00", name: "Klimazentrale" },
+          new Set(["228_1111_00"]),
         ),
       ),
     ).toEqual(["PR-09"]);

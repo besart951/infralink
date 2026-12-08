@@ -2,7 +2,7 @@ import type { IwsCode } from "./model.ts";
 import type { Result } from "./result.ts";
 import { err, ok } from "./result.ts";
 import type { BacnetObjectType } from "./values.ts";
-import { assertNever, BACNET_OBJECT_TYPES, isOneOf } from "./values.ts";
+import { addressWidth, assertNever, BACNET_OBJECT_TYPES, isOneOf } from "./values.ts";
 
 /**
  * Namensschema für Device Name, Feldgerät und BACnet Object Name (Pflichtenheft 3.4).
@@ -63,7 +63,7 @@ const BUILDING_GROUP = /^\d{3}$/;
 const PLANT = /^\d{4}$/;
 const GA_DEVICE = /^[A-Z]{3}$/;
 const DEVICE_TAG = /^([A-Za-z0-9]{3})([A-Za-z0-9]{3})(\d{2})$/;
-const OBJECT = /^([A-Z]{2})(\d{2})$/;
+const OBJECT = /^([A-Z]{2})(\d{2,3})$/;
 const CODE3 = /^[A-Za-z0-9]{3}$/;
 
 function nameError(segment: NameSegment, value: string | number): Result<never, NameError> {
@@ -131,10 +131,13 @@ function formatSegment(
     }
     case "object": {
       const { objectType, address } = parts;
-      const value = `${objectType ?? ""}${address === undefined ? "" : pad(address, 2)}`;
-      return objectType !== undefined && address !== undefined && inRange(address, 1, 99)
-        ? ok(value)
-        : nameError(segment, value);
+      if (objectType === undefined || address === undefined) {
+        return nameError(segment, `${objectType ?? ""}${address ?? ""}`);
+      }
+      // Zweistellig, bei NC dreistellig = Meldeklasse (_NC007).
+      const width = addressWidth(objectType);
+      const value = `${objectType}${pad(address, width)}`;
+      return inRange(address, 1, 10 ** width - 1) ? ok(value) : nameError(segment, value);
     }
     default:
       return assertNever(segment);
@@ -182,14 +185,19 @@ export function buildObjectName(
   return buildName(scheme, parts, "object");
 }
 
-/** Zwischenstand beim Zerlegen: Bausteine, soweit schon gelesen. */
+/** Bausteine eines zerlegten Namens; Teile, die das Schema des Mandanten nicht enthält, fehlen. */
+export type ParsedObjectName = Partial<ObjectNameParts>;
+
 type ParsedParts = { -readonly [K in keyof ObjectNameParts]?: ObjectNameParts[K] };
 
-/** Zerlegt einen vollständigen Object Name in seine Bausteine; leere oder ungültige Teile ergeben PR-02. */
+/**
+ * Zerlegt einen Object Name nach dem Schema des Mandanten; leere oder ungültige Teile ergeben PR-02.
+ * Verlangt werden nur die Bausteine, die das Schema enthält (FA-101).
+ */
 export function parseObjectName(
   name: string,
   scheme = FZAG_NAMING_SCHEME,
-): Result<ObjectNameParts, NameError> {
+): Result<ParsedObjectName, NameError> {
   const values = name.split(scheme.separator);
   const parts: ParsedParts = {};
   for (const [index, segment] of scheme.segments.entries()) {
@@ -236,7 +244,8 @@ export function parseObjectName(
         if (
           match?.[1] === undefined ||
           match[2] === undefined ||
-          !isOneOf(BACNET_OBJECT_TYPES, match[1])
+          !isOneOf(BACNET_OBJECT_TYPES, match[1]) ||
+          match[2].length !== addressWidth(match[1])
         ) {
           return nameError(segment, value);
         }
@@ -251,39 +260,5 @@ export function parseObjectName(
   if (values.length !== scheme.segments.length) {
     return nameError("object", values.slice(scheme.segments.length).join(scheme.separator));
   }
-  const {
-    iws,
-    buildingGroup,
-    plant,
-    gaDevice,
-    systemPart,
-    apparatus,
-    position,
-    objectType,
-    address,
-  } = parts;
-  if (
-    iws === undefined ||
-    buildingGroup === undefined ||
-    plant === undefined ||
-    gaDevice === undefined ||
-    systemPart === undefined ||
-    apparatus === undefined ||
-    position === undefined ||
-    objectType === undefined ||
-    address === undefined
-  ) {
-    return nameError("object", name);
-  }
-  return ok({
-    iws,
-    buildingGroup,
-    plant,
-    gaDevice,
-    systemPart,
-    apparatus,
-    position,
-    objectType,
-    address,
-  });
+  return ok({ ...parts });
 }
