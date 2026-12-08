@@ -9,6 +9,7 @@ import { DatabaseClient } from "./db/database.client.ts";
 import { HealthModule } from "./health/health.module.ts";
 import { Mailer } from "./mail/mailer.ts";
 import { AccountRepository } from "./tenancy/account.repository.ts";
+import { StructureModule } from "./structure/structure.module.ts";
 import { TenancyModule } from "./tenancy/tenancy.module.ts";
 
 /**
@@ -34,6 +35,7 @@ export class AppModule implements OnApplicationShutdown {
         }),
         HealthModule,
         TenancyModule,
+        StructureModule,
       ],
     };
   }

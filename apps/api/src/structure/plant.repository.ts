@@ -1,0 +1,211 @@
+import type { NumberStatus, Result, RoomKind } from "@infralink/domain";
+import { err, ok } from "@infralink/domain";
+import { and, asc, eq, sql } from "drizzle-orm";
+import { recordChange } from "../db/change-log.ts";
+import type { TenantTx } from "../db/database.ts";
+import type { WriteError } from "../db/guarded.ts";
+import { guarded } from "../db/guarded.ts";
+import type { AuditValues } from "../db/schema/audit-values.ts";
+import { plants, rooms } from "../db/schema/index.ts";
+import type { Actor } from "./actor.ts";
+
+export type PlantRow = typeof plants.$inferSelect;
+export type RoomRow = typeof rooms.$inferSelect;
+
+export type PlantValues = {
+  readonly name: string;
+  readonly roomNumber: string | null;
+  readonly remark: string | null;
+};
+
+function audit(row: PlantRow): AuditValues {
+  return {
+    code: row.code,
+    name: row.name,
+    roomNumber: row.roomNumber,
+    numberStatus: row.numberStatus,
+    remark: row.remark,
+  };
+}
+
+/** Anlagen eines Schaltschranks, z. B. 228 2111 (PR-08, FA-203, FA-204). */
+export class PlantRepository {
+  async listByCabinet(tx: TenantTx, controlCabinetId: string): Promise<ReadonlyArray<PlantRow>> {
+    return tx
+      .select()
+      .from(plants)
+      .where(eq(plants.controlCabinetId, controlCabinetId))
+      .orderBy(asc(plants.code));
+  }
+
+  async codesInGroup(tx: TenantTx, buildingGroupId: string): Promise<ReadonlyArray<number>> {
+    const rows = await tx
+      .select({ code: plants.code })
+      .from(plants)
+      .where(eq(plants.buildingGroupId, buildingGroupId));
+    return rows.map((row) => row.code);
+  }
+
+  async find(tx: TenantTx, id: string): Promise<PlantRow | undefined> {
+    const [row] = await tx.select().from(plants).where(eq(plants.id, id));
+    return row;
+  }
+
+  async create(
+    tx: TenantTx,
+    actor: Actor,
+    values: PlantValues & {
+      readonly buildingGroupId: string;
+      readonly controlCabinetId: string;
+      readonly code: number;
+      readonly numberStatus: NumberStatus;
+      readonly importIssue?: string | null;
+    },
+  ): Promise<Result<PlantRow, WriteError>> {
+    const inserted = await guarded(tx, (savepoint) =>
+      savepoint
+        .insert(plants)
+        .values({ tenantId: actor.tenantId, ...values })
+        .returning(),
+    );
+    if (!inserted.ok) {
+      return inserted;
+    }
+    const [row] = inserted.value;
+    if (row === undefined) {
+      return err({ code: "NOT_FOUND" });
+    }
+    await recordChange(tx, {
+      ...actor,
+      entity: "plant",
+      entityId: row.id,
+      operation: "create",
+      version: row.version,
+      oldValues: undefined,
+      newValues: audit(row),
+    });
+    return ok(row);
+  }
+
+  async update(
+    tx: TenantTx,
+    actor: Actor,
+    before: PlantRow,
+    expectedVersion: number,
+    values: Partial<PlantValues> & {
+      readonly code?: number;
+      readonly numberStatus?: NumberStatus;
+      readonly importIssue?: string | null;
+    },
+  ): Promise<Result<PlantRow, WriteError>> {
+    if (before.version !== expectedVersion) {
+      return err({ code: "VERSION_CONFLICT" });
+    }
+    const updated = await guarded(tx, (savepoint) =>
+      savepoint
+        .update(plants)
+        .set({ ...values, version: sql`${plants.version} + 1`, updatedAt: sql`now()` })
+        .where(and(eq(plants.id, before.id), eq(plants.version, expectedVersion)))
+        .returning(),
+    );
+    if (!updated.ok) {
+      return updated;
+    }
+    const [row] = updated.value;
+    if (row === undefined) {
+      return err({ code: "VERSION_CONFLICT" });
+    }
+    await recordChange(tx, {
+      ...actor,
+      entity: "plant",
+      entityId: row.id,
+      operation: "update",
+      version: row.version,
+      oldValues: audit(before),
+      newValues: audit(row),
+    });
+    return ok(row);
+  }
+}
+
+/** Räume und Zonen pro Anlage, Rnn/Znn automatisch (FA-210). */
+export class RoomRepository {
+  async listByPlant(tx: TenantTx, plantId: string): Promise<ReadonlyArray<RoomRow>> {
+    return tx
+      .select()
+      .from(rooms)
+      .where(eq(rooms.plantId, plantId))
+      .orderBy(asc(rooms.kind), asc(rooms.index));
+  }
+
+  async find(tx: TenantTx, id: string): Promise<RoomRow | undefined> {
+    const [row] = await tx.select().from(rooms).where(eq(rooms.id, id));
+    return row;
+  }
+
+  async create(
+    tx: TenantTx,
+    actor: Actor,
+    values: {
+      readonly plantId: string;
+      readonly kind: RoomKind;
+      readonly index: number;
+      readonly roomNumber: string;
+      readonly name: string;
+    },
+  ): Promise<Result<RoomRow, WriteError>> {
+    const inserted = await guarded(tx, (savepoint) =>
+      savepoint
+        .insert(rooms)
+        .values({ tenantId: actor.tenantId, ...values })
+        .returning(),
+    );
+    if (!inserted.ok) {
+      return inserted;
+    }
+    const [row] = inserted.value;
+    if (row === undefined) {
+      return err({ code: "NOT_FOUND" });
+    }
+    await recordChange(tx, {
+      ...actor,
+      entity: "room",
+      entityId: row.id,
+      operation: "create",
+      version: row.version,
+      oldValues: undefined,
+      newValues: { kind: row.kind, index: row.index, roomNumber: row.roomNumber, name: row.name },
+    });
+    return ok(row);
+  }
+
+  async update(
+    tx: TenantTx,
+    actor: Actor,
+    before: RoomRow,
+    expectedVersion: number,
+    values: { readonly roomNumber: string; readonly name: string },
+  ): Promise<Result<RoomRow, WriteError>> {
+    if (before.version !== expectedVersion) {
+      return err({ code: "VERSION_CONFLICT" });
+    }
+    const [row] = await tx
+      .update(rooms)
+      .set({ ...values, version: sql`${rooms.version} + 1`, updatedAt: sql`now()` })
+      .where(and(eq(rooms.id, before.id), eq(rooms.version, expectedVersion)))
+      .returning();
+    if (row === undefined) {
+      return err({ code: "VERSION_CONFLICT" });
+    }
+    await recordChange(tx, {
+      ...actor,
+      entity: "room",
+      entityId: row.id,
+      operation: "update",
+      version: row.version,
+      oldValues: { roomNumber: before.roomNumber, name: before.name },
+      newValues: { roomNumber: row.roomNumber, name: row.name },
+    });
+    return ok(row);
+  }
+}

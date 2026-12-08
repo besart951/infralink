@@ -94,6 +94,10 @@ export const controlCabinets = pgTable(
       .$type<NumberStatus>()
       .notNull()
       .default("provisional"),
+    /** Bemerkungen aus der Anlagedatenbank (Kapitel 6.1). */
+    remark: text("remark"),
+    /** Befund aus dem Import; fehlerhafte Datensätze werden markiert übernommen, nicht verworfen. */
+    importIssue: text("import_issue"),
   },
   (t) => [
     unique("control_cabinet_tenant_key").on(t.tenantId, t.id),
@@ -139,6 +143,10 @@ export const plants = pgTable(
       .$type<NumberStatus>()
       .notNull()
       .default("provisional"),
+    /** Bemerkungen aus der Anlagedatenbank (Kapitel 6.1). */
+    remark: text("remark"),
+    /** Befund aus dem Import; fehlerhafte Datensätze werden markiert übernommen, nicht verworfen. */
+    importIssue: text("import_issue"),
   },
   (t) => [
     unique("plant_tenant_key").on(t.tenantId, t.id),

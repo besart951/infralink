@@ -29,6 +29,20 @@
       "when": 1796744624485,
       "tag": "0003_member_access",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796753055473,
+      "tag": "0004_structure_projects",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796753056229,
+      "tag": "0005_single_active_project",
+      "breakpoints": true
     }
   ]
 }

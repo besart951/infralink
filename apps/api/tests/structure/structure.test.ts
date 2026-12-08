@@ -1,0 +1,566 @@
+import "reflect-metadata";
+import type { INestApplication } from "@nestjs/common";
+import { NestFactory } from "@nestjs/core";
+import request from "supertest";
+import type TestAgent from "supertest/lib/agent.js";
+import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
+import { z } from "zod";
+import { AppModule } from "../../src/app.module.ts";
+import { readSettings } from "../../src/config/app-settings.ts";
+import { configureApp, configureCors } from "../../src/http/configure-app.ts";
+import type { Mail, Mailer } from "../../src/mail/mailer.ts";
+import {
+  buildingGroupSchema,
+  buildingGroupSummarySchema,
+  cabinetDetailSchema,
+  cabinetSchema,
+  cabinetSummarySchema,
+  iwsCodeSchema,
+  plantSchema,
+  projectSchema,
+  roomSchema,
+  savedControllerSchema,
+  suggestionSchema,
+} from "../../src/structure/structure.schemas.ts";
+import type { TestDatabase } from "../db/database.fixture.ts";
+import { insertId, startTestDatabase } from "../db/database.fixture.ts";
+
+/**
+ * Struktur und Projekte am Referenzprojekt 228 1111 00 (Pflichtenheft Kapitel 8, T-01): IWS B15,
+ * Gebäudegruppe 228, Schaltschrank 1111 00 mit Raum 1-125, Controller A–C.
+ */
+
+const WEB_ORIGIN = "http://localhost:5173";
+const AUTH_URL = "http://localhost:3000";
+
+class RecordingMailer implements Mailer {
+  readonly sent: Array<Mail> = [];
+
+  async send(mail: Mail): Promise<void> {
+    this.sent.push(mail);
+  }
+
+  lastLinkTo(email: string): string {
+    const mail = this.sent.findLast((entry) => entry.to === email);
+    const link = mail?.text.split("\n").find((line) => line.startsWith(AUTH_URL));
+    if (link === undefined) {
+      throw new Error(`Kein Anmeldelink an ${email}`);
+    }
+    const url = new URL(link);
+    return `${url.pathname}${url.search}`;
+  }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+let database: TestDatabase;
+let app: INestApplication;
+const mailer = new RecordingMailer();
+let tenant: string;
+let owner: TestAgent;
+let planner: TestAgent;
+let contractor: TestAgent;
+let plannerId: string;
+let contractorId: string;
+
+async function signIn(email: string): Promise<TestAgent> {
+  const agent = request.agent(app.getHttpServer());
+  const requested = await agent
+    .post("/api/auth/sign-in/magic-link")
+    .set("Origin", WEB_ORIGIN)
+    .send({ email, callbackURL: WEB_ORIGIN });
+  expect(requested.status).toBe(200);
+  await sleep(20);
+  expect((await agent.get(mailer.lastLinkTo(email))).status).toBe(302);
+  return agent;
+}
+
+async function member(
+  companyType: "owner" | "planner" | "contractor",
+  email: string,
+): Promise<string> {
+  const admin = database.admin;
+  const company = await insertId(
+    admin,
+    "insert into company (tenant_id, name, type) values ($1, $2, $3)",
+    [tenant, `Firma ${email}`, companyType],
+  );
+  const user = await insertId(
+    admin,
+    "insert into auth_user (name, email, email_verified) values ($1, $2, true)",
+    [email, email],
+  );
+  await admin.query(
+    "insert into tenant_member (tenant_id, user_id, company_id, display_name, is_admin) values ($1, $2, $3, $4, false)",
+    [tenant, user, company, email],
+  );
+  return user;
+}
+
+type Verb = "get" | "post" | "patch" | "put" | "delete";
+
+/** JSON-Anfragekörper; die API prüft ihn selbst mit Zod. */
+type Json =
+  | string
+  | number
+  | boolean
+  | null
+  | ReadonlyArray<Json>
+  | { readonly [key: string]: Json };
+type Body = { readonly [key: string]: Json };
+
+function call(agent: TestAgent, verb: Verb, path: string, body?: Body): request.Test {
+  const pending = agent[verb](path).set("X-Tenant-Id", tenant);
+  return body === undefined ? pending : pending.send(body);
+}
+
+beforeAll(async () => {
+  database = await startTestDatabase();
+  tenant = database.tenantA;
+  await member("owner", "mte@fzag.example");
+  plannerId = await member("planner", "planer@planer.example");
+  contractorId = await member("contractor", "unternehmer@unternehmer.example");
+  const settings = readSettings({
+    DATABASE_URL: database.appUrl,
+    BETTER_AUTH_SECRET: "test-secret-test-secret-test-secret-1234",
+    BETTER_AUTH_URL: AUTH_URL,
+    WEB_ORIGIN,
+  });
+  app = await NestFactory.create(AppModule.register({ settings, mailer }), {
+    logger: false,
+    bodyParser: false,
+    abortOnError: false,
+  });
+  configureApp(app);
+  configureCors(app, WEB_ORIGIN);
+  await app.init();
+  owner = await signIn("mte@fzag.example");
+  planner = await signIn("planer@planer.example");
+  contractor = await signIn("unternehmer@unternehmer.example");
+}, 120_000);
+
+afterAll(async () => {
+  await app.close();
+  await database.stop();
+});
+
+const ids = {
+  iws: "",
+  group: "",
+  cabinet: "",
+  otherCabinet: "",
+  plant1111: "",
+  plant2111: "",
+  controllerA: "",
+  controllerC: "",
+  project: "",
+};
+
+describe("Gebäudegruppen und IWS-Codes (FA-201)", () => {
+  test("Bauherr legt B15 und 228 an und ordnet sie zu", async () => {
+    const iws = await call(owner, "post", "/iws-codes", { letter: "B", number: 15 });
+    expect(iws.status).toBe(201);
+    ids.iws = iwsCodeSchema.parse(iws.body).id;
+    const group = await call(owner, "post", "/building-groups", {
+      number: 228,
+      name: "Busgate Süd",
+    });
+    expect(group.status).toBe(201);
+    ids.group = buildingGroupSchema.parse(group.body).id;
+    const linked = await call(owner, "put", `/building-groups/${ids.group}/iws-codes`, {
+      iwsCodeIds: [ids.iws],
+    });
+    expect(linked.status).toBe(204);
+    const list = z
+      .array(buildingGroupSummarySchema)
+      .parse((await call(owner, "get", "/building-groups")).body);
+    expect(list).toMatchObject([{ number: 228, iwsCodes: [{ letter: "B", number: 15 }] }]);
+  });
+
+  test("Planer darf keine Stammdaten anlegen; doppelte Gruppe ist ein Konflikt", async () => {
+    expect((await call(planner, "post", "/iws-codes", { letter: "A", number: 20 })).status).toBe(
+      403,
+    );
+    const duplicate = await call(owner, "post", "/building-groups", { number: 228, name: "X" });
+    expect(duplicate.status).toBe(409);
+  });
+});
+
+describe("Schaltschränke und Anlagen (FA-203, FA-204, PR-08)", () => {
+  test("228 1111 00 entsteht provisorisch mit erster Anlage 1111", async () => {
+    const created = await call(owner, "post", `/building-groups/${ids.group}/cabinets`, {
+      kind: "standard",
+      firstPlant: 1111,
+      name: "Klimazentrale",
+      roomNumber: "1-125",
+      iwsCodeId: ids.iws,
+    });
+    expect(created.status).toBe(201);
+    const cabinet = cabinetSchema.parse(created.body);
+    expect(cabinet).toMatchObject({ number: "228 1111 00", numberStatus: "provisional" });
+    ids.cabinet = cabinet.id;
+    const detail = cabinetDetailSchema.parse(
+      (await call(owner, "get", `/cabinets/${ids.cabinet}`)).body,
+    );
+    const first = detail.plants.find((plant) => plant.code === 1111);
+    expect(first).toMatchObject({ number: "228 1111", roomNumber: "1-125" });
+    ids.plant1111 = first?.id ?? "";
+  });
+
+  test("Vorschlag nach 1111 ist 1112 bzw. 228 1112 00 (FA-203)", async () => {
+    const suggestion = await call(
+      owner,
+      "get",
+      `/building-groups/${ids.group}/suggestions?plantType=11`,
+    );
+    expect(suggestionSchema.parse(suggestion.body)).toEqual({
+      plantCode: 1112,
+      cabinetNumber: "228 1112 00",
+    });
+  });
+
+  test("Anlagen 1116 und 2111; 1101 verletzt PR-08", async () => {
+    for (const code of [1116, 2111]) {
+      const plant = await call(owner, "post", `/cabinets/${ids.cabinet}/plants`, {
+        code,
+        name: `Anlage ${code}`,
+      });
+      expect(plant.status).toBe(201);
+      if (code === 2111) {
+        ids.plant2111 = plantSchema.parse(plant.body).id;
+      }
+    }
+    const invalid = await call(owner, "post", `/cabinets/${ids.cabinet}/plants`, {
+      code: 1101,
+      name: "Falsch",
+    });
+    expect(invalid.status).toBe(422);
+    expect(invalid.body).toMatchObject({ code: "PR-08" });
+    const duplicate = await call(owner, "post", `/cabinets/${ids.cabinet}/plants`, {
+      code: 2111,
+      name: "Doppelt",
+    });
+    expect(duplicate.status).toBe(409);
+  });
+
+  test("Bauherr bestätigt; danach ändert nur er die Nummer", async () => {
+    const detail = cabinetDetailSchema.parse(
+      (await call(owner, "get", `/cabinets/${ids.cabinet}`)).body,
+    );
+    const confirmed = await call(owner, "post", `/cabinets/${ids.cabinet}/confirm`, {
+      version: detail.version,
+    });
+    expect(confirmed.status).toBe(200);
+    expect(cabinetSchema.parse(confirmed.body).numberStatus).toBe("confirmed");
+    const stale = await call(owner, "post", `/cabinets/${ids.cabinet}/confirm`, {
+      version: detail.version,
+    });
+    expect(stale.status).toBe(409);
+  });
+});
+
+describe("Controller, Räume, MS/TP (FA-205 bis FA-210)", () => {
+  test("dritter Controller erhält C, Device Name B015_228_1111_CAA und Instance 1502228", async () => {
+    const created: Array<z.infer<typeof savedControllerSchema>> = [];
+    for (let index = 0; index < 3; index += 1) {
+      const response = await call(owner, "post", `/cabinets/${ids.cabinet}/controllers`, {
+        ipAddress: "010.014.147.110",
+        subnetMask: "255.255.255.0",
+        gateway: index === 0 ? "10.14.148.1" : "10.14.147.1",
+        plantIds: index === 0 ? [ids.plant1111, ids.plant2111] : [],
+      });
+      expect(response.status).toBe(201);
+      created.push(savedControllerSchema.parse(response.body));
+    }
+    expect(created.map((entry) => entry.controller.letter)).toEqual(["A", "B", "C"]);
+    expect(created[0]?.controller.ipAddress).toBe("10.14.147.110");
+    // Gateway ausserhalb des Subnetzes ist nur eine Warnung (PR-10).
+    expect(created[0]?.gatewayOutsideSubnet).toBe(true);
+    expect(created[2]?.controller.deviceInstance).toBe(1_502_228);
+    ids.controllerA = created[0]?.controller.id ?? "";
+    ids.controllerC = created[2]?.controller.id ?? "";
+    const detail = cabinetDetailSchema.parse(
+      (await call(owner, "get", `/cabinets/${ids.cabinet}`)).body,
+    );
+    const controllerC = detail.controllers.find((controller) => controller.letter === "C");
+    expect(controllerC?.deviceName).toBe("B015_228_1111_CAA");
+    expect(
+      detail.controllers.find((controller) => controller.letter === "A")?.plantIds,
+    ).toHaveLength(2);
+  });
+
+  test("doppelte Device Instance wird blockiert (PR-09); ungültige IP ist PR-10", async () => {
+    const duplicate = await call(owner, "post", `/cabinets/${ids.cabinet}/controllers`, {
+      deviceInstance: 1_502_228,
+    });
+    expect(duplicate.status).toBe(409);
+    expect(duplicate.body).toMatchObject({ code: "PR-09" });
+    const invalid = await call(owner, "post", `/cabinets/${ids.cabinet}/controllers`, {
+      ipAddress: "10.14.147.300",
+    });
+    expect(invalid.status).toBe(422);
+    expect(invalid.body).toMatchObject({ code: "PR-10" });
+  });
+
+  test("ein Controller steuert nur Anlagen seines Schaltschranks (FA-208)", async () => {
+    const other = await call(owner, "post", `/building-groups/${ids.group}/cabinets`, {
+      kind: "standard",
+      firstPlant: 3611,
+      name: "Unterstation",
+      iwsCodeId: ids.iws,
+    });
+    ids.otherCabinet = cabinetSchema.parse(other.body).id;
+    // Der Vorschlag 1500228 ist schon an A in 1111 00 vergeben (PR-09); dann wird manuell gesetzt.
+    const suggested = await call(owner, "post", `/cabinets/${ids.otherCabinet}/controllers`, {});
+    expect(suggested.body).toMatchObject({ code: "PR-09" });
+    const controller = await call(owner, "post", `/cabinets/${ids.otherCabinet}/controllers`, {
+      deviceInstance: 1_510_228,
+    });
+    const id = savedControllerSchema.parse(controller.body).controller.id;
+    const foreign = await call(owner, "put", `/controllers/${id}/plants`, {
+      plantIds: [ids.plant1111],
+    });
+    expect(foreign.status).toBe(409);
+    expect(foreign.body).toMatchObject({ code: "FA-208" });
+  });
+
+  test("dritter Raum erhält R03; MS/TP-Gerät erhält ABA", async () => {
+    for (const [roomNumber, name] of [
+      ["1-125", "Zentrale"],
+      ["1-130", "Büro"],
+      ["1-146", "Ruheraum"],
+    ] as const) {
+      expect(
+        (
+          await call(owner, "post", `/plants/${ids.plant2111}/rooms`, {
+            kind: "R",
+            roomNumber,
+            name,
+          })
+        ).status,
+      ).toBe(201);
+    }
+    const rooms = z
+      .array(roomSchema)
+      .parse((await call(owner, "get", `/plants/${ids.plant2111}/rooms`)).body);
+    expect(rooms.find((room) => room.roomNumber === "1-146")?.code).toBe("R03");
+    const mstp = await call(owner, "post", `/controllers/${ids.controllerA}/mstp-devices`, {
+      name: "Raumregler",
+    });
+    expect(mstp.status).toBe(201);
+    expect(mstp.body).toMatchObject({ letter: "B", gaDevice: "ABA" });
+  });
+});
+
+describe("Umbenennen der Objektnamen (FA-201, FA-204)", () => {
+  test("neue Anlagenummer und neuer IWS-Code benennen gespeicherte Objekte um", async () => {
+    const admin = database.admin;
+    const catalog = await insertId(
+      admin,
+      "insert into catalog_version (tenant_id, number, label) values ($1, 1, 'Master V2.2.3')",
+      [tenant],
+    );
+    await admin.query(
+      `insert into object_data_template (tenant_id, catalog_version_id, pattern, title, template_version, objects)
+       values ($1, $2, 'AaaVtlNN', 'Ventil', 1, '[]')`,
+      [tenant, catalog],
+    );
+    const device = await insertId(
+      admin,
+      `insert into field_device (tenant_id, controller_id, plant_id, system_part, apparatus, position,
+         catalog_version_id, template_pattern, template_version)
+       values ($1, $2, $3, 'R03', 'Vtl', 14, $4, 'AaaVtlNN', 1)`,
+      [tenant, ids.controllerA, ids.plant2111, catalog],
+    );
+    await admin.query(
+      `insert into bacnet_object (tenant_id, field_device_id, controller_id, type, address, object_name, description)
+       values ($1, $2, $3, 'AO', 1, 'B015_228_2111_AAA_R03Vtl14_AO01', 'Ventil Stellsignal')`,
+      [tenant, device, ids.controllerA],
+    );
+    const plant = plantSchema.parse(
+      (await call(owner, "post", `/plants/${ids.plant2111}/confirm`, { version: 1 })).body,
+    );
+    const renumbered = await call(owner, "post", `/plants/${ids.plant2111}/number`, {
+      code: 2112,
+      version: plant.version,
+    });
+    expect(renumbered.status).toBe(200);
+    expect(renumbered.body).toMatchObject({ renamed: 1, plant: { code: 2112 } });
+    const iws = await call(owner, "patch", `/iws-codes/${ids.iws}`, {
+      letter: "B",
+      number: 16,
+      version: 1,
+    });
+    expect(iws.body).toMatchObject({ renamed: 1 });
+    const { rows } = await admin.query<{ object_name: string }>(
+      "select object_name from bacnet_object where field_device_id = $1",
+      [device],
+    );
+    expect(rows[0]?.object_name).toBe("B016_228_2112_AAA_R03Vtl14_AO01");
+    const events = await admin.query<{ count: string }>(
+      "select count(*) from domain_event where entity = 'bacnet_object' and operation = 'bulk-update'",
+    );
+    expect(Number(events.rows[0]?.count)).toBe(2);
+  });
+
+  test("Zähler im Explorer (FA-551)", async () => {
+    const cabinets = z
+      .array(cabinetSummarySchema)
+      .parse((await call(owner, "get", `/building-groups/${ids.group}/cabinets`)).body);
+    expect(cabinets.find((cabinet) => cabinet.id === ids.cabinet)?.counts).toEqual({
+      fieldDevices: 1,
+      objects: 1,
+    });
+    const groups = z
+      .array(buildingGroupSummarySchema)
+      .parse((await call(owner, "get", "/building-groups")).body);
+    expect(groups[0]).toMatchObject({ cabinetCount: 2, counts: { fieldDevices: 1, objects: 1 } });
+  });
+});
+
+describe("Projekte und Sichtbarkeit (FA-104, FA-301 bis FA-304)", () => {
+  test("Enddatum vor Start wird abgelehnt (FA-301)", async () => {
+    const invalid = await call(owner, "post", "/projects", {
+      name: "Falsch",
+      startDate: "2027-01-01",
+      endDate: "2026-01-01",
+    });
+    expect(invalid.status).toBe(400);
+  });
+
+  test("ein Schaltschrank liegt höchstens in einem aktiven Projekt (FA-304)", async () => {
+    const first = projectSchema.parse(
+      (
+        await call(owner, "post", "/projects", {
+          name: "Busgate Süd",
+          startDate: "2026-01-01",
+          endDate: "2027-12-31",
+        })
+      ).body,
+    );
+    ids.project = first.id;
+    expect(first).toMatchObject({ startDate: "2026-01-01", endDate: "2027-12-31", status: "open" });
+    expect((await call(owner, "put", `/projects/${first.id}/cabinets/${ids.cabinet}`)).status).toBe(
+      204,
+    );
+    const second = projectSchema.parse(
+      (
+        await call(owner, "post", "/projects", {
+          name: "Sanierung",
+          startDate: "2026-06-01",
+          endDate: "2026-12-31",
+        })
+      ).body,
+    );
+    const conflict = await call(owner, "put", `/projects/${second.id}/cabinets/${ids.cabinet}`);
+    expect(conflict.status).toBe(409);
+    expect(conflict.body).toMatchObject({ code: "FA-304" });
+    expect(String(conflict.body.message)).toContain("Busgate Süd");
+
+    const closed = projectSchema.parse(
+      (await call(owner, "post", `/projects/${second.id}/close`, { version: second.version })).body,
+    );
+    expect(closed.status).toBe("closed");
+    expect(closed.closedAt).not.toBeNull();
+    expect(
+      (await call(owner, "put", `/projects/${second.id}/cabinets/${ids.cabinet}`)).status,
+    ).toBe(409);
+
+    // Abschliessen des ersten Projekts gibt den Schrank frei; Wiedereröffnen kollidiert dann (FA-304).
+    const firstClosed = projectSchema.parse(
+      (await call(owner, "post", `/projects/${first.id}/close`, { version: first.version })).body,
+    );
+    const third = projectSchema.parse(
+      (
+        await call(owner, "post", "/projects", {
+          name: "Folgeprojekt",
+          startDate: "2027-01-01",
+          endDate: "2027-12-31",
+        })
+      ).body,
+    );
+    expect((await call(owner, "put", `/projects/${third.id}/cabinets/${ids.cabinet}`)).status).toBe(
+      204,
+    );
+    const reopen = await call(owner, "post", `/projects/${first.id}/reopen`, {
+      version: firstClosed.version,
+    });
+    expect(reopen.status).toBe(409);
+    expect(reopen.body).toMatchObject({ code: "FA-304" });
+    ids.project = third.id;
+  });
+
+  test("Planer sieht nur Schränke seines Projekts und bearbeitet sie in Phase 3", async () => {
+    await database.admin.query(
+      "insert into project_member (tenant_id, project_id, user_id, access) values ($1, $2, $3, 'edit'), ($1, $2, $4, 'edit')",
+      [tenant, ids.project, plannerId, contractorId],
+    );
+    const groups = z
+      .array(buildingGroupSummarySchema)
+      .parse((await call(planner, "get", "/building-groups")).body);
+    expect(groups).toMatchObject([{ cabinetCount: 1 }]);
+    const cabinets = z
+      .array(cabinetSummarySchema)
+      .parse((await call(planner, "get", `/building-groups/${ids.group}/cabinets`)).body);
+    expect(cabinets.map((cabinet) => cabinet.id)).toEqual([ids.cabinet]);
+    expect(cabinets[0]?.canEdit).toBe(true);
+    expect((await call(planner, "get", `/cabinets/${ids.otherCabinet}`)).status).toBe(404);
+    const room = await call(planner, "post", `/plants/${ids.plant1111}/rooms`, {
+      kind: "Z",
+      roomNumber: "1-125",
+      name: "Zone Nord",
+    });
+    expect(room.status).toBe(201);
+    expect(room.body).toMatchObject({ code: "Z01" });
+    // Bestätigte Nummern ändert nur der Bauherr (FA-204).
+    const renumber = await call(planner, "post", `/cabinets/${ids.cabinet}/number`, {
+      firstPlant: 1112,
+      version: 99,
+    });
+    expect(renumber.status).toBe(403);
+    expect(
+      (
+        await call(planner, "post", "/projects", {
+          name: "X",
+          startDate: "2026-01-01",
+          endDate: "2026-02-01",
+        })
+      ).status,
+    ).toBe(403);
+  });
+
+  test("Unternehmer sieht, bearbeitet aber die Struktur nicht", async () => {
+    expect((await call(contractor, "get", `/cabinets/${ids.cabinet}`)).status).toBe(200);
+    const room = await call(contractor, "post", `/plants/${ids.plant1111}/rooms`, {
+      kind: "R",
+      roomNumber: "1-200",
+      name: "Lager",
+    });
+    expect(room.status).toBe(403);
+  });
+
+  test("Planer in Phase 5 bearbeitet nicht mehr (Kapitel 2.4)", async () => {
+    const project = projectSchema.parse(
+      (await call(owner, "get", `/projects/${ids.project}`)).body,
+    );
+    await call(owner, "patch", `/projects/${ids.project}`, {
+      name: project.name,
+      phase: "phase-5",
+      startDate: project.startDate,
+      endDate: project.endDate,
+      version: project.version,
+    });
+    const room = await call(planner, "post", `/plants/${ids.plant1111}/rooms`, {
+      kind: "R",
+      roomNumber: "1-201",
+      name: "Lager",
+    });
+    expect(room.status).toBe(403);
+    const projects = z.array(projectSchema).parse((await call(planner, "get", "/projects")).body);
+    expect(projects.map((entry) => entry.id)).toEqual([ids.project]);
+  });
+});

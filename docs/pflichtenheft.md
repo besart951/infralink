@@ -246,7 +246,7 @@ Priorität: **M** = Muss (MVP), **S** = Soll (nach MVP), **K** = Kann. Jede Anfo
 | FA-301 | Projekte mit Name, Zeitraum, Phase und Team anlegen | M | Start- und Enddatum werden zuverlässig gespeichert; Enddatum vor Start wird abgelehnt |
 | FA-302 | Einem Projekt Schaltschränke zuweisen | M | Das Projekt zeigt nur seine Schaltschränke; die globale Struktur zeigt alle |
 | FA-303 | Bei Abnahme den Stand der Schaltschränke als Revision übernehmen | M | Nach Abnahme ist die Revision in der globalen Struktur sichtbar |
-| FA-304 | Ein Schaltschrank ist zur selben Zeit höchstens in einem aktiven Projekt | S | Zweite Zuweisung wird mit Hinweis auf das andere Projekt verhindert |
+| FA-304 | Ein Schaltschrank ist zur selben Zeit höchstens in einem aktiven Projekt | S | Zweite Zuweisung wird mit Hinweis auf das andere Projekt verhindert. Aktiv ist ein Projekt, bis es abgeschlossen wird; Abschliessen gibt seine Schaltschränke frei (geklärt am 8.12.2026) |
 
 ### 4.4 Vorlagen und Kataloge
 
@@ -337,7 +337,7 @@ Jeder Import zeigt vor der Übernahme einen Prüfbericht mit neuen, geänderten 
 
 ### 6.1 Import Anlagedatenbank
 
-Quelle ist das Blatt «Anlagen aktiv» (aktuell 4'259 Schaltschränke, 7'263 Anlagen).
+Quelle ist das Blatt «Anlagen aktiv» (aktuell 4'259 Schaltschränke, 7'263 Anlagen), geliefert als Excel-Datei (.xlsx) (geklärt am 8.12.2026).
 
 | Spalte | Ziel |
 | --- | --- |

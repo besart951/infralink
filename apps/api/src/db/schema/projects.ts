@@ -1,4 +1,4 @@
-import type { ProjectPhase } from "@infralink/domain";
+import type { ProjectPhase, ProjectStatus } from "@infralink/domain";
 import { sql } from "drizzle-orm";
 import {
   check,
@@ -8,6 +8,7 @@ import {
   pgTable,
   primaryKey,
   text,
+  timestamp,
   unique,
   uuid,
   varchar,
@@ -27,6 +28,9 @@ export const projects = pgTable(
     startDate: date("start_date").notNull(),
     endDate: date("end_date").notNull(),
     catalogVersionId: uuid("catalog_version_id"),
+    /** Aktiv, bis es abgeschlossen wird; Abschliessen gibt die Schaltschränke frei (FA-304). */
+    status: varchar("status", { length: 16 }).$type<ProjectStatus>().notNull().default("open"),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
   },
   (t) => [
     unique("project_tenant_key").on(t.tenantId, t.id),
@@ -37,6 +41,7 @@ export const projects = pgTable(
     }),
     check("project_dates_ck", sql`${t.endDate} >= ${t.startDate}`),
     check("project_phase_ck", sql`${t.phase} in ('phase-3', 'phase-5')`),
+    check("project_status_ck", sql`${t.status} in ('open', 'closed')`),
     index("project_catalog_version_ix").on(t.catalogVersionId),
     tenantPolicy("project"),
   ],

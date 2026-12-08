@@ -12,3 +12,4 @@ export * from "./workflow.ts";
 export * from "./rules/index.ts";
 export * from "./counters.ts";
 export * from "./access.ts";
+export * from "./structure-access.ts";
