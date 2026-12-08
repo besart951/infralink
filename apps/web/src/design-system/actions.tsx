@@ -1,9 +1,10 @@
-import type { ButtonHTMLAttributes } from "react";
+import type { ButtonHTMLAttributes, Ref } from "react";
 import { cx } from "./cx.ts";
 import type { IconName } from "./Icon.tsx";
 import { Icon } from "./Icon.tsx";
 
 export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+  ref?: Ref<HTMLButtonElement>;
   variant?: "secondary" | "primary" | "accent" | "ghost" | "danger";
   size?: "md" | "sm";
   icon?: IconName;
@@ -37,6 +38,7 @@ export function Button({
 }
 
 export type IconButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+  ref?: Ref<HTMLButtonElement>;
   icon: IconName;
   label: string;
   size?: "md" | "sm";

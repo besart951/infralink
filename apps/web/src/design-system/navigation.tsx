@@ -126,7 +126,11 @@ export function Tree({ label, children }: TreeProps) {
         if (expanded === "false") {
           current.click();
         } else if (expanded === "true") {
-          focusItem(tree, all[index + 1]);
+          const child = all[index + 1];
+          // Nur zum ersten Kind; ein aufgeklappter Knoten ohne Kinder bleibt stehen.
+          if (child !== undefined && Number(child.getAttribute("aria-level")) > level) {
+            focusItem(tree, child);
+          }
         }
         break;
       case "ArrowLeft":

@@ -20,6 +20,7 @@ import {
 import { UnsavedChangesGuard } from "../drafts/UnsavedChangesGuard.tsx";
 import { useListDraft } from "../drafts/use-list-draft.ts";
 import { useNotify } from "../feedback/toaster.tsx";
+import { LoadError } from "../feedback/LoadError.tsx";
 
 const route = getRouteApi("/m/$tenantId/verwaltung");
 
@@ -51,6 +52,11 @@ function nameError(name: string): string | undefined {
     : undefined;
 }
 
+/** Ergebnis einer Zeile beim Sammelspeichern: Fehlertext oder Konflikt mit dem aktuellen Serverstand. */
+type RowIssue =
+  | { readonly kind: "error"; readonly message: string }
+  | { readonly kind: "conflict" };
+
 /** Firmen und Mitarbeitende des Mandanten (FA-102, #29); Firmennamen mit Entwurf und «Alle speichern» (FA-554). */
 export function AdministrationPage() {
   const { tenantId } = route.useParams();
@@ -61,75 +67,92 @@ export function AdministrationPage() {
   const companies = useQuery(companiesQuery(tenantId));
   const members = useQuery(membersQuery(tenantId));
   const draft = useListDraft<"name">();
-  const [rowErrors, setRowErrors] = useState<ReadonlyMap<string, string>>(new Map());
+  const [issues, setIssues] = useState<ReadonlyMap<string, RowIssue>>(new Map());
   const [inviteOpen, setInviteOpen] = useState(false);
 
   const membership = tenants.data?.find((tenant) => tenant.tenantId === tenantId);
+  const user = session.data?.user;
   const self: Member | undefined =
-    membership === undefined || session.data === null || session.data === undefined
+    membership === undefined || user === undefined
       ? undefined
       : {
-          userId: session.data.user.id,
+          userId: user.id,
           companyId: membership.companyId,
           companyType: membership.companyType,
           isAdmin: membership.isAdmin,
         };
   const tenantAdmin = self !== undefined && canManageCompanies(self);
 
+  function forgetIssue(id: string) {
+    setIssues((current) => {
+      const updated = new Map(current);
+      updated.delete(id);
+      return updated;
+    });
+  }
+
   const saveAll = useMutation({
     mutationFn: async () => {
-      const rows = companies.data ?? [];
-      const errors = new Map<string, string>();
-      for (const [id, changes] of draft.changes) {
-        const name = changes.get("name");
+      const found = new Map<string, RowIssue>();
+      for (const [id, row] of draft.changes) {
+        const name = row.fields.get("name");
         const error = name === undefined ? undefined : nameError(name);
         if (error !== undefined) {
-          errors.set(id, error);
+          found.set(id, { kind: "error", message: error });
         }
       }
-      if (errors.size > 0) {
-        return { saved: [], errors };
+      // Sammelspeichern prüft zuerst alles und sendet nur, wenn alles gültig ist (FA-554).
+      if (found.size > 0) {
+        return { saved: [], issues: found };
       }
       const saved: Array<string> = [];
-      for (const [id, changes] of draft.changes) {
-        const row = rows.find((company) => company.id === id);
-        const name = changes.get("name");
-        if (row === undefined || name === undefined) {
+      for (const [id, row] of draft.changes) {
+        const name = row.fields.get("name");
+        if (name === undefined) {
           continue;
         }
-        const outcome = await api.PATCH("/companies/{id}", {
-          params: { path: { id }, header: tenantHeader(tenantId) },
-          body: { name: name.trim(), version: row.version },
-        });
         try {
-          unwrap(outcome);
+          unwrap(
+            await api.PATCH("/companies/{id}", {
+              params: { path: { id }, header: tenantHeader(tenantId) },
+              body: { name: name.trim(), version: row.baseVersion },
+            }),
+          );
           saved.push(id);
         } catch (error: unknown) {
           const problem = problemOf(error);
-          errors.set(
+          if (problem?.status === 401) {
+            // Sitzung abgelaufen: an den globalen Handler (Anmeldung) weitergeben.
+            throw error;
+          }
+          found.set(
             id,
             problem?.code === "VERSION_CONFLICT"
-              ? "Inzwischen von jemand anderem geändert. Bitte Änderung verwerfen und neu laden."
-              : (problem?.message ?? "Speichern fehlgeschlagen."),
+              ? { kind: "conflict" }
+              : {
+                  kind: "error",
+                  message: problem?.message ?? "Keine Verbindung. Bitte erneut speichern.",
+                },
           );
         }
       }
-      return { saved, errors };
+      return { saved, issues: found };
     },
-    onSuccess: async ({ saved, errors }) => {
+    onSuccess: async ({ saved, issues: found }) => {
       draft.settle(saved);
-      setRowErrors(errors);
+      setIssues(found);
       await queryClient.invalidateQueries({ queryKey: companiesQuery(tenantId).queryKey });
       if (saved.length > 0) {
         notify(`${saved.length} ${saved.length === 1 ? "Firma" : "Firmen"} gespeichert`, "ok");
       }
-      if (errors.size > 0) {
+      if (found.size > 0) {
         notify(
-          `${errors.size} Änderung${errors.size === 1 ? "" : "en"} nicht gespeichert, siehe markierte Zeilen`,
+          `${found.size} Änderung${found.size === 1 ? "" : "en"} nicht gespeichert, siehe markierte Zeilen`,
           "bad",
         );
       }
     },
+    onError: () => notify("Speichern fehlgeschlagen. Ihre Änderungen sind noch da.", "bad"),
   });
 
   return (
@@ -144,7 +167,7 @@ export function AdministrationPage() {
                 variant="ghost"
                 onClick={() => {
                   draft.discard();
-                  setRowErrors(new Map());
+                  setIssues(new Map());
                 }}
               >
                 Verwerfen
@@ -160,10 +183,12 @@ export function AdministrationPage() {
           </div>
         }
       />
-      <UnsavedChangesGuard dirty={draft.dirtyCount > 0} />
+      <UnsavedChangesGuard dirty={draft.dirtyCount > 0} onDiscard={draft.discard} />
 
-      <h2 className="app-section-title">Firmen</h2>
-      {companies.data === undefined || companies.data.length === 0 ? (
+      <h2 className="il-panel-label app-section-title">Firmen</h2>
+      {companies.isError ? (
+        <LoadError error={companies.error} onRetry={() => void companies.refetch()} />
+      ) : companies.data === undefined || companies.data.length === 0 ? (
         <EmptyState
           title="Keine Firmen"
           text={companies.isPending ? "Wird geladen …" : "Noch keine Firma erfasst."}
@@ -178,30 +203,59 @@ export function AdministrationPage() {
           </thead>
           <tbody>
             {companies.data.map((company) => {
-              const row = { name: company.name };
-              const error = rowErrors.get(company.id);
-              const errorId = `company-error-${company.id}`;
+              const issue = issues.get(company.id);
+              const messageId = `company-issue-${company.id}`;
+              const pending = draft.changes.get(company.id);
               return (
                 <tr key={company.id}>
                   <td>
                     {tenantAdmin ? (
                       <InlineInput
                         aria-label={`Name der Firma ${company.name}`}
-                        value={draft.value(company.id, row, "name")}
+                        value={draft.value(company.id, company, "name")}
                         dirty={draft.isDirty(company.id, "name")}
-                        aria-invalid={error === undefined ? "false" : "true"}
-                        aria-describedby={error === undefined ? undefined : errorId}
+                        aria-invalid={issue === undefined ? "false" : "true"}
+                        aria-describedby={issue === undefined ? undefined : messageId}
                         size={Math.max(company.name.length, 16)}
-                        onChange={(event) => draft.set(company.id, row, "name", event.target.value)}
+                        onChange={(event) =>
+                          draft.set(company.id, company, "name", event.target.value)
+                        }
                       />
                     ) : (
                       company.name
                     )}
-                    {error === undefined ? null : (
-                      <span id={errorId} className="il-field-error app-row-error">
-                        {error}
+                    {issue?.kind === "error" ? (
+                      <span id={messageId} className="il-field-error app-row-issue">
+                        {issue.message}
                       </span>
-                    )}
+                    ) : null}
+                    {issue?.kind === "conflict" && pending !== undefined ? (
+                      <span id={messageId} className="il-field-error app-row-issue">
+                        Inzwischen geändert zu «{company.name}». Ihre Änderung überschreibt diesen
+                        Stand nur, wenn Sie sie behalten.
+                        <span className="app-row-actions">
+                          <Button
+                            size="sm"
+                            onClick={() => {
+                              draft.rebase(company.id, company.version);
+                              forgetIssue(company.id);
+                            }}
+                          >
+                            Meine behalten
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => {
+                              draft.discardRow(company.id);
+                              forgetIssue(company.id);
+                            }}
+                          >
+                            Serverstand übernehmen
+                          </Button>
+                        </span>
+                      </span>
+                    ) : null}
                   </td>
                   <td>
                     <Tag>{COMPANY_TYPE_LABELS[company.type]}</Tag>
@@ -214,14 +268,16 @@ export function AdministrationPage() {
       )}
 
       <div className="app-section-head">
-        <h2 className="app-section-title">Mitarbeitende</h2>
+        <h2 className="il-panel-label">Mitarbeitende</h2>
         {self?.isAdmin === true ? (
           <Button icon="plus" onClick={() => setInviteOpen(true)}>
             Einladen
           </Button>
         ) : null}
       </div>
-      {members.data === undefined || members.data.length === 0 ? (
+      {members.isError ? (
+        <LoadError error={members.error} onRetry={() => void members.refetch()} />
+      ) : members.data === undefined || members.data.length === 0 ? (
         <EmptyState
           title="Keine Mitarbeitenden"
           text={members.isPending ? "Wird geladen …" : "Noch niemand eingeladen."}
@@ -280,7 +336,18 @@ function InviteDialog({ open, tenantId, self, companies, onClose }: InviteProps)
   const [email, setEmail] = useState("");
   const [companyId, setCompanyId] = useState("");
   const [isAdmin, setIsAdmin] = useState(false);
-  const [problem, setProblem] = useState<string>();
+  const [emailError, setEmailError] = useState<string>();
+  const [generalError, setGeneralError] = useState<string>();
+
+  function close() {
+    setName("");
+    setEmail("");
+    setCompanyId("");
+    setIsAdmin(false);
+    setEmailError(undefined);
+    setGeneralError(undefined);
+    onClose();
+  }
 
   const invite = useMutation({
     mutationFn: async () =>
@@ -298,19 +365,18 @@ function InviteDialog({ open, tenantId, self, companies, onClose }: InviteProps)
     onSuccess: async (member) => {
       await queryClient.invalidateQueries({ queryKey: membersQuery(tenantId).queryKey });
       notify(`«${member.name}» eingeladen; der Anmeldelink ist unterwegs`, "ok");
-      setName("");
-      setEmail("");
-      setIsAdmin(false);
-      setProblem(undefined);
-      onClose();
+      close();
     },
     onError: (error: unknown) => {
       const found = problemOf(error);
-      setProblem(
-        found?.code === "DUPLICATE"
-          ? "Diese Person ist bereits Mitglied."
-          : (found?.message ?? "Einladung fehlgeschlagen."),
-      );
+      if (found?.code === "DUPLICATE") {
+        setEmailError("Diese Person ist bereits Mitglied dieses Mandanten.");
+        setGeneralError(undefined);
+        document.querySelector<HTMLInputElement>("#invite-email")?.focus();
+      } else {
+        setEmailError(undefined);
+        setGeneralError(found?.message ?? "Keine Verbindung. Bitte erneut versuchen.");
+      }
     },
   });
 
@@ -324,10 +390,10 @@ function InviteDialog({ open, tenantId, self, companies, onClose }: InviteProps)
     <Dialog
       open={open}
       title="Person einladen"
-      onClose={onClose}
+      onClose={close}
       footer={
         <>
-          <Button onClick={onClose}>Abbrechen</Button>
+          <Button onClick={close}>Abbrechen</Button>
           <Button type="submit" form={formId} variant="primary" disabled={invite.isPending}>
             Einladen
           </Button>
@@ -335,6 +401,9 @@ function InviteDialog({ open, tenantId, self, companies, onClose }: InviteProps)
       }
     >
       <form id={formId} className="app-form" onSubmit={submit}>
+        <p className="il-field-error app-form-alert" role="alert">
+          {generalError ?? ""}
+        </p>
         <Field
           label="Name"
           name="name"
@@ -343,6 +412,7 @@ function InviteDialog({ open, tenantId, self, companies, onClose }: InviteProps)
           onChange={(event) => setName(event.target.value)}
         />
         <Field
+          id="invite-email"
           label="E-Mail-Adresse"
           type="email"
           name="email"
@@ -350,7 +420,7 @@ function InviteDialog({ open, tenantId, self, companies, onClose }: InviteProps)
           required
           value={email}
           onChange={(event) => setEmail(event.target.value)}
-          error={problem}
+          error={emailError}
         />
         <Field
           label="Firma"

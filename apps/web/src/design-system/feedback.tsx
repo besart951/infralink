@@ -33,6 +33,9 @@ export function Dialog({ open, title, wide, inline, onClose, footer, children }:
       } else {
         dialog.showModal();
       }
+      // Reacts autoFocus wirkt beim Einhängen, nicht beim Öffnen; `data-autofocus` markiert das Ziel
+      // (z. B. die sichere Aktion einer Rückfrage, Modern Web Guidance «dialog»).
+      dialog.querySelector<HTMLElement>("[data-autofocus]")?.focus();
     } else if (!open && dialog.open) {
       dialog.close();
     }

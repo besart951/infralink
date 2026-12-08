@@ -1,23 +1,24 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, Outlet, getRouteApi, useNavigate } from "@tanstack/react-router";
-import { useId, useState } from "react";
+import { Link, Outlet, getRouteApi, useNavigate, useRouter } from "@tanstack/react-router";
+import { useCallback, useId, useRef, useState } from "react";
 import { sessionQuery, tenantsQuery } from "../api/queries.ts";
 import { authClient } from "../auth/auth-client.ts";
-import {
-  Button,
-  EmptyState,
-  Icon,
-  IconButton,
-  PanelHeader,
-  SearchInput,
-} from "../design-system/index.ts";
+import { EmptyState, Icon, IconButton, PanelHeader, SearchInput } from "../design-system/index.ts";
 import { ColorSchemeSetting } from "../theme/ColorSchemeSetting.tsx";
+import { Drawer } from "./Drawer.tsx";
 
 const tenantRoute = getRouteApi("/m/$tenantId");
 
+function hide(menu: HTMLElement | null) {
+  if (menu !== null && typeof menu.hidePopover === "function" && menu.matches(":popover-open")) {
+    menu.hidePopover();
+  }
+}
+
 /**
  * App-Rahmen wie im Prototyp (#34): Header 48 px, Explorer 288 px, Hauptspalte, Katalog 360 px. Unter 1280 px wird
- * der Katalog, unter 1000 px auch der Explorer zur Schublade.
+ * der Katalog, unter 1000 px auch der Explorer zur Schublade. Die Hauptspalte wird pro Mandant neu aufgebaut, damit
+ * kein Entwurf in einen anderen Mandanten mitgeht.
  */
 export function AppShell() {
   const { tenantId } = tenantRoute.useParams();
@@ -26,21 +27,35 @@ export function AppShell() {
   const current = tenants.data?.find((tenant) => tenant.tenantId === tenantId);
   const [explorerOpen, setExplorerOpen] = useState(false);
   const [catalogOpen, setCatalogOpen] = useState(false);
+  const explorerTrigger = useRef<HTMLButtonElement>(null);
+  const catalogTrigger = useRef<HTMLButtonElement>(null);
+  const tenantMenu = useRef<HTMLDivElement>(null);
+  const userMenu = useRef<HTMLDivElement>(null);
   const userMenuId = useId();
   const tenantMenuId = useId();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const router = useRouter();
+  const closeExplorer = useCallback(() => setExplorerOpen(false), []);
+  const closeCatalog = useCallback(() => setCatalogOpen(false), []);
 
+  /** Erst wegnavigieren (die Rückfrage bei ungespeicherten Änderungen kann das abbrechen), dann abmelden. */
   async function signOut() {
+    hide(userMenu.current);
+    await navigate({ to: "/anmelden" });
+    if (router.state.location.pathname !== "/anmelden") {
+      return;
+    }
     await authClient.signOut();
     queryClient.clear();
-    await navigate({ to: "/anmelden" });
+    queryClient.setQueryData(sessionQuery.queryKey, null);
   }
 
   return (
     <div className="app-shell" data-explorer-open={explorerOpen} data-catalog-open={catalogOpen}>
       <header className="app-header">
         <IconButton
+          ref={explorerTrigger}
           className="app-drawer-toggle app-drawer-toggle-explorer"
           icon="menu"
           label="Anlagen-Explorer"
@@ -52,13 +67,17 @@ export function AppShell() {
           <span className="app-brand-mark" aria-hidden="true">
             <Icon name="sps" />
           </span>
-          InfraLink
+          <span className="app-header-text">InfraLink</span>
         </Link>
-        <button type="button" className="il-btn il-btn-ghost" popoverTarget={tenantMenuId}>
-          {current?.tenantName ?? "Mandant"}
+        <button
+          type="button"
+          className="il-btn il-btn-ghost app-header-tenant"
+          popoverTarget={tenantMenuId}
+        >
+          <span className="app-header-ellipsis">{current?.tenantName ?? "Mandant"}</span>
           <Icon name="chevron" className="app-menu-chev" />
         </button>
-        <div id={tenantMenuId} popover="auto" className="app-menu app-menu-start">
+        <div id={tenantMenuId} ref={tenantMenu} popover="auto" className="app-menu app-menu-start">
           <p className="il-panel-label">Mandant wechseln</p>
           <ul className="app-menu-list">
             {(tenants.data ?? []).map((tenant) => (
@@ -67,6 +86,7 @@ export function AppShell() {
                   to="/m/$tenantId"
                   params={{ tenantId: tenant.tenantId }}
                   aria-current={tenant.tenantId === tenantId ? "page" : undefined}
+                  onClick={() => hide(tenantMenu.current)}
                 >
                   {tenant.tenantName}
                 </Link>
@@ -80,30 +100,57 @@ export function AppShell() {
           </Link>
         </nav>
         <div className="app-header-end">
-          <Button
-            className="app-drawer-toggle app-drawer-toggle-catalog"
-            variant="accent"
-            icon="catalog"
+          <button
+            ref={catalogTrigger}
+            type="button"
+            className="il-btn il-btn-accent app-drawer-toggle app-drawer-toggle-catalog"
             aria-expanded={catalogOpen}
             aria-controls="app-catalog"
             onClick={() => setCatalogOpen(!catalogOpen)}
           >
-            AT Funktionen
-          </Button>
-          <button type="button" className="il-btn il-btn-ghost" popoverTarget={userMenuId}>
-            {session.data?.user.name ?? "Konto"}
+            <Icon name="catalog" />
+            <span className="app-header-text">AT Funktionen</span>
+          </button>
+          <button
+            type="button"
+            className="il-btn il-btn-ghost"
+            popoverTarget={userMenuId}
+            aria-label={`Konto ${session.data?.user.name ?? ""}`.trim()}
+          >
+            <span className="app-header-text app-header-ellipsis">
+              {session.data?.user.name ?? "Konto"}
+            </span>
             <Icon name="chevron" className="app-menu-chev" />
           </button>
-          <div id={userMenuId} popover="auto" className="app-menu app-menu-end">
+          <div id={userMenuId} ref={userMenu} popover="auto" className="app-menu app-menu-end">
             <p className="app-menu-account">{session.data?.user.email}</p>
+            <ul className="app-menu-list">
+              <li>
+                <Link
+                  to="/m/$tenantId/verwaltung"
+                  params={{ tenantId }}
+                  onClick={() => hide(userMenu.current)}
+                >
+                  Firmen und Benutzer
+                </Link>
+              </li>
+            </ul>
             <ColorSchemeSetting />
-            <Button variant="ghost" onClick={() => void signOut()}>
+            <button type="button" className="il-btn il-btn-ghost" onClick={() => void signOut()}>
               Abmelden
-            </Button>
+            </button>
           </div>
         </div>
       </header>
-      <nav id="app-explorer" className="app-explorer" aria-label="Anlagen-Explorer">
+      <Drawer
+        id="app-explorer"
+        className="app-explorer"
+        label="Anlagen-Explorer"
+        element="nav"
+        open={explorerOpen}
+        onClose={closeExplorer}
+        trigger={explorerTrigger}
+      >
         <PanelHeader label="Anlagen-Explorer" />
         <div className="app-panel-search">
           <SearchInput placeholder="Gruppe, Schrank, Anlage …" label="Explorer durchsuchen" />
@@ -112,17 +159,25 @@ export function AppShell() {
           title="Keine Gebäudegruppen"
           text="Die Struktur erscheint nach dem Import der Anlagedatenbank."
         />
-      </nav>
+      </Drawer>
       <main className="app-main">
-        <Outlet />
+        <Outlet key={tenantId} />
       </main>
-      <aside id="app-catalog" className="app-catalog" aria-label="AT Funktionen">
+      <Drawer
+        id="app-catalog"
+        className="app-catalog"
+        label="AT Funktionen"
+        element="aside"
+        open={catalogOpen}
+        onClose={closeCatalog}
+        trigger={catalogTrigger}
+      >
         <PanelHeader label="AT Funktionen" />
         <EmptyState
           title="Keine Vorlagen"
           text="Der Katalog erscheint, sobald eine Katalogversion veröffentlicht ist."
         />
-      </aside>
+      </Drawer>
     </div>
   );
 }

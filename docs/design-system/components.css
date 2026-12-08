@@ -6,6 +6,9 @@ body { margin: 0; font-family: var(--font-sans); font-size: 13px; line-height: 1
 .il-visually-hidden:where(:not(:focus-within, :active)) { position: absolute !important; clip-path: inset(50%) !important; overflow: hidden !important; width: 1px !important; height: 1px !important; margin: -1px !important; padding: 0 !important; border: 0 !important; white-space: nowrap !important; }
 :where(.il-btn, .il-iconbtn, .il-chip, .il-input, .il-select, .il-toggle, .il-tree-node, .il-fd-toggle, .il-tpl-head, .il-rail-seg):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
+/* Popover-Polyfill (Modern Web Guidance): bis es geladen ist und falls es fehlt, bleiben geschlossene Popover verborgen. */
+@supports not selector(:popover-open) { [popover]:not(.\:popover-open) { display: none; } }
+
 /* Icon */
 .il-icon { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
@@ -34,6 +37,7 @@ a.il-btn { text-decoration: none; }
 .il-search .il-input { padding-left: 30px; }
 .il-input::placeholder { color: var(--ink-faint); }
 .il-input:focus, .il-select:focus { outline: none; border-color: var(--accent); }
+.il-input:focus-visible, .il-select:focus-visible, .il-inline-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .il-input[aria-invalid="true"] { border-color: var(--bad); }
 .il-field { display: flex; flex-direction: column; gap: var(--space-1); font-size: 11px; color: var(--ink-muted); }
 .il-field-hint { font-size: 11px; color: var(--ink-faint); }
@@ -175,8 +179,9 @@ a.il-btn { text-decoration: none; }
 .il-toast-text { flex: 1; }
 .il-toast { display: flex; align-items: center; gap: 9px; padding: 9px 13px; border-radius: var(--radius-md); border: 1px solid var(--line-strong); background: var(--bg-panel); color: var(--ink-soft); font-size: 12px; box-shadow: var(--shadow-toast); }
 .il-toast-dot { width: 6px; height: 6px; border-radius: var(--radius-pill); background: var(--accent-ink); flex: none; }
-.il-toast-ok { background: var(--ok-soft); border-color: var(--ok); } .il-toast-ok .il-toast-dot { background: var(--ok); }
-.il-toast-bad { background: var(--bad-soft); border-color: var(--bad); } .il-toast-bad .il-toast-dot { background: var(--bad); }
+/* Getönte Fläche deckend über dem Panel, damit darunterliegender Text nie durchscheint. */
+.il-toast-ok { background: linear-gradient(var(--ok-soft) 0 100%), var(--bg-panel); border-color: var(--ok); } .il-toast-ok .il-toast-dot { background: var(--ok); }
+.il-toast-bad { background: linear-gradient(var(--bad-soft) 0 100%), var(--bg-panel); border-color: var(--bad); } .il-toast-bad .il-toast-dot { background: var(--bad); }
 
 /* EmptyState */
 .il-empty { padding: 48px var(--space-6); text-align: center; color: var(--ink-faint); }

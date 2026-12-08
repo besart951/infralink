@@ -7,8 +7,11 @@
     <meta name="color-scheme" content="light dark" />
     <script>
       try {
-        document.querySelector('meta[name="color-scheme"]').content =
-          localStorage.getItem("color-scheme") ?? "light dark";
+        document.querySelector('meta[name="color-scheme"]').content = ["light", "dark"].includes(
+          localStorage.getItem("color-scheme"),
+        )
+          ? localStorage.getItem("color-scheme")
+          : "light dark";
       } catch {}
     </script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />

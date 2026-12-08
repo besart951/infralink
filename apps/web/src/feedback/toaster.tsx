@@ -1,13 +1,5 @@
 import type { ReactNode } from "react";
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Toast } from "../design-system/index.ts";
 
 type Tone = "info" | "ok" | "bad";
@@ -32,15 +24,36 @@ type AriaNotifyDocument = Document & { ariaNotify?: (text: string) => void };
 /**
  * Meldungsregion nach Modern Web Guidance «persistent-toast-notifications»: eine benannte Region als
  * `popover="manual"` unten rechts, Ansage über `ariaNotify()` oder eine stets vorhandene Live-Region.
- * Fehler bleiben, bis sie geschlossen werden; Erfolgsmeldungen gehen nach 8 s, ausser der Fokus liegt darin.
+ * Fehler bleiben, bis sie geschlossen werden; andere gehen nach 8 s, ausser Fokus oder Zeiger liegen darin.
+ * Schliesst jemand eine fokussierte Meldung, geht der Fokus zur nächsten oder an den Ort davor zurück.
  */
 export function Toaster({ children }: { readonly children?: ReactNode }) {
   const [messages, setMessages] = useState<ReadonlyArray<Message>>([]);
   const [announcement, setAnnouncement] = useState("");
   const region = useRef<HTMLDivElement>(null);
   const nextId = useRef(1);
+  const timers = useRef(new Set<ReturnType<typeof setInterval>>());
+  const focusBefore = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    const active = timers.current;
+    return () => {
+      for (const timer of active) {
+        clearInterval(timer);
+      }
+    };
+  }, []);
 
   const dismiss = useCallback((id: number) => {
+    const element = region.current;
+    const focused =
+      element?.querySelector(`[data-toast="${id}"]`)?.contains(document.activeElement) === true;
+    if (focused) {
+      const next = [...(element?.querySelectorAll<HTMLElement>("[data-toast] button") ?? [])].find(
+        (button) => button.closest(`[data-toast="${id}"]`) === null,
+      );
+      (next ?? focusBefore.current)?.focus();
+    }
     setMessages((current) => current.filter((message) => message.id !== id));
   }, []);
 
@@ -48,6 +61,10 @@ export function Toaster({ children }: { readonly children?: ReactNode }) {
     (text, tone = "info") => {
       const id = nextId.current;
       nextId.current += 1;
+      const focused = document.querySelector<HTMLElement>(":focus");
+      if (focused !== null && region.current?.contains(focused) !== true) {
+        focusBefore.current = focused;
+      }
       setMessages((current) => [...current, { id, text, tone }]);
       const doc: AriaNotifyDocument = document;
       if (typeof doc.ariaNotify === "function") {
@@ -58,11 +75,13 @@ export function Toaster({ children }: { readonly children?: ReactNode }) {
       }
       if (tone !== "bad") {
         const timer = setInterval(() => {
-          if (region.current?.matches(":focus-within") !== true) {
+          if (region.current?.matches(":focus-within, :hover") !== true) {
             clearInterval(timer);
+            timers.current.delete(timer);
             dismiss(id);
           }
         }, AUTO_DISMISS_MS);
+        timers.current.add(timer);
       }
     },
     [dismiss],
@@ -81,16 +100,16 @@ export function Toaster({ children }: { readonly children?: ReactNode }) {
     }
   }, [messages.length]);
 
-  const value = useMemo(() => notify, [notify]);
-
   return (
-    <ToastContext.Provider value={value}>
+    <ToastContext.Provider value={notify}>
       {children}
       <div ref={region} className="il-toasts" role="region" aria-label="Meldungen" popover="manual">
         {messages.map((message) => (
-          <Toast key={message.id} tone={message.tone} onClose={() => dismiss(message.id)}>
-            {message.text}
-          </Toast>
+          <div key={message.id} data-toast={message.id}>
+            <Toast tone={message.tone} onClose={() => dismiss(message.id)}>
+              {message.text}
+            </Toast>
+          </div>
         ))}
       </div>
       <div className="il-visually-hidden" aria-live="polite">

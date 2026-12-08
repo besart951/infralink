@@ -3,6 +3,7 @@ import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createQueryClient } from "./query-client.ts";
+import { followOtherTabs } from "./theme/color-scheme.ts";
 import { createAppRouter } from "./router.tsx";
 import "./design-system/index.ts";
 import "./app.css";
@@ -17,7 +18,12 @@ if (root === null) {
   throw new Error("Element #root fehlt in index.html");
 }
 
-const queryClient = createQueryClient();
+followOtherTabs(() => {});
+
+const queryClient = createQueryClient(() => {
+  // Ohne Sitzung lässt sich nichts speichern; die Rückfrage bei ungespeicherten Änderungen gilt hier nicht.
+  void router.navigate({ to: "/anmelden", ignoreBlocker: true });
+});
 const router = createAppRouter(queryClient);
 
 createRoot(root).render(

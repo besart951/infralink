@@ -221,6 +221,19 @@ function Explorer() {
 }
 
 describe("Tree: Tastatur nach WAI-ARIA (#36)", () => {
+  test("rechts auf einem aufgeklappten Knoten ohne Kinder bleibt der Fokus stehen", async () => {
+    const user = userEvent.setup();
+    render(
+      <Tree label="Anlagen">
+        <TreeNode kind="building" code="228" name="Busgate Süd" open />
+        <TreeNode kind="building" code="229" name="Dock B" />
+      </Tree>,
+    );
+    await user.tab();
+    await user.keyboard("{ArrowRight}");
+    expect(document.activeElement).toBe(screen.getByRole("treeitem", { name: /228/ }));
+  });
+
   test("ein Tab-Stopp, Pfeile bewegen, rechts klappt auf, Enter wählt, links springt zur Ebene darüber", async () => {
     const user = userEvent.setup();
     render(<Explorer />);

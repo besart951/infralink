@@ -34,7 +34,8 @@ const signInRoute = createRoute({
 });
 
 async function requireSession(queryClient: QueryClient): Promise<void> {
-  const session = await queryClient.ensureQueryData(sessionQuery);
+  // Veraltete Sitzung neu prüfen, damit eine anderswo beendete Sitzung nicht 60 s lang als gültig gilt.
+  const session = await queryClient.ensureQueryData({ ...sessionQuery, revalidateIfStale: true });
   if (session === null) {
     // TanStack Router leitet über ein geworfenes redirect() um; das ist kein Fehlerobjekt.
     // oxlint-disable-next-line typescript/only-throw-error

@@ -2,7 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import { describe, expect, test } from "vite-plus/test";
 import { useListDraft } from "./use-list-draft.ts";
 
-const row = { name: "Ingenieure AG" };
+const row = { name: "Ingenieure AG", version: 1 };
 
 describe("Entwurfsstand einer Liste (FA-554, #35)", () => {
   test("Änderung wird markiert, Original bleibt im Query-Cache unberührt", () => {
@@ -26,11 +26,25 @@ describe("Entwurfsstand einer Liste (FA-554, #35)", () => {
     const { result } = renderHook(() => useListDraft<"name">());
     act(() => {
       result.current.set("c1", row, "name", "A");
-      result.current.set("c2", { name: "Plan GmbH" }, "name", "B");
+      result.current.set("c2", { name: "Plan GmbH", version: 4 }, "name", "B");
     });
     act(() => result.current.settle(["c1"]));
     expect([...result.current.changes.keys()]).toEqual(["c2"]);
     act(() => result.current.discard());
+    expect(result.current.dirtyCount).toBe(0);
+  });
+
+  test("ein neu geladener Serverstand hebt die Basisversion nicht an (kein stilles Überschreiben, FA-708)", () => {
+    const { result } = renderHook(() => useListDraft<"name">());
+    act(() => result.current.set("c1", row, "name", "Mein Name"));
+    // Jemand anderes hat gespeichert; die Liste kommt mit Version 2 zurück, der Entwurf bleibt auf 1.
+    act(() =>
+      result.current.set("c1", { name: "Fremder Name", version: 2 }, "name", "Mein Name 2"),
+    );
+    expect(result.current.changes.get("c1")?.baseVersion).toBe(1);
+    act(() => result.current.rebase("c1", 2));
+    expect(result.current.changes.get("c1")?.baseVersion).toBe(2);
+    act(() => result.current.discardRow("c1"));
     expect(result.current.dirtyCount).toBe(0);
   });
 });

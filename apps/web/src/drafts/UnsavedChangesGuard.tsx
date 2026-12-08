@@ -3,9 +3,16 @@ import { Button, Dialog } from "../design-system/index.ts";
 
 /**
  * Fragt beim Verlassen einer Ansicht mit ungespeicherten Änderungen nach (#35). Innerhalb der App mit einem
- * Dialog, beim Schliessen oder Neuladen des Tabs über die Rückfrage des Browsers.
+ * Dialog, beim Schliessen oder Neuladen des Tabs über die Rückfrage des Browsers. «Verwerfen» leert den Entwurf,
+ * damit er nicht in die nächste Ansicht mitgeht.
  */
-export function UnsavedChangesGuard({ dirty }: { readonly dirty: boolean }) {
+export function UnsavedChangesGuard({
+  dirty,
+  onDiscard,
+}: {
+  readonly dirty: boolean;
+  readonly onDiscard: () => void;
+}) {
   const blocker = useBlocker({
     shouldBlockFn: () => dirty,
     enableBeforeUnload: () => dirty,
@@ -19,10 +26,16 @@ export function UnsavedChangesGuard({ dirty }: { readonly dirty: boolean }) {
       onClose={() => blocker.reset?.()}
       footer={
         <>
-          <Button variant="danger" onClick={() => blocker.proceed?.()}>
+          <Button
+            variant="danger"
+            onClick={() => {
+              onDiscard();
+              blocker.proceed?.();
+            }}
+          >
             Änderungen verwerfen
           </Button>
-          <Button variant="primary" autoFocus onClick={() => blocker.reset?.()}>
+          <Button variant="primary" data-autofocus onClick={() => blocker.reset?.()}>
             Weiter bearbeiten
           </Button>
         </>
