@@ -45,6 +45,8 @@ Befehle:
 | Format, Lint und Typen prüfen | `vp check` |
 | Tests (alle Pakete) | `vp test` |
 | Builds (alle Pakete) | `vp run -r build` |
+| Architekturgrenzen (dependency-cruiser) | `vp run architecture:check` |
+| Ungenutzte Exporte, Dateien, Abhängigkeiten (Knip) | `vp run knip` |
 | Alles wie in der CI | `vp run ready` |
 | Git-Hooks und Agent-Integration | `vp config` |
 | Checks auf gestagten Dateien | `vp staged` |
@@ -142,9 +144,45 @@ Regeln:
 
 ## Agent-Skills
 
-- Skills liegen in `.agents/skills/` (Codex, Gemini CLI, Copilot) und als Kopie in `.claude/skills/` (Claude Code). Versionen stehen in `skills-lock.json`.
-- Installiert: `modern-web-guidance` aus `GoogleChrome/modern-web-guidance`.
-- Aktualisieren: `npx skills update`; wiederherstellen: `npx skills install`. Danach die Kopie in `.claude/skills/` erneuern, denn Symlinks funktionieren unter Windows nicht zuverlässig.
+Skills liegen in `.agents/skills/` (Codex, Gemini CLI, Copilot) und als Kopie in `.claude/skills/` (Claude Code); Versionen in `skills-lock.json`. Installiert mit `vp dlx skills@1.10.1 add <quelle> -s <skill> -a claude-code codex --copy -y`, aktualisiert mit `vp dlx skills@1.10.1 update`.
+
+| Skill | Quelle | Wann laden |
+| --- | --- | --- |
+| `modern-web-guidance` | GoogleChrome/modern-web-guidance | jede Arbeit an HTML, CSS, clientseitigem JS (siehe UI-Arbeit) |
+| `vercel-react-best-practices`, `vercel-composition-patterns` | vercel-labs/agent-skills | React-Komponenten und -Performance |
+| `nestjs`, `nestjs-feature`, `nestjs-data`, `nestjs-testing`, `nestjs-production` | nestjs/agent-skills | Arbeit in `apps/api` |
+| `grill-with-docs`, `domain-modeling` | mattpocock/skills | Pläne und Fachbegriffe schärfen, ADRs |
+| `tdd`, `diagnosing-bugs` | mattpocock/skills | neue Fachlogik test-first; schwierige Fehler |
+| `code-review`, `improve-codebase-architecture` | mattpocock/skills | Review vor dem Merge; Architekturpflege |
+
+Vorrang bei Widersprüchen: **AGENTS.md und ADRs vor Skills.** Konkret:
+
+- NestJS-Skills empfehlen Exceptions in Services. Hier liefern Services `Result`; erst der Controller übersetzt in HTTP-Fehler (ADR 0002).
+- Anmeldung läuft über Better Auth (ADR 0001), nicht über `@nestjs/authentication`. Der Skill `nestjs-auth` ist deshalb bewusst nicht installiert.
+- Bewusst nicht installiert:
+  - Superpowers: überschneidet sich mit den Matt-Pocock-Skills; ein primärer Workflow.
+  - TanStack Intent und Drizzle-Skills: erst sinnvoll, wenn die Pakete im Projekt sind (M2 und M4). Dann `vp dlx @tanstack/intent list` prüfen. drizzle-kit 0.31 hat keine Skills.
+
+## MCP-Server
+
+Projektkonfiguration für Claude Code in `.mcp.json`, Versionen gepinnt. Keine Zugangsdaten einchecken.
+
+- **context7** (`@upstash/context7-mcp`): aktuelle Bibliotheksdoku. Ohne Schlüssel ist das kostenlose Kontingent schnell aufgebraucht. Einen kostenlosen Schlüssel als Umgebungsvariable `CONTEXT7_API_KEY` setzen, nie in Dateien.
+- **playwright** (`@playwright/mcp`, headless, isolierte Sitzung): UI im Browser prüfen und Screenshots für Reviews.
+- Für Codex oder Gemini dieselben Server in der jeweiligen Benutzerkonfiguration eintragen.
+- PostgreSQL- oder Drizzle-MCP erst mit einer Entwicklungsdatenbank (M2), nur lesend und nie gegen Produktion.
+
+## Quality Gates
+
+CI (`.github/workflows/ci.yml`) und `vp run ready` prüfen:
+
+- Format, Lint und Typen (`vp check`)
+- Tests (`vp test`): Vitest pro Paket, React Testing Library mit jsdom in `apps/web`, Supertest in `apps/api`
+- Architekturgrenzen mit dependency-cruiser (`.dependency-cruiser.cjs`): keine Zyklen, `packages/*` nie zu `apps/*`, `apps/web` und `apps/api` importieren einander nicht, `packages/domain` ohne React, NestJS, Drizzle und Node-APIs, jeder Import im `package.json`. dependency-cruiser erhält privat TypeScript 6 (`packageExtensions` in `pnpm-workspace.yaml`), bis TypeScript 7.1 stabil ist.
+- Knip: ungenutzte Exporte, Dateien und Abhängigkeiten
+- Gitleaks (Secrets im Git-Verlauf) und Semgrep CE (`p/typescript`, `p/nodejs`, `p/secrets`) im CI-Job `security`
+
+Regeln nie abschalten oder Tests löschen, um grün zu werden. Fehler, die schon vorher bestanden, getrennt melden.
 
 ## Arbeitsweise
 

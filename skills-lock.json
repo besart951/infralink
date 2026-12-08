@@ -1,10 +1,114 @@
 {
   "skills": {
+    "code-review": {
+      "commit": "9169c92c5e536f285f006f878095963b4afc675e",
+      "computedHash": "0754aabfc90c431bd4c6136283c4f950deaec881673747d2e4ea01c5d6081e39",
+      "installMode": "copy",
+      "skillPath": "skills/engineering/code-review/SKILL.md",
+      "source": "mattpocock/skills",
+      "sourceType": "github"
+    },
+    "diagnosing-bugs": {
+      "commit": "9169c92c5e536f285f006f878095963b4afc675e",
+      "computedHash": "87c78ae966e591f9ceb177789cc5cc9de69277cd26679ffd36ca5300f430d513",
+      "installMode": "copy",
+      "skillPath": "skills/engineering/diagnosing-bugs/SKILL.md",
+      "source": "mattpocock/skills",
+      "sourceType": "github"
+    },
+    "domain-modeling": {
+      "commit": "9169c92c5e536f285f006f878095963b4afc675e",
+      "computedHash": "0309daaa3e5520b6a1d9c8496bb20284c478748148910730294311ee5690e364",
+      "installMode": "copy",
+      "skillPath": "skills/engineering/domain-modeling/SKILL.md",
+      "source": "mattpocock/skills",
+      "sourceType": "github"
+    },
+    "grill-with-docs": {
+      "commit": "9169c92c5e536f285f006f878095963b4afc675e",
+      "computedHash": "02e258f41d210f9b2e7cce9faf62b3c59e8fcebe5d2736369c3cd07d471324f8",
+      "installMode": "copy",
+      "skillPath": "skills/engineering/grill-with-docs/SKILL.md",
+      "source": "mattpocock/skills",
+      "sourceType": "github"
+    },
+    "improve-codebase-architecture": {
+      "commit": "9169c92c5e536f285f006f878095963b4afc675e",
+      "computedHash": "5d69191136d3a0d622ff3a4a07dfa96ec286326380946b8a5e335d5cb6f6b8bc",
+      "installMode": "copy",
+      "skillPath": "skills/engineering/improve-codebase-architecture/SKILL.md",
+      "source": "mattpocock/skills",
+      "sourceType": "github"
+    },
     "modern-web-guidance": {
       "commit": "583b65a74d801452949eee62242c1e432b804b1e",
       "computedHash": "43dcfbde51ea1f9a77ba9bc5ff3ab80bd7326fcc3a2551e0a06b8e99643f0fbd",
       "skillPath": "skills/modern-web-guidance/SKILL.md",
       "source": "GoogleChrome/modern-web-guidance",
+      "sourceType": "github"
+    },
+    "nestjs": {
+      "commit": "530e2fcc8fc9b02124e3d2445eca8cdb0195cd3f",
+      "computedHash": "7e8020077ee6b03a9e95b51084a480c1b6ba63b0a6b6f609d2c9773761c76cee",
+      "installMode": "copy",
+      "skillPath": "plugins/nestjs/skills/nestjs/SKILL.md",
+      "source": "nestjs/agent-skills",
+      "sourceType": "github"
+    },
+    "nestjs-data": {
+      "commit": "530e2fcc8fc9b02124e3d2445eca8cdb0195cd3f",
+      "computedHash": "56d73232e867fa67a60d668fb923569d9f9d6faaee4b060e1bcc6b1a90ce66df",
+      "installMode": "copy",
+      "skillPath": "plugins/nestjs/skills/nestjs-data/SKILL.md",
+      "source": "nestjs/agent-skills",
+      "sourceType": "github"
+    },
+    "nestjs-feature": {
+      "commit": "530e2fcc8fc9b02124e3d2445eca8cdb0195cd3f",
+      "computedHash": "8831f1049023a69412b23ed5680525f56855ceb911085d9790042e2dbd8e7e78",
+      "installMode": "copy",
+      "skillPath": "plugins/nestjs/skills/nestjs-feature/SKILL.md",
+      "source": "nestjs/agent-skills",
+      "sourceType": "github"
+    },
+    "nestjs-production": {
+      "commit": "530e2fcc8fc9b02124e3d2445eca8cdb0195cd3f",
+      "computedHash": "8c764e23242b00967a19083760323dc87dd8bd25b771ba6bf58a1dca11cd9a66",
+      "installMode": "copy",
+      "skillPath": "plugins/nestjs/skills/nestjs-production/SKILL.md",
+      "source": "nestjs/agent-skills",
+      "sourceType": "github"
+    },
+    "nestjs-testing": {
+      "commit": "530e2fcc8fc9b02124e3d2445eca8cdb0195cd3f",
+      "computedHash": "8fe4c16f00372cb49e98296db2eb029b473065a83492062e781004f9eccc17d5",
+      "installMode": "copy",
+      "skillPath": "plugins/nestjs/skills/nestjs-testing/SKILL.md",
+      "source": "nestjs/agent-skills",
+      "sourceType": "github"
+    },
+    "tdd": {
+      "commit": "9169c92c5e536f285f006f878095963b4afc675e",
+      "computedHash": "e3e0f78ff1c2d52ffefa0378baa1e80e129d359288cf9a56f4e59afcd2aac86c",
+      "installMode": "copy",
+      "skillPath": "skills/engineering/tdd/SKILL.md",
+      "source": "mattpocock/skills",
+      "sourceType": "github"
+    },
+    "vercel-composition-patterns": {
+      "commit": "5a37a6329fbad3666c3207392a6a7c0110e92efb",
+      "computedHash": "f711ed8b16162eaa712abbcdbbae6c926f86c57e60127735fecc3ad0dd85b3fa",
+      "installMode": "copy",
+      "skillPath": "skills/composition-patterns/SKILL.md",
+      "source": "vercel-labs/agent-skills",
+      "sourceType": "github"
+    },
+    "vercel-react-best-practices": {
+      "commit": "5a37a6329fbad3666c3207392a6a7c0110e92efb",
+      "computedHash": "7991ed4fbecdac23f47c1a40c243e00a212a9e7f3604db93959b3ae11dffe299",
+      "installMode": "copy",
+      "skillPath": "skills/react-best-practices/SKILL.md",
+      "source": "vercel-labs/agent-skills",
       "sourceType": "github"
     }
   },

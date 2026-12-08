@@ -24,6 +24,29 @@ jobs:
       - name: Format, Lint und Typen
         run: vp check
       - name: Tests
-        run: vp run -r test
+        run: vp test
+      - name: Architekturgrenzen (dependency-cruiser)
+        run: vp run architecture:check
+      - name: Ungenutzter Code und Abhängigkeiten (Knip)
+        run: vp run knip
       - name: Build
         run: vp run -r build
+
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Secrets im Verlauf (Gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Statische Sicherheitsanalyse (Semgrep CE)
+        run: |
+          pipx run semgrep==1.188.0 scan \
+            --config p/typescript --config p/nodejs --config p/secrets \
+            --metrics=off --error \
+            --exclude docs --exclude .agents --exclude .claude .

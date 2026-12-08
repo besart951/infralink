@@ -4,11 +4,15 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "ready": "vp check && vp run -r test && vp run -r build",
-    "dev": "vp run --parallel -F @infralink/web -F @infralink/api dev"
+    "ready": "vp check && vp test && vp run architecture:check && vp run knip && vp run -r build",
+    "dev": "vp run --parallel -F @infralink/web -F @infralink/api dev",
+    "architecture:check": "depcruise apps packages --config .dependency-cruiser.cjs",
+    "knip": "knip"
   },
   "devDependencies": {
     "@cloudflare/oxlint-config": "^0.2.0",
+    "dependency-cruiser": "catalog:",
+    "knip": "catalog:",
     "vite-plus": "catalog:"
   },
   "devEngines": {

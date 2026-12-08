@@ -27,4 +27,7 @@ export default defineConfig({
     ],
   },
   plugins: lazyPlugins(() => [react()]),
+  test: {
+    environment: "jsdom",
+  },
 });

@@ -37,4 +37,8 @@ export default defineConfig({
   run: {
     cache: true,
   },
+  test: {
+    // Jedes Paket testet mit seiner eigenen Konfiguration (z. B. jsdom in apps/web).
+    projects: ["apps/*", "packages/*"],
+  },
 });
