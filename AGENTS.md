@@ -8,7 +8,7 @@ InfraLink ersetzt die Excel-Datei «Beilage B5 GA-Masterobjektliste FZAG» durch
 
 **Massgebend ist das Pflichtenheft: [`docs/pflichtenheft.md`](docs/pflichtenheft.md).** Bei Widerspruch zwischen Code, Prototyp und Pflichtenheft gilt das Pflichtenheft. Referenziere Anforderungs-IDs (`FA-501`, `PR-06`, `NFA-102`) in Commits, PRs und Tests.
 
-Stand: Requirements abgeschlossen, Architektur in [ADR 0001](docs/adr/0001-backend-datenbank-auth-hosting.md) festgelegt, noch kein Anwendungscode. Offene Punkte stehen im Pflichtenheft, Kapitel 9.2. Triff dort keine eigenen Annahmen, sondern frag nach.
+Stand: Requirements abgeschlossen, Architektur in [ADR 0001](docs/adr/0001-backend-datenbank-auth-hosting.md) und [ADR 0002](docs/adr/0002-monorepo-datenzugriff-api-frontend.md) festgelegt, noch kein Anwendungscode. Offene Punkte stehen im Pflichtenheft, Kapitel 9.2. Triff dort keine eigenen Annahmen, sondern frag nach.
 
 ## Stack
 
@@ -19,7 +19,12 @@ Stand: Requirements abgeschlossen, Architektur in [ADR 0001](docs/adr/0001-backe
 - **Anmeldung: Better Auth** (MIT, selbst betrieben): Entra ID per OIDC, Magic Link per SMTP. Keine kostenpflichtigen Auth-Dienste einführen.
 - **Echtzeit: WebSocket.** Live-Updates über Outbox-Tabelle `domain_event` und PostgreSQL `LISTEN/NOTIFY`; Sperre pro Feldgerät (FA-706, FA-707, FA-708).
 - **Hosting: Infomaniak VPS** (Schweiz), Docker Compose. Kein Code, der an einen bestimmten Cloud-Anbieter bindet.
-- Neue Architekturentscheide (ORM, Monorepo-Aufbau u. a.) als weiteres ADR unter `docs/adr/`, nicht stillschweigend im Code.
+- **Monorepo** (pnpm-Workspaces, Tasks über `vp`): `apps/web` (React), `apps/api` (NestJS), `packages/domain` (reine Fachlogik ohne React/NestJS/Drizzle), `packages/api-client` (aus OpenAPI generiert). Abhängigkeiten nur `apps/*` → `packages/*`.
+- **Datenzugriff: Drizzle** mit Migrationen (drizzle-kit). Pro Aggregat eine Repository-Klasse; Services greifen nie direkt auf Drizzle zu. Jede Anfrage setzt in ihrer Transaktion zuerst die Mandanten-ID für RLS.
+- **API: REST + OpenAPI**, das Frontend nutzt nur den generierten Client. Outbox-Ereignisse bleiben 7 Tage.
+- **Frontend-Bibliotheken:** TanStack Query (Serverdaten, Live-Ereignisse), TanStack Router, TanStack Table + Virtual (headless, Markup aus dem Design System). Entwürfe als lokaler State, getrennt vom Query-Cache. Keine fertigen UI-Kits oder Grids einführen.
+- **Tests:** Fachlogik mit Vitest ohne Datenbank; Backend-Integrationstests gegen echtes PostgreSQL mit Testcontainers.
+- Neue Architekturentscheide als weiteres ADR unter `docs/adr/`, nicht stillschweigend im Code.
 
 Installation von `vp` (einmalig, global):
 

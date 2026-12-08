@@ -40,6 +40,8 @@ Better Auth ist eine Open-Source-Bibliothek (MIT). Sie läuft in unserem Backend
 - Magic Link per E-Mail für externe Planer und Unternehmer, versendet über SMTP (z. B. das Mailkonto bei Infomaniak)
 - Sitzungen laufen nach Inaktivität ab (Kapitel 7.2)
 - Rollen und Rechte führt InfraLink selbst (Kapitel 2.3); Better Auth liefert nur die Identität.
+- Anbindung an NestJS über das von der Community gepflegte Paket `@thallesp/nestjs-better-auth`, das Better Auth in seiner Doku verlinkt. Es bleibt dünn gehalten: fällt es weg, ersetzen ein eigener Guard und ein eigener Controller es mit wenig Aufwand.
+- Hono wurde als schlankere Alternative zu NestJS geprüft und verworfen: NestJS gibt dem modularen Monolithen feste Struktur (Module, DI, Guards, WebSocket-Gateways), was bei mehreren Entwicklern und Agents einheitlichen Code fördert.
 
 Verworfene Alternativen:
 
@@ -90,8 +92,4 @@ Eine WebSocket-Verbindung pro Browser-Tab, angemeldet über die Sitzung von Bett
 
 ## Folgeentscheide
 
-Diese Punkte legt ein eigenes ADR fest, sobald der Code beginnt:
-
-- ORM oder Query Builder und Migrationswerkzeug
-- Aufbau des Monorepos (Pakete für App, API und Fachlogik) mit Vite+
-- Aufbewahrungsfrist der Outbox
+ORM, Aufbau des Monorepos und Aufbewahrung der Outbox sind in [ADR 0002](0002-monorepo-datenzugriff-api-frontend.md) festgelegt.

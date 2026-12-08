@@ -552,3 +552,4 @@ Geklärt am 8.12.2026:
 - [Pflichtenheft-Vorlage](https://drive.google.com/file/d/1LVBoTe1koHze4E5EiQu6HL-fxKP1uh-n/view?usp=drivesdk)
 - Beilage B5 GA-Masterobjektliste FZAG V2.2.3 (Mastervorlage, im Chat übergeben)
 - ADR 0001 Backend, Datenbank, Anmeldung, Hosting und Echtzeit (`docs/adr/0001-backend-datenbank-auth-hosting.md`)
+- ADR 0002 Monorepo, Datenzugriff, API und Frontend-Bibliotheken (`docs/adr/0002-monorepo-datenzugriff-api-frontend.md`)
