@@ -98,9 +98,12 @@ export type Apparatus = {
   readonly text: string;
 };
 
+/** Bereich von Anlagecodes (Anlageart + Laufnummer), z. B. 1111–1399 Klima- und Lüftungsanlagen. */
+export type PlantCodeRange = { readonly from: number; readonly to: number };
+
 /** Erlaubte Kombination Anlageteil + Apparat für einen Anlageart-Bereich (Abgleich_Hierarchie B4). */
 export type B4Combination = {
-  readonly plantTypeRange: { readonly from: number; readonly to: number };
+  readonly plantCodeRange: PlantCodeRange;
   readonly systemPart: string;
   readonly apparatus: string;
   readonly status: B4EntryStatus;

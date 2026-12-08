@@ -8,11 +8,9 @@ import {
 } from "../src/index.ts";
 
 const ranges = [
-  { from: 11, to: 19 },
-  { from: 21, to: 29 },
-  { from: 31, to: 39 },
-  { from: 41, to: 49 },
-  { from: 51, to: 59 },
+  { from: 1111, to: 1399 },
+  { from: 2111, to: 2299 },
+  { from: 3611, to: 3699 },
 ];
 
 describe("validatePlantNumber (PR-08)", () => {
@@ -30,7 +28,7 @@ describe("validatePlantNumber (PR-08)", () => {
   test("Anlageart ausserhalb der Bereiche", () => {
     expect(validatePlantNumber(228, 9911, ranges)).toEqual({
       ok: false,
-      error: { code: "PR-08", reason: "plant-type-range", plantType: 99 },
+      error: { code: "PR-08", reason: "plant-type-range", plantCode: 9911 },
     });
   });
 

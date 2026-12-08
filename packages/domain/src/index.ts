@@ -7,3 +7,4 @@ export * from "./numbering.ts";
 export * from "./formats.ts";
 export * from "./template.ts";
 export * from "./deviation.ts";
+export * from "./b4.ts";

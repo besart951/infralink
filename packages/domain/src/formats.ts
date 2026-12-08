@@ -1,23 +1,22 @@
+import type { PlantCodeRange } from "./model.ts";
 import type { Result } from "./result.ts";
 import { err, ok } from "./result.ts";
 
 /** Nummern- und Adressformate (Pflichtenheft 3.3, PR-08, PR-10, FA-207). */
 
-export type PlantTypeRange = { readonly from: number; readonly to: number };
-
 export type PlantNumberError =
   | { readonly code: "PR-08"; readonly reason: "format"; readonly value: string }
   | { readonly code: "PR-08"; readonly reason: "zero-digit"; readonly value: string }
-  | { readonly code: "PR-08"; readonly reason: "plant-type-range"; readonly plantType: number };
+  | { readonly code: "PR-08"; readonly reason: "plant-type-range"; readonly plantCode: number };
 
 /**
  * Anlagenummer: Gebäudegruppe (3) + Anlageart (2) + Laufnummer (2), keine Stelle 0,
- * Anlageart in einem gültigen Bereich des Mandanten (PR-08). 228 2111 ist gültig.
+ * Anlagecode in einem gültigen Anlageart-Bereich des Mandanten, z. B. 1111–1399 (PR-08). 228 2111 ist gültig.
  */
 export function validatePlantNumber(
   buildingGroup: number,
   code: number,
-  plantTypeRanges: ReadonlyArray<PlantTypeRange>,
+  plantCodeRanges: ReadonlyArray<PlantCodeRange>,
 ): Result<string, PlantNumberError> {
   const value = `${String(buildingGroup).padStart(3, "0")}${code}`;
   if (!/^\d{7}$/.test(value)) {
@@ -26,10 +25,9 @@ export function validatePlantNumber(
   if (value.includes("0")) {
     return err({ code: "PR-08", reason: "zero-digit", value });
   }
-  const plantType = Math.trunc(code / 100);
-  const inRange = plantTypeRanges.some((range) => plantType >= range.from && plantType <= range.to);
+  const inRange = plantCodeRanges.some((range) => code >= range.from && code <= range.to);
   if (!inRange) {
-    return err({ code: "PR-08", reason: "plant-type-range", plantType });
+    return err({ code: "PR-08", reason: "plant-type-range", plantCode: code });
   }
   return ok(`${value.slice(0, 3)} ${value.slice(3)}`);
 }
