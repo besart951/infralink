@@ -23,7 +23,7 @@ export const BACNET_OBJECT_TYPES = [
 ] as const;
 export type BacnetObjectType = (typeof BACNET_OBJECT_TYPES)[number];
 
-/** Hardware-Datenpunkte in der Reihenfolge der B5-Spalten AP–AS. Höchstens einer pro BACnet-Objekt (PR-20). */
+/** Hardware-Datenpunkte in der Reihenfolge der B5-Spalten AP–AS. Jeder höchstens einmal pro BACnet-Objekt (PR-20). */
 export const HW_POINTS = ["DO", "AO", "DI", "AI"] as const;
 export type HwPoint = (typeof HW_POINTS)[number];
 

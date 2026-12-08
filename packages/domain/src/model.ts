@@ -119,7 +119,7 @@ export type TemplateObject = {
   readonly notificationClass?: number;
   readonly alarmDefinition?: string;
   readonly refObject?: string;
-  /** HW-Punkte; ob mehr als einer erlaubt ist, klärt PR-20 (BO Freigabe mit DO + DI in der Referenzliste). */
+  /** HW-Punkte, jeder Typ höchstens einmal; BO01 Freigabe führt DO + DI (PR-20, Excel führend). */
   readonly hwPoints: ReadonlyArray<HwPoint>;
   readonly unit?: string;
   readonly note?: string;

@@ -1,0 +1,304 @@
+import { describe, expect, test } from "vite-plus/test";
+import type { ControllerCheckInput, FieldDevice, Finding, RuleId } from "../src/index.ts";
+import {
+  blockingFindings,
+  checkCabinetRules,
+  checkControllerRules,
+  checkPlantRules,
+  expandFieldDevice,
+} from "../src/index.ts";
+import { aaaPueNN, aaaTemNN } from "./fixtures/templates.ts";
+
+const name = {
+  iws: { letter: "B", number: 15 },
+  buildingGroup: 228,
+  firstPlant: 1111,
+  gaDevice: "AAA",
+} as const;
+
+function device(overrides: Partial<FieldDevice> = {}): FieldDevice {
+  const plant = overrides.plant ?? 3614;
+  const systemPart = overrides.systemPart ?? "Vrl";
+  const apparatus = overrides.apparatus ?? "Pue";
+  const position = overrides.position ?? 1;
+  const expanded = expandFieldDevice({
+    template: aaaPueNN,
+    name: { ...name, plant, systemPart, apparatus, position },
+    systemPartApparatusText: "Vorlauf Pumpe",
+    enabledOptionals: new Set(),
+    placeholderValues: new Map([["EE01", ["10000 h"]]]),
+  });
+  if (!expanded.ok) {
+    throw new Error("Testgerät ungültig");
+  }
+  return {
+    plant,
+    systemPart,
+    apparatus,
+    position,
+    responsibility: "P",
+    bmk: "1020Y2",
+    template: { pattern: "AaaPueNN", version: 1 },
+    specification: { supplier: "Grundfos", make: "Magna3", model: "40-120" },
+    objects: expanded.value.objects,
+    ...overrides,
+  };
+}
+
+function input(overrides: Partial<ControllerCheckInput> = {}): ControllerCheckInput {
+  return {
+    name,
+    cabinetNumber: "228 1111 00",
+    header: {
+      deviceInstance: 1_500_228,
+      description: "Klimazentrale Busgate Süd",
+      location: "B15 1-125",
+      ipAddress: "010.014.147.110",
+      subnetMask: "255.255.255.00",
+      gateway: "010.014.147.254",
+    },
+    fieldDevices: [device()],
+    catalog: {
+      b4: [
+        {
+          plantCodeRange: { from: 3611, to: 3699 },
+          systemPart: "Vrl",
+          apparatus: "Pue",
+          status: "active",
+        },
+        {
+          plantCodeRange: { from: 3611, to: 3699 },
+          systemPart: "Vrl",
+          apparatus: "Old",
+          status: "retiring",
+        },
+        {
+          plantCodeRange: { from: 2111, to: 2299 },
+          systemPart: "R01",
+          apparatus: "Tem",
+          status: "active",
+        },
+      ],
+      stateTexts: new Set(["Aus; Aktiv", "Ausgeloest; Normal", "Normal; Wartung", "Aus; Ein"]),
+      notificationClasses: new Set([98, 100, 108, 192]),
+      templateVersions: new Map([["AaaPueNN", 1]]),
+    },
+    deviations: new Map(),
+    tenant: { deviceInstances: new Set(), ipAddresses: new Set() },
+    ...overrides,
+  };
+}
+
+function rules(findings: ReadonlyArray<Finding>): ReadonlyArray<RuleId> {
+  return findings.map((finding) => finding.rule);
+}
+
+describe("gültiger Controller", () => {
+  test("Referenzdaten ergeben keine Befunde, auch BO01 mit DO + DI (PR-20, Excel führend)", () => {
+    const findings = checkControllerRules(input());
+    expect(findings).toEqual([]);
+    expect(device().objects[0]?.hwPoints).toEqual(["DO", "DI"]);
+  });
+});
+
+describe("Objektregeln", () => {
+  test("PR-01: doppelter Object Name im Controller (T-06)", () => {
+    const findings = checkControllerRules(input({ fieldDevices: [device(), device()] }));
+    expect(rules(findings)).toContain("PR-01");
+    expect(findings.find((finding) => finding.rule === "PR-01")?.message).toContain(
+      "B015_228_3614_AAA_VrlPue01",
+    );
+  });
+
+  test("PR-02: leerer Anlagecode wie im Referenzfehler", () => {
+    const broken = device();
+    const objects = broken.objects.map((object, index) =>
+      index === 0 ? { ...object, objectName: "B015_228__AAA_VrlPue01_BO01" } : object,
+    );
+    expect(
+      rules(checkControllerRules(input({ fieldDevices: [{ ...broken, objects }] }))),
+    ).toContain("PR-02");
+  });
+
+  test("PR-03: Description über 250 Zeichen", () => {
+    const base = device();
+    const objects = base.objects.map((object, index) =>
+      index === 0 ? { ...object, description: "x".repeat(251) } : object,
+    );
+    expect(rules(checkControllerRules(input({ fieldDevices: [{ ...base, objects }] })))).toContain(
+      "PR-03",
+    );
+  });
+
+  test("PR-12: doppelte Adresse und doppelte Instanznummer", () => {
+    const base = device();
+    const first = base.objects[0];
+    if (first === undefined) {
+      throw new Error("leer");
+    }
+    const withDuplicate = { ...base, objects: [...base.objects, first] };
+    expect(rules(checkControllerRules(input({ fieldDevices: [withDuplicate] })))).toContain(
+      "PR-12",
+    );
+    const numbered = base.objects.map((object) => ({ ...object, instanceNumber: 1 }));
+    const findings = checkControllerRules(
+      input({ fieldDevices: [{ ...base, objects: numbered }] }),
+    );
+    expect(findings.filter((finding) => finding.rule === "PR-12").length).toBeGreaterThan(0);
+  });
+
+  test("PR-13: Ref.Obj. auf fehlendes Objekt", () => {
+    const base = device();
+    const objects = base.objects.filter(
+      (object) => !(object.type === "AO" && object.address === 1),
+    );
+    const findings = checkControllerRules(input({ fieldDevices: [{ ...base, objects }] }));
+    expect(findings.find((finding) => finding.rule === "PR-13")?.message).toBe(
+      "Ref.Obj. AO01 existiert im Feldgerät nicht.",
+    );
+  });
+
+  test("PR-14: Zustandstext nicht in B2, Meldeklasse nicht in B3", () => {
+    const base = device();
+    const objects = base.objects.map((object, index) =>
+      index === 0 ? { ...object, stateText: "Zu; Auf", notificationClass: 77 } : object,
+    );
+    const findings = checkControllerRules(input({ fieldDevices: [{ ...base, objects }] }));
+    expect(findings.filter((finding) => finding.rule === "PR-14")).toHaveLength(2);
+  });
+
+  test("PR-14: «-; -; …» aus der Excel-Liste gilt als kein Zustandstext", () => {
+    const base = device();
+    const objects = base.objects.map((object, index) =>
+      index === 0 ? { ...object, stateText: "-; -; -; -" } : object,
+    );
+    expect(
+      rules(checkControllerRules(input({ fieldDevices: [{ ...base, objects }] }))),
+    ).not.toContain("PR-14");
+  });
+
+  test("PR-20: derselbe HW-Punkt zweimal am Objekt", () => {
+    const base = device();
+    const objects = base.objects.map((object, index) =>
+      index === 0 ? { ...object, hwPoints: ["DO", "DO"] as const } : object,
+    );
+    expect(rules(checkControllerRules(input({ fieldDevices: [{ ...base, objects }] })))).toContain(
+      "PR-20",
+    );
+  });
+});
+
+describe("Feldgeräte- und Phasenregeln", () => {
+  test("PR-06: Kombination fehlt in B4, blockiert das Einreichen", () => {
+    const findings = checkControllerRules(input({ fieldDevices: [device({ apparatus: "Sol" })] }));
+    expect(rules(findings)).toContain("PR-06");
+    expect(rules(blockingFindings(findings, "save"))).not.toContain("PR-06");
+    expect(rules(blockingFindings(findings, "submit-phase-3"))).toContain("PR-06");
+  });
+
+  test("PR-07: auslaufender B4-Eintrag ist eine Warnung", () => {
+    const findings = checkControllerRules(input({ fieldDevices: [device({ apparatus: "Old" })] }));
+    expect(findings.find((finding) => finding.rule === "PR-07")?.severity).toBe("warning");
+  });
+
+  test("PR-15: offener Platzhalter blockiert Einreichen Phase 5 (T-08)", () => {
+    const expanded = expandFieldDevice({
+      template: aaaTemNN,
+      name: { ...name, plant: 2111, systemPart: "R03", apparatus: "Tem", position: 1 },
+      systemPartApparatusText: "Raum Temperatur",
+      enabledOptionals: new Set(),
+      placeholderValues: new Map(),
+    });
+    if (!expanded.ok) {
+      throw new Error("ungültig");
+    }
+    const temperature: FieldDevice = {
+      ...device({ plant: 2111, systemPart: "R03", apparatus: "Tem" }),
+      roomNumber: "1-146",
+      template: { pattern: "AaaTemNN", version: 1 },
+      objects: expanded.value.objects,
+    };
+    const findings = checkControllerRules(input({ fieldDevices: [temperature] }));
+    expect(rules(blockingFindings(findings, "submit-phase-5"))).toContain("PR-15");
+    expect(rules(blockingFindings(findings, "submit-phase-3"))).not.toContain("PR-15");
+  });
+
+  test("PR-16: Raum-Anlageteil ohne Raum-Nr.", () => {
+    const room = device({ plant: 2111, systemPart: "R03", apparatus: "Tem" });
+    expect(
+      rules(
+        blockingFindings(checkControllerRules(input({ fieldDevices: [room] })), "submit-phase-3"),
+      ),
+    ).toContain("PR-16");
+  });
+
+  test("PR-17: Spezifikation und BMK fehlen bei HW-Punkten", () => {
+    const bare = device({ specification: {}, bmk: undefined });
+    const findings = checkControllerRules(input({ fieldDevices: [bare] }));
+    expect(findings.filter((finding) => finding.rule === "PR-17")).toHaveLength(4);
+    expect(blockingFindings(findings, "save")).toEqual([]);
+  });
+
+  test("PR-18: Abweichungen sind Warnungen", () => {
+    const deviations = new Map([
+      ["B015_228_3614_AAA_VrlPue01", [{ kind: "custom-object", address: "AV50" } as const]],
+    ]);
+    const findings = checkControllerRules(input({ deviations }));
+    expect(findings).toMatchObject([{ rule: "PR-18", severity: "warning" }]);
+  });
+
+  test("PR-19: veraltete Vorlage ist ein Hinweis", () => {
+    const catalog = { ...input().catalog, templateVersions: new Map([["AaaPueNN", 2]]) };
+    expect(checkControllerRules(input({ catalog }))).toMatchObject([
+      { rule: "PR-19", severity: "hint" },
+    ]);
+  });
+});
+
+describe("Controllerregeln", () => {
+  test("PR-09: Device Instance im Mandanten vergeben", () => {
+    const tenant = { deviceInstances: new Set([1_500_228]), ipAddresses: new Set<string>() };
+    expect(rules(checkControllerRules(input({ tenant })))).toEqual(["PR-09"]);
+  });
+
+  test("PR-10 und PR-11: Netzwerk", () => {
+    const header = { ...input().header, gateway: "10.14.148.1" };
+    const tenant = { deviceInstances: new Set<number>(), ipAddresses: new Set(["10.14.147.110"]) };
+    expect(rules(checkControllerRules(input({ header, tenant })))).toEqual(["PR-10", "PR-11"]);
+    const invalid = { ...input().header, ipAddress: "10.14.147.300" };
+    expect(checkControllerRules(input({ header: invalid }))).toMatchObject([
+      { rule: "PR-10", severity: "blocks-save" },
+    ]);
+  });
+
+  test("PR-21: Controller ohne Schaltschrank", () => {
+    expect(rules(checkControllerRules(input({ cabinetNumber: undefined })))).toEqual(["PR-21"]);
+  });
+});
+
+describe("Struktur (PR-04, PR-05, PR-08, PR-09)", () => {
+  test("Bezeichnung zu lang, mit Komma", () => {
+    expect(
+      rules(checkCabinetRules({ number: "228 1111 00", name: `${"x".repeat(40)},` }, new Set())),
+    ).toEqual(["PR-04", "PR-05"]);
+  });
+
+  test("Schaltschrank-Nr. doppelt", () => {
+    expect(
+      rules(
+        checkCabinetRules(
+          { number: "228 1111 00", name: "Klimazentrale" },
+          new Set(["228 1111 00"]),
+        ),
+      ),
+    ).toEqual(["PR-09"]);
+  });
+
+  test("Anlagenummer mit 0", () => {
+    expect(
+      checkPlantRules({ buildingGroup: 228, code: 2101, name: "Raumautomation" }, [
+        { from: 2111, to: 2299 },
+      ]),
+    ).toMatchObject([{ rule: "PR-08", message: "Anlagenummer 2282101 enthält eine 0." }]);
+  });
+});

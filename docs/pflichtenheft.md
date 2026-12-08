@@ -165,7 +165,7 @@ Die BACnet-Objekte werden als eigene Datensätze gespeichert, nicht bei jedem Au
 | MS/TP-Gerät | 2. und 3. Buchstabe des GA-Geräts, Bezeichnung | unter einem Controller; eigene Objektliste |
 | Raum/Zone | Kürzel Rnn/Znn (automatisch), Raum-Nr., Name | pro Anlage nummeriert; Feldgeräte verweisen darauf |
 | Feldgerät | Vorlage + Version, Anlageteil, Apparat, Position NN, Raum-Nr. bzw. Raum/Zone, Text-Individuell, BMK, Zuständigkeit P/U, aktive optionale Objekte, Platzhalterwerte, Spezifikation | gehört zu Controller (bzw. MS/TP-Gerät) + Anlage; hat BACnet-Objekte |
-| BACnet-Objekt | Typ, Adresse, Object Name, Description, Text-Fix, Zustandstext (B2), Meldeklasse (B3), Alarm/Definition, Ref.Obj., HW-Punkt (höchstens einer), GMS sichtbar, BMK, Einheit, Bemerkung, Zuständigkeit, Herkunft, Abweichungen | gehört zu einem Feldgerät |
+| BACnet-Objekt | Typ, Adresse, Object Name, Description, Text-Fix, Zustandstext (B2), Meldeklasse (B3), Alarm/Definition, Ref.Obj., HW-Punkte (DO, AO, DI, AI, je höchstens einmal), GMS sichtbar, BMK, Einheit, Bemerkung, Zuständigkeit, Herkunft, Abweichungen | gehört zu einem Feldgerät |
 | Vorlage | Muster (z. B. AaaPueNN), Titel, Objekte (Basis/optional), Platzhalter, Version, Status | gehört zur Katalogversion «Definition AT Funktionen» |
 | Katalog | B2, B3, B4, Anlageart-Bereiche, Vorlagen; je mit Version | pro Mandant |
 | B4-Kombination | Anlageart-Bereich, Anlageteil, Apparat, Status aktiv/auslaufend | Teil von B4 |
@@ -174,7 +174,7 @@ Die BACnet-Objekte werden als eigene Datensätze gespeichert, nicht bei jedem Au
 | Revision | Name, Zeitpunkt, Auslöser, vollständiger Stand | pro SPS-Controller |
 | Audit-Eintrag | Wer, wann, Objekt, alt, neu | zu jeder Änderung |
 
-Drei Regeln der MTE prägen das Modell. Ein SPS-Controller existiert nur in einem Schaltschrank, nie ausserhalb. Die Raum-Nr. gehört zum Feldgerät; BACnet-Objekte haben keine eigene Raum-Nr. Ein HW-Datenpunkt (DO, AO, DI oder AI) gehört zu genau einem BACnet-Objekt und ist innerhalb des Feldgeräts eindeutig, wie in der Excel-Liste.
+Drei Regeln der MTE prägen das Modell. Ein SPS-Controller existiert nur in einem Schaltschrank, nie ausserhalb. Die Raum-Nr. gehört zum Feldgerät; BACnet-Objekte haben keine eigene Raum-Nr. Ein HW-Datenpunkt gehört zu genau einem BACnet-Objekt. Ein Objekt kann mehrere HW-Punkte haben, jeden Typ (DO, AO, DI, AI) aber höchstens einmal, wie in der Excel-Liste: die Freigabe BO01 einer Pumpe oder eines Ventilators führt DO für den Befehl und DI für die Rückmeldung. Bei Regeln ist die fertige Excel-Liste führend.
 
 ### 3.2 Feldgeräte-Spezifikation
 
@@ -326,7 +326,7 @@ Das System prüft bei jedem Speichern und zeigt Fehler direkt am betroffenen Fel
 | PR-17 | Pflichtfelder Phase 5: Kopfdaten des Controllers; Lieferant, Fabrikat und Typ für Feldgeräte mit HW-Punkten; BMK für Feldgeräte mit HW-Punkten | Blockiert Einreichen Phase 5 | MTE |
 | PR-18 | Abweichungen von der Vorlage (überschriebene Felder, eigene Objekte) | Warnung; beim Prüfen einzeln zu bestätigen | RE-Entscheid |
 | PR-19 | Feldgerät basiert auf veralteter Vorlagenversion | Hinweis mit Update-Vorschlag | RE-Entscheid |
-| PR-20 | Ein BACnet-Objekt hat höchstens einen HW-Punkt (DO, AO, DI oder AI) | Blockiert Speichern | MTE, Excel Spalten AP–AS |
+| PR-20 | Jeder HW-Punkt (DO, AO, DI, AI) höchstens einmal pro BACnet-Objekt; mehrere verschiedene sind erlaubt, z. B. BO01 Freigabe mit DO + DI | Blockiert Speichern | Excel Spalten AP–AS (je 1 oder «-»), Referenzliste 228 1111 00 |
 | PR-21 | Ein SPS-Controller gehört zu einem Schaltschrank | Blockiert Speichern | MTE |
 
 ## 6 Import und Export
