@@ -8,13 +8,18 @@ InfraLink ersetzt die Excel-Datei «Beilage B5 GA-Masterobjektliste FZAG» durch
 
 **Massgebend ist das Pflichtenheft: [`docs/pflichtenheft.md`](docs/pflichtenheft.md).** Bei Widerspruch zwischen Code, Prototyp und Pflichtenheft gilt das Pflichtenheft. Referenziere Anforderungs-IDs (`FA-501`, `PR-06`, `NFA-102`) in Commits, PRs und Tests.
 
-Stand: Requirements abgeschlossen, noch kein Anwendungscode. Offene Punkte stehen im Pflichtenheft, Kapitel 9.2. Triff dort keine eigenen Annahmen, sondern frag nach.
+Stand: Requirements abgeschlossen, Architektur in [ADR 0001](docs/adr/0001-backend-datenbank-auth-hosting.md) festgelegt, noch kein Anwendungscode. Offene Punkte stehen im Pflichtenheft, Kapitel 9.2. Triff dort keine eigenen Annahmen, sondern frag nach.
 
 ## Stack
 
 - **Toolchain: Vite+ (`vp`)** – Dev-Server, Build, Lint (Oxlint), Format (Oxfmt), Tests (Vitest) und Tasks aus einer CLI. Keine separaten ESLint-, Prettier- oder Jest-Setups einführen.
 - **Frontend: React + TypeScript** (strict).
-- **Backend und Datenbank:** noch offen, werden in einem ADR unter `docs/adr/` festgelegt. Nichts davon vorwegnehmen.
+- **Backend: TypeScript mit NestJS** als modularer Monolith, ein Modul pro Fachbereich. Klassen mit Dependency Injection für Services und Repositories; Fachlogik als reine Funktionen in einem gemeinsamen Paket für Frontend und Backend.
+- **Datenbank: PostgreSQL** mit `tenant_id` auf jeder Mandantentabelle plus Row Level Security, Spalte `version` für optimistische Sperre.
+- **Anmeldung: Better Auth** (MIT, selbst betrieben): Entra ID per OIDC, Magic Link per SMTP. Keine kostenpflichtigen Auth-Dienste einführen.
+- **Echtzeit: WebSocket.** Live-Updates über Outbox-Tabelle `domain_event` und PostgreSQL `LISTEN/NOTIFY`; Sperre pro Feldgerät (FA-706, FA-707, FA-708).
+- **Hosting: Infomaniak VPS** (Schweiz), Docker Compose. Kein Code, der an einen bestimmten Cloud-Anbieter bindet.
+- Neue Architekturentscheide (ORM, Monorepo-Aufbau u. a.) als weiteres ADR unter `docs/adr/`, nicht stillschweigend im Code.
 
 Installation von `vp` (einmalig, global):
 
@@ -67,6 +72,8 @@ Invarianten, die der Code nie verletzen darf:
 - BACnet-Objekte werden gespeichert (materialisiert), nicht bei jedem Aufruf aus der Vorlage berechnet. Feldgeräte merken sich Vorlagenversion und Abweichungen.
 - Kataloge (Vorlagen, B2, B3, B4) sind versioniert; veröffentlichte Versionen sind unveränderlich.
 - Mandantentrennung, Rechte und Statusübergänge werden serverseitig durchgesetzt, nie nur in der UI.
+- Jede schreibende Transaktion schreibt ihr Live-Ereignis in dieselbe Transaktion (Outbox); Massenänderungen als ein Ereignis mit Geltungsbereich.
+- Schreibzugriffe auf ein Feldgerät oder seine BACnet-Objekte prüfen serverseitig, ob die Sperre beim Anfragenden liegt. Die WebSocket-Verbindung ist nur Anzeige.
 
 Bezeichner im Code auf Englisch. Vorschlag für die Zuordnung (bei Bedarf im ADR anpassen):
 
@@ -119,6 +126,8 @@ Regeln:
 - Native Plattformfunktionen vor Bibliotheken (`<dialog>`, Popover API, Container Queries, `:has()`).
 - Progressive Disclosure: beim Anlegen nur anzeigen, was die vorherige Auswahl erlaubt.
 - Inline-Bearbeitung in Listen mit Entwurfsstand, markierten Änderungen und «Alle speichern» (FA-554). Kein Speichern pro Feld.
+- Sperre ohne eigenen Knopf: Fokus in ein Feld eines Feldgeräts sperrt es samt Objekten, Heartbeat nur bei Aktivität, Freigabe beim Verlassen oder nach 2 Minuten. Gesperrte Geräte anderer lesend mit «wird bearbeitet von …» (FA-706).
+- Live-Ereignisse aktualisieren den Cache ohne Neuladen; trifft eines ein Feld im eigenen Entwurf, als Konflikt markieren statt überschreiben (FA-707, FA-708).
 - Grosse Tabellen seitenweise bzw. virtualisiert laden (NFA-102: 20'000 Objekte unter 1 s).
 - Barrierefreiheit nach WCAG 2.1 AA; Tabellen per Tastatur bedienbar.
 - Bestehende Komponenten wiederverwenden, neue wiederverwendbar bauen.

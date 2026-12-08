@@ -26,8 +26,10 @@ InfraLink ersetzt die Excel-Datei «Beilage B5 GA-Masterobjektliste FZAG» (V2.2
 | B4 | Nur definierte Kombinationen sind wählbar. Fehlende werden per Antrag beim MTE nachgetragen |
 | Freigabe | Status pro SPS-Controller. Freigegebene Stände sind gesperrt |
 | Grösse | Über 100'000 BACnet-Objekte pro Projekt |
-| Hosting | Schweiz. Anmeldung per Microsoft Entra ID oder E-Mail/Magic Link |
-| Technik | Frontend mit React und TypeScript, Toolchain Vite+ (vp). Backend und Datenbank werden in einem ADR festgelegt |
+| Lizenz | Die FZAG schliesst als Mandant einen Abo-/Lizenzvertrag ab. Eingeladene Planer und Unternehmer arbeiten in den FZAG-Projekten mit InfraLink, ohne eigenen Vertrag |
+| Hosting | Infomaniak VPS in der Schweiz. Anmeldung per Microsoft Entra ID oder E-Mail/Magic Link |
+| Zusammenarbeit | Änderungen erscheinen bei allen sofort (Live-Updates). Wer in ein Feldgerät klickt, sperrt es samt BACnet-Objekten automatisch |
+| Technik | Frontend React + TypeScript mit Vite+ (vp). Backend TypeScript (NestJS), PostgreSQL, Better Auth, WebSocket. Festgelegt in ADR 0001 |
 
 ## 1 Einleitung
 
@@ -142,7 +144,7 @@ Der Status gilt pro SPS-Controller. Was freigegeben oder abgenommen ist, ist ges
 - Die offizielle Vergabe von Schaltschrank- und Anlagenummern liegt bei der IH-Koordination der FZAG.
 - Der B5-Export muss das bestehende Format einhalten, damit nachgelagerte Abläufe unverändert weiterlaufen.
 - Daten liegen in der Schweiz (Bauherr mit kritischer Infrastruktur).
-- In der ersten Einführungsphase nutzt die FZAG das Tool intern; das volle Berechtigungsmodell muss trotzdem von Beginn an im Datenmodell angelegt sein.
+- Vertragspartner ist der Mandant (zuerst die FZAG) mit einem Abo-/Lizenzvertrag. Die FZAG lädt Planer und Unternehmer ein und verpflichtet sie, die Objektliste in InfraLink zu führen; eingeladene Firmen brauchen keinen eigenen Vertrag. Das volle Berechtigungsmodell ist deshalb von Beginn an nötig.
 
 ## 3 Fachliches Datenmodell
 
@@ -295,7 +297,9 @@ Priorität: **M** = Muss (MVP), **S** = Soll (nach MVP), **K** = Kann. Jede Anfo
 | FA-703 | Revisionsstände benennen, vergleichen, exportieren | M | Vergleich Rev. A gegen Rev. B zeigt hinzugefügte, entfernte und geänderte Objekte |
 | FA-704 | Audit-Log jeder Änderung mit Wer, Wann, Alt, Neu | M | Für jedes Objekt ist die vollständige Änderungshistorie abrufbar |
 | FA-705 | Kommentare an Controller, Feldgerät und Objekt | S | Prüfer kann ein Objekt kommentieren; Ersteller sieht offene Kommentare |
-| FA-706 | Sperre pro Feldgerät während der Bearbeitung, Live-Anzeige der Bearbeitenden | M | Zweite Person sieht «wird bearbeitet von …» und kann nicht gleichzeitig speichern |
+| FA-706 | Sperre pro Feldgerät inklusive seiner BACnet-Objekte. Sie entsteht automatisch, sobald jemand in ein Feld des Geräts oder eines seiner Objekte klickt, ohne eigenen Knopf. Ein Heartbeat hält sie; sie fällt beim Verlassen des Geräts, beim Schliessen des Tabs oder nach 2 Minuten Inaktivität | M | Zweite Person sieht innert 1 s «wird bearbeitet von …», das Gerät nur lesend und kann nicht speichern, auch nicht über die API |
+| FA-707 | Live-Updates: jede gespeicherte Änderung an Gebäudegruppe, IWS-Code, Schaltschrank, Anlage, Raum, SPS-Controller, MS/TP-Gerät, Feldgerät, BACnet-Objekt, Status, Katalog oder Kommentar erscheint bei allen Berechtigten ohne Neuladen. Massenänderungen (z. B. neuer IWS-Code benennt alle Objekte um) kommen als ein Ereignis, nicht als eines pro Objekt | M | Ändert A den Namen von Gebäudegruppe 228, sieht B ihn innert 1 s im Explorer; nach einem Verbindungsunterbruch holt der Client verpasste Änderungen nach |
+| FA-708 | Konflikt mit eigenem Entwurf: ändert jemand ein Feld, das ich ungespeichert im Entwurf habe (FA-554), wird es als Konflikt markiert | M | Beim «Alle speichern» muss ich pro Konflikt wählen: meinen Wert oder den neuen; nichts wird still überschrieben |
 
 ## 5 Prüfregeln und Validierung
 
@@ -366,7 +370,7 @@ Bauherr/MTE lädt eine B5-Mastervorlage hoch. InfraLink liest «Definition AT Fu
 
 ### 6.4 Export B5-Excel
 
-Eine Datei pro Schaltschrank, ein Blatt pro SPS-Controller (bzw. MS/TP-Gerät), dazu die verwendeten Beilagen B2, B3, B4 und die Vorlagen der gebundenen Katalogversion. Format .xlsx ohne Makros (Annahme). Dateiname nach Nummerierungskatalog, Dokumentart 42: `E_228_1111_42_GA-Objektliste_2026_12_07.xlsx`.
+Eine Datei pro Schaltschrank, ein Blatt pro SPS-Controller (bzw. MS/TP-Gerät), dazu die verwendeten Beilagen B2, B3, B4 und die Vorlagen der gebundenen Katalogversion. Im MVP als .xlsx ohne Makros. Später optional als .xlsm mit dem Makro-Paket der Mastervorlage, falls das ohne grossen Aufwand geht. Dateiname nach Nummerierungskatalog, Dokumentart 42: `E_228_1111_42_GA-Objektliste_2026_12_07.xlsx`.
 
 | Spalten | Inhalt |
 | --- | --- |
@@ -402,11 +406,11 @@ Annahme bis zur Klärung mit dem GMS-Integrator: EDE 2.x nach BACnet Interest Gr
 | UnitTexts | verwendete Einheiten |
 | ObjectTypes | verwendete BACnet-Objekttypen |
 
-EDE verlangt eine Instanznummer, die pro Controller und Typ eindeutig ist. Die Adresse (AI01) reicht dazu nicht, weil sie sich in jedem Feldgerät wiederholt. InfraLink vergibt deshalb beim ersten Speichern eine Instanznummer pro Typ und Controller und ändert sie danach nie mehr. Das Vergabeschema ist offen (Kapitel 9.2).
+EDE verlangt eine Instanznummer, die pro Controller und Typ eindeutig ist. Die Adresse (AI01) reicht dazu nicht, weil sie sich in jedem Feldgerät wiederholt. InfraLink schlägt deshalb beim Anlegen die nächste freie Instanznummer pro Typ und Controller fortlaufend vor (höchste vorhandene + 1). Die Nummer ist von Hand änderbar; PR-12 verhindert Doubletten. Danach ändert InfraLink sie nicht mehr von selbst, auch nicht beim Umbenennen oder Verschieben, damit das GMS die Objekte wiedererkennt.
 
 ## 7 Nicht-funktionale Anforderungen
 
-Die Zielwerte sind von der MTE bestätigt. Die Vertragsentwürfe (Hosting, Wartung, Lizenz) sind noch nicht verbindlich; ihre Werte sind hier nicht übernommen.
+Die Zielwerte sind von der MTE bestätigt. Lizenz- und Hostingmodell sind entschieden (Kapitel 9.2); konkrete Preise und Support-Stufen regelt der Vertrag.
 
 ### 7.1 Leistung und Mengen
 
@@ -417,6 +421,7 @@ Die Zielwerte sind von der MTE bestätigt. Die Vertragsentwürfe (Hosting, Wartu
 | NFA-103 | Feldgerät aus Vorlage anlegen inklusive Prüfregeln | unter 2 s |
 | NFA-104 | B5-Export eines Schaltschranks mit 2'000 Objekten | unter 30 s, als Hintergrundauftrag mit Fortschritt |
 | NFA-105 | B5-Import eines Schaltschranks mit 2'000 Objekten | unter 60 s inklusive Prüfbericht |
+| NFA-106 | Live-Update und Sperranzeige bei anderen Sitzungen | unter 1 s nach dem Speichern bzw. dem Fokus |
 
 ### 7.2 Sicherheit und Datenschutz
 
@@ -440,12 +445,17 @@ Die Zielwerte sind von der MTE bestätigt. Die Vertragsentwürfe (Hosting, Wartu
 
 ### 7.4 Zusammenarbeit
 
-- Sperre pro Feldgerät während der Bearbeitung, automatische Freigabe nach Inaktivität
+- Sperre pro Feldgerät inklusive BACnet-Objekte, automatisch beim Fokus, Freigabe beim Verlassen oder nach 2 Minuten Inaktivität (FA-706)
 - Live-Anzeige, wer an welchem Controller und Feldgerät arbeitet
-- Änderungen anderer erscheinen ohne Neuladen
+- Änderungen anderer erscheinen ohne Neuladen, für alle Fachobjekte (FA-707); Konflikte mit eigenen Entwürfen werden markiert (FA-708)
+- Der Server ist massgebend: er prüft Sperre, Rechte und Status bei jedem Speichern; die Live-Verbindung ist nur Anzeige
+- Live-Ereignisse gehen nur an Benutzer, die das Objekt sehen dürfen (Mandant, Projekt, Rolle)
 
 ### 7.5 Betrieb
 
+- Hosting bei Infomaniak auf einem VPS in der Schweiz: App und PostgreSQL als Container, tägliche Backups in einen getrennten Infomaniak-Speicher
+- Ausbau bei Wachstum: Datenbank auf eigenen VPS, mehrere App-Instanzen hinter einem Load Balancer; die Live-Updates funktionieren auch über mehrere Instanzen
+- Support-Stufen (z. B. Basis und Premium) mit Reaktionszeiten sind Teil des Abo-/Lizenzvertrags
 - Verfügbarkeit während der Geschäftszeiten Mo–Fr 07:00–19:00 mindestens 99.5 % pro Monat
 - Updates ohne Datenverlust; Wartungsfenster ausserhalb der Geschäftszeiten angekündigt
 - Überwachung von Fehlern und Antwortzeiten
@@ -457,7 +467,8 @@ Die Zielwerte sind von der MTE bestätigt. Die Vertragsentwürfe (Hosting, Wartu
 - Dokumentierte Programmierschnittstelle für alle Funktionen der Oberfläche
 - Datenbankänderungen versioniert und automatisiert
 - Automatisierte Tests mit dem Referenzprojekt 228 1111 00 als Testdatensatz
-- Frontend mit React und TypeScript, Toolchain Vite+ (vp: dev, check, test, build); Backend und Datenbank werden in einem ADR festgelegt
+- Frontend mit React und TypeScript, Toolchain Vite+ (vp: dev, check, test, build)
+- Backend in TypeScript mit NestJS (saubere Objektorientierung), Datenbank PostgreSQL, Anmeldung mit Better Auth (Open Source, ohne Lizenz- oder Nutzerkosten); Begründung in `docs/adr/0001-backend-datenbank-auth-hosting.md`
 
 ## 8 Verifizierung und Abnahme
 
@@ -479,7 +490,9 @@ Referenz für alle Tests ist Schaltschrank 228 1111 00 «Klimazentrale Busgate S
 | T-10 | Benutzer von Mandant A fragt Daten von Mandant B ab, auch per Schnittstelle | Kein Zugriff | FA-101, Kapitel 7.2 |
 | T-11 | Synthetisches Projekt mit 100'000 Objekten | Zielwerte aus Kapitel 7.1 eingehalten | NFA-101 bis NFA-105 |
 | T-12 | EDE-Export von Controller AAA beim GMS-Integrator einlesen | Import ohne Fehler | Kapitel 6.6 |
-| T-13 | Zwei Personen öffnen dasselbe Feldgerät | Zweite sieht die Sperre und die bearbeitende Person | FA-706 |
+| T-13 | A klickt in ein Feld von Feldgerät R03Vtl14, B öffnet dasselbe Gerät | B sieht innert 1 s die Sperre und A; Speichern von B wird auch per API abgewiesen; nach 2 Minuten ohne Aktivität von A ist das Gerät frei | FA-706, NFA-106 |
+| T-14 | A benennt Gebäudegruppe 228 um und ändert eine Description in Controller BAA | B sieht beide Änderungen ohne Neuladen; C ohne Projektzugriff erhält kein Ereignis | FA-707, Kapitel 7.4 |
+| T-15 | B hat eine Description im Entwurf, A speichert dasselbe Feld | B sieht den Konflikt und wählt beim «Alle speichern» | FA-708 |
 
 ### 8.2 Validierung
 
@@ -513,11 +526,16 @@ Ein Pilotprojekt der FZAG läuft vollständig in InfraLink, parallel zur bisheri
 
 | Nr. | Punkt | Klären mit |
 | --- | --- | --- |
-| OP-01 | Vergabeschema der BACnet-Instanznummern pro Controller und Typ | GMS-Integrator, MTE |
-| OP-02 | EDE-Version, Pflichtspalten, Einheitencodes | GMS-Integrator |
-| OP-03 | B5-Export als .xlsx ohne Makros zulässig | MTE |
-| OP-04 | Lizenzentwurf erlaubt nur internen Betrieb am Standort FZAG; Nutzung durch externe Planer und Unternehmer sowie weitere Mandanten vertraglich regeln | CodeLinks, FZAG |
-| OP-05 | Hosting-Anbieter in der Schweiz und Betriebswerte (Support, Reaktionszeiten) | CodeLinks, FZAG |
+| OP-02 | EDE-Version, Pflichtspalten, Einheitencodes. Bis dahin gilt die Annahme EDE 2.x (Kapitel 6.6) | GMS-Integrator |
+
+Geklärt am 8.12.2026:
+
+| Nr. | Punkt | Entscheid |
+| --- | --- | --- |
+| OP-01 | Vergabe der BACnet-Instanznummern | Fortlaufend pro Typ und Controller vorgeschlagen, von Hand änderbar (Kapitel 6.6) |
+| OP-03 | B5-Export ohne Makros | .xlsx im MVP; .xlsm mit Makro-Paket später, falls einfach (Kapitel 6.4) |
+| OP-04 | Lizenz | Die FZAG zahlt als Mandant einen Abo-/Lizenzvertrag; eingeladene Planer und Unternehmer nutzen InfraLink in ihren Projekten ohne eigenen Vertrag. Weitere Bauherren werden eigene Mandanten mit eigenem Vertrag (Kapitel 2.5) |
+| OP-05 | Hosting und Betrieb | Infomaniak VPS in der Schweiz, Container, tägliche Backups, Support-Stufen im Vertrag (Kapitel 7.5, ADR 0001) |
 
 ### 9.3 Referenzen
 
@@ -533,3 +551,4 @@ Ein Pilotprojekt der FZAG läuft vollständig in InfraLink, parallel zur bisheri
 - [Sitzungszusammenfassung 26.02.2025](https://drive.google.com/file/d/1PGk-JFOgDKBbWJog25iVPERuo_OkDVas/view?usp=drivesdk), [Transkript](https://drive.google.com/file/d/12zfli3R9J9COFzEYFTbiigXKgohGXdzH/view?usp=drivesdk)
 - [Pflichtenheft-Vorlage](https://drive.google.com/file/d/1LVBoTe1koHze4E5EiQu6HL-fxKP1uh-n/view?usp=drivesdk)
 - Beilage B5 GA-Masterobjektliste FZAG V2.2.3 (Mastervorlage, im Chat übergeben)
+- ADR 0001 Backend, Datenbank, Anmeldung, Hosting und Echtzeit (`docs/adr/0001-backend-datenbank-auth-hosting.md`)
