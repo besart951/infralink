@@ -1,4 +1,4 @@
-import { canEditMasterData } from "@infralink/domain";
+import { canEditMasterData, isOneOf } from "@infralink/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import type { FormEvent } from "react";
@@ -26,6 +26,22 @@ import { LoadError } from "../feedback/LoadError.tsx";
 import { TableScroll } from "../shell/TableScroll.tsx";
 import { PlantDatabaseImport } from "./PlantDatabaseImport.tsx";
 
+const CABINET_KINDS = ["standard", "media", "no-schema"] as const;
+type CabinetKind = (typeof CABINET_KINDS)[number];
+
+/** Schrankarten nach Nummerierungskatalog Elektro 2023, Kapitel 2.3.1 und 3.1. */
+function cabinetKindLabel(kind: CabinetKind): string {
+  switch (kind) {
+    case "standard":
+      return "Schaltschrank mit erster Anlage";
+    case "media":
+      return "Medienschrank 6500";
+    case "no-schema":
+      return "Ohne Elektroschema (0000 00)";
+    default:
+      return kind satisfies never;
+  }
+}
 const route = getRouteApi("/m/$tenantId/struktur");
 
 function message(error: unknown): string {
@@ -394,7 +410,7 @@ function NewCabinetDialog({ tenantId, groups, onClose }: NewCabinetProps) {
   const notify = useNotify();
   const navigate = useNavigate();
   const [groupId, setGroupId] = useState("");
-  const [kind, setKind] = useState<"standard" | "media">("standard");
+  const [kind, setKind] = useState<CabinetKind>("standard");
   const [plantType, setPlantType] = useState("");
   const [name, setName] = useState("");
   const [roomNumber, setRoomNumber] = useState("");
@@ -417,7 +433,7 @@ function NewCabinetDialog({ tenantId, groups, onClose }: NewCabinetProps) {
         }),
       ),
   });
-  const numberKnown = kind === "media" || suggestion.data !== undefined;
+  const numberKnown = kind !== "standard" || suggestion.data !== undefined;
   const iwsOptions = group?.iwsCodes ?? [];
   const chosenIws = iwsCodeId ?? iwsOptions[0]?.id ?? "";
 
@@ -432,9 +448,9 @@ function NewCabinetDialog({ tenantId, groups, onClose }: NewCabinetProps) {
         await api.POST("/building-groups/{id}/cabinets", {
           params: { path: { id: groupId }, header: tenantHeader(tenantId) },
           body:
-            kind === "media"
-              ? { kind: "media", ...shared }
-              : { kind: "standard", firstPlant: suggestion.data?.plantCode, ...shared },
+            kind === "standard"
+              ? { kind: "standard", firstPlant: suggestion.data?.plantCode, ...shared }
+              : { kind, ...shared },
         }),
       );
     },
@@ -498,11 +514,16 @@ function NewCabinetDialog({ tenantId, groups, onClose }: NewCabinetProps) {
           <Field
             label="Art"
             value={kind}
-            options={[
-              { value: "standard", label: "Schaltschrank mit erster Anlage" },
-              { value: "media", label: "Medienschrank 6500" },
-            ]}
-            onChange={(event) => setKind(event.target.value === "media" ? "media" : "standard")}
+            options={CABINET_KINDS.map((value) => ({ value, label: cabinetKindLabel(value) }))}
+            hint={
+              kind === "no-schema"
+                ? "Für Anlagen ohne Elektroschema im Archiv FZAG, z. B. IV-WC über GMS. Einer pro Gebäudegruppe."
+                : undefined
+            }
+            onChange={(event) => {
+              const value = event.target.value;
+              setKind(isOneOf(CABINET_KINDS, value) ? value : "standard");
+            }}
           />
         )}
         {group !== undefined && kind === "standard" ? (
@@ -527,9 +548,11 @@ function NewCabinetDialog({ tenantId, groups, onClose }: NewCabinetProps) {
         {group !== undefined && numberKnown ? (
           <>
             <output className="app-preview il-mono" aria-live="polite">
-              {kind === "media"
-                ? `${String(group.number).padStart(3, "0")} 6500.xx (nächster Zusatz)`
-                : suggestion.data?.cabinetNumber}
+              {kind === "standard"
+                ? suggestion.data?.cabinetNumber
+                : kind === "media"
+                  ? `${String(group.number).padStart(3, "0")} 6500.xx (nächster Zusatz, Anlage 6500)`
+                  : `${String(group.number).padStart(3, "0")} 0000 00`}
             </output>
             <Field
               label="Bezeichnung"

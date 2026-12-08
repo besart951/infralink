@@ -27,6 +27,9 @@ import {
   suggestPlantCode,
   suggestRoomIndex,
   validatePlantNumber,
+  checkPlantInCabinet,
+  MEDIA_PLANT_CODE,
+  NO_SCHEMA_CABINET,
 } from "@infralink/domain";
 import { Injectable } from "@nestjs/common";
 import { DatabaseClient } from "../db/database.client.ts";
@@ -78,6 +81,7 @@ export type StructureError =
   | { readonly code: "IWS_IN_USE" }
   | { readonly code: "IWS_HAS_OBJECTS" }
   | { readonly code: "MEDIA_CABINET" }
+  | { readonly code: "SPECIAL_NUMBER"; readonly reason: "media-plant" | "no-schema" }
   | { readonly code: "PLANT_ELSEWHERE"; readonly cabinet: string };
 
 const FORBIDDEN = { code: "FORBIDDEN" } as const;
@@ -550,7 +554,7 @@ export class StructureService {
     context: TenantContext,
     buildingGroupId: string,
     input: {
-      readonly kind: "standard" | "media";
+      readonly kind: "standard" | "media" | "no-schema";
       readonly firstPlant?: number;
       readonly plantType?: number;
       readonly name: string;
@@ -587,15 +591,19 @@ export class StructureService {
         case "media": {
           const existing = await this.cabinets.listByGroup(tx, group.id);
           const next = suggestMediaCabinetSuffix(
-            existing.filter((row) => row.firstPlant === 6500).map((row) => row.suffix),
+            existing.filter((row) => row.firstPlant === MEDIA_PLANT_CODE).map((row) => row.suffix),
           );
           if (!next.ok) {
             return err(numberingError(next.error));
           }
-          firstPlant = 6500;
+          firstPlant = MEDIA_PLANT_CODE;
           suffix = next.value;
           break;
         }
+        case "no-schema":
+          // «xxx 0000 00»: höchstens einer pro Gebäudegruppe (Eindeutigkeit der Schranknummer).
+          firstPlant = NO_SCHEMA_CABINET;
+          break;
         case "standard": {
           if (input.firstPlant !== undefined) {
             firstPlant = input.firstPlant;
@@ -608,6 +616,9 @@ export class StructureService {
               return err(numberingError(next.error));
             }
             firstPlant = next.value;
+          }
+          if (firstPlant === MEDIA_PLANT_CODE) {
+            return err({ code: "SPECIAL_NUMBER", reason: "media-plant" });
           }
           const valid = await this.checkPlantNumber(tx, group, firstPlant);
           if (!valid.ok) {
@@ -631,7 +642,8 @@ export class StructureService {
       if (!created.ok) {
         return err(fromWrite(created.error));
       }
-      if (input.kind === "standard") {
+      // Normaler Schrank: erste Anlage mit seiner Nummer; Medienschrank: Anlage 6500 «UV Mieter/Partner».
+      if (input.kind !== "no-schema") {
         const plant = await this.plants.create(tx, actor, {
           buildingGroupId: group.id,
           controlCabinetId: created.value.id,
@@ -804,6 +816,12 @@ export class StructureService {
       if (before.suffix !== 0) {
         return err({ code: "MEDIA_CABINET" });
       }
+      if (before.firstPlant === NO_SCHEMA_CABINET) {
+        return err({ code: "SPECIAL_NUMBER", reason: "no-schema" });
+      }
+      if (firstPlant === MEDIA_PLANT_CODE) {
+        return err({ code: "SPECIAL_NUMBER", reason: "media-plant" });
+      }
       const group = await this.groupIws.find(tx, before.buildingGroupId);
       if (group === undefined) {
         return err(NOT_FOUND);
@@ -869,6 +887,11 @@ export class StructureService {
   ): Promise<Result<{ readonly plant: PlantRow; readonly rename: RenameOutcome }, StructureError>> {
     if (!this.numberChangeAllowed(context, plant.numberStatus)) {
       return err({ code: "CONFIRMED" });
+    }
+    const cabinet = await this.cabinets.find(tx, plant.controlCabinetId);
+    const fits = checkPlantInCabinet(cabinet?.firstPlant ?? 0, code);
+    if (!fits.ok) {
+      return err(fits.error);
     }
     const valid = await this.checkPlantNumber(tx, group, code);
     if (!valid.ok) {
@@ -942,6 +965,10 @@ export class StructureService {
         code = next.value;
       } else {
         code = input.code;
+      }
+      const fits = checkPlantInCabinet(cabinet.firstPlant, code);
+      if (!fits.ok) {
+        return err(fits.error);
       }
       const valid = await this.checkPlantNumber(tx, group, code);
       if (!valid.ok) {

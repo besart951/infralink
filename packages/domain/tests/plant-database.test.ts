@@ -96,7 +96,30 @@ describe("Schaltschränke gruppieren", () => {
     expect(cabinets[0]?.plants[1]).toMatchObject({ remark: "Ersatz 2025" });
   });
 
-  test("Sonderfälle «xxx 0000 00» und «Pseudo SK» werden markiert übernommen", () => {
+  test("Medienschränke: jeder führt die Anlage 6500 ohne Markierung (Nummerierungskatalog 4)", () => {
+    const { cabinets, errors } = groupPlantDatabase([
+      {
+        ...base,
+        row: 8,
+        cabinetNumber: "228 6500.01",
+        cabinetName: "UV Mieter A",
+        plantNumber: "228 6500",
+      },
+      {
+        ...base,
+        row: 9,
+        cabinetNumber: "228 6500.02",
+        cabinetName: "UV Mieter B",
+        plantNumber: "228 6500",
+      },
+    ]);
+    expect(errors).toEqual([]);
+    expect(
+      cabinets.map((cabinet) => cabinet.plants.map((plant) => [plant.code, plant.issue])),
+    ).toEqual([[[6500, undefined]], [[6500, undefined]]]);
+  });
+
+  test("«xxx 0000 00» ist ein Sonderschrank, «Pseudo SK» wird markiert übernommen", () => {
     const { cabinets, errors } = groupPlantDatabase([
       {
         ...base,
@@ -110,7 +133,7 @@ describe("Schaltschränke gruppieren", () => {
     ]);
     expect(errors).toEqual([]);
     expect(cabinets.map((cabinet) => [cabinet.firstPlant, cabinet.issue])).toEqual([
-      [0, "Kein Elektroschema (Schaltschrank-Nr. 0000)"],
+      [0, undefined],
       [4511, "Pseudo SK"],
       [4611, undefined],
     ]);

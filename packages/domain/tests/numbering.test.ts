@@ -22,12 +22,17 @@ describe("suggestPlantCode (FA-203)", () => {
     expect(suggestPlantCode(21, [])).toEqual({ ok: true, value: 2111 });
   });
 
-  test("Laufnummern mit 0 oder Endziffer 9 werden übersprungen", () => {
-    expect(suggestPlantCode(11, [1118])).toEqual({ ok: true, value: 1121 });
+  test("Laufnummern mit 0 werden übersprungen, Endziffer 9 ist gültig (Nummerierungskatalog 3.1)", () => {
+    expect(suggestPlantCode(11, [1118])).toEqual({ ok: true, value: 1119 });
+    expect(suggestPlantCode(11, [1119])).toEqual({ ok: true, value: 1121 });
   });
 
   test("Teilbereich der Anlageart aus B4: Abwasserhebeanlagen 5411–5449", () => {
     expect(suggestPlantCode(54, [5411, 5448], { from: 5411, to: 5449 })).toEqual({
+      ok: true,
+      value: 5449,
+    });
+    expect(suggestPlantCode(54, [5411, 5449], { from: 5411, to: 5449 })).toEqual({
       ok: true,
       value: 5412,
     });

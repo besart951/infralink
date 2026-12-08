@@ -11,6 +11,7 @@ import {
   smallint,
   text,
   unique,
+  uniqueIndex,
   uuid,
   varchar,
 } from "drizzle-orm/pg-core";
@@ -121,10 +122,10 @@ export const controlCabinets = pgTable(
         buildingGroupIwsCodes.iwsCodeId,
       ],
     }),
-    // 0 nur für den markierten Sonderfall «xxx 0000 00 Kein Elektroschema im Archiv FZAG» (Pflichtenheft 6.1).
+    // 0: Schrank «xxx 0000 00» für Anlagen ohne Elektroschema im Archiv FZAG (Nummerierungskatalog 3.1).
     check(
       "control_cabinet_first_plant_ck",
-      sql`${t.firstPlant} between 1000 and 9999 or (${t.firstPlant} = 0 and ${t.importIssue} is not null)`,
+      sql`${t.firstPlant} between 1000 and 9999 or ${t.firstPlant} = 0`,
     ),
     check("control_cabinet_suffix_ck", sql`${t.suffix} between 0 and 99`),
     check("control_cabinet_status_ck", sql`${t.numberStatus} in ('provisional', 'confirmed')`),
@@ -159,7 +160,13 @@ export const plants = pgTable(
   (t) => [
     unique("plant_tenant_key").on(t.tenantId, t.id),
     unique("plant_cabinet_key").on(t.tenantId, t.id, t.controlCabinetId),
-    unique("plant_code_uq").on(t.tenantId, t.buildingGroupId, t.code),
+    // Eindeutig pro Gebäudegruppe; nur 6500 (Medienschränke) gibt es einmal pro Schrank (Nummerierungskatalog 4).
+    uniqueIndex("plant_code_uq")
+      .on(t.tenantId, t.buildingGroupId, t.code)
+      .where(sql`${t.code} <> 6500`),
+    uniqueIndex("plant_media_code_uq")
+      .on(t.tenantId, t.controlCabinetId, t.code)
+      .where(sql`${t.code} = 6500`),
     foreignKey({
       name: "plant_control_cabinet_fk",
       columns: [t.tenantId, t.controlCabinetId, t.buildingGroupId],

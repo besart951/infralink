@@ -209,7 +209,7 @@ describe("Import der Anlagedatenbank (FA-202, Pflichtenheft 6.1)", () => {
       iwsCodes: 2,
       cabinets: { create: 4, update: 0, unchanged: 0 },
       plants: { create: 20, update: 0, unchanged: 0, conflict: 0 },
-      marked: 2,
+      marked: 1,
       errors: 1,
     });
     expect(report.errors).toEqual([
@@ -251,10 +251,12 @@ describe("Import der Anlagedatenbank (FA-202, Pflichtenheft 6.1)", () => {
     const special = await database.admin.query<{ first_plant: number; import_issue: string }>(
       "select first_plant, import_issue from control_cabinet where import_issue is not null order by first_plant",
     );
-    expect(special.rows).toEqual([
-      { first_plant: 0, import_issue: "Kein Elektroschema (Schaltschrank-Nr. 0000)" },
-      { first_plant: 4611, import_issue: "Pseudo SK" },
-    ]);
+    expect(special.rows).toEqual([{ first_plant: 4611, import_issue: "Pseudo SK" }]);
+    // «xxx 0000 00» ist ein regulärer Sonderschrank (Nummerierungskatalog 3.1, geklärt am 8.12.2026).
+    const noSchema = await database.admin.query<{ count: string }>(
+      "select count(*) from control_cabinet where first_plant = 0 and import_issue is null",
+    );
+    expect(Number(noSchema.rows[0]?.count)).toBe(1);
     const events = await database.admin.query<{ count: string }>(
       "select count(*) from domain_event where operation = 'bulk-update' and entity = 'control_cabinet'",
     );

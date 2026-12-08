@@ -113,6 +113,15 @@ export const createCabinetBody = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("media"),
     name: singleLine(40),
+    plantName: singleLine(40).optional(),
+    roomNumber: optionalText.default(null),
+    iwsCodeId: z.uuid().nullable().default(null),
+    projectId: z.uuid().optional(),
+  }),
+  /** Schrank «xxx 0000 00» für Anlagen ohne Elektroschema im Archiv FZAG (Nummerierungskatalog 3.1). */
+  z.strictObject({
+    kind: z.literal("no-schema"),
+    name: singleLine(40),
     roomNumber: optionalText.default(null),
     iwsCodeId: z.uuid().nullable().default(null),
     projectId: z.uuid().optional(),

@@ -131,6 +131,26 @@ describe("IPv4 (FA-207, PR-10)", () => {
   });
 });
 
+describe("Nummerierungskatalog Elektro 2023 (geklärt am 8.12.2026)", () => {
+  test("Anlage 6500 der Medienschränke ist trotz 0 gültig, auch ausserhalb der B4-Bereiche", () => {
+    expect(validatePlantNumber(228, 6500, [{ from: 6511, to: 6599 }])).toEqual({
+      ok: true,
+      value: "228 6500",
+    });
+    expect(validatePlantNumber(228, 6501, [{ from: 6511, to: 6599 }]).ok).toBe(false);
+  });
+
+  test("Schrank ohne Elektroschema «228 0000 00»", () => {
+    expect(parseCabinetNumber("228 0000 00")).toEqual({
+      ok: true,
+      value: { buildingGroup: 228, firstPlant: 0, suffix: 0 },
+    });
+    expect(formatCabinetNumber({ buildingGroup: 228, firstPlant: 0, suffix: 0 })).toBe(
+      "228 0000 00",
+    );
+  });
+});
+
 describe("Medienschränke nur Anlageart 6500", () => {
   test("Zusatz .01 bei einer anderen Anlage ist ungültig", () => {
     expect(parseCabinetNumber("228 1111.01").ok).toBe(false);
