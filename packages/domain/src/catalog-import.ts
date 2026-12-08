@@ -386,7 +386,8 @@ function readDesignations(
   const collect = (codeLetters: string, nameLetters: string): ReadonlyArray<Designation> => {
     const seen = new Map<string, Designation>();
     for (const [offset, row] of table.slice(header + 1).entries()) {
-      const code = cellOf(row, codeLetters);
+      // Räume und Zonen wie in den Kombinationen als R01/Z01 (Mastervorlage: RNN/ZNN).
+      const code = cellOf(row, codeLetters).replace(/^([RZ])NN$/, "$101");
       if (code === "") {
         continue;
       }

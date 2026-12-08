@@ -16,9 +16,9 @@ const pump: FieldDeviceNameParts = {
 const none = new Set<string>();
 
 describe("Vorlage AaaPueNN (FA-401)", () => {
-  test("9 Basis- und 4 optionale Objekte", () => {
+  test("9 Basis- und 5 optionale Objekte (Master V2.2.3)", () => {
     expect(aaaPueNN.objects.filter((object) => !object.optional)).toHaveLength(9);
-    expect(aaaPueNN.objects.filter((object) => object.optional)).toHaveLength(4);
+    expect(aaaPueNN.objects.filter((object) => object.optional)).toHaveLength(5);
   });
 
   test("ohne Optionen entstehen die 9 Basisobjekte mit Namen und Description", () => {

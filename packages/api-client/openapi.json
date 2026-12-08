@@ -9356,6 +9356,2738 @@
           "Kataloge"
         ]
       }
+    },
+    "/controllers/{id}/field-device-options": {
+      "get": {
+        "operationId": "FieldDeviceController_options",
+        "parameters": [
+          {
+            "name": "x-tenant-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mstpDeviceId",
+            "required": false,
+            "in": "query",
+            "schema": {}
+          },
+          {
+            "name": "apparatus",
+            "required": false,
+            "in": "query",
+            "schema": {}
+          },
+          {
+            "name": "systemPart",
+            "required": false,
+            "in": "query",
+            "schema": {}
+          },
+          {
+            "name": "plantId",
+            "required": false,
+            "in": "query",
+            "schema": {}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "catalogVersion": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "label": {
+                          "type": "string"
+                        },
+                        "number": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "label",
+                        "number"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "plants": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "code": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "code",
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "systemParts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "rooms": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "roomNumber": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "roomNumber",
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "apparatus": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "templates": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "pattern": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "category": {
+                            "type": "string"
+                          },
+                          "version": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "objectCount": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "optionalCount": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "pattern",
+                          "title",
+                          "category",
+                          "version",
+                          "objectCount",
+                          "optionalCount"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "position": {
+                      "nullable": true,
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "mstpDevices": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "gaDevice": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "gaDevice"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "catalogVersion",
+                    "plants",
+                    "systemParts",
+                    "rooms",
+                    "apparatus",
+                    "templates",
+                    "position",
+                    "mstpDevices"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Feldgeräte"
+        ]
+      }
+    },
+    "/controllers/{id}/field-devices/preview": {
+      "post": {
+        "operationId": "FieldDeviceController_preview",
+        "parameters": [
+          {
+            "name": "x-tenant-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "plantId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "mstpDeviceId": {
+                    "default": null,
+                    "nullable": true,
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "systemPart": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9]{3}$"
+                  },
+                  "apparatus": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9]{3}$"
+                  },
+                  "templatePattern": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 16
+                  },
+                  "position": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 99
+                  },
+                  "textIndividual": {
+                    "default": null,
+                    "nullable": true,
+                    "type": "string",
+                    "maxLength": 120
+                  },
+                  "roomNumber": {
+                    "default": null,
+                    "nullable": true,
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "bmk": {
+                    "default": null,
+                    "nullable": true,
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "enabledOptionals": {
+                    "default": [],
+                    "maxItems": 200,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[A-Z]{2}\\d{2,3}$"
+                    }
+                  },
+                  "placeholderValues": {
+                    "default": {},
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "object",
+                      "properties": {
+                        "alarmDefinition": {
+                          "maxItems": 20,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "maxLength": 200
+                          }
+                        },
+                        "remark": {
+                          "maxItems": 20,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "maxLength": 200
+                          }
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "plantId",
+                  "systemPart",
+                  "apparatus",
+                  "templatePattern"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "fieldDeviceName": {
+                      "type": "string"
+                    },
+                    "position": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "objects": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "AI",
+                              "AO",
+                              "AV",
+                              "BI",
+                              "BO",
+                              "BV",
+                              "MI",
+                              "MO",
+                              "MV",
+                              "CA",
+                              "EE",
+                              "LP",
+                              "NC",
+                              "SC",
+                              "TL"
+                            ]
+                          },
+                          "address": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "objectName": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "notificationClass": {
+                            "nullable": true,
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "hwPoints": {
+                            "type": "object",
+                            "properties": {
+                              "DO": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "AO": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "DI": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "AI": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "DO",
+                              "AO",
+                              "DI",
+                              "AI"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "origin": {
+                            "type": "string",
+                            "enum": [
+                              "template",
+                              "custom"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "address",
+                          "objectName",
+                          "description",
+                          "notificationClass",
+                          "hwPoints",
+                          "origin"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "openPlaceholders": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "address": {
+                            "type": "string"
+                          },
+                          "field": {
+                            "type": "string",
+                            "enum": [
+                              "alarmDefinition",
+                              "remark"
+                            ]
+                          },
+                          "open": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "text": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "address",
+                          "field",
+                          "open",
+                          "text"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "optionals": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "address": {
+                            "type": "string"
+                          },
+                          "textFix": {
+                            "type": "string"
+                          },
+                          "group": {
+                            "nullable": true,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "address",
+                          "textFix",
+                          "group"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "b4": {
+                      "type": "string",
+                      "enum": [
+                        "ok",
+                        "retiring",
+                        "pending",
+                        "missing"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "fieldDeviceName",
+                    "position",
+                    "objects",
+                    "openPlaceholders",
+                    "optionals",
+                    "b4"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Feldgeräte"
+        ]
+      }
+    },
+    "/controllers/{id}/field-devices": {
+      "post": {
+        "operationId": "FieldDeviceController_create",
+        "parameters": [
+          {
+            "name": "x-tenant-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "plantId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "mstpDeviceId": {
+                    "default": null,
+                    "nullable": true,
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "systemPart": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9]{3}$"
+                  },
+                  "apparatus": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9]{3}$"
+                  },
+                  "templatePattern": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 16
+                  },
+                  "position": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 99
+                  },
+                  "textIndividual": {
+                    "default": null,
+                    "nullable": true,
+                    "type": "string",
+                    "maxLength": 120
+                  },
+                  "roomNumber": {
+                    "default": null,
+                    "nullable": true,
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "bmk": {
+                    "default": null,
+                    "nullable": true,
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "enabledOptionals": {
+                    "default": [],
+                    "maxItems": 200,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[A-Z]{2}\\d{2,3}$"
+                    }
+                  },
+                  "placeholderValues": {
+                    "default": {},
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "object",
+                      "properties": {
+                        "alarmDefinition": {
+                          "maxItems": 20,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "maxLength": 200
+                          }
+                        },
+                        "remark": {
+                          "maxItems": 20,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "maxLength": 200
+                          }
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "plantId",
+                  "systemPart",
+                  "apparatus",
+                  "templatePattern"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "version"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Feldgeräte"
+        ]
+      },
+      "get": {
+        "operationId": "FieldDeviceController_list",
+        "parameters": [
+          {
+            "name": "x-tenant-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "devices": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "plantId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "plantCode": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "mstpDeviceId": {
+                            "nullable": true,
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "systemPart": {
+                            "type": "string"
+                          },
+                          "apparatus": {
+                            "type": "string"
+                          },
+                          "position": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "roomNumber": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "textIndividual": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "bmk": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "responsibility": {
+                            "type": "string",
+                            "enum": [
+                              "P",
+                              "U"
+                            ]
+                          },
+                          "templatePattern": {
+                            "type": "string"
+                          },
+                          "templateVersion": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "latestTemplateVersion": {
+                            "nullable": true,
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "objectCount": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "deviationCount": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "hwObjectCount": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "openPlaceholders": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "b4": {
+                            "type": "string",
+                            "enum": [
+                              "ok",
+                              "retiring",
+                              "pending",
+                              "missing"
+                            ]
+                          },
+                          "version": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "plantId",
+                          "plantCode",
+                          "mstpDeviceId",
+                          "systemPart",
+                          "apparatus",
+                          "position",
+                          "roomNumber",
+                          "textIndividual",
+                          "bmk",
+                          "responsibility",
+                          "templatePattern",
+                          "templateVersion",
+                          "latestTemplateVersion",
+                          "objectCount",
+                          "deviationCount",
+                          "hwObjectCount",
+                          "openPlaceholders",
+                          "b4",
+                          "version"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "counters": {
+                      "type": "object",
+                      "properties": {
+                        "types": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "required": [
+                            "AI",
+                            "AO",
+                            "AV",
+                            "BI",
+                            "BO",
+                            "BV",
+                            "MI",
+                            "MO",
+                            "MV",
+                            "CA",
+                            "EE",
+                            "LP",
+                            "NC",
+                            "SC",
+                            "TL"
+                          ]
+                        },
+                        "hw": {
+                          "type": "object",
+                          "properties": {
+                            "DO": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "AO": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "DI": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "AI": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "DO",
+                            "AO",
+                            "DI",
+                            "AI"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "types",
+                        "hw"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "canEdit": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "structure",
+                          "p-object",
+                          "u-object",
+                          "execution-data"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "devices",
+                    "counters",
+                    "canEdit"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Feldgeräte"
+        ]
+      }
+    },
+    "/controllers/{id}/objects": {
+      "get": {
+        "operationId": "FieldDeviceController_objects",
+        "parameters": [
+          {
+            "name": "x-tenant-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {}
+          },
+          {
+            "name": "offset",
+            "required": false,
+            "in": "query",
+            "schema": {}
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {}
+          },
+          {
+            "name": "fieldDeviceId",
+            "required": false,
+            "in": "query",
+            "schema": {}
+          },
+          {
+            "name": "deviation",
+            "required": false,
+            "in": "query",
+            "schema": {}
+          },
+          {
+            "name": "responsibility",
+            "required": false,
+            "in": "query",
+            "schema": {}
+          },
+          {
+            "name": "plantId",
+            "required": false,
+            "in": "query",
+            "schema": {}
+          },
+          {
+            "name": "type",
+            "required": false,
+            "in": "query",
+            "schema": {}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "total": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "rows": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "fieldDeviceId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "AI",
+                              "AO",
+                              "AV",
+                              "BI",
+                              "BO",
+                              "BV",
+                              "MI",
+                              "MO",
+                              "MV",
+                              "CA",
+                              "EE",
+                              "LP",
+                              "NC",
+                              "SC",
+                              "TL"
+                            ]
+                          },
+                          "address": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "objectName": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "textFix": {
+                            "type": "string"
+                          },
+                          "textIndividual": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "stateText": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "notificationClass": {
+                            "nullable": true,
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "alarmDefinition": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "refObject": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "hwPoints": {
+                            "type": "object",
+                            "properties": {
+                              "DO": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "AO": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "DI": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "AI": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "DO",
+                              "AO",
+                              "DI",
+                              "AI"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "gmsVisible": {
+                            "type": "boolean"
+                          },
+                          "bmk": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "unit": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "remark": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "instanceNumber": {
+                            "nullable": true,
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "responsibility": {
+                            "type": "string",
+                            "enum": [
+                              "P",
+                              "U"
+                            ]
+                          },
+                          "origin": {
+                            "type": "string",
+                            "enum": [
+                              "template",
+                              "custom"
+                            ]
+                          },
+                          "overrides": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "textFix",
+                                "textIndividual",
+                                "stateText",
+                                "notificationClass",
+                                "alarmDefinition",
+                                "gmsVisible"
+                              ]
+                            }
+                          },
+                          "version": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "fieldDeviceId",
+                          "type",
+                          "address",
+                          "objectName",
+                          "description",
+                          "textFix",
+                          "textIndividual",
+                          "stateText",
+                          "notificationClass",
+                          "alarmDefinition",
+                          "refObject",
+                          "hwPoints",
+                          "gmsVisible",
+                          "bmk",
+                          "unit",
+                          "remark",
+                          "instanceNumber",
+                          "responsibility",
+                          "origin",
+                          "overrides",
+                          "version"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "total",
+                    "rows"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Feldgeräte"
+        ]
+      }
+    },
+    "/controllers/{id}/objects/bulk": {
+      "post": {
+        "operationId": "FieldDeviceController_bulk",
+        "parameters": [
+          {
+            "name": "x-tenant-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "ids": {
+                        "minItems": 1,
+                        "maxItems": 20000,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        }
+                      },
+                      "field": {
+                        "type": "string",
+                        "enum": [
+                          "gmsVisible"
+                        ]
+                      },
+                      "value": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "ids",
+                      "field",
+                      "value"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "ids": {
+                        "minItems": 1,
+                        "maxItems": 20000,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        }
+                      },
+                      "field": {
+                        "type": "string",
+                        "enum": [
+                          "responsibility"
+                        ]
+                      },
+                      "value": {
+                        "type": "string",
+                        "enum": [
+                          "P",
+                          "U"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "ids",
+                      "field",
+                      "value"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "ids": {
+                        "minItems": 1,
+                        "maxItems": 20000,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        }
+                      },
+                      "field": {
+                        "type": "string",
+                        "enum": [
+                          "notificationClass"
+                        ]
+                      },
+                      "value": {
+                        "nullable": true,
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 255
+                      }
+                    },
+                    "required": [
+                      "ids",
+                      "field",
+                      "value"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "ids": {
+                        "minItems": 1,
+                        "maxItems": 20000,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        }
+                      },
+                      "field": {
+                        "type": "string",
+                        "enum": [
+                          "bmk",
+                          "remark",
+                          "unit",
+                          "stateText"
+                        ]
+                      },
+                      "value": {
+                        "nullable": true,
+                        "type": "string",
+                        "maxLength": 2000
+                      }
+                    },
+                    "required": [
+                      "ids",
+                      "field",
+                      "value"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "updated": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "updated"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Feldgeräte"
+        ]
+      }
+    },
+    "/field-devices/{id}": {
+      "get": {
+        "operationId": "FieldDeviceController_detail",
+        "parameters": [
+          {
+            "name": "x-tenant-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "device": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "plantId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "plantCode": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "mstpDeviceId": {
+                          "nullable": true,
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "systemPart": {
+                          "type": "string"
+                        },
+                        "apparatus": {
+                          "type": "string"
+                        },
+                        "position": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "roomNumber": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "textIndividual": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "bmk": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "responsibility": {
+                          "type": "string",
+                          "enum": [
+                            "P",
+                            "U"
+                          ]
+                        },
+                        "templatePattern": {
+                          "type": "string"
+                        },
+                        "templateVersion": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "version": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "controllerId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "catalogVersionId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "enabledOptionals": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "placeholderValues": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "object",
+                            "properties": {
+                              "alarmDefinition": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "remark": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "additionalProperties": false
+                          }
+                        },
+                        "specification": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "plantId",
+                        "plantCode",
+                        "mstpDeviceId",
+                        "systemPart",
+                        "apparatus",
+                        "position",
+                        "roomNumber",
+                        "textIndividual",
+                        "bmk",
+                        "responsibility",
+                        "templatePattern",
+                        "templateVersion",
+                        "version",
+                        "controllerId",
+                        "catalogVersionId",
+                        "enabledOptionals",
+                        "placeholderValues",
+                        "specification"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "objects": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "fieldDeviceId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "AI",
+                              "AO",
+                              "AV",
+                              "BI",
+                              "BO",
+                              "BV",
+                              "MI",
+                              "MO",
+                              "MV",
+                              "CA",
+                              "EE",
+                              "LP",
+                              "NC",
+                              "SC",
+                              "TL"
+                            ]
+                          },
+                          "address": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "objectName": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "textFix": {
+                            "type": "string"
+                          },
+                          "textIndividual": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "stateText": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "notificationClass": {
+                            "nullable": true,
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "alarmDefinition": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "refObject": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "hwPoints": {
+                            "type": "object",
+                            "properties": {
+                              "DO": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "AO": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "DI": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "AI": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "DO",
+                              "AO",
+                              "DI",
+                              "AI"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "gmsVisible": {
+                            "type": "boolean"
+                          },
+                          "bmk": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "unit": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "remark": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "instanceNumber": {
+                            "nullable": true,
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "responsibility": {
+                            "type": "string",
+                            "enum": [
+                              "P",
+                              "U"
+                            ]
+                          },
+                          "origin": {
+                            "type": "string",
+                            "enum": [
+                              "template",
+                              "custom"
+                            ]
+                          },
+                          "overrides": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "textFix",
+                                "textIndividual",
+                                "stateText",
+                                "notificationClass",
+                                "alarmDefinition",
+                                "gmsVisible"
+                              ]
+                            }
+                          },
+                          "version": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "fieldDeviceId",
+                          "type",
+                          "address",
+                          "objectName",
+                          "description",
+                          "textFix",
+                          "textIndividual",
+                          "stateText",
+                          "notificationClass",
+                          "alarmDefinition",
+                          "refObject",
+                          "hwPoints",
+                          "gmsVisible",
+                          "bmk",
+                          "unit",
+                          "remark",
+                          "instanceNumber",
+                          "responsibility",
+                          "origin",
+                          "overrides",
+                          "version"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "templateValues": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "boolean"
+                            },
+                            {
+                              "type": "string",
+                              "nullable": true,
+                              "enum": [
+                                null
+                              ]
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    "optionals": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "address": {
+                            "type": "string"
+                          },
+                          "textFix": {
+                            "type": "string"
+                          },
+                          "group": {
+                            "nullable": true,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "address",
+                          "textFix",
+                          "group"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "openPlaceholders": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "address": {
+                            "type": "string"
+                          },
+                          "field": {
+                            "type": "string",
+                            "enum": [
+                              "alarmDefinition",
+                              "remark"
+                            ]
+                          },
+                          "open": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "text": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "address",
+                          "field",
+                          "open",
+                          "text"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "findings": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "rule": {
+                            "type": "string",
+                            "enum": [
+                              "PR-01",
+                              "PR-02",
+                              "PR-03",
+                              "PR-04",
+                              "PR-05",
+                              "PR-06",
+                              "PR-07",
+                              "PR-08",
+                              "PR-09",
+                              "PR-10",
+                              "PR-11",
+                              "PR-12",
+                              "PR-13",
+                              "PR-14",
+                              "PR-15",
+                              "PR-16",
+                              "PR-17",
+                              "PR-18",
+                              "PR-19",
+                              "PR-20",
+                              "PR-21"
+                            ]
+                          },
+                          "severity": {
+                            "type": "string",
+                            "enum": [
+                              "blocks-save",
+                              "blocks-submit",
+                              "blocks-submit-phase-3",
+                              "blocks-submit-phase-5",
+                              "warning",
+                              "hint"
+                            ]
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "hint": {
+                            "type": "string"
+                          },
+                          "target": {
+                            "type": "object",
+                            "properties": {
+                              "controller": {
+                                "type": "string"
+                              },
+                              "fieldDevice": {
+                                "type": "string"
+                              },
+                              "objectName": {
+                                "type": "string"
+                              },
+                              "cabinet": {
+                                "type": "string"
+                              },
+                              "plant": {
+                                "type": "string"
+                              },
+                              "field": {
+                                "type": "string"
+                              }
+                            },
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "rule",
+                          "severity",
+                          "message",
+                          "hint",
+                          "target"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "update": {
+                      "nullable": true,
+                      "type": "object",
+                      "properties": {
+                        "latestVersion": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "changes": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "added",
+                                  "removed",
+                                  "changed"
+                                ]
+                              },
+                              "address": {
+                                "type": "string"
+                              },
+                              "fields": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "address",
+                              "fields"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "conflicts": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "address": {
+                                "type": "string"
+                              },
+                              "field": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "address",
+                              "field"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "latestVersion",
+                        "changes",
+                        "conflicts"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "canEdit": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "structure",
+                          "p-object",
+                          "u-object",
+                          "execution-data"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "device",
+                    "objects",
+                    "templateValues",
+                    "optionals",
+                    "openPlaceholders",
+                    "findings",
+                    "update",
+                    "canEdit"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Feldgeräte"
+        ]
+      },
+      "put": {
+        "operationId": "FieldDeviceController_save",
+        "parameters": [
+          {
+            "name": "x-tenant-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "version": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "position": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 99
+                  },
+                  "textIndividual": {
+                    "nullable": true,
+                    "type": "string",
+                    "maxLength": 120
+                  },
+                  "roomNumber": {
+                    "nullable": true,
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "bmk": {
+                    "nullable": true,
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "responsibility": {
+                    "type": "string",
+                    "enum": [
+                      "P",
+                      "U"
+                    ]
+                  },
+                  "enabledOptionals": {
+                    "maxItems": 200,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[A-Z]{2}\\d{2,3}$"
+                    }
+                  },
+                  "placeholderValues": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "object",
+                      "properties": {
+                        "alarmDefinition": {
+                          "maxItems": 20,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "maxLength": 200
+                          }
+                        },
+                        "remark": {
+                          "maxItems": 20,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "maxLength": 200
+                          }
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "specification": {
+                    "type": "object",
+                    "properties": {
+                      "supplier": {
+                        "type": "string",
+                        "maxLength": 80
+                      },
+                      "make": {
+                        "type": "string",
+                        "maxLength": 80
+                      },
+                      "model": {
+                        "type": "string",
+                        "maxLength": 80
+                      },
+                      "kind": {
+                        "type": "string",
+                        "maxLength": 80
+                      },
+                      "size": {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      "mountingLocation": {
+                        "type": "string",
+                        "maxLength": 80
+                      },
+                      "phases": {
+                        "type": "string",
+                        "maxLength": 20
+                      },
+                      "currentType": {
+                        "type": "string",
+                        "maxLength": 20
+                      },
+                      "current": {
+                        "type": "string",
+                        "maxLength": 20
+                      },
+                      "power": {
+                        "type": "string",
+                        "maxLength": 20
+                      },
+                      "speed": {
+                        "type": "string",
+                        "maxLength": 20
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "objectValues": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "object",
+                      "properties": {
+                        "textFix": {
+                          "type": "string",
+                          "maxLength": 120
+                        },
+                        "textIndividual": {
+                          "nullable": true,
+                          "type": "string",
+                          "maxLength": 120
+                        },
+                        "stateText": {
+                          "nullable": true,
+                          "type": "string",
+                          "maxLength": 2000
+                        },
+                        "notificationClass": {
+                          "nullable": true,
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 255
+                        },
+                        "alarmDefinition": {
+                          "nullable": true,
+                          "type": "string",
+                          "maxLength": 2000
+                        },
+                        "gmsVisible": {
+                          "type": "boolean"
+                        },
+                        "refObject": {
+                          "nullable": true,
+                          "type": "string",
+                          "maxLength": 40
+                        },
+                        "hwPoints": {
+                          "type": "object",
+                          "properties": {
+                            "DO": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 99
+                            },
+                            "AO": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 99
+                            },
+                            "DI": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 99
+                            },
+                            "AI": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 99
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "unit": {
+                          "nullable": true,
+                          "type": "string",
+                          "maxLength": 20
+                        },
+                        "remark": {
+                          "nullable": true,
+                          "type": "string",
+                          "maxLength": 2000
+                        },
+                        "bmk": {
+                          "nullable": true,
+                          "type": "string",
+                          "maxLength": 40
+                        },
+                        "responsibility": {
+                          "type": "string",
+                          "enum": [
+                            "P",
+                            "U"
+                          ]
+                        },
+                        "instanceNumber": {
+                          "nullable": true,
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 4194302
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "customObjects": {
+                    "maxItems": 200,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "textFix": {
+                          "type": "string",
+                          "maxLength": 120
+                        },
+                        "textIndividual": {
+                          "nullable": true,
+                          "type": "string",
+                          "maxLength": 120
+                        },
+                        "stateText": {
+                          "nullable": true,
+                          "type": "string",
+                          "maxLength": 2000
+                        },
+                        "notificationClass": {
+                          "nullable": true,
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 255
+                        },
+                        "alarmDefinition": {
+                          "nullable": true,
+                          "type": "string",
+                          "maxLength": 2000
+                        },
+                        "gmsVisible": {
+                          "type": "boolean"
+                        },
+                        "refObject": {
+                          "nullable": true,
+                          "type": "string",
+                          "maxLength": 40
+                        },
+                        "hwPoints": {
+                          "type": "object",
+                          "properties": {
+                            "DO": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 99
+                            },
+                            "AO": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 99
+                            },
+                            "DI": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 99
+                            },
+                            "AI": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 99
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "unit": {
+                          "nullable": true,
+                          "type": "string",
+                          "maxLength": 20
+                        },
+                        "remark": {
+                          "nullable": true,
+                          "type": "string",
+                          "maxLength": 2000
+                        },
+                        "bmk": {
+                          "nullable": true,
+                          "type": "string",
+                          "maxLength": 40
+                        },
+                        "responsibility": {
+                          "type": "string",
+                          "enum": [
+                            "P",
+                            "U"
+                          ]
+                        },
+                        "instanceNumber": {
+                          "nullable": true,
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 4194302
+                        },
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "AI",
+                            "AO",
+                            "AV",
+                            "BI",
+                            "BO",
+                            "BV",
+                            "MI",
+                            "MO",
+                            "MV",
+                            "CA",
+                            "EE",
+                            "LP",
+                            "NC",
+                            "SC",
+                            "TL"
+                          ]
+                        },
+                        "address": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 999
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "address"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "version",
+                  "position",
+                  "textIndividual",
+                  "roomNumber",
+                  "bmk",
+                  "responsibility",
+                  "enabledOptionals",
+                  "placeholderValues",
+                  "specification",
+                  "objectValues",
+                  "customObjects"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "version"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Feldgeräte"
+        ]
+      },
+      "delete": {
+        "operationId": "FieldDeviceController_remove",
+        "parameters": [
+          {
+            "name": "x-tenant-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Feldgeräte"
+        ]
+      }
+    },
+    "/field-devices/{id}/duplicate": {
+      "post": {
+        "operationId": "FieldDeviceController_duplicate",
+        "parameters": [
+          {
+            "name": "x-tenant-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "version"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Feldgeräte"
+        ]
+      }
+    },
+    "/field-devices/{id}/template-update": {
+      "post": {
+        "operationId": "FieldDeviceController_templateUpdate",
+        "parameters": [
+          {
+            "name": "x-tenant-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "version": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "version"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "version"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Feldgeräte"
+        ]
+      }
     }
   },
   "info": {

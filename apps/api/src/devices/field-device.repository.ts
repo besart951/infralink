@@ -1,0 +1,526 @@
+import type {
+  BacnetObject,
+  BacnetObjectType,
+  FieldDeviceSpecification,
+  MaterializedObject,
+  OverridableField,
+  PlaceholderValues,
+  Responsibility,
+  Result,
+} from "@infralink/domain";
+import { err, ok } from "@infralink/domain";
+import type { SQL } from "drizzle-orm";
+import { and, asc, count, eq, ilike, inArray, or, sql } from "drizzle-orm";
+import { recordAuditDetail, recordChange } from "../db/change-log.ts";
+import type { TenantTx } from "../db/database.ts";
+import type { WriteError } from "../db/guarded.ts";
+import { guarded } from "../db/guarded.ts";
+import { bacnetObjects, fieldDevices, plants } from "../db/schema/index.ts";
+import type { Actor } from "../structure/actor.ts";
+
+export type FieldDeviceRow = typeof fieldDevices.$inferSelect;
+export type BacnetObjectRow = typeof bacnetObjects.$inferSelect;
+
+/** Geräteangaben, die beim Anlegen und Ändern gespeichert werden. */
+export type FieldDeviceValues = {
+  readonly controllerId: string;
+  readonly mstpDeviceId: string | null;
+  readonly plantId: string;
+  readonly systemPart: string;
+  readonly apparatus: string;
+  readonly position: number;
+  readonly roomNumber: string | null;
+  readonly textIndividual: string | null;
+  readonly bmk: string | null;
+  readonly responsibility: Responsibility;
+  readonly catalogVersionId: string;
+  readonly templatePattern: string;
+  readonly templateVersion: number;
+  readonly enabledOptionals: ReadonlyArray<string>;
+  readonly placeholderValues: Readonly<Record<string, PlaceholderValues>>;
+  readonly specification: FieldDeviceSpecification;
+};
+
+/** Filter der Objektliste (FA-552). */
+export type ObjectFilter = {
+  readonly type: BacnetObjectType | undefined;
+  readonly plantId: string | undefined;
+  readonly responsibility: Responsibility | undefined;
+  readonly deviation: boolean | undefined;
+  readonly fieldDeviceIds: ReadonlyArray<string> | undefined;
+  readonly query: string | undefined;
+};
+
+const CHUNK = 500;
+
+function chunks<T>(values: ReadonlyArray<T>): ReadonlyArray<ReadonlyArray<T>> {
+  const result: Array<ReadonlyArray<T>> = [];
+  for (let start = 0; start < values.length; start += CHUNK) {
+    result.push(values.slice(start, start + CHUNK));
+  }
+  return result;
+}
+
+function key(object: { readonly type: string; readonly address: number }): string {
+  return `${object.type}${object.address}`;
+}
+
+/** Spaltenwerte eines materialisierten Objekts. */
+function columns(object: MaterializedObject) {
+  return {
+    type: object.type,
+    address: object.address,
+    objectName: object.objectName,
+    description: object.description,
+    textFix: object.textFix,
+    textIndividual: object.textIndividual ?? null,
+    stateText: object.stateText ?? null,
+    notificationClass: object.notificationClass ?? null,
+    alarmDefinition: object.alarmDefinition ?? null,
+    refObject: object.refObject ?? null,
+    hwDo: object.hwPoints.DO ?? 0,
+    hwAo: object.hwPoints.AO ?? 0,
+    hwDi: object.hwPoints.DI ?? 0,
+    hwAi: object.hwPoints.AI ?? 0,
+    gmsVisible: object.gmsVisible,
+    bmk: object.bmk ?? null,
+    unit: object.unit ?? null,
+    remark: object.remark ?? null,
+    instanceNumber: object.instanceNumber ?? null,
+    responsibility: object.responsibility,
+    origin: object.origin,
+    overrides: [...object.overrides],
+  };
+}
+
+function optional<T>(value: T | null): T | undefined {
+  return value === null ? undefined : value;
+}
+
+/** Gespeicherte Zeile als Fachobjekt. */
+export function toBacnetObject(row: BacnetObjectRow): BacnetObject {
+  return {
+    type: row.type,
+    address: row.address,
+    objectName: row.objectName,
+    description: row.description,
+    textFix: row.textFix,
+    textIndividual: optional(row.textIndividual),
+    stateText: optional(row.stateText),
+    notificationClass: optional(row.notificationClass),
+    alarmDefinition: optional(row.alarmDefinition),
+    refObject: optional(row.refObject),
+    hwPoints: { DO: row.hwDo, AO: row.hwAo, DI: row.hwDi, AI: row.hwAi },
+    gmsVisible: row.gmsVisible,
+    bmk: optional(row.bmk),
+    unit: optional(row.unit),
+    remark: optional(row.remark),
+    instanceNumber: optional(row.instanceNumber),
+    responsibility: row.responsibility,
+    origin: row.origin,
+  };
+}
+
+/** Felder der Massenbearbeitung (FA-514). */
+export type BulkField =
+  | { readonly field: "gmsVisible"; readonly value: boolean }
+  | { readonly field: "responsibility"; readonly value: Responsibility }
+  | { readonly field: "notificationClass"; readonly value: number | null }
+  | { readonly field: "bmk" | "remark" | "unit" | "stateText"; readonly value: string | null };
+
+function bulkSet(change: BulkField) {
+  switch (change.field) {
+    case "gmsVisible":
+      return { gmsVisible: change.value };
+    case "responsibility":
+      return { responsibility: change.value };
+    case "notificationClass":
+      return { notificationClass: change.value };
+    case "bmk":
+      return { bmk: change.value };
+    case "remark":
+      return { remark: change.value };
+    case "unit":
+      return { unit: change.value };
+    case "stateText":
+      return { stateText: change.value };
+    default:
+      return change satisfies never;
+  }
+}
+
+/**
+ * Feldgeräte und ihre materialisierten BACnet-Objekte (FA-501 bis FA-514). Objekte werden beim Speichern pro
+ * Adresse abgeglichen: gleiche Adresse behält ihre ID (Live-Ereignisse und Konflikte, FA-707), neue kommen dazu,
+ * fehlende fallen weg.
+ */
+export class FieldDeviceRepository {
+  async listByController(
+    tx: TenantTx,
+    controllerId: string,
+  ): Promise<ReadonlyArray<FieldDeviceRow & { readonly plantCode: number }>> {
+    return tx
+      .select({ device: fieldDevices, plantCode: plants.code })
+      .from(fieldDevices)
+      .innerJoin(plants, eq(plants.id, fieldDevices.plantId))
+      .where(eq(fieldDevices.controllerId, controllerId))
+      .orderBy(
+        asc(plants.code),
+        asc(fieldDevices.systemPart),
+        asc(fieldDevices.apparatus),
+        asc(fieldDevices.position),
+      )
+      .then((rows) => rows.map((row) => ({ ...row.device, plantCode: row.plantCode })));
+  }
+
+  async find(tx: TenantTx, id: string): Promise<FieldDeviceRow | undefined> {
+    const [row] = await tx.select().from(fieldDevices).where(eq(fieldDevices.id, id));
+    return row;
+  }
+
+  async objects(tx: TenantTx, fieldDeviceId: string): Promise<ReadonlyArray<BacnetObjectRow>> {
+    return tx
+      .select()
+      .from(bacnetObjects)
+      .where(eq(bacnetObjects.fieldDeviceId, fieldDeviceId))
+      .orderBy(asc(bacnetObjects.type), asc(bacnetObjects.address));
+  }
+
+  async objectsOfController(
+    tx: TenantTx,
+    controllerId: string,
+  ): Promise<ReadonlyArray<BacnetObjectRow>> {
+    return tx
+      .select()
+      .from(bacnetObjects)
+      .where(eq(bacnetObjects.controllerId, controllerId))
+      .orderBy(asc(bacnetObjects.objectName));
+  }
+
+  /** Belegte Positionen pro Apparat, Anlage und Controller (FA-502). */
+  async positions(
+    tx: TenantTx,
+    controllerId: string,
+    plantId: string,
+    apparatus: string,
+  ): Promise<ReadonlyArray<number>> {
+    const rows = await tx
+      .select({ position: fieldDevices.position })
+      .from(fieldDevices)
+      .where(
+        and(
+          eq(fieldDevices.controllerId, controllerId),
+          eq(fieldDevices.plantId, plantId),
+          eq(fieldDevices.apparatus, apparatus),
+        ),
+      );
+    return rows.map((row) => row.position);
+  }
+
+  async create(
+    tx: TenantTx,
+    actor: Actor,
+    values: FieldDeviceValues,
+    objects: ReadonlyArray<MaterializedObject>,
+  ): Promise<Result<FieldDeviceRow, WriteError>> {
+    const inserted = await guarded(tx, async (savepoint) => {
+      const [device] = await savepoint
+        .insert(fieldDevices)
+        .values({
+          tenantId: actor.tenantId,
+          ...values,
+          enabledOptionals: [...values.enabledOptionals],
+        })
+        .returning();
+      if (device === undefined) {
+        throw new Error("Feldgerät wurde nicht angelegt");
+      }
+      for (const chunk of chunks(objects)) {
+        await savepoint.insert(bacnetObjects).values(
+          chunk.map((object) => ({
+            tenantId: actor.tenantId,
+            fieldDeviceId: device.id,
+            controllerId: values.controllerId,
+            ...columns(object),
+          })),
+        );
+      }
+      return device;
+    });
+    if (!inserted.ok) {
+      return inserted;
+    }
+    await recordChange(tx, {
+      ...actor,
+      entity: "field_device",
+      entityId: inserted.value.id,
+      operation: "create",
+      version: inserted.value.version,
+      oldValues: undefined,
+      newValues: {
+        controllerId: values.controllerId,
+        template: values.templatePattern,
+        position: values.position,
+        objects: objects.length,
+      },
+    });
+    return ok(inserted.value);
+  }
+
+  /** Gerät und Objekte in einem Schritt speichern («Alle speichern», FA-554). */
+  async update(
+    tx: TenantTx,
+    actor: Actor,
+    before: FieldDeviceRow,
+    expectedVersion: number,
+    values: FieldDeviceValues,
+    objects: ReadonlyArray<MaterializedObject>,
+  ): Promise<Result<FieldDeviceRow, WriteError>> {
+    if (before.version !== expectedVersion) {
+      return err({ code: "VERSION_CONFLICT" });
+    }
+    const written = await guarded(tx, async (savepoint) => {
+      const [device] = await savepoint
+        .update(fieldDevices)
+        .set({
+          ...values,
+          enabledOptionals: [...values.enabledOptionals],
+          version: sql`${fieldDevices.version} + 1`,
+          updatedAt: sql`now()`,
+        })
+        .where(and(eq(fieldDevices.id, before.id), eq(fieldDevices.version, expectedVersion)))
+        .returning();
+      if (device === undefined) {
+        return undefined;
+      }
+      const existing = await savepoint
+        .select()
+        .from(bacnetObjects)
+        .where(eq(bacnetObjects.fieldDeviceId, before.id));
+      const byKey = new Map(existing.map((row) => [key(row), row]));
+      const wanted = new Set(objects.map(key));
+      const removed = existing.filter((row) => !wanted.has(key(row))).map((row) => row.id);
+      for (const chunk of chunks(removed)) {
+        await savepoint.delete(bacnetObjects).where(inArray(bacnetObjects.id, [...chunk]));
+      }
+      // Zuerst umbenennen, dann einfügen: ein neuer Name darf nicht mit einem alten Namen desselben Geräts kollidieren.
+      for (const object of objects) {
+        const row = byKey.get(key(object));
+        if (row !== undefined) {
+          await savepoint
+            .update(bacnetObjects)
+            .set({
+              ...columns(object),
+              version: sql`${bacnetObjects.version} + 1`,
+              updatedAt: sql`now()`,
+            })
+            .where(eq(bacnetObjects.id, row.id));
+        }
+      }
+      const added = objects.filter((object) => !byKey.has(key(object)));
+      for (const chunk of chunks(added)) {
+        await savepoint.insert(bacnetObjects).values(
+          chunk.map((object) => ({
+            tenantId: actor.tenantId,
+            fieldDeviceId: before.id,
+            controllerId: values.controllerId,
+            ...columns(object),
+          })),
+        );
+      }
+      return { device, removed: removed.length, added: added.length };
+    });
+    if (!written.ok) {
+      return written;
+    }
+    if (written.value === undefined) {
+      return err({ code: "VERSION_CONFLICT" });
+    }
+    const { device, removed, added } = written.value;
+    await recordChange(tx, {
+      ...actor,
+      entity: "field_device",
+      entityId: device.id,
+      operation: "update",
+      version: device.version,
+      oldValues: {
+        position: before.position,
+        textIndividual: before.textIndividual,
+        templateVersion: before.templateVersion,
+      },
+      newValues: {
+        position: device.position,
+        textIndividual: device.textIndividual,
+        templateVersion: device.templateVersion,
+        objects: objects.length,
+        added,
+        removed,
+      },
+    });
+    return ok(device);
+  }
+
+  async delete(
+    tx: TenantTx,
+    actor: Actor,
+    before: FieldDeviceRow,
+    expectedVersion: number,
+    objectNames: ReadonlyArray<string>,
+  ): Promise<Result<undefined, WriteError>> {
+    const [row] = await tx
+      .delete(fieldDevices)
+      .where(and(eq(fieldDevices.id, before.id), eq(fieldDevices.version, expectedVersion)))
+      .returning({ id: fieldDevices.id });
+    if (row === undefined) {
+      return err({ code: "VERSION_CONFLICT" });
+    }
+    await recordChange(tx, {
+      ...actor,
+      entity: "field_device",
+      entityId: before.id,
+      operation: "delete",
+      version: before.version,
+      oldValues: {
+        controllerId: before.controllerId,
+        template: before.templatePattern,
+        position: before.position,
+        objects: objectNames.length,
+      },
+      newValues: undefined,
+    });
+    // Gelöschte Object Names gehören ins Protokoll (FA-513), in Blöcken wie beim Umbenennen.
+    for (const chunk of chunks(objectNames)) {
+      await recordAuditDetail(tx, {
+        ...actor,
+        entity: "bacnet_object",
+        oldValues: { fieldDeviceId: before.id, deletedObjectNames: chunk.join(", ") },
+        newValues: {},
+      });
+    }
+    return ok(undefined);
+  }
+
+  private filter(controllerId: string, filter: ObjectFilter): SQL | undefined {
+    const query = filter.query?.trim();
+    return and(
+      eq(bacnetObjects.controllerId, controllerId),
+      filter.type === undefined ? undefined : eq(bacnetObjects.type, filter.type),
+      filter.plantId === undefined ? undefined : eq(fieldDevices.plantId, filter.plantId),
+      filter.responsibility === undefined
+        ? undefined
+        : eq(bacnetObjects.responsibility, filter.responsibility),
+      filter.deviation === true
+        ? or(eq(bacnetObjects.origin, "custom"), sql`cardinality(${bacnetObjects.overrides}) > 0`)
+        : undefined,
+      filter.fieldDeviceIds === undefined
+        ? undefined
+        : inArray(
+            bacnetObjects.fieldDeviceId,
+            filter.fieldDeviceIds.length === 0 ? [NO_ID] : [...filter.fieldDeviceIds],
+          ),
+      query === undefined || query === ""
+        ? undefined
+        : or(
+            ilike(bacnetObjects.objectName, `%${escapeLike(query)}%`),
+            ilike(bacnetObjects.description, `%${escapeLike(query)}%`),
+          ),
+    );
+  }
+
+  /** Seite der Objektliste mit Gesamtzahl (FA-552, NFA-102). */
+  async objectPage(
+    tx: TenantTx,
+    controllerId: string,
+    filter: ObjectFilter,
+    page: { readonly offset: number; readonly limit: number },
+  ): Promise<{ readonly total: number; readonly rows: ReadonlyArray<BacnetObjectRow> }> {
+    const where = this.filter(controllerId, filter);
+    const [total] = await tx
+      .select({ value: count() })
+      .from(bacnetObjects)
+      .innerJoin(fieldDevices, eq(fieldDevices.id, bacnetObjects.fieldDeviceId))
+      .where(where);
+    const rows = await tx
+      .select({ object: bacnetObjects })
+      .from(bacnetObjects)
+      .innerJoin(fieldDevices, eq(fieldDevices.id, bacnetObjects.fieldDeviceId))
+      .where(where)
+      .orderBy(asc(bacnetObjects.objectName))
+      .offset(page.offset)
+      .limit(page.limit);
+    return { total: Number(total?.value ?? 0), rows: rows.map((row) => row.object) };
+  }
+
+  /** Objekt-IDs eines Controllers, die zu den angegebenen gehören; fremde IDs fallen weg. */
+  async objectsByIds(
+    tx: TenantTx,
+    controllerId: string,
+    ids: ReadonlyArray<string>,
+  ): Promise<ReadonlyArray<BacnetObjectRow>> {
+    if (ids.length === 0) {
+      return [];
+    }
+    return tx
+      .select()
+      .from(bacnetObjects)
+      .where(
+        and(eq(bacnetObjects.controllerId, controllerId), inArray(bacnetObjects.id, [...ids])),
+      );
+  }
+
+  /** Ein Feld für mehrere Objekte setzen; ein Ereignis mit Geltungsbereich (FA-514, AGENTS.md). */
+  async bulkUpdate(
+    tx: TenantTx,
+    actor: Actor,
+    controllerId: string,
+    ids: ReadonlyArray<string>,
+    change: BulkField,
+  ): Promise<number> {
+    let updated = 0;
+    for (const chunk of chunks(ids)) {
+      const rows = await tx
+        .update(bacnetObjects)
+        .set({
+          ...bulkSet(change),
+          version: sql`${bacnetObjects.version} + 1`,
+          updatedAt: sql`now()`,
+        })
+        .where(
+          and(eq(bacnetObjects.controllerId, controllerId), inArray(bacnetObjects.id, [...chunk])),
+        )
+        .returning({ id: bacnetObjects.id });
+      updated += rows.length;
+    }
+    await recordChange(tx, {
+      ...actor,
+      entity: "bacnet_object",
+      operation: "bulk-update",
+      scope: { controllerId, objects: String(updated) },
+      oldValues: undefined,
+      newValues: { field: change.field, value: change.value === null ? "" : String(change.value) },
+    });
+    return updated;
+  }
+
+  /** Überschreibungen nach einer Massenänderung neu setzen (sie hängen vom Vorlagenwert ab). */
+  async setOverrides(
+    tx: TenantTx,
+    entries: ReadonlyArray<{
+      readonly id: string;
+      readonly overrides: ReadonlyArray<OverridableField>;
+    }>,
+  ): Promise<void> {
+    for (const entry of entries) {
+      await tx
+        .update(bacnetObjects)
+        .set({ overrides: [...entry.overrides] })
+        .where(eq(bacnetObjects.id, entry.id));
+    }
+  }
+}
+
+const NO_ID = "00000000-0000-0000-0000-000000000000";
+
+function escapeLike(value: string): string {
+  return value.replaceAll(/[\\%_]/g, (character) => `\\${character}`);
+}

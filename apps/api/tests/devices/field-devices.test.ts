@@ -1,0 +1,603 @@
+import type TestAgent from "supertest/lib/agent.js";
+import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
+import { z } from "zod";
+import {
+  catalogImportReportSchema,
+  catalogVersionSchema,
+} from "../../src/catalog/catalog.schemas.ts";
+import {
+  createdDeviceSchema,
+  deviceDetailSchema,
+  deviceListSchema,
+  deviceOptionsSchema,
+  objectPageSchema,
+  previewSchema,
+} from "../../src/devices/field-device.schemas.ts";
+import { insertId } from "../db/database.fixture.ts";
+import type { Harness, JsonBody } from "../support/harness.ts";
+import { masterWorkbook, row, startHarness } from "../support/harness.ts";
+
+/**
+ * Feldgeräte am Referenzprojekt 228 1111 00 (Pflichtenheft 4.5, 4.6, T-04): Controller B steuert Anlage 2111 mit
+ * den Räumen R01–R03; Vorlagen AaaVtlNN und AaaTemNN aus einer nachgebauten Mastervorlage.
+ */
+
+const VALVE = { H: "P", J: "Anlageteil", K: "Ventil", N: "Aaa", O: "Vtl", P: "NN" };
+const TEMP = { H: "P", J: "Anlageteil", K: "Temperatur", N: "Aaa", O: "Tem", P: "NN" };
+
+function definition(extended: boolean): Array<Array<string>> {
+  return [
+    row({ ...VALVE }),
+    row({ ...VALVE, S: "Stellsignal", AL: "AO01", AQ: "1", AT: "%" }),
+    ...(extended ? [row({ ...VALVE, S: "Endlage", D: "Aus; Ein", AL: "BI01", AR: "1" })] : []),
+    row({ ...VALVE, R: "(Optional Rueckmeldung)" }),
+    row({ ...VALVE, H: "U", S: "Rueckmeldung", AL: "AI01", AS: "1", AT: "%" }),
+    row({ ...TEMP }),
+    row({
+      ...TEMP,
+      S: "Istwert",
+      D: "Ausgeloest; Normal",
+      E: "98",
+      AN: "Alarm = High_Limit = ???",
+      AL: "AI01",
+      AS: "1",
+      AT: "°C",
+    }),
+  ];
+}
+
+function master(extended: boolean): Promise<Buffer> {
+  return masterWorkbook({
+    definition: definition(extended),
+    systemParts: [
+      ["Aaa", "Anlageteil"],
+      ["RNN", "Raum"],
+      ["Zul", "Zuluft"],
+    ],
+    apparatus: [
+      ["Vtl", "Ventil"],
+      ["Tem", "Temperatur"],
+      ["Sol", "Solarmodul"],
+    ],
+    hierarchy: [
+      row({ B: "2111-2299", D: "Raumautomation" }),
+      row({ B: "2111", C: "RNN", F: "Vtl" }),
+      row({ B: "2111", C: "Zul", F: "Tem" }),
+    ],
+  });
+}
+
+let h: Harness;
+let owner: TestAgent;
+let planner: TestAgent;
+let contractor: TestAgent;
+const ids = { controllerB: "", plant2111: "", project: "", device: "", valve32: "", cabinet: "" };
+
+async function publish(label: string, extended: boolean) {
+  const report = catalogImportReportSchema.parse(
+    (await h.upload(owner, "/catalog-imports", await master(extended), label)).body,
+  );
+  const draft = report.version;
+  if (draft === null) {
+    throw new Error("kein Entwurf");
+  }
+  const published = await h.call(owner, "post", `/catalog-versions/${draft.id}/publish`, {
+    version: draft.version,
+  });
+  return catalogVersionSchema.parse(published.body);
+}
+
+function body(values: JsonBody): JsonBody {
+  return {
+    plantId: ids.plant2111,
+    systemPart: "R03",
+    apparatus: "Vtl",
+    templatePattern: "AaaVtlNN",
+    ...values,
+  };
+}
+
+async function detail(id: string) {
+  return deviceDetailSchema.parse((await h.call(owner, "get", `/field-devices/${id}`)).body);
+}
+
+type Detail = z.infer<typeof deviceDetailSchema>;
+type ObjectRow = Detail["objects"][number];
+
+function addressOf(object: ObjectRow): string {
+  return `${object.type}${String(object.address).padStart(2, "0")}`;
+}
+
+function valuesOfRow(object: ObjectRow): JsonBody {
+  return {
+    textFix: object.textFix,
+    textIndividual: object.textIndividual,
+    stateText: object.stateText,
+    notificationClass: object.notificationClass,
+    alarmDefinition: object.alarmDefinition,
+    gmsVisible: object.gmsVisible,
+    refObject: object.refObject,
+    hwPoints: object.hwPoints,
+    unit: object.unit,
+    remark: object.remark,
+    bmk: object.bmk,
+    responsibility: object.responsibility,
+    instanceNumber: object.instanceNumber,
+  };
+}
+
+/**
+ * Speicherbarer Stand aus dem Detail wie der Entwurf der Oberfläche (FA-554): alle Objekte mit ihren Werten, dazu
+ * Änderungen am Gerät (`changes`) und pro Objektadresse (`objects`).
+ */
+function saveBody(
+  current: Detail,
+  changes: JsonBody,
+  objects: { readonly [address: string]: JsonBody } = {},
+): JsonBody {
+  const rows = current.objects;
+  const merged = (object: ObjectRow): JsonBody => ({
+    ...valuesOfRow(object),
+    ...objects[addressOf(object)],
+  });
+  return {
+    version: current.device.version,
+    position: current.device.position,
+    textIndividual: current.device.textIndividual,
+    roomNumber: current.device.roomNumber,
+    bmk: current.device.bmk,
+    responsibility: current.device.responsibility,
+    enabledOptionals: current.device.enabledOptionals,
+    placeholderValues: current.device.placeholderValues,
+    specification: current.device.specification,
+    objectValues: Object.fromEntries(
+      rows.flatMap((object) =>
+        object.origin === "template" ? [[addressOf(object), merged(object)]] : [],
+      ),
+    ),
+    customObjects: rows.flatMap((object) =>
+      object.origin === "custom"
+        ? [{ type: object.type, address: object.address, ...merged(object) }]
+        : [],
+    ),
+    ...changes,
+  };
+}
+
+beforeAll(async () => {
+  h = await startHarness();
+  await h.member("owner", "mte@fzag.example");
+  const plannerId = await h.member("planner", "planer@planer.example");
+  const contractorId = await h.member("contractor", "unternehmer@bau.example");
+  owner = await h.signIn("mte@fzag.example");
+  planner = await h.signIn("planer@planer.example");
+  contractor = await h.signIn("unternehmer@bau.example");
+  await publish("Master V2.2.3", false);
+
+  const admin = h.database.admin;
+  const tenant = h.tenant;
+  const iws = await insertId(
+    admin,
+    "insert into iws_code (tenant_id, letter, number) values ($1, 'B', 15)",
+    [tenant],
+  );
+  const group = await insertId(
+    admin,
+    "insert into building_group (tenant_id, number, name) values ($1, 228, 'Busgate Süd')",
+    [tenant],
+  );
+  await admin.query(
+    "insert into building_group_iws_code (tenant_id, building_group_id, iws_code_id) values ($1, $2, $3)",
+    [tenant, group, iws],
+  );
+  ids.cabinet = await insertId(
+    admin,
+    "insert into control_cabinet (tenant_id, building_group_id, first_plant, name, iws_code_id) values ($1, $2, 1111, 'Klimazentrale', $3)",
+    [tenant, group, iws],
+  );
+  ids.plant2111 = await insertId(
+    admin,
+    "insert into plant (tenant_id, building_group_id, control_cabinet_id, code, name) values ($1, $2, $3, 2111, 'Raumautomation')",
+    [tenant, group, ids.cabinet],
+  );
+  ids.controllerB = await insertId(
+    admin,
+    "insert into sps_controller (tenant_id, control_cabinet_id, letter, device_instance) values ($1, $2, 'B', 1501228)",
+    [tenant, ids.cabinet],
+  );
+  await admin.query(
+    "insert into controller_plant (tenant_id, controller_id, plant_id, control_cabinet_id) values ($1, $2, $3, $4)",
+    [tenant, ids.controllerB, ids.plant2111, ids.cabinet],
+  );
+  for (const [index, roomNumber] of [
+    [1, "1-125"],
+    [2, "1-130"],
+    [3, "1-146"],
+  ] as const) {
+    await admin.query(
+      "insert into room (tenant_id, plant_id, kind, index, room_number, name) values ($1, $2, 'R', $3, $4, 'Raum')",
+      [tenant, ids.plant2111, index, roomNumber],
+    );
+  }
+  ids.project = await insertId(
+    admin,
+    "insert into project (tenant_id, name, start_date, end_date) values ($1, 'Busgate', '2026-01-01', '2026-12-31')",
+    [tenant],
+  );
+  await admin.query(
+    "insert into project_control_cabinet (tenant_id, project_id, control_cabinet_id) values ($1, $2, $3)",
+    [tenant, ids.project, ids.cabinet],
+  );
+  for (const user of [plannerId, contractorId]) {
+    await admin.query(
+      "insert into project_member (tenant_id, project_id, user_id, access) values ($1, $2, $3, 'edit')",
+      [tenant, ids.project, user],
+    );
+  }
+}, 180_000);
+
+afterAll(async () => {
+  await h.stop();
+});
+
+describe("Feldgerät aus Vorlage anlegen (FA-501 bis FA-503, T-04)", () => {
+  test("Stufen zeigen nur, was B4 erlaubt; Position nach R01Vtl31 ist 32", async () => {
+    const base = deviceOptionsSchema.parse(
+      (await h.call(planner, "get", `/controllers/${ids.controllerB}/field-device-options`)).body,
+    );
+    expect(base.plants.map((plant) => plant.code)).toEqual([2111]);
+    const plantStage = deviceOptionsSchema.parse(
+      (
+        await h.call(
+          planner,
+          "get",
+          `/controllers/${ids.controllerB}/field-device-options?plantId=${ids.plant2111}`,
+        )
+      ).body,
+    );
+    expect(plantStage.systemParts).toEqual([
+      { code: "R01", name: "Raum" },
+      { code: "Zul", name: "Zuluft" },
+    ]);
+    expect(plantStage.rooms.map((room) => room.code)).toEqual(["R01", "R02", "R03"]);
+    const first = await h.call(
+      planner,
+      "post",
+      `/controllers/${ids.controllerB}/field-devices`,
+      body({ systemPart: "R01", position: 31 }),
+    );
+    expect(first.status).toBe(201);
+    const full = deviceOptionsSchema.parse(
+      (
+        await h.call(
+          planner,
+          "get",
+          `/controllers/${ids.controllerB}/field-device-options?plantId=${ids.plant2111}&systemPart=R03&apparatus=Vtl`,
+        )
+      ).body,
+    );
+    expect(full.apparatus).toEqual([{ code: "Vtl", name: "Ventil" }]);
+    expect(full.templates).toMatchObject([
+      { pattern: "AaaVtlNN", objectCount: 1, optionalCount: 1 },
+    ]);
+    expect(full.position).toBe(32);
+  });
+
+  test("Vorschau und Anlegen: B015_228_2111_BAA_R03Vtl32_AO01 mit Raum-Nr. des Raums", async () => {
+    const preview = previewSchema.parse(
+      (
+        await h.call(
+          planner,
+          "post",
+          `/controllers/${ids.controllerB}/field-devices/preview`,
+          body({ textIndividual: "1-146" }),
+        )
+      ).body,
+    );
+    expect(preview).toMatchObject({
+      fieldDeviceName: "B015_228_2111_BAA_R03Vtl32",
+      position: 32,
+      b4: "ok",
+      objects: [
+        {
+          objectName: "B015_228_2111_BAA_R03Vtl32_AO01",
+          description: "Raum Ventil 1-146 Stellsignal",
+          hwPoints: { AO: 1 },
+        },
+      ],
+      optionals: [{ address: "AI01", group: "(Optional Rueckmeldung)" }],
+    });
+    const started = performance.now();
+    const created = createdDeviceSchema.parse(
+      (
+        await h.call(
+          planner,
+          "post",
+          `/controllers/${ids.controllerB}/field-devices`,
+          body({ textIndividual: "1-146" }),
+        )
+      ).body,
+    );
+    // NFA-103: Anlegen inklusive Prüfregeln unter 2 s.
+    expect(performance.now() - started).toBeLessThan(2000);
+    ids.valve32 = created.id;
+    const current = await detail(created.id);
+    expect(current.device).toMatchObject({
+      name: "B015_228_2111_BAA_R03Vtl32",
+      roomNumber: "1-146",
+      templateVersion: 1,
+    });
+    // Nur Hinweise für spätere Phasen (z. B. PR-17 Spezifikation), nichts, was das Speichern blockiert.
+    expect(current.findings.filter((finding) => finding.severity === "blocks-save")).toEqual([]);
+  });
+
+  test("fehlende Kombination ist PR-06; mit offenem B4-Antrag wartet das Gerät auf Freigabe (FA-406)", async () => {
+    const missing = await h.call(
+      planner,
+      "post",
+      `/controllers/${ids.controllerB}/field-devices`,
+      body({ systemPart: "Zul", apparatus: "Sol", templatePattern: "AaaVtlNN" }),
+    );
+    expect(missing.body).toMatchObject({ code: "TEMPLATE_MISMATCH" });
+    const zulTem = await h.call(
+      planner,
+      "post",
+      `/controllers/${ids.controllerB}/field-devices`,
+      body({
+        systemPart: "Zul",
+        apparatus: "Tem",
+        templatePattern: "AaaTemNN",
+        placeholderValues: { AI01: { alarmDefinition: ["30°C"] } },
+      }),
+    );
+    expect(zulTem.status).toBe(201);
+    const room = await h.call(
+      planner,
+      "post",
+      `/controllers/${ids.controllerB}/field-devices`,
+      body({ systemPart: "R07" }),
+    );
+    expect(room.body).toMatchObject({ code: "ROOM_MISSING" });
+  });
+});
+
+describe("Bearbeiten, Abweichungen, eigene Objekte (FA-504 bis FA-512)", () => {
+  test("Option, Überschreiben, Platzhalter und eigenes Objekt speichern; Vorlagenwert bleibt sichtbar", async () => {
+    const current = await detail(ids.valve32);
+    const saved = await h.call(
+      planner,
+      "put",
+      `/field-devices/${ids.valve32}`,
+      saveBody(
+        current,
+        {
+          enabledOptionals: ["AI01"],
+          customObjects: [{ type: "BV", address: 5, textFix: "Sperre" }],
+        },
+        { AO01: { textFix: "Stellsignal Heizen", gmsVisible: false } },
+      ),
+    );
+    expect(saved.status).toBe(200);
+    const after = await detail(ids.valve32);
+    expect(
+      after.objects.map((object) => [object.objectName, object.overrides, object.origin]),
+    ).toEqual([
+      ["B015_228_2111_BAA_R03Vtl32_AI01", [], "template"],
+      ["B015_228_2111_BAA_R03Vtl32_AO01", ["textFix", "gmsVisible"], "template"],
+      ["B015_228_2111_BAA_R03Vtl32_BV05", [], "custom"],
+    ]);
+    expect(after.templateValues).toEqual({ AO01: { textFix: "Stellsignal", gmsVisible: true } });
+    expect(after.findings.map((finding) => finding.rule)).toContain("PR-18");
+    const stale = await h.call(
+      planner,
+      "put",
+      `/field-devices/${ids.valve32}`,
+      saveBody(current, {}),
+    );
+    expect(stale.body).toMatchObject({ code: "VERSION_CONFLICT" });
+  });
+
+  test("Liste mit Zählern; Objektliste filtert nach Abweichung, Typ und Suche (FA-552, FA-553)", async () => {
+    const list = deviceListSchema.parse(
+      (await h.call(planner, "get", `/controllers/${ids.controllerB}/field-devices`)).body,
+    );
+    expect(list.devices.map((device) => [device.name, device.deviationCount])).toEqual([
+      ["B015_228_2111_BAA_R01Vtl31", 0],
+      ["B015_228_2111_BAA_R03Vtl32", 2],
+      ["B015_228_2111_BAA_ZulTem01", 0],
+    ]);
+    expect(list.counters.types).toMatchObject({ AO: 2, AI: 2, BV: 1 });
+    expect(list.counters.hw).toMatchObject({ AO: 2, AI: 2 });
+    expect(list.canEdit).toEqual(["structure", "p-object", "u-object"]);
+    const deviations = objectPageSchema.parse(
+      (await h.call(planner, "get", `/controllers/${ids.controllerB}/objects?deviation=true`)).body,
+    );
+    expect(deviations.rows.map((object) => object.objectName)).toEqual([
+      "B015_228_2111_BAA_R03Vtl32_AO01",
+      "B015_228_2111_BAA_R03Vtl32_BV05",
+    ]);
+    const search = objectPageSchema.parse(
+      (await h.call(planner, "get", `/controllers/${ids.controllerB}/objects?type=AI&q=Zul`)).body,
+    );
+    expect(search).toMatchObject({
+      total: 1,
+      rows: [
+        {
+          objectName: "B015_228_2111_BAA_ZulTem01_AI01",
+          alarmDefinition: "Alarm = High_Limit = 30°C",
+        },
+      ],
+    });
+  });
+
+  test("Duplikat erhält nächste Position und alle Abweichungen (FA-512); Löschen ist protokolliert (FA-513)", async () => {
+    const copy = createdDeviceSchema.parse(
+      (await h.call(planner, "post", `/field-devices/${ids.valve32}/duplicate`)).body,
+    );
+    const duplicated = await detail(copy.id);
+    expect(duplicated.device.name).toBe("B015_228_2111_BAA_R03Vtl33");
+    expect(
+      duplicated.objects.find((object) => object.address === 1 && object.type === "AO"),
+    ).toMatchObject({
+      textFix: "Stellsignal Heizen",
+      overrides: ["textFix", "gmsVisible"],
+    });
+    expect(duplicated.objects.some((object) => object.origin === "custom")).toBe(true);
+    const removed = await h.call(
+      planner,
+      "delete",
+      `/field-devices/${copy.id}?version=${duplicated.device.version}`,
+    );
+    expect(removed.status).toBe(204);
+    const audit = await h.database.admin.query<{ old_values: { deletedObjectNames?: string } }>(
+      "select old_values from audit_log where entity = 'bacnet_object' order by at desc limit 1",
+    );
+    expect(audit.rows[0]?.old_values.deletedObjectNames).toContain(
+      "B015_228_2111_BAA_R03Vtl33_AO01",
+    );
+  });
+
+  test("Massenbearbeitung setzt GMS sichtbar für eine Auswahl (FA-514)", async () => {
+    const page = objectPageSchema.parse(
+      (await h.call(owner, "get", `/controllers/${ids.controllerB}/objects?type=AI`)).body,
+    );
+    const result = await h.call(owner, "post", `/controllers/${ids.controllerB}/objects/bulk`, {
+      ids: page.rows.map((object) => object.id),
+      field: "gmsVisible",
+      value: false,
+    });
+    expect(result.body).toEqual({ updated: 2 });
+    const after = objectPageSchema.parse(
+      (await h.call(owner, "get", `/controllers/${ids.controllerB}/objects?type=AI`)).body,
+    );
+    expect(after.rows.map((object) => [object.gmsVisible, object.overrides])).toEqual([
+      [false, ["gmsVisible"]],
+      [false, ["gmsVisible"]],
+    ]);
+  });
+});
+
+describe("Rechte nach Status (Pflichtenheft 2.3, T-07)", () => {
+  test("in Prüfung ist alles gesperrt; in Phase 5 bearbeitet der Unternehmer nur U-Objekte", async () => {
+    await h.database.admin.query(
+      "update sps_controller set status = 'review-phase-3' where id = $1",
+      [ids.controllerB],
+    );
+    const locked = await detail(ids.valve32);
+    expect(
+      (
+        await h.call(
+          planner,
+          "put",
+          `/field-devices/${ids.valve32}`,
+          saveBody(locked, { bmk: "X" }),
+        )
+      ).status,
+    ).toBe(403);
+    await h.database.admin.query(
+      "update sps_controller set status = 'execution-phase-5' where id = $1",
+      [ids.controllerB],
+    );
+    await h.database.admin.query("update project set phase = 'phase-5' where id = $1", [
+      ids.project,
+    ]);
+    const current = await detail(ids.valve32);
+    const pObject = await h.call(
+      contractor,
+      "put",
+      `/field-devices/${ids.valve32}`,
+      saveBody(current, {}, { AO01: { textFix: "Anders" } }),
+    );
+    expect(pObject.status).toBe(403);
+    const uObject = await h.call(
+      contractor,
+      "put",
+      `/field-devices/${ids.valve32}`,
+      saveBody(current, {}, { AI01: { unit: "mA" } }),
+    );
+    expect(uObject.status).toBe(200);
+    expect((await h.call(planner, "post", `/field-devices/${ids.valve32}/duplicate`)).status).toBe(
+      403,
+    );
+    await h.database.admin.query("update sps_controller set status = 'draft' where id = $1", [
+      ids.controllerB,
+    ]);
+    await h.database.admin.query("update project set phase = 'phase-3' where id = $1", [
+      ids.project,
+    ]);
+  });
+});
+
+describe("Vorlagen-Update übernehmen (FA-405, PR-19)", () => {
+  test("neue Version wird angeboten; Übernahme behält Überschreibungen", async () => {
+    await publish("Master V2.2.4", true);
+    const current = await detail(ids.valve32);
+    expect(current.update).toMatchObject({
+      latestVersion: 2,
+      changes: [{ kind: "added", address: "BI01" }],
+    });
+    const updated = await h.call(owner, "post", `/field-devices/${ids.valve32}/template-update`, {
+      version: current.device.version,
+    });
+    expect(updated.status).toBe(200);
+    const after = await detail(ids.valve32);
+    expect(after.device.templateVersion).toBe(2);
+    expect(after.update).toBeNull();
+    expect(after.objects.map((object) => object.objectName)).toContain(
+      "B015_228_2111_BAA_R03Vtl32_BI01",
+    );
+    expect(after.objects.find((object) => object.type === "AO")).toMatchObject({
+      textFix: "Stellsignal Heizen",
+      overrides: ["textFix", "gmsVisible"],
+    });
+    expect(after.objects.find((object) => object.type === "AI")?.unit).toBe("mA");
+  });
+});
+
+describe("Leistung (NFA-102)", () => {
+  test("Controller mit 20'000 Objekten: Seite, Filter und Zähler unter 1 s", async () => {
+    const admin = h.database.admin;
+    const controllerC = await insertId(
+      admin,
+      "insert into sps_controller (tenant_id, control_cabinet_id, letter, device_instance) values ($1, $2, 'C', 1501229)",
+      [h.tenant, ids.cabinet],
+    );
+    await admin.query(
+      "insert into controller_plant (tenant_id, controller_id, plant_id, control_cabinet_id) values ($1, $2, $3, $4)",
+      [h.tenant, controllerC, ids.plant2111, ids.cabinet],
+    );
+    // 2000 Feldgeräte A00Vtl01 … A20Vtl21 mit je 10 Objekten AI01 … AI10.
+    await admin.query(
+      `insert into field_device (tenant_id, controller_id, plant_id, system_part, apparatus, position, catalog_version_id, template_pattern, template_version)
+       select fd.tenant_id, $2, fd.plant_id, 'A' || lpad((n / 99)::text, 2, '0'), 'Vtl', n % 99 + 1, fd.catalog_version_id, fd.template_pattern, fd.template_version
+       from field_device fd, generate_series(0, 1999) n where fd.id = $1`,
+      [ids.valve32, controllerC],
+    );
+    await admin.query(
+      `insert into bacnet_object (tenant_id, field_device_id, controller_id, type, address, object_name, description, text_fix)
+       select fd.tenant_id, fd.id, fd.controller_id, 'AI', a,
+              'B015_228_2111_CAA_' || fd.system_part || 'Vtl' || lpad(fd.position::text, 2, '0') || '_AI' || lpad(a::text, 2, '0'),
+              'Anlageteil Ventil Messwert ' || a, 'Messwert ' || a
+       from field_device fd, generate_series(1, 10) a where fd.controller_id = $1`,
+      [controllerC],
+    );
+    await admin.query("analyze field_device; analyze bacnet_object");
+    const timed = async (path: string) => {
+      const started = performance.now();
+      const response = await h.call(owner, "get", path);
+      expect(response.status).toBe(200);
+      return { body: response.body, ms: performance.now() - started };
+    };
+    const firstPage = await timed(`/controllers/${controllerC}/objects?limit=500`);
+    const search = await timed(`/controllers/${controllerC}/objects?q=A17Vtl&type=AI&limit=500`);
+    const lastPage = await timed(`/controllers/${controllerC}/objects?offset=19500&limit=500`);
+    const list = await timed(`/controllers/${controllerC}/field-devices`);
+    expect(objectPageSchema.parse(firstPage.body).total).toBe(20_000);
+    expect(objectPageSchema.parse(search.body).total).toBe(990);
+    expect(objectPageSchema.parse(lastPage.body).rows).toHaveLength(500);
+    expect(deviceListSchema.parse(list.body).devices).toHaveLength(2000);
+    for (const run of [firstPage, search, lastPage, list]) {
+      expect(run.ms).toBeLessThan(1000);
+    }
+  });
+});

@@ -16,3 +16,4 @@ export * from "./structure-access.ts";
 export * from "./plant-database.ts";
 export * from "./catalog-import.ts";
 export * from "./catalog-diff.ts";
+export * from "./field-device.ts";

@@ -174,6 +174,20 @@ export const aaaPueNN: ObjectDataTemplate = {
       optional: true,
       responsibility: "P",
     },
+    // Master V2.2.3: zusätzliche Option «Bei 2 Pumpen» (FA-401, geklärt am 8.12.2026).
+    {
+      type: "BV",
+      address: 3,
+      textFix: "Totalausfall (Zwillingspumpe)",
+      stateText: "Ausgeloest; Normal",
+      notificationClass: 67,
+      alarmDefinition: "Alarm = Inactive",
+      hwPoints: {},
+      gmsVisible: true,
+      optional: true,
+      optionalGroup: "(Bei 2 Pumpen)",
+      responsibility: "P",
+    },
   ],
 };
 

@@ -1,0 +1,258 @@
+import { describe, expect, test } from "vite-plus/test";
+import type {
+  CabinetAssignment,
+  FieldDeviceNameParts,
+  Member,
+  ObjectDataTemplate,
+} from "../src/index.ts";
+import {
+  cabinetRole,
+  changedValues,
+  designationText,
+  materializeDevice,
+  objectScope,
+  templateCandidates,
+  valuesOf,
+} from "../src/index.ts";
+import { aaaTemNN } from "./fixtures/templates.ts";
+
+/** Vorlage AaaVtlNN, Auszug: Stellsignal und Rückmeldung (Referenzprojekt 228 1111 00, BAA). */
+const aaaVtlNN: ObjectDataTemplate = {
+  pattern: "AaaVtlNN",
+  title: "Anlageteil Ventil",
+  version: 1,
+  objects: [
+    {
+      type: "AO",
+      address: 1,
+      textFix: "Stellsignal",
+      hwPoints: { AO: 1 },
+      unit: "%",
+      gmsVisible: true,
+      optional: false,
+      responsibility: "P",
+    },
+    {
+      type: "AI",
+      address: 1,
+      textFix: "Rueckmeldung",
+      hwPoints: { AI: 1 },
+      unit: "%",
+      gmsVisible: true,
+      optional: true,
+      responsibility: "U",
+    },
+  ],
+};
+
+/** T-04: Anlage 2111, Controller B, Raum R03, nach R07Vtl31 die Position 32. */
+const roomValve: FieldDeviceNameParts = {
+  iws: { letter: "B", number: 15 },
+  buildingGroup: 228,
+  plant: 2111,
+  gaDevice: "BAA",
+  systemPart: "R03",
+  apparatus: "Vtl",
+  position: 32,
+};
+
+const catalogTemplates = [
+  { pattern: "AaaVtlNN", systemPart: "Aaa", apparatus: "Vtl" },
+  { pattern: "AaaVtl02", systemPart: "Aaa", apparatus: "Vtl" },
+  { pattern: "SekVtlNN", systemPart: "Sek", apparatus: "Vtl" },
+  { pattern: "RNNVtlNN", systemPart: "RNN", apparatus: "Vtl" },
+  { pattern: "AaaPueNN", systemPart: "Aaa", apparatus: "Pue" },
+];
+
+const empty = new Set<string>();
+
+function room(overrides: Partial<Parameters<typeof materializeDevice>[0]> = {}) {
+  return materializeDevice({
+    template: aaaVtlNN,
+    name: roomValve,
+    systemPartApparatusText: "Raum Ventil",
+    textIndividual: "1-146",
+    enabledOptionals: empty,
+    placeholderValues: {},
+    objectValues: {},
+    customObjects: [],
+    ...overrides,
+  });
+}
+
+describe("Vorlage wählen (FA-501)", () => {
+  test("genau passend vor Raum-Vorlage vor allgemeiner «Aaa»; Varianten nach dem Grundmuster", () => {
+    expect(templateCandidates(catalogTemplates, "Sek", "Vtl").map((t) => t.pattern)).toEqual([
+      "SekVtlNN",
+      "AaaVtl02",
+      "AaaVtlNN",
+    ]);
+    expect(templateCandidates(catalogTemplates, "R03", "Vtl").map((t) => t.pattern)).toEqual([
+      "RNNVtlNN",
+      "AaaVtl02",
+      "AaaVtlNN",
+    ]);
+    expect(templateCandidates(catalogTemplates, "Zul", "Pue").map((t) => t.pattern)).toEqual([
+      "AaaPueNN",
+    ]);
+  });
+
+  test("Description-Text aus B4: R03 + Vtl = «Raum Ventil»", () => {
+    expect(
+      designationText(
+        [{ code: "R01", name: "Raum" }],
+        [{ code: "Vtl", name: "Ventil" }],
+        "R03",
+        "Vtl",
+      ),
+    ).toBe("Raum Ventil");
+  });
+});
+
+describe("Feldgerät materialisieren (FA-503 bis FA-511, T-04)", () => {
+  test("T-04: B015_228_2111_BAA_R03Vtl32_AO01 mit Text-Individuell in der Description", () => {
+    const result = room();
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(result.value.fieldDeviceName).toBe("B015_228_2111_BAA_R03Vtl32");
+    expect(result.value.objects).toEqual([
+      expect.objectContaining({
+        objectName: "B015_228_2111_BAA_R03Vtl32_AO01",
+        description: "Raum Ventil 1-146 Stellsignal",
+        overrides: [],
+      }),
+    ]);
+  });
+
+  test("Überschreiben markiert das Feld; Option, BMK und Bemerkung zählen nicht als Abweichung", () => {
+    const result = room({
+      enabledOptionals: new Set(["AI01"]),
+      objectValues: {
+        AO01: { textFix: "Stellsignal Heizen", gmsVisible: false, bmk: "1020Y2", remark: "neu" },
+      },
+    });
+    expect(result.ok && result.value.objects.map((o) => [o.objectName, o.overrides])).toEqual([
+      ["B015_228_2111_BAA_R03Vtl32_AO01", ["textFix", "gmsVisible"]],
+      ["B015_228_2111_BAA_R03Vtl32_AI01", []],
+    ]);
+    expect(result.ok && result.value.objects[0]).toMatchObject({
+      description: "Raum Ventil 1-146 Stellsignal Heizen",
+      bmk: "1020Y2",
+      remark: "neu",
+    });
+  });
+
+  test("Text-Individuell pro Objekt überschreibt das Gerät (FA-505)", () => {
+    const result = room({ objectValues: { AO01: { textIndividual: "1-147" } } });
+    expect(result.ok && result.value.objects[0]).toMatchObject({
+      description: "Raum Ventil 1-147 Stellsignal",
+      overrides: ["textIndividual"],
+    });
+  });
+
+  test("Platzhalter: High_Limit = ??? wird 150°C; offene sind gelistet (FA-508)", () => {
+    const parts = { ...roomValve, systemPart: "Zul", apparatus: "Tem", position: 1 };
+    const partial = materializeDevice({
+      template: aaaTemNN,
+      name: parts,
+      systemPartApparatusText: "Zuluft Temperatur",
+      enabledOptionals: empty,
+      placeholderValues: { AI01: { alarmDefinition: ["150°C"] } },
+      objectValues: {},
+      customObjects: [],
+    });
+    expect(partial.ok && partial.value.objects[0]?.alarmDefinition).toBe(
+      "Alarm = High_Limit = 150°C, Low_Limit = ???",
+    );
+    expect(partial.ok && partial.value.openPlaceholders.map((open) => open.address)).toEqual([
+      "AI01",
+      "AV01",
+    ]);
+  });
+
+  test("eigenes Objekt ist Abweichung; doppelte Adresse ist PR-12 (FA-507)", () => {
+    const custom = room({ customObjects: [{ type: "BV", address: 5, textFix: "Sperre" }] });
+    expect(custom.ok && custom.value.objects.at(-1)).toMatchObject({
+      objectName: "B015_228_2111_BAA_R03Vtl32_BV05",
+      origin: "custom",
+      description: "Raum Ventil 1-146 Sperre",
+    });
+    expect(room({ customObjects: [{ type: "AO", address: 1 }] })).toEqual({
+      ok: false,
+      error: { code: "PR-12", address: "AO01" },
+    });
+  });
+
+  test("gespeicherte Werte überstehen eine neue Position (FA-512)", () => {
+    const first = room({ objectValues: { AO01: { textFix: "Stellsignal Kuehlen" } } });
+    if (!first.ok) {
+      throw new Error("erwartet ok");
+    }
+    const stored = first.value.objects[0];
+    if (stored === undefined) {
+      throw new Error("Objekt fehlt");
+    }
+    const moved = room({
+      name: { ...roomValve, position: 33 },
+      objectValues: { AO01: valuesOf(stored, "1-146") },
+    });
+    expect(moved.ok && moved.value.objects[0]).toMatchObject({
+      objectName: "B015_228_2111_BAA_R03Vtl33_AO01",
+      textFix: "Stellsignal Kuehlen",
+      overrides: ["textFix"],
+    });
+  });
+});
+
+describe("Vorlagen-Update übernehmen (FA-405)", () => {
+  test("nur Abweichungen vom alten Vorlagenstand gehen mit, der Rest kommt aus der neuen Vorlage", () => {
+    const before = room({});
+    const edited = room({
+      objectValues: { AO01: { textFix: "Stellsignal Kuehlen", bmk: "1020Y2" } },
+    });
+    const original = before.ok ? before.value.objects[0] : undefined;
+    const stored = edited.ok ? edited.value.objects[0] : undefined;
+    if (original === undefined || stored === undefined) {
+      throw new Error("Objekt fehlt");
+    }
+    const kept = changedValues(stored, original, "1-146");
+    expect(kept).toMatchObject({ textFix: "Stellsignal Kuehlen", bmk: "1020Y2" });
+    expect(kept.unit).toBeUndefined();
+    expect(kept.hwPoints).toBeUndefined();
+    const newTemplate: ObjectDataTemplate = {
+      ...aaaVtlNN,
+      version: 2,
+      objects: aaaVtlNN.objects.map((object) => ({ ...object, unit: "V" })),
+    };
+    const updated = room({ template: newTemplate, objectValues: { AO01: kept } });
+    expect(updated.ok && updated.value.objects[0]).toMatchObject({
+      textFix: "Stellsignal Kuehlen",
+      bmk: "1020Y2",
+      unit: "V",
+      overrides: ["textFix"],
+    });
+  });
+});
+
+describe("Rechte am Feldgerät (Pflichtenheft 2.3)", () => {
+  const planner: Member = {
+    userId: "u1",
+    companyId: "c1",
+    companyType: "planner",
+    isAdmin: false,
+  };
+  const open: CabinetAssignment = { projectStatus: "open", phase: "phase-3", access: "edit" };
+
+  test("Rolle aus offenem Projekt; ohne Zuweisung keine Rechte", () => {
+    expect(cabinetRole(planner, [open])).toBe("planner");
+    expect(cabinetRole(planner, [{ ...open, projectStatus: "closed" }])).toBeUndefined();
+    expect(cabinetRole({ ...planner, companyType: "owner" }, [])).toBe("owner");
+  });
+
+  test("Zuständigkeit bestimmt den Bereich", () => {
+    expect(objectScope("P")).toBe("p-object");
+    expect(objectScope("U")).toBe("u-object");
+  });
+});

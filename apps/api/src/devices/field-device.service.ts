@@ -1,0 +1,1506 @@
+import type {
+  BacnetObject,
+  CatalogContent,
+  CatalogTemplate,
+  ControllerCounters,
+  CustomObjectValues,
+  Deviation,
+  DeviceError,
+  EditScope,
+  FieldDevice,
+  FieldDeviceNameParts,
+  FieldDeviceSpecification,
+  Finding,
+  MaterializedDevice,
+  NamingScheme,
+  ObjectValues,
+  OpenPlaceholder,
+  PlaceholderValues,
+  Responsibility,
+  Result,
+  Role,
+  TemplateUpdatePlan,
+} from "@infralink/domain";
+import {
+  blockingFindings,
+  cabinetRole,
+  canEdit,
+  canonicalSystemPart,
+  checkControllerRules,
+  countController,
+  designationText,
+  editScopesOf,
+  err,
+  findB4Combination,
+  formatGaDevice,
+  formatRoomCode,
+  isRoomOrZone,
+  materializeDevice,
+  objectAddress,
+  ok,
+  planTemplateUpdate,
+  changedValues,
+  selectableApparatus,
+  selectableSystemParts,
+  suggestPosition,
+  templateCandidates,
+  valuesOf,
+} from "@infralink/domain";
+import { Injectable } from "@nestjs/common";
+import { B4RequestRepository } from "../catalog/catalog-usage.repository.ts";
+import { CatalogRepository, toCatalogTemplate } from "../catalog/catalog.repository.ts";
+import type { CatalogVersionRow } from "../catalog/catalog.repository.ts";
+import { DatabaseClient } from "../db/database.client.ts";
+import type { TenantTx } from "../db/database.ts";
+import type { WriteError } from "../db/guarded.ts";
+import { inTenantResult, inTenantTransaction } from "../db/tenant-transactions.ts";
+import type { Actor } from "../structure/actor.ts";
+import { BuildingGroupIwsRepository } from "../structure/building-group.repository.ts";
+import { CabinetRepository } from "../structure/cabinet.repository.ts";
+import type { CabinetRow } from "../structure/cabinet.repository.ts";
+import { ControllerRepository, MstpRepository } from "../structure/controller.repository.ts";
+import type { ControllerRow } from "../structure/controller.repository.ts";
+import { IwsCodeRepository } from "../structure/iws-code.repository.ts";
+import { ObjectNameRepository } from "../structure/object-names.repository.ts";
+import { PlantRepository, RoomRepository } from "../structure/plant.repository.ts";
+import type { PlantRow } from "../structure/plant.repository.ts";
+import { ProjectRepository } from "../structure/project.repository.ts";
+import type { TenantContext } from "../tenancy/tenant-context.ts";
+import type {
+  BacnetObjectRow,
+  BulkField,
+  FieldDeviceRow,
+  FieldDeviceValues,
+  ObjectFilter,
+} from "./field-device.repository.ts";
+import { FieldDeviceRepository, toBacnetObject } from "./field-device.repository.ts";
+
+export type FieldDeviceError =
+  | { readonly code: "FORBIDDEN"; readonly scope?: EditScope }
+  | { readonly code: "NOT_FOUND" }
+  | { readonly code: "VERSION_CONFLICT" }
+  | { readonly code: "DUPLICATE"; readonly constraint: string }
+  | { readonly code: "INVALID_REFERENCE"; readonly constraint: string }
+  | { readonly code: "CHECK_FAILED"; readonly constraint: string }
+  | { readonly code: "NO_CATALOG" }
+  | { readonly code: "PLANT_NOT_CONTROLLED" }
+  | { readonly code: "ROOM_MISSING"; readonly room: string }
+  | { readonly code: "TEMPLATE_MISMATCH"; readonly pattern: string }
+  | { readonly code: "PR-06"; readonly retiring: boolean }
+  | { readonly code: "NO_FREE_POSITION" }
+  | { readonly code: "MATERIALIZE"; readonly error: DeviceError }
+  | { readonly code: "RULES"; readonly findings: ReadonlyArray<Finding> }
+  | { readonly code: "UP_TO_DATE" };
+
+const NOT_FOUND = { code: "NOT_FOUND" } as const;
+
+function actorOf(context: TenantContext): Actor {
+  return { tenantId: context.tenantId, actorId: context.userId };
+}
+
+function fromWrite(error: WriteError): FieldDeviceError {
+  return error.code === "FA-304" ? { code: "CHECK_FAILED", constraint: "FA-304" } : error;
+}
+
+/** Stand der B4-Kombination eines Geräts für die Anzeige (PR-06, PR-07, FA-406). */
+export type B4State = "ok" | "retiring" | "pending" | "missing";
+
+/** Eingaben zum Anlegen oder Vorschauen (FA-501 bis FA-503). */
+export type CreateInput = {
+  readonly plantId: string;
+  readonly mstpDeviceId: string | null;
+  readonly systemPart: string;
+  readonly apparatus: string;
+  readonly templatePattern: string;
+  readonly position: number | undefined;
+  readonly textIndividual: string | null;
+  readonly roomNumber: string | null;
+  readonly bmk: string | null;
+  readonly enabledOptionals: ReadonlyArray<string>;
+  readonly placeholderValues: Readonly<Record<string, PlaceholderValues>>;
+};
+
+/** Gesamter Stand eines Geräts beim Speichern («Alle speichern», FA-554). */
+export type SaveInput = {
+  readonly version: number;
+  readonly position: number;
+  readonly textIndividual: string | null;
+  readonly roomNumber: string | null;
+  readonly bmk: string | null;
+  readonly responsibility: Responsibility;
+  readonly enabledOptionals: ReadonlyArray<string>;
+  readonly placeholderValues: Readonly<Record<string, PlaceholderValues>>;
+  readonly specification: FieldDeviceSpecification;
+  readonly objectValues: Readonly<Record<string, ObjectValues>>;
+  readonly customObjects: ReadonlyArray<CustomObjectValues>;
+};
+
+/** Kontext eines Controllers: Namensbausteine, Rolle, Katalog. */
+type ControllerScope = {
+  readonly controller: ControllerRow;
+  readonly cabinet: CabinetRow;
+  readonly role: Role;
+  readonly buildingGroup: number;
+  readonly iws: { readonly letter: string; readonly number: number } | undefined;
+  readonly plants: ReadonlyArray<PlantRow>;
+  readonly scheme: NamingScheme;
+};
+
+type Catalog = { readonly version: CatalogVersionRow; readonly content: CatalogContent };
+
+export type DeviceSummary = FieldDeviceRow & {
+  readonly plantCode: number;
+  readonly name: string;
+  readonly objectCount: number;
+  readonly deviationCount: number;
+  readonly hwObjectCount: number;
+  readonly latestTemplateVersion: number | undefined;
+  readonly b4: B4State;
+  readonly openPlaceholders: number;
+};
+
+export type DeviceDetail = {
+  readonly device: FieldDeviceRow & { readonly plantCode: number; readonly name: string };
+  readonly objects: ReadonlyArray<BacnetObjectRow>;
+  /** Vorlagenwerte der überschriebenen Felder pro Objektadresse (FA-506). */
+  readonly templateValues: Readonly<Record<string, Partial<BacnetObject>>>;
+  readonly optionals: ReadonlyArray<{
+    readonly address: string;
+    readonly textFix: string;
+    readonly group: string | undefined;
+  }>;
+  readonly openPlaceholders: ReadonlyArray<OpenPlaceholder>;
+  readonly findings: ReadonlyArray<Finding>;
+  readonly update: (TemplateUpdatePlan & { readonly latestVersion: number }) | undefined;
+  readonly canEdit: ReadonlyArray<EditScope>;
+};
+
+export type Preview = {
+  readonly fieldDeviceName: string;
+  readonly position: number;
+  readonly objects: ReadonlyArray<BacnetObject>;
+  readonly openPlaceholders: ReadonlyArray<OpenPlaceholder>;
+  readonly optionals: DeviceDetail["optionals"];
+  readonly b4: B4State;
+};
+
+export type DeviceOptions = {
+  readonly catalogVersion: CatalogVersionRow;
+  readonly plants: ReadonlyArray<{
+    readonly id: string;
+    readonly code: number;
+    readonly name: string;
+  }>;
+  readonly systemParts: ReadonlyArray<{ readonly code: string; readonly name: string }>;
+  readonly rooms: ReadonlyArray<{
+    readonly code: string;
+    readonly roomNumber: string;
+    readonly name: string;
+  }>;
+  readonly apparatus: ReadonlyArray<{ readonly code: string; readonly name: string }>;
+  readonly templates: ReadonlyArray<CatalogTemplate>;
+  readonly position: number | undefined;
+  readonly mstpDevices: ReadonlyArray<{ readonly id: string; readonly gaDevice: string }>;
+};
+
+/**
+ * Feldgeräte und BACnet-Objekte (Pflichtenheft 4.5, 4.6): anlegen aus Vorlage, bearbeiten, duplizieren, löschen,
+ * Objektliste, Massenbearbeitung, Vorlagen-Update. Rechte nach Rolle und Controller-Status (Kapitel 2.3) und die
+ * Prüfregeln laufen bei jedem Speichern auf dem Server.
+ */
+@Injectable()
+export class FieldDeviceService {
+  constructor(
+    private readonly database: DatabaseClient,
+    private readonly devices: FieldDeviceRepository,
+    private readonly controllers: ControllerRepository,
+    private readonly mstp: MstpRepository,
+    private readonly cabinets: CabinetRepository,
+    private readonly groups: BuildingGroupIwsRepository,
+    private readonly iwsCodes: IwsCodeRepository,
+    private readonly plants: PlantRepository,
+    private readonly rooms: RoomRepository,
+    private readonly projects: ProjectRepository,
+    private readonly catalog: CatalogRepository,
+    private readonly requests: B4RequestRepository,
+    private readonly names: ObjectNameRepository,
+  ) {}
+
+  private read<T>(context: TenantContext, work: (tx: TenantTx) => Promise<T>): Promise<T> {
+    return inTenantTransaction(this.database.db, context.tenantId, work);
+  }
+
+  private write<T>(
+    context: TenantContext,
+    work: (tx: TenantTx) => Promise<Result<T, FieldDeviceError>>,
+  ): Promise<Result<T, FieldDeviceError>> {
+    return inTenantResult(this.database.db, context.tenantId, work);
+  }
+
+  // ── Kontext ───────────────────────────────────────────────────────────────
+
+  private async scope(
+    tx: TenantTx,
+    context: TenantContext,
+    controllerId: string,
+  ): Promise<Result<ControllerScope, FieldDeviceError>> {
+    const controller = await this.controllers.find(tx, controllerId);
+    const cabinet =
+      controller === undefined
+        ? undefined
+        : await this.cabinets.find(tx, controller.controlCabinetId);
+    if (controller === undefined || cabinet === undefined) {
+      return err(NOT_FOUND);
+    }
+    const assignments =
+      (await this.projects.assignmentsFor(tx, context.userId, [cabinet.id])).get(cabinet.id) ?? [];
+    const role = cabinetRole(context.member, assignments);
+    if (role === undefined) {
+      // Wer den Schrank nicht sehen darf, erfährt nicht, dass es ihn gibt.
+      return err(NOT_FOUND);
+    }
+    const group = await this.groups.find(tx, cabinet.buildingGroupId);
+    const iws =
+      cabinet.iwsCodeId === null ? undefined : await this.iwsCodes.find(tx, cabinet.iwsCodeId);
+    const plantIds = new Set(
+      (await this.controllers.plantIds(tx, [controller.id])).get(controller.id) ?? [],
+    );
+    const plants = (await this.plants.listByCabinet(tx, cabinet.id)).filter((plant) =>
+      plantIds.has(plant.id),
+    );
+    return ok({
+      controller,
+      cabinet,
+      role,
+      buildingGroup: group?.number ?? 0,
+      iws: iws === undefined ? undefined : { letter: iws.letter, number: iws.number },
+      plants,
+      scheme: await this.names.namingScheme(tx, context.tenantId),
+    });
+  }
+
+  private allowed(scope: ControllerScope, edit: EditScope): boolean {
+    return canEdit(scope.role, scope.controller.status, edit);
+  }
+
+  /** Katalog für neue Geräte: Version des Projekts, sonst die neueste veröffentlichte (FA-402). */
+  private async catalogForCabinet(tx: TenantTx, cabinetId: string): Promise<Catalog | undefined> {
+    const bound = await this.projects.boundCatalogOf(tx, cabinetId);
+    const version =
+      bound === undefined
+        ? await this.catalog.latestPublished(tx)
+        : await this.catalog.findVersion(tx, bound);
+    return version === undefined
+      ? undefined
+      : { version, content: await this.catalog.content(tx, version.id) };
+  }
+
+  private async catalogById(
+    tx: TenantTx,
+    cache: Map<string, Catalog>,
+    id: string,
+  ): Promise<Catalog | undefined> {
+    const cached = cache.get(id);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const version = await this.catalog.findVersion(tx, id);
+    if (version === undefined) {
+      return undefined;
+    }
+    const loaded = { version, content: await this.catalog.content(tx, id) };
+    cache.set(id, loaded);
+    return loaded;
+  }
+
+  private async gaDevice(
+    tx: TenantTx,
+    scope: ControllerScope,
+    mstpDeviceId: string | null,
+  ): Promise<string> {
+    const mstp = mstpDeviceId === null ? undefined : await this.mstp.find(tx, mstpDeviceId);
+    const ga = formatGaDevice(scope.controller.letter, mstp?.letter, mstp?.deviceTypeLetter);
+    return ga.ok ? ga.value : `${scope.controller.letter}AA`;
+  }
+
+  private nameParts(
+    scope: ControllerScope,
+    gaDevice: string,
+    plant: number,
+    device: { readonly systemPart: string; readonly apparatus: string; readonly position: number },
+  ): FieldDeviceNameParts {
+    return {
+      // Ohne IWS-Code meldet die Namensbildung PR-02 am Feld «iws».
+      iws: scope.iws ?? { letter: "", number: 0 },
+      buildingGroup: scope.buildingGroup,
+      plant,
+      gaDevice,
+      systemPart: device.systemPart,
+      apparatus: device.apparatus,
+      position: device.position,
+    };
+  }
+
+  private b4State(
+    tx: TenantTx,
+    content: CatalogContent,
+    plantCode: number,
+    systemPart: string,
+    apparatus: string,
+  ): Promise<B4State> {
+    const found = findB4Combination(
+      content.combinations.map((entry) => ({ ...entry })),
+      plantCode,
+      systemPart,
+      apparatus,
+    );
+    if (found.ok) {
+      return Promise.resolve(found.value.status === "retiring" ? "retiring" : "ok");
+    }
+    return this.requests
+      .openFor(tx, { plantCode, systemPart: canonicalSystemPart(systemPart), apparatus })
+      .then((request) => (request === undefined ? "missing" : "pending"));
+  }
+
+  // ── Optionen und Vorschau (FA-501 bis FA-503) ────────────────────────────
+
+  /** Stufenweise Auswahl: jede Stufe zeigt nur, was B4 für die vorherige erlaubt (FA-501). */
+  async options(
+    context: TenantContext,
+    controllerId: string,
+    selection: {
+      readonly plantId: string | undefined;
+      readonly systemPart: string | undefined;
+      readonly apparatus: string | undefined;
+      readonly mstpDeviceId: string | undefined;
+    },
+  ): Promise<Result<DeviceOptions, FieldDeviceError>> {
+    return this.read(context, async (tx) => {
+      const scope = await this.scope(tx, context, controllerId);
+      if (!scope.ok) {
+        return scope;
+      }
+      const catalog = await this.catalogForCabinet(tx, scope.value.cabinet.id);
+      if (catalog === undefined) {
+        return err({ code: "NO_CATALOG" });
+      }
+      const { content } = catalog;
+      const plant = scope.value.plants.find((entry) => entry.id === selection.plantId);
+      const combinations = content.combinations.map((entry) => ({ ...entry }));
+      const parts = plant === undefined ? [] : selectableSystemParts(combinations, plant.code);
+      const rooms =
+        plant === undefined
+          ? []
+          : (await this.rooms.listByPlant(tx, plant.id)).map((room) => ({
+              code: formatRoomCode(room.kind, room.index),
+              roomNumber: room.roomNumber,
+              name: room.name,
+            }));
+      const systemPart = selection.systemPart;
+      const apparatusCodes =
+        plant === undefined || systemPart === undefined
+          ? []
+          : selectableApparatus(combinations, plant.code, systemPart);
+      const templates =
+        systemPart === undefined || selection.apparatus === undefined
+          ? []
+          : templateCandidates(content.templates, systemPart, selection.apparatus);
+      const positions =
+        plant === undefined || selection.apparatus === undefined
+          ? undefined
+          : await this.devices.positions(tx, controllerId, plant.id, selection.apparatus);
+      const position = positions === undefined ? undefined : suggestPosition(positions);
+      const mstpRows = await this.mstp.listByControllers(tx, [controllerId]);
+      return ok({
+        catalogVersion: catalog.version,
+        plants: scope.value.plants.map((entry) => ({
+          id: entry.id,
+          code: entry.code,
+          name: entry.name,
+        })),
+        systemParts: parts.map((code) => ({ code, name: nameOf(content.systemParts, code) })),
+        rooms,
+        apparatus: apparatusCodes.map((code) => ({ code, name: nameOf(content.apparatus, code) })),
+        templates,
+        position: position?.ok === true ? position.value : undefined,
+        mstpDevices: mstpRows.map((row) => ({
+          id: row.id,
+          gaDevice: `${scope.value.controller.letter}${row.letter}${row.deviceTypeLetter}`,
+        })),
+      });
+    });
+  }
+
+  private async prepareCreate(
+    tx: TenantTx,
+    context: TenantContext,
+    controllerId: string,
+    input: CreateInput,
+  ): Promise<
+    Result<
+      {
+        readonly scope: ControllerScope;
+        readonly catalog: Catalog;
+        readonly template: CatalogTemplate;
+        readonly plant: PlantRow;
+        readonly values: FieldDeviceValues;
+        readonly materialized: MaterializedDevice;
+        readonly b4: B4State;
+      },
+      FieldDeviceError
+    >
+  > {
+    const scope = await this.scope(tx, context, controllerId);
+    if (!scope.ok) {
+      return scope;
+    }
+    const plant = scope.value.plants.find((entry) => entry.id === input.plantId);
+    if (plant === undefined) {
+      return err({ code: "PLANT_NOT_CONTROLLED" });
+    }
+    const catalog = await this.catalogForCabinet(tx, scope.value.cabinet.id);
+    if (catalog === undefined) {
+      return err({ code: "NO_CATALOG" });
+    }
+    const template = templateCandidates(
+      catalog.content.templates,
+      input.systemPart,
+      input.apparatus,
+    ).find((entry) => entry.pattern === input.templatePattern);
+    if (template === undefined) {
+      return err({ code: "TEMPLATE_MISMATCH", pattern: input.templatePattern });
+    }
+    let roomNumber = input.roomNumber;
+    if (isRoomOrZone(input.systemPart)) {
+      const room = (await this.rooms.listByPlant(tx, plant.id)).find(
+        (entry) => formatRoomCode(entry.kind, entry.index) === input.systemPart,
+      );
+      if (room === undefined) {
+        return err({ code: "ROOM_MISSING", room: input.systemPart });
+      }
+      // Die Raum-Nr. gehört zum Feldgerät; ohne Angabe die des Raums (FA-210).
+      roomNumber = roomNumber ?? room.roomNumber;
+    }
+    const b4 = await this.b4State(
+      tx,
+      catalog.content,
+      plant.code,
+      input.systemPart,
+      input.apparatus,
+    );
+    // Neue Geräte nur mit aktiver Kombination oder offenem B4-Antrag (FA-404, FA-406).
+    if (b4 === "missing" || b4 === "retiring") {
+      return err({ code: "PR-06", retiring: b4 === "retiring" });
+    }
+    let position = input.position;
+    if (position === undefined) {
+      const next = suggestPosition(
+        await this.devices.positions(tx, controllerId, plant.id, input.apparatus),
+      );
+      if (!next.ok) {
+        return err({ code: "NO_FREE_POSITION" });
+      }
+      position = next.value;
+    }
+    const gaDevice = await this.gaDevice(tx, scope.value, input.mstpDeviceId);
+    const materialized = materializeDevice(
+      {
+        template,
+        name: this.nameParts(scope.value, gaDevice, plant.code, { ...input, position }),
+        systemPartApparatusText: designationText(
+          catalog.content.systemParts,
+          catalog.content.apparatus,
+          input.systemPart,
+          input.apparatus,
+        ),
+        textIndividual: input.textIndividual ?? undefined,
+        enabledOptionals: new Set(input.enabledOptionals),
+        placeholderValues: input.placeholderValues,
+        objectValues: {},
+        customObjects: [],
+      },
+      scope.value.scheme,
+    );
+    if (!materialized.ok) {
+      return err({ code: "MATERIALIZE", error: materialized.error });
+    }
+    return ok({
+      scope: scope.value,
+      catalog,
+      template,
+      plant,
+      b4,
+      materialized: materialized.value,
+      values: {
+        controllerId,
+        mstpDeviceId: input.mstpDeviceId,
+        plantId: plant.id,
+        systemPart: input.systemPart,
+        apparatus: input.apparatus,
+        position,
+        roomNumber,
+        textIndividual: input.textIndividual,
+        bmk: input.bmk,
+        responsibility: template.objects[0]?.responsibility ?? "P",
+        catalogVersionId: catalog.version.id,
+        templatePattern: template.pattern,
+        templateVersion: template.version,
+        enabledOptionals: input.enabledOptionals,
+        placeholderValues: input.placeholderValues,
+        specification: {},
+      },
+    });
+  }
+
+  /** Live-Vorschau aller Objekte vor dem Anlegen (FA-503). */
+  async preview(
+    context: TenantContext,
+    controllerId: string,
+    input: CreateInput,
+  ): Promise<Result<Preview, FieldDeviceError>> {
+    return this.read(context, async (tx) => {
+      const prepared = await this.prepareCreate(tx, context, controllerId, input);
+      if (!prepared.ok) {
+        return prepared;
+      }
+      const { materialized, template, values, b4 } = prepared.value;
+      return ok({
+        fieldDeviceName: materialized.fieldDeviceName,
+        position: values.position,
+        objects: materialized.objects,
+        openPlaceholders: materialized.openPlaceholders,
+        optionals: optionalsOf(template),
+        b4,
+      });
+    });
+  }
+
+  /** Feldgerät anlegen, Objekte materialisieren, Prüfregeln (FA-501, NFA-103). */
+  async create(
+    context: TenantContext,
+    controllerId: string,
+    input: CreateInput,
+  ): Promise<Result<FieldDeviceRow, FieldDeviceError>> {
+    return this.write(context, async (tx) => {
+      const prepared = await this.prepareCreate(tx, context, controllerId, input);
+      if (!prepared.ok) {
+        return prepared;
+      }
+      const { scope, values, materialized } = prepared.value;
+      if (!this.allowed(scope, "structure")) {
+        return err({ code: "FORBIDDEN", scope: "structure" });
+      }
+      const created = await this.devices.create(tx, actorOf(context), values, materialized.objects);
+      if (!created.ok) {
+        return err(fromWrite(created.error));
+      }
+      const checked = await this.checkSaved(tx, scope, created.value.id);
+      return checked.ok ? ok(created.value) : checked;
+    });
+  }
+
+  // ── Liste und Detail ──────────────────────────────────────────────────────
+
+  /** Feldgeräte eines Controllers mit Zählern und Zuständen (FA-551 bis FA-553, PR-07, PR-19). */
+  async list(
+    context: TenantContext,
+    controllerId: string,
+  ): Promise<
+    Result<
+      {
+        readonly devices: ReadonlyArray<DeviceSummary>;
+        readonly counters: ControllerCounters;
+        readonly canEdit: ReadonlyArray<EditScope>;
+      },
+      FieldDeviceError
+    >
+  > {
+    return this.read(context, async (tx) => {
+      const scope = await this.scope(tx, context, controllerId);
+      if (!scope.ok) {
+        return scope;
+      }
+      const rows = await this.devices.listByController(tx, controllerId);
+      const objects = await this.devices.objectsOfController(tx, controllerId);
+      const byDevice = new Map<string, Array<BacnetObjectRow>>();
+      for (const object of objects) {
+        const list = byDevice.get(object.fieldDeviceId);
+        if (list === undefined) {
+          byDevice.set(object.fieldDeviceId, [object]);
+        } else {
+          list.push(object);
+        }
+      }
+      const latest = await this.catalog.latestPublished(tx);
+      const latestContent =
+        latest === undefined ? undefined : await this.catalog.content(tx, latest.id);
+      const latestVersions = new Map(
+        (latestContent?.templates ?? []).map((template) => [template.pattern, template.version]),
+      );
+      const cache = new Map<string, Catalog>();
+      const gaCache = new Map<string | null, string>();
+      // Viele Geräte teilen Anlage, Anlageteil und Apparat: B4-Status nur einmal pro Kombination bestimmen.
+      const b4Cache = new Map<string, B4State>();
+      const b4Of = async (
+        catalog: Catalog | undefined,
+        row: {
+          readonly plantCode: number;
+          readonly systemPart: string;
+          readonly apparatus: string;
+        },
+      ): Promise<B4State> => {
+        if (catalog === undefined) {
+          return "missing";
+        }
+        const key = `${catalog.version.id}|${row.plantCode}|${row.systemPart}|${row.apparatus}`;
+        const cached = b4Cache.get(key);
+        if (cached !== undefined) {
+          return cached;
+        }
+        const state = await this.b4State(
+          tx,
+          latestContent ?? catalog.content,
+          row.plantCode,
+          row.systemPart,
+          row.apparatus,
+        );
+        b4Cache.set(key, state);
+        return state;
+      };
+      const devices: Array<DeviceSummary> = [];
+      for (const row of rows) {
+        const own = byDevice.get(row.id) ?? [];
+        const catalog = await this.catalogById(tx, cache, row.catalogVersionId);
+        const ga =
+          gaCache.get(row.mstpDeviceId) ?? (await this.gaDevice(tx, scope.value, row.mstpDeviceId));
+        gaCache.set(row.mstpDeviceId, ga);
+        devices.push({
+          ...row,
+          name: deviceName(scope.value, ga, row),
+          objectCount: own.length,
+          deviationCount: own.filter(
+            (object) => object.origin === "custom" || object.overrides.length > 0,
+          ).length,
+          hwObjectCount: own.filter(
+            (object) => object.hwDo + object.hwAo + object.hwDi + object.hwAi > 0,
+          ).length,
+          latestTemplateVersion: latestVersions.get(row.templatePattern),
+          b4: await b4Of(catalog, row),
+          openPlaceholders: own.reduce(
+            (sum, object) => sum + countOpen(object.alarmDefinition) + countOpen(object.remark),
+            0,
+          ),
+        });
+      }
+      return ok({
+        devices,
+        counters: countController(objects.map(toBacnetObject)),
+        canEdit: editableScopes(scope.value),
+      });
+    });
+  }
+
+  private async loadDevice(
+    tx: TenantTx,
+    context: TenantContext,
+    id: string,
+  ): Promise<
+    Result<
+      {
+        readonly scope: ControllerScope;
+        readonly device: FieldDeviceRow;
+        readonly plant: PlantRow;
+        readonly objects: ReadonlyArray<BacnetObjectRow>;
+        readonly catalog: Catalog;
+        readonly template: CatalogTemplate;
+      },
+      FieldDeviceError
+    >
+  > {
+    const device = await this.devices.find(tx, id);
+    if (device === undefined) {
+      return err(NOT_FOUND);
+    }
+    const scope = await this.scope(tx, context, device.controllerId);
+    if (!scope.ok) {
+      return scope;
+    }
+    const plant = await this.plants.find(tx, device.plantId);
+    const catalog = await this.catalogById(tx, new Map(), device.catalogVersionId);
+    const template = catalog?.content.templates.find(
+      (entry) => entry.pattern === device.templatePattern,
+    );
+    if (plant === undefined || catalog === undefined || template === undefined) {
+      return err(NOT_FOUND);
+    }
+    return ok({
+      scope: scope.value,
+      device,
+      plant,
+      objects: await this.devices.objects(tx, id),
+      catalog,
+      template,
+    });
+  }
+
+  async detail(
+    context: TenantContext,
+    id: string,
+  ): Promise<Result<DeviceDetail, FieldDeviceError>> {
+    return this.read(context, async (tx) => {
+      const loaded = await this.loadDevice(tx, context, id);
+      if (!loaded.ok) {
+        return loaded;
+      }
+      const { scope, device, plant, objects, catalog, template } = loaded.value;
+      const ga = await this.gaDevice(tx, scope, device.mstpDeviceId);
+      const base = materializeDevice(
+        {
+          template,
+          name: this.nameParts(scope, ga, plant.code, device),
+          systemPartApparatusText: designationText(
+            catalog.content.systemParts,
+            catalog.content.apparatus,
+            device.systemPart,
+            device.apparatus,
+          ),
+          textIndividual: device.textIndividual ?? undefined,
+          enabledOptionals: new Set(device.enabledOptionals),
+          placeholderValues: device.placeholderValues,
+          objectValues: {},
+          customObjects: [],
+        },
+        scope.scheme,
+      );
+      const templateValues: Record<string, Partial<BacnetObject>> = {};
+      if (base.ok) {
+        const byAddress = new Map(
+          base.value.objects.map((object) => [objectAddress(object.type, object.address), object]),
+        );
+        for (const object of objects) {
+          const address = objectAddress(object.type, object.address);
+          const original = byAddress.get(address);
+          if (original !== undefined && object.overrides.length > 0) {
+            templateValues[address] = Object.fromEntries(
+              object.overrides.map((field) => [field, original[field]]),
+            );
+          }
+        }
+      }
+      const findings = await this.findingsFor(tx, scope, device.id);
+      const latest = await this.catalog.latestPublished(tx);
+      const latestTemplate =
+        latest === undefined
+          ? undefined
+          : ((await this.catalog.template(tx, latest.id, device.templatePattern)) ?? undefined);
+      const update =
+        latestTemplate === undefined || latestTemplate.templateVersion <= device.templateVersion
+          ? undefined
+          : {
+              ...planTemplateUpdate(
+                template,
+                toCatalogTemplate(latestTemplate),
+                deviationsOf(objects),
+              ),
+              latestVersion: latestTemplate.templateVersion,
+            };
+      const opened = objects.flatMap((object) => {
+        const address = objectAddress(object.type, object.address);
+        return (["alarmDefinition", "remark"] as const).flatMap((field) => {
+          const text = object[field];
+          const open = countOpen(text);
+          return text === null || open === 0 ? [] : [{ address, field, open, text }];
+        });
+      });
+      return ok({
+        device: {
+          ...device,
+          plantCode: plant.code,
+          name: deviceName(scope, ga, { ...device, plantCode: plant.code }),
+        },
+        objects,
+        templateValues,
+        optionals: optionalsOf(template),
+        openPlaceholders: opened,
+        findings,
+        update,
+        canEdit: editableScopes(scope),
+      });
+    });
+  }
+
+  // ── Speichern, Duplizieren, Löschen ───────────────────────────────────────
+
+  async save(
+    context: TenantContext,
+    id: string,
+    input: SaveInput,
+  ): Promise<Result<FieldDeviceRow, FieldDeviceError>> {
+    return this.write(context, async (tx) => {
+      const loaded = await this.loadDevice(tx, context, id);
+      if (!loaded.ok) {
+        return loaded;
+      }
+      const { scope, device, plant, objects, catalog, template } = loaded.value;
+      return this.persist(tx, context, {
+        scope,
+        device,
+        plant,
+        objects,
+        catalog,
+        template,
+        input,
+      });
+    });
+  }
+
+  private async persist(
+    tx: TenantTx,
+    context: TenantContext,
+    state: {
+      readonly scope: ControllerScope;
+      readonly device: FieldDeviceRow;
+      readonly plant: PlantRow;
+      readonly objects: ReadonlyArray<BacnetObjectRow>;
+      readonly catalog: Catalog;
+      readonly template: CatalogTemplate;
+      readonly input: SaveInput;
+      readonly templateVersion?: number;
+    },
+  ): Promise<Result<FieldDeviceRow, FieldDeviceError>> {
+    const { scope, device, plant, objects, catalog, template, input } = state;
+    const ga = await this.gaDevice(tx, scope, device.mstpDeviceId);
+    const materialized = materializeDevice(
+      {
+        template,
+        name: this.nameParts(scope, ga, plant.code, { ...device, position: input.position }),
+        systemPartApparatusText: designationText(
+          catalog.content.systemParts,
+          catalog.content.apparatus,
+          device.systemPart,
+          device.apparatus,
+        ),
+        textIndividual: input.textIndividual ?? undefined,
+        enabledOptionals: new Set(input.enabledOptionals),
+        placeholderValues: input.placeholderValues,
+        objectValues: input.objectValues,
+        customObjects: input.customObjects,
+      },
+      scope.scheme,
+    );
+    if (!materialized.ok) {
+      return err({ code: "MATERIALIZE", error: materialized.error });
+    }
+    const before = stateOf(device);
+    const after = {
+      ...before,
+      position: input.position,
+      roomNumber: input.roomNumber ?? undefined,
+      textIndividual: input.textIndividual ?? undefined,
+      responsibility: input.responsibility,
+      enabledOptionals: input.enabledOptionals,
+      bmk: input.bmk ?? undefined,
+      placeholderValues: input.placeholderValues,
+      specification: { ...input.specification },
+    };
+    const scopes = editScopesOf(
+      before,
+      after,
+      objects.map(toBacnetObject),
+      materialized.value.objects,
+    );
+    for (const needed of scopes) {
+      if (!this.allowed(scope, needed)) {
+        return err({ code: "FORBIDDEN", scope: needed });
+      }
+    }
+    const saved = await this.devices.update(
+      tx,
+      actorOf(context),
+      device,
+      input.version,
+      {
+        controllerId: device.controllerId,
+        mstpDeviceId: device.mstpDeviceId,
+        plantId: device.plantId,
+        systemPart: device.systemPart,
+        apparatus: device.apparatus,
+        position: input.position,
+        roomNumber: input.roomNumber,
+        textIndividual: input.textIndividual,
+        bmk: input.bmk,
+        responsibility: input.responsibility,
+        catalogVersionId: catalog.version.id,
+        templatePattern: template.pattern,
+        templateVersion: state.templateVersion ?? device.templateVersion,
+        enabledOptionals: input.enabledOptionals,
+        placeholderValues: input.placeholderValues,
+        specification: input.specification,
+      },
+      materialized.value.objects,
+    );
+    if (!saved.ok) {
+      return err(fromWrite(saved.error));
+    }
+    const checked = await this.checkSaved(tx, scope, device.id);
+    return checked.ok ? ok(saved.value) : checked;
+  }
+
+  /** Duplikat mit nächster Position und allen Abweichungen (FA-512). */
+  async duplicate(
+    context: TenantContext,
+    id: string,
+  ): Promise<Result<FieldDeviceRow, FieldDeviceError>> {
+    return this.write(context, async (tx) => {
+      const loaded = await this.loadDevice(tx, context, id);
+      if (!loaded.ok) {
+        return loaded;
+      }
+      const { scope, device, plant, objects, catalog, template } = loaded.value;
+      if (!this.allowed(scope, "structure")) {
+        return err({ code: "FORBIDDEN", scope: "structure" });
+      }
+      const next = suggestPosition(
+        await this.devices.positions(tx, device.controllerId, device.plantId, device.apparatus),
+      );
+      if (!next.ok) {
+        return err({ code: "NO_FREE_POSITION" });
+      }
+      const ga = await this.gaDevice(tx, scope, device.mstpDeviceId);
+      const textIndividual = device.textIndividual ?? undefined;
+      const materialized = materializeDevice(
+        {
+          template,
+          name: this.nameParts(scope, ga, plant.code, { ...device, position: next.value }),
+          systemPartApparatusText: designationText(
+            catalog.content.systemParts,
+            catalog.content.apparatus,
+            device.systemPart,
+            device.apparatus,
+          ),
+          textIndividual,
+          enabledOptionals: new Set(device.enabledOptionals),
+          placeholderValues: device.placeholderValues,
+          objectValues: templateValuesOf(objects, textIndividual),
+          customObjects: customValuesOf(objects, textIndividual),
+        },
+        scope.scheme,
+      );
+      if (!materialized.ok) {
+        return err({ code: "MATERIALIZE", error: materialized.error });
+      }
+      const created = await this.devices.create(
+        tx,
+        actorOf(context),
+        {
+          ...valuesOfDevice(device),
+          position: next.value,
+          // Die Spezifikation gehört zum einzelnen Gerät und wird nicht kopiert.
+          specification: {},
+        },
+        materialized.value.objects,
+      );
+      if (!created.ok) {
+        return err(fromWrite(created.error));
+      }
+      const checked = await this.checkSaved(tx, scope, created.value.id);
+      return checked.ok ? ok(created.value) : checked;
+    });
+  }
+
+  /** Löschen nur im bearbeitbaren Status, protokolliert (FA-513). */
+  async remove(
+    context: TenantContext,
+    id: string,
+    version: number,
+  ): Promise<Result<undefined, FieldDeviceError>> {
+    return this.write(context, async (tx) => {
+      const device = await this.devices.find(tx, id);
+      if (device === undefined) {
+        return err(NOT_FOUND);
+      }
+      const scope = await this.scope(tx, context, device.controllerId);
+      if (!scope.ok) {
+        return scope;
+      }
+      if (!this.allowed(scope.value, "structure")) {
+        return err({ code: "FORBIDDEN", scope: "structure" });
+      }
+      const objects = await this.devices.objects(tx, id);
+      const removed = await this.devices.delete(
+        tx,
+        actorOf(context),
+        device,
+        version,
+        objects.map((object) => object.objectName),
+      );
+      return removed.ok ? removed : err(fromWrite(removed.error));
+    });
+  }
+
+  /** Neue Vorlagenversion bewusst übernehmen; Überschreibungen bleiben (FA-405, PR-19). */
+  async applyTemplateUpdate(
+    context: TenantContext,
+    id: string,
+    version: number,
+  ): Promise<Result<FieldDeviceRow, FieldDeviceError>> {
+    return this.write(context, async (tx) => {
+      const loaded = await this.loadDevice(tx, context, id);
+      if (!loaded.ok) {
+        return loaded;
+      }
+      const { scope, device, plant, objects, template: previous } = loaded.value;
+      const latest = await this.catalog.latestPublished(tx);
+      const next =
+        latest === undefined
+          ? undefined
+          : await this.catalog.template(tx, latest.id, device.templatePattern);
+      if (
+        latest === undefined ||
+        next === undefined ||
+        next.templateVersion <= device.templateVersion
+      ) {
+        return err({ code: "UP_TO_DATE" });
+      }
+      if (!this.allowed(scope, "structure")) {
+        return err({ code: "FORBIDDEN", scope: "structure" });
+      }
+      const catalog = { version: latest, content: await this.catalog.content(tx, latest.id) };
+      const textIndividual = device.textIndividual ?? undefined;
+      // Alles mitnehmen, was am Gerät vom alten Vorlagenwert abweicht; der Rest kommt aus der neuen Vorlage.
+      const ga = await this.gaDevice(tx, scope, device.mstpDeviceId);
+      const base = materializeDevice(
+        {
+          template: previous,
+          name: this.nameParts(scope, ga, plant.code, device),
+          systemPartApparatusText: designationText(
+            loaded.value.catalog.content.systemParts,
+            loaded.value.catalog.content.apparatus,
+            device.systemPart,
+            device.apparatus,
+          ),
+          textIndividual,
+          enabledOptionals: new Set(device.enabledOptionals),
+          placeholderValues: device.placeholderValues,
+          objectValues: {},
+          customObjects: [],
+        },
+        scope.scheme,
+      );
+      if (!base.ok) {
+        return err({ code: "MATERIALIZE", error: base.error });
+      }
+      const previousObjects = new Map(
+        base.value.objects.map((object) => [objectAddress(object.type, object.address), object]),
+      );
+      const objectValues = Object.fromEntries(
+        objects.flatMap((object) => {
+          const address = objectAddress(object.type, object.address);
+          const original = previousObjects.get(address);
+          return object.origin === "template" && original !== undefined
+            ? [[address, changedValues(toBacnetObject(object), original, textIndividual)] as const]
+            : [];
+        }),
+      );
+      return this.persist(tx, context, {
+        scope,
+        device,
+        plant,
+        objects,
+        catalog,
+        template: toCatalogTemplate(next),
+        templateVersion: next.templateVersion,
+        input: {
+          ...saveInputOf(device, objects),
+          version,
+          objectValues,
+        },
+      });
+    });
+  }
+
+  // ── Objektliste und Massenbearbeitung (FA-552 bis FA-554, FA-514) ─────────
+
+  async objects(
+    context: TenantContext,
+    controllerId: string,
+    filter: ObjectFilter,
+    page: { readonly offset: number; readonly limit: number },
+  ): Promise<
+    Result<
+      { readonly total: number; readonly rows: ReadonlyArray<BacnetObjectRow> },
+      FieldDeviceError
+    >
+  > {
+    return this.read(context, async (tx) => {
+      const scope = await this.scope(tx, context, controllerId);
+      if (!scope.ok) {
+        return scope;
+      }
+      return ok(await this.devices.objectPage(tx, controllerId, filter, page));
+    });
+  }
+
+  async bulk(
+    context: TenantContext,
+    controllerId: string,
+    ids: ReadonlyArray<string>,
+    change: BulkField,
+  ): Promise<Result<{ readonly updated: number }, FieldDeviceError>> {
+    return this.write(context, async (tx) => {
+      const scope = await this.scope(tx, context, controllerId);
+      if (!scope.ok) {
+        return scope;
+      }
+      const rows = await this.devices.objectsByIds(tx, controllerId, ids);
+      const needed = new Set<EditScope>(
+        rows.map((row) =>
+          change.field === "bmk" || change.field === "remark"
+            ? "execution-data"
+            : row.responsibility === "U"
+              ? "u-object"
+              : "p-object",
+        ),
+      );
+      if (change.field === "responsibility") {
+        needed.add(change.value === "U" ? "u-object" : "p-object");
+      }
+      for (const edit of needed) {
+        if (!this.allowed(scope.value, edit)) {
+          return err({ code: "FORBIDDEN", scope: edit });
+        }
+      }
+      const updated = await this.devices.bulkUpdate(
+        tx,
+        actorOf(context),
+        controllerId,
+        rows.map((row) => row.id),
+        change,
+      );
+      await this.refreshOverrides(tx, scope.value, [
+        ...new Set(rows.map((row) => row.fieldDeviceId)),
+      ]);
+      return ok({ updated });
+    });
+  }
+
+  /** Überschreibungen der Geräte nach einer Massenänderung neu bestimmen. */
+  private async refreshOverrides(
+    tx: TenantTx,
+    scope: ControllerScope,
+    deviceIds: ReadonlyArray<string>,
+  ): Promise<void> {
+    const cache = new Map<string, Catalog>();
+    for (const id of deviceIds) {
+      const device = await this.devices.find(tx, id);
+      const plant = device === undefined ? undefined : await this.plants.find(tx, device.plantId);
+      const catalog =
+        device === undefined
+          ? undefined
+          : await this.catalogById(tx, cache, device.catalogVersionId);
+      const template = catalog?.content.templates.find(
+        (entry) => entry.pattern === device?.templatePattern,
+      );
+      if (
+        device === undefined ||
+        plant === undefined ||
+        catalog === undefined ||
+        template === undefined
+      ) {
+        continue;
+      }
+      const objects = await this.devices.objects(tx, id);
+      const ga = await this.gaDevice(tx, scope, device.mstpDeviceId);
+      const textIndividual = device.textIndividual ?? undefined;
+      const materialized = materializeDevice(
+        {
+          template,
+          name: this.nameParts(scope, ga, plant.code, device),
+          systemPartApparatusText: designationText(
+            catalog.content.systemParts,
+            catalog.content.apparatus,
+            device.systemPart,
+            device.apparatus,
+          ),
+          textIndividual,
+          enabledOptionals: new Set(device.enabledOptionals),
+          placeholderValues: device.placeholderValues,
+          objectValues: Object.fromEntries(
+            objects.map((object) => [
+              objectAddress(object.type, object.address),
+              valuesOf(toBacnetObject(object), textIndividual),
+            ]),
+          ),
+          customObjects: [],
+        },
+        scope.scheme,
+      );
+      if (!materialized.ok) {
+        continue;
+      }
+      const byAddress = new Map(
+        materialized.value.objects.map((object) => [
+          objectAddress(object.type, object.address),
+          object,
+        ]),
+      );
+      await this.devices.setOverrides(
+        tx,
+        objects.flatMap((object) => {
+          const fresh = byAddress.get(objectAddress(object.type, object.address));
+          return fresh === undefined ? [] : [{ id: object.id, overrides: fresh.overrides }];
+        }),
+      );
+    }
+  }
+
+  // ── Prüfregeln ────────────────────────────────────────────────────────────
+
+  /** Befunde eines Geräts aus den Prüfregeln des ganzen Controllers (Kapitel 5). */
+  private async findingsFor(
+    tx: TenantTx,
+    scope: ControllerScope,
+    deviceId: string,
+  ): Promise<ReadonlyArray<Finding>> {
+    const rows = await this.devices.listByController(tx, scope.controller.id);
+    const target = rows.find((row) => row.id === deviceId);
+    if (target === undefined || scope.iws === undefined) {
+      return [];
+    }
+    const group = rows.filter((row) => row.mstpDeviceId === target.mstpDeviceId);
+    const objects = await this.devices.objectsOfController(tx, scope.controller.id);
+    const byDevice = new Map<string, Array<BacnetObjectRow>>();
+    for (const object of objects) {
+      byDevice.set(object.fieldDeviceId, [...(byDevice.get(object.fieldDeviceId) ?? []), object]);
+    }
+    const cache = new Map<string, Catalog>();
+    const catalog = await this.catalogById(tx, cache, target.catalogVersionId);
+    if (catalog === undefined) {
+      return [];
+    }
+    const latest = await this.catalog.latestPublished(tx);
+    const latestContent =
+      latest === undefined ? catalog.content : await this.catalog.content(tx, latest.id);
+    const ga = await this.gaDevice(tx, scope, target.mstpDeviceId);
+    const fieldDevices: Array<FieldDevice> = group.map((row) => ({
+      plant: row.plantCode,
+      systemPart: row.systemPart,
+      apparatus: row.apparatus,
+      position: row.position,
+      roomNumber: row.roomNumber ?? undefined,
+      textIndividual: row.textIndividual ?? undefined,
+      bmk: row.bmk ?? undefined,
+      responsibility: row.responsibility,
+      template: { pattern: row.templatePattern, version: row.templateVersion },
+      enabledOptionals: row.enabledOptionals,
+      placeholderValues: row.placeholderValues,
+      specification: row.specification,
+      objects: (byDevice.get(row.id) ?? []).map(toBacnetObject),
+    }));
+    const deviations = new Map(
+      group.map((row) => [deviceName(scope, ga, row), deviationsOf(byDevice.get(row.id) ?? [])]),
+    );
+    const findings = checkControllerRules({
+      scheme: scope.scheme,
+      name: {
+        iws: scope.iws,
+        buildingGroup: scope.buildingGroup,
+        firstPlant: scope.cabinet.firstPlant,
+        gaDevice: ga,
+      },
+      cabinetNumber: "",
+      header: {
+        deviceInstance: scope.controller.deviceInstance,
+        description: scope.controller.description ?? "",
+        location: scope.controller.location ?? "",
+        ipAddress: scope.controller.ipAddress ?? "",
+        subnetMask: scope.controller.subnetMask ?? "",
+        gateway: scope.controller.gateway ?? "",
+      },
+      fieldDevices,
+      catalog: {
+        b4: latestContent.combinations.map((entry) => ({ ...entry })),
+        stateTexts: new Set(catalog.content.stateTexts.map((entry) => entry.text)),
+        notificationClasses: new Set(
+          catalog.content.notificationClasses.map((entry) => entry.number),
+        ),
+        templateVersions: new Map(
+          latestContent.templates.map((entry) => [entry.pattern, entry.version]),
+        ),
+      },
+      deviations,
+      tenant: { deviceInstances: new Set(), ipAddresses: new Set() },
+    });
+    const name = deviceName(scope, ga, target);
+    return findings.filter((finding) => finding.target.fieldDevice === name);
+  }
+
+  /** Nach dem Schreiben prüfen; blockierende Befunde beim Speichern rollen alles zurück (Kapitel 5). */
+  private async checkSaved(
+    tx: TenantTx,
+    scope: ControllerScope,
+    deviceId: string,
+  ): Promise<Result<undefined, FieldDeviceError>> {
+    const findings = await this.findingsFor(tx, scope, deviceId);
+    const blocking = blockingFindings(findings, "save");
+    return blocking.length === 0 ? ok(undefined) : err({ code: "RULES", findings: blocking });
+  }
+}
+
+function nameOf(
+  list: ReadonlyArray<{ readonly code: string; readonly name: string }>,
+  code: string,
+): string {
+  return list.find((entry) => entry.code === code)?.name ?? code;
+}
+
+function countOpen(text: string | null): number {
+  return text === null ? 0 : text.split("???").length - 1;
+}
+
+function deviceName(
+  scope: ControllerScope,
+  gaDevice: string,
+  row: {
+    readonly plantCode: number;
+    readonly systemPart: string;
+    readonly apparatus: string;
+    readonly position: number;
+  },
+): string {
+  const iws =
+    scope.iws === undefined
+      ? "????"
+      : `${scope.iws.letter}${String(scope.iws.number).padStart(3, "0")}`;
+  const parts = [
+    iws,
+    String(scope.buildingGroup).padStart(3, "0"),
+    String(row.plantCode),
+    gaDevice,
+    `${row.systemPart}${row.apparatus}${String(row.position).padStart(2, "0")}`,
+  ];
+  return parts.join(scope.scheme.separator);
+}
+
+function optionalsOf(template: CatalogTemplate): DeviceDetail["optionals"] {
+  return template.objects
+    .filter((object) => object.optional)
+    .map((object) => ({
+      address: objectAddress(object.type, object.address),
+      textFix: object.textFix,
+      group: object.optionalGroup,
+    }));
+}
+
+function deviationsOf(objects: ReadonlyArray<BacnetObjectRow>): ReadonlyArray<Deviation> {
+  return objects.flatMap((object): ReadonlyArray<Deviation> => {
+    const address = objectAddress(object.type, object.address);
+    if (object.origin === "custom") {
+      return [{ kind: "custom-object", address }];
+    }
+    return object.overrides.map((field) => ({
+      kind: "overridden",
+      address,
+      field,
+      templateValue: undefined,
+      value: undefined,
+    }));
+  });
+}
+
+function editableScopes(scope: ControllerScope): ReadonlyArray<EditScope> {
+  return (["structure", "p-object", "u-object", "execution-data"] as const).filter((edit) =>
+    canEdit(scope.role, scope.controller.status, edit),
+  );
+}
+
+function stateOf(device: FieldDeviceRow) {
+  return {
+    plantId: device.plantId,
+    systemPart: device.systemPart,
+    apparatus: device.apparatus,
+    position: device.position,
+    roomNumber: device.roomNumber ?? undefined,
+    textIndividual: device.textIndividual ?? undefined,
+    responsibility: device.responsibility,
+    enabledOptionals: device.enabledOptionals,
+    bmk: device.bmk ?? undefined,
+    placeholderValues: device.placeholderValues,
+    specification: { ...device.specification },
+  };
+}
+
+function valuesOfDevice(device: FieldDeviceRow): FieldDeviceValues {
+  return {
+    controllerId: device.controllerId,
+    mstpDeviceId: device.mstpDeviceId,
+    plantId: device.plantId,
+    systemPart: device.systemPart,
+    apparatus: device.apparatus,
+    position: device.position,
+    roomNumber: device.roomNumber,
+    textIndividual: device.textIndividual,
+    bmk: device.bmk,
+    responsibility: device.responsibility,
+    catalogVersionId: device.catalogVersionId,
+    templatePattern: device.templatePattern,
+    templateVersion: device.templateVersion,
+    enabledOptionals: device.enabledOptionals,
+    placeholderValues: device.placeholderValues,
+    specification: device.specification,
+  };
+}
+
+function saveInputOf(device: FieldDeviceRow, objects: ReadonlyArray<BacnetObjectRow>): SaveInput {
+  const textIndividual = device.textIndividual ?? undefined;
+  return {
+    version: device.version,
+    position: device.position,
+    textIndividual: device.textIndividual,
+    roomNumber: device.roomNumber,
+    bmk: device.bmk,
+    responsibility: device.responsibility,
+    enabledOptionals: device.enabledOptionals,
+    placeholderValues: device.placeholderValues,
+    specification: device.specification,
+    objectValues: {},
+    customObjects: customValuesOf(objects, textIndividual),
+  };
+}
+
+/** Gespeicherte Vorlagenobjekte als Änderungen, damit Abweichungen erhalten bleiben (FA-512). */
+function templateValuesOf(
+  objects: ReadonlyArray<BacnetObjectRow>,
+  textIndividual: string | undefined,
+): Readonly<Record<string, ObjectValues>> {
+  return Object.fromEntries(
+    objects.flatMap((object) =>
+      object.origin === "template"
+        ? [
+            [
+              objectAddress(object.type, object.address),
+              valuesOf(toBacnetObject(object), textIndividual),
+            ] as const,
+          ]
+        : [],
+    ),
+  );
+}
+
+/** Eigene Objekte als Eingabe für `materializeDevice` (FA-507). */
+function customValuesOf(
+  objects: ReadonlyArray<BacnetObjectRow>,
+  textIndividual: string | undefined,
+): ReadonlyArray<CustomObjectValues> {
+  return objects.flatMap((object) =>
+    object.origin === "custom"
+      ? [
+          {
+            ...valuesOf(toBacnetObject(object), textIndividual),
+            type: object.type,
+            address: object.address,
+          },
+        ]
+      : [],
+  );
+}
