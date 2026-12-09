@@ -23,6 +23,9 @@ const environmentSchema = z.object({
   SMTP_USER: optional,
   SMTP_PASSWORD: optional,
   SMTP_FROM: z.string().trim().min(3).default("InfraLink <noreply@infralink.ch>"),
+  NODE_ENV: optional,
+  /** Nur zum Testen einer Produktionsumgebung: Mails ohne SMTP ins Log (Anmeldelinks sind gültige Tokens). */
+  MAIL_LOG: optional,
 });
 
 export type MicrosoftSettings = {
@@ -94,6 +97,12 @@ export function readSettings(
     throw new Error(`Ungültige Umgebung: ${z.prettifyError(parsed.error)}`);
   }
   const env = parsed.data;
+  // Ohne SMTP landen Anmeldelinks im Log; in Produktion wäre das ein Zugang für alle, die Logs lesen (Review #91).
+  if (env.NODE_ENV === "production" && env.SMTP_HOST === undefined && env.MAIL_LOG !== "1") {
+    throw new Error(
+      "SMTP_HOST fehlt: in Produktion gehen Anmeldelinks nur per Mail (MAIL_LOG=1 nur für lokale Tests)",
+    );
+  }
   const smtp =
     env.SMTP_HOST === undefined
       ? undefined

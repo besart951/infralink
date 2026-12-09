@@ -15,6 +15,16 @@ describe("Einstellungen aus der Umgebung (ADR 0003)", () => {
     expect(settings.smtp).toBeUndefined();
   });
 
+  test("in Produktion ohne SMTP kein Start, damit keine Anmeldelinks im Log stehen", () => {
+    expect(() => readSettings({ ...base, NODE_ENV: "production" })).toThrow(/SMTP_HOST fehlt/);
+    expect(readSettings({ ...base, NODE_ENV: "production", MAIL_LOG: "1" }).smtp).toBeUndefined();
+    expect(
+      readSettings({ ...base, NODE_ENV: "production", SMTP_HOST: "mail.example.ch" }).smtp,
+    ).toMatchObject({
+      host: "mail.example.ch",
+    });
+  });
+
   test("Entra ID nur mit einem festen Entra-Mandanten, nie «common»", () => {
     expect(() =>
       readSettings({
