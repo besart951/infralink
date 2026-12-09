@@ -10,6 +10,7 @@ import {
   ok,
 } from "@infralink/domain";
 import { Injectable, Logger } from "@nestjs/common";
+import { sql } from "drizzle-orm";
 import { CatalogRepository } from "../catalog/catalog.repository.ts";
 import { DatabaseClient } from "../db/database.client.ts";
 import type { TenantTx } from "../db/database.ts";
@@ -26,7 +27,8 @@ import type { RevisionRow } from "../review/review.repository.ts";
 import { AccountRepository } from "../tenancy/account.repository.ts";
 import type { TenantContext } from "../tenancy/tenant-context.ts";
 import { ExportDataRepository } from "./export-data.repository.ts";
-import type { ExportJobSummary } from "./export-job.repository.ts";
+import type { TenantData } from "./export-data.repository.ts";
+import type { ExportClaim, ExportJobSummary } from "./export-job.repository.ts";
 import { ExportJobRepository } from "./export-job.repository.ts";
 import { writeWorkbook } from "./workbook.ts";
 
@@ -65,9 +67,6 @@ function swissDay(date: Date): string {
 function isTenantAdmin(context: TenantContext): boolean {
   return context.member.isAdmin && context.member.companyType === "owner";
 }
-
-/** Fortschritt melden; der Worker schreibt ihn in eigenen kurzen Transaktionen. */
-type Progress = (value: number) => Promise<void>;
 
 /** Exportaufträge anlegen, ausführen und abholen (Pflichtenheft Kapitel 6, NFA-104, ADR 0005). */
 @Injectable()
@@ -175,9 +174,15 @@ export class ExportsService {
       this.database.db,
       context.tenantId,
       async (tx) => {
+        const job = await this.jobs.find(tx, id, context.userId);
         const file = await this.jobs.file(tx, id, context.userId);
-        if (file === undefined) {
+        if (job === undefined || file === undefined) {
           return err(NOT_FOUND);
+        }
+        // Rechte beim Herunterladen noch einmal: wer den Zugriff verloren hat, erhält die Datei nicht.
+        const allowed = await this.check(tx, context, job.kind, job.params);
+        if (!allowed.ok) {
+          return allowed;
         }
         if (
           file.status !== "done" ||
@@ -198,36 +203,49 @@ export class ExportsService {
 
   // ── Ausführen (Worker) ───────────────────────────────────────────────────
 
-  /** Einen geholten Auftrag ausführen; Fehler landen am Auftrag, nie als Absturz des Workers. */
-  async run(jobId: string, tenantId: string): Promise<void> {
+  /**
+   * Einen geholten Auftrag ausführen. In der Transaktion werden nur Daten gelesen; Excel, CSV und JSON entstehen
+   * danach, damit keine Transaktion lange offen steht (ADR 0005). Fehler landen am Auftrag, nie als Absturz.
+   */
+  async run(claim: ExportClaim): Promise<void> {
     const db = this.database.db;
-    const job = await inTenantTransaction(db, tenantId, async (tx) =>
-      this.jobs.findForWorker(tx, jobId),
+    const job = await inTenantTransaction(db, claim.tenantId, async (tx) =>
+      this.jobs.findForWorker(tx, claim.id),
     );
     if (job === undefined) {
       return;
     }
-    const progress: Progress = async (value) =>
-      inTenantTransaction(db, tenantId, async (tx) => this.jobs.progress(tx, jobId, value));
+    const progress = async (value: number) =>
+      inTenantTransaction(db, claim.tenantId, async (tx) => this.jobs.progress(tx, claim, value));
     try {
-      const context = await this.contextOf(tenantId, job.createdBy);
-      const file =
-        context === undefined
-          ? err({ code: "FORBIDDEN" } as const)
-          : await inTenantSnapshot(db, tenantId, async (tx) =>
-              this.generate(tx, context, job, progress),
-            );
-      await inTenantTransaction(db, tenantId, async (tx) =>
-        file.ok
-          ? this.jobs.complete(tx, jobId, file.value)
-          : this.jobs.fail(tx, jobId, failureText(file.error)),
-      );
+      const context = await this.contextOf(claim.tenantId, job.createdBy);
+      if (context === undefined) {
+        await this.finish(claim, err({ code: "FORBIDDEN" }));
+        return;
+      }
+      await progress(5);
+      const data = await inTenantSnapshot(db, claim.tenantId, async (tx) => {
+        // Grosse Mandanten brauchen länger als das übliche Limit pro Abfrage.
+        await tx.execute(sql`set local statement_timeout = '10min'`);
+        return this.load(tx, context, job);
+      });
+      await progress(60);
+      await this.finish(claim, data.ok ? ok(await render(data.value)) : data);
     } catch (error: unknown) {
-      this.logger.error(`Exportauftrag ${jobId} fehlgeschlagen`, error);
-      await inTenantTransaction(db, tenantId, async (tx) =>
-        this.jobs.fail(tx, jobId, "Der Export ist fehlgeschlagen. Bitte erneut versuchen."),
-      );
+      this.logger.error(`Exportauftrag ${claim.id} fehlgeschlagen`, error);
+      await this.finish(claim, err({ code: "FAILED" }));
     }
+  }
+
+  private async finish(
+    claim: ExportClaim,
+    file: Result<ExportFile, ExportError | { readonly code: "FAILED" }>,
+  ): Promise<void> {
+    await inTenantTransaction(this.database.db, claim.tenantId, async (tx) =>
+      file.ok
+        ? this.jobs.complete(tx, claim, file.value)
+        : this.jobs.fail(tx, claim, failureText(file.error)),
+    );
   }
 
   /** Kontext des Erstellers beim Ausführen: Ist er nicht mehr Mitglied, schlägt der Auftrag fehl. */
@@ -254,23 +272,30 @@ export class ExportsService {
     };
   }
 
-  private async generate(
+  /** Daten des Auftrags im festen Stand lesen; die Rechte gelten mit dem Stand von jetzt. */
+  private async load(
     tx: TenantTx,
     context: TenantContext,
     job: ExportJobSummary,
-    progress: Progress,
-  ): Promise<Result<ExportFile, ExportError>> {
+  ): Promise<Result<ExportData, ExportError>> {
     const allowed = await this.check(tx, context, job.kind, job.params);
     if (!allowed.ok) {
       return allowed;
     }
     switch (job.kind) {
       case "b5-xlsx":
-        return this.b5(tx, context, job.params, progress);
-      case "controller-csv":
-        return this.csv(tx, context, job.params);
+      case "controller-csv": {
+        const source = await this.source(tx, context, job.params);
+        return source.ok ? ok({ kind: job.kind, source: source.value }) : source;
+      }
       case "tenant-json":
-        return ok(await this.tenantJson(tx, context, progress));
+        return ok({
+          kind: "tenant-json",
+          data: await this.data.tenantData(tx, context.tenantId, async (versionId) =>
+            this.catalog.content(tx, versionId),
+          ),
+          exportedAt: new Date(),
+        });
       default:
         return job.kind satisfies never;
     }
@@ -281,18 +306,7 @@ export class ExportsService {
     tx: TenantTx,
     context: TenantContext,
     params: ExportParams,
-  ): Promise<
-    Result<
-      {
-        readonly buildingGroup: number;
-        readonly firstPlant: number;
-        readonly sheets: ReadonlyArray<B5Controller>;
-        readonly catalog: CatalogContent | undefined;
-        readonly day: string;
-      },
-      ExportError
-    >
-  > {
+  ): Promise<Result<ExportSource, ExportError>> {
     if (params.revisionId !== undefined) {
       const revision = await this.revisionOf(tx, context, params.revisionId);
       if (!revision.ok) {
@@ -321,85 +335,77 @@ export class ExportsService {
     }
     return ok({ ...model.value, day: swissDay(new Date()) });
   }
+}
 
-  private async b5(
-    tx: TenantTx,
-    context: TenantContext,
-    params: ExportParams,
-    progress: Progress,
-  ): Promise<Result<ExportFile, ExportError>> {
-    const source = await this.source(tx, context, params);
-    if (!source.ok) {
-      return source;
-    }
-    const { sheets, catalog } = source.value;
-    const controllerSheets = [];
-    for (const [index, sheet] of sheets.entries()) {
-      controllerSheets.push({
+type ExportSource = {
+  readonly buildingGroup: number;
+  readonly firstPlant: number;
+  readonly sheets: ReadonlyArray<B5Controller>;
+  readonly catalog: CatalogContent | undefined;
+  readonly day: string;
+};
+
+/** Gelesene Daten eines Auftrags, bereit zum Schreiben der Datei. */
+type ExportData =
+  | { readonly kind: "b5-xlsx" | "controller-csv"; readonly source: ExportSource }
+  | { readonly kind: "tenant-json"; readonly data: TenantData; readonly exportedAt: Date };
+
+/** Datei aus den gelesenen Daten, ausserhalb jeder Transaktion. */
+async function render(data: ExportData): Promise<ExportFile> {
+  switch (data.kind) {
+    case "b5-xlsx": {
+      const { sheets, catalog } = data.source;
+      const controllerSheets = sheets.map((sheet) => ({
         name: b5SheetName(sheet.gaDevice),
         rows: b5ControllerRows(sheet),
         controller: true,
-      });
-      await progress(((index + 1) / (sheets.length + 1)) * 90);
+      }));
+      const supplements = (catalog === undefined ? [] : catalogSheets(catalog)).map((sheet) => ({
+        ...sheet,
+        controller: false,
+      }));
+      return {
+        fileName: b5FileName(
+          data.source.buildingGroup,
+          data.source.firstPlant,
+          data.source.day,
+          "xlsx",
+        ),
+        contentType: XLSX,
+        content: await writeWorkbook([...controllerSheets, ...supplements]),
+      };
     }
-    const supplements = (catalog === undefined ? [] : catalogSheets(catalog)).map((sheet) => ({
-      ...sheet,
-      controller: false,
-    }));
-    const content = await writeWorkbook([...controllerSheets, ...supplements]);
-    return ok({
-      fileName: b5FileName(
-        source.value.buildingGroup,
-        source.value.firstPlant,
-        source.value.day,
-        "xlsx",
-      ),
-      contentType: XLSX,
-      content,
-    });
-  }
-
-  private async csv(
-    tx: TenantTx,
-    context: TenantContext,
-    params: ExportParams,
-  ): Promise<Result<ExportFile, ExportError>> {
-    const source = await this.source(tx, context, params);
-    if (!source.ok) {
-      return source;
+    case "controller-csv": {
+      const first = data.source.sheets[0];
+      const name = first === undefined ? "Controller" : first.deviceName;
+      return {
+        fileName: `${name}_${data.source.day.replaceAll("-", "_")}.csv`,
+        contentType: CSV,
+        content: Buffer.from(BOM + b5Csv(data.source.sheets), "utf8"),
+      };
     }
-    const first = source.value.sheets[0];
-    const name = first === undefined ? "Controller" : first.deviceName;
-    return ok({
-      fileName: `${name}_${source.value.day.replaceAll("-", "_")}.csv`,
-      contentType: CSV,
-      content: Buffer.from(BOM + b5Csv(source.value.sheets), "utf8"),
-    });
-  }
-
-  private async tenantJson(
-    tx: TenantTx,
-    context: TenantContext,
-    progress: Progress,
-  ): Promise<ExportFile> {
-    const now = new Date();
-    const data = await this.data.tenantData(
-      tx,
-      context.tenantId,
-      async (versionId) => this.catalog.content(tx, versionId),
-      async (done, total) => progress((done / total) * 95),
-    );
-    const document = { schemaVersion: 1, exportedAt: now.toISOString(), ...data };
-    return {
-      fileName: `InfraLink_Mandant_${swissDay(now).replaceAll("-", "_")}.json`,
-      contentType: JSON_TYPE,
-      content: Buffer.from(JSON.stringify(document, null, 2), "utf8"),
-    };
+    case "tenant-json": {
+      // Ohne Einrückung: grosse Mandanten bleiben so deutlich kleiner.
+      const document = {
+        schemaVersion: 1,
+        exportedAt: data.exportedAt.toISOString(),
+        ...data.data,
+      };
+      return {
+        fileName: `InfraLink_Mandant_${swissDay(data.exportedAt).replaceAll("-", "_")}.json`,
+        contentType: JSON_TYPE,
+        content: Buffer.from(JSON.stringify(document), "utf8"),
+      };
+    }
+    default:
+      return data satisfies never;
   }
 }
 
-function failureText(error: ExportError): string {
+function failureText(error: ExportError | { readonly code: "FAILED" }): string {
   switch (error.code) {
+    case "FAILED":
+      return "Der Export ist fehlgeschlagen. Bitte erneut versuchen.";
     case "NOT_FOUND":
       return "Nicht gefunden oder kein Zugriff mehr.";
     case "FORBIDDEN":

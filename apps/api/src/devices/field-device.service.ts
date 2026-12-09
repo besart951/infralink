@@ -1659,10 +1659,25 @@ export class FieldDeviceService {
     return ok({
       buildingGroup: scope.value.buildingGroup,
       firstPlant: scope.value.cabinet.firstPlant,
-      sheets: await this.b5Of(tx, scope.value),
+      sheets: await this.b5Of(tx, scope.value, catalog?.content),
       catalog: catalog?.content,
       catalogVersionId: catalog?.version.id,
     });
+  }
+
+  /** Darf das Konto den Schaltschrank sehen? Leichte Prüfung ohne Daten, z. B. vor einem Exportauftrag. */
+  async cabinetAccess(
+    tx: TenantTx,
+    context: TenantContext,
+    cabinetId: string,
+  ): Promise<Result<undefined, FieldDeviceError>> {
+    const cabinet = await this.cabinets.find(tx, cabinetId);
+    if (cabinet === undefined) {
+      return err(NOT_FOUND);
+    }
+    const assignments =
+      (await this.projects.assignmentsFor(tx, context.userId, [cabinet.id])).get(cabinet.id) ?? [];
+    return cabinetRole(context.member, assignments) === undefined ? err(NOT_FOUND) : ok(undefined);
   }
 
   /**
@@ -1684,14 +1699,15 @@ export class FieldDeviceService {
       return err(NOT_FOUND);
     }
     const group = await this.groups.find(tx, cabinet.buildingGroupId);
+    // Katalog einmal pro Schrank, nicht pro Controller.
+    const catalog = await this.catalogForCabinet(tx, cabinet.id);
     const sheets: Array<B5Controller> = [];
     for (const controller of await this.controllers.listByCabinet(tx, cabinet.id)) {
       const scope = await this.scope(tx, context, controller.id);
       if (scope.ok) {
-        sheets.push(...(await this.b5Of(tx, scope.value)));
+        sheets.push(...(await this.b5Of(tx, scope.value, catalog?.content)));
       }
     }
-    const catalog = await this.catalogForCabinet(tx, cabinet.id);
     return ok({
       buildingGroup: group?.number ?? 0,
       firstPlant: cabinet.firstPlant,
@@ -1701,11 +1717,13 @@ export class FieldDeviceService {
     });
   }
 
-  private async b5Of(tx: TenantTx, scope: ControllerScope): Promise<ReadonlyArray<B5Controller>> {
+  private async b5Of(
+    tx: TenantTx,
+    scope: ControllerScope,
+    content: CatalogContent | undefined,
+  ): Promise<ReadonlyArray<B5Controller>> {
     const { rows, names, gaCache } = await this.deviceNames(tx, scope);
     const objects = await this.devices.objectsOfController(tx, scope.controller.id);
-    const catalog = await this.catalogForCabinet(tx, scope.cabinet.id);
-    const content = catalog?.content;
     const references = new Map(
       (content?.stateTexts ?? []).map((entry) => [entry.text, entry.reference]),
     );
@@ -1728,8 +1746,15 @@ export class FieldDeviceService {
       firstPlant: scope.cabinet.firstPlant,
       suffix: scope.cabinet.suffix,
     }).replaceAll(" ", "_");
+    // Ein Blatt pro Controller und MS/TP-Gerät, auch ohne Feldgeräte (Pflichtenheft 6.4).
+    const mstpSheets = (await this.mstp.listByControllers(tx, [scope.controller.id])).flatMap(
+      (mstp) => {
+        const ga = formatGaDevice(scope.controller.letter, mstp.letter, mstp.deviceTypeLetter);
+        return ga.ok ? [ga.value] : [];
+      },
+    );
     const gaDevices = [
-      ...new Set([`${scope.controller.letter}AA`, ...gaCache.values()]),
+      ...new Set([`${scope.controller.letter}AA`, ...mstpSheets, ...gaCache.values()]),
     ].toSorted();
     return gaDevices.map((ga) => {
       const deviceRows = rows.filter(

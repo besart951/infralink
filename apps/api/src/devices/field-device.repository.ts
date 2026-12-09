@@ -186,6 +186,37 @@ function bulkSet(change: BulkField) {
   }
 }
 
+/** Spalte der Sammeländerung; nur Zeilen mit anderem Wert erhalten einen neuen Änderungsstempel (FA-106). */
+function bulkColumn(change: BulkField) {
+  switch (change.field) {
+    case "gmsVisible":
+      return bacnetObjects.gmsVisible;
+    case "responsibility":
+      return bacnetObjects.responsibility;
+    case "notificationClass":
+      return bacnetObjects.notificationClass;
+    case "bmk":
+      return bacnetObjects.bmk;
+    case "remark":
+      return bacnetObjects.remark;
+    case "unit":
+      return bacnetObjects.unit;
+    case "stateText":
+      return bacnetObjects.stateText;
+    default:
+      return change satisfies never;
+  }
+}
+
+function bulkStamp(change: BulkField, actorId: string | undefined) {
+  const stamp = changeStamp(actorId);
+  const differs = sql`${bulkColumn(change)} is distinct from ${change.value}`;
+  return {
+    changedAt: sql`case when ${differs} then ${stamp.changedAt} else ${bacnetObjects.changedAt} end`,
+    changedByCode: sql`case when ${differs} then ${stamp.changedByCode} else ${bacnetObjects.changedByCode} end`,
+  };
+}
+
 /**
  * Feldgeräte und ihre materialisierten BACnet-Objekte (FA-501 bis FA-514). Objekte werden beim Speichern pro
  * Adresse abgeglichen: gleiche Adresse behält ihre ID (Live-Ereignisse und Konflikte, FA-707), neue kommen dazu,
@@ -581,7 +612,7 @@ export class FieldDeviceRepository {
           ...bulkSet(change),
           version: sql`${bacnetObjects.version} + 1`,
           updatedAt: sql`now()`,
-          ...changeStamp(actor.actorId),
+          ...bulkStamp(change, actor.actorId),
         })
         .where(
           and(eq(bacnetObjects.controllerId, controllerId), inArray(bacnetObjects.id, [...chunk])),

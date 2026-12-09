@@ -46,6 +46,10 @@ export const exportJobs = pgTable(
     content: bytea("content"),
     error: text("error"),
     createdBy: uuid("created_by").notNull(),
+    /** Wie oft der Auftrag geholt wurde; nach 3 Versuchen schlägt er fehl (ADR 0005). */
+    attempts: integer("attempts").notNull().default(0),
+    /** Kennung des laufenden Versuchs; nur dieser darf Fortschritt und Ergebnis schreiben. */
+    claimToken: uuid("claim_token"),
     startedAt: timestamp("started_at", { withTimezone: true }),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
     expiresAt: timestamp("expires_at", { withTimezone: true })

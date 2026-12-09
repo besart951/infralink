@@ -5,6 +5,12 @@ import type { ExportKind, ExportParams } from "../db/schema/index.ts";
 import { exportJobs } from "../db/schema/index.ts";
 
 export type ExportJobRow = typeof exportJobs.$inferSelect;
+/** Ein geholter Auftrag; nur der Versuch mit dieser Kennung schreibt Fortschritt und Ergebnis. */
+export type ExportClaim = {
+  readonly id: string;
+  readonly tenantId: string;
+  readonly token: string;
+};
 /** Auftrag ohne Datei, für Listen und Fortschritt. */
 export type ExportJobSummary = Omit<ExportJobRow, "content">;
 
@@ -22,10 +28,21 @@ const SUMMARY = {
   contentType: exportJobs.contentType,
   error: exportJobs.error,
   createdBy: exportJobs.createdBy,
+  attempts: exportJobs.attempts,
+  claimToken: exportJobs.claimToken,
   startedAt: exportJobs.startedAt,
   finishedAt: exportJobs.finishedAt,
   expiresAt: exportJobs.expiresAt,
 };
+
+/** Nur der laufende Versuch darf schreiben; ein abgelöster Worker ändert nichts mehr. */
+function owned(claim: ExportClaim) {
+  return and(
+    eq(exportJobs.id, claim.id),
+    eq(exportJobs.status, "running"),
+    eq(exportJobs.claimToken, claim.token),
+  );
+}
 
 /** Exportaufträge (ADR 0005). Der Ersteller sieht nur seine eigenen. */
 @Injectable()
@@ -67,7 +84,13 @@ export class ExportJobRepository {
         status: exportJobs.status,
       })
       .from(exportJobs)
-      .where(and(eq(exportJobs.id, id), eq(exportJobs.createdBy, createdBy)));
+      .where(
+        and(
+          eq(exportJobs.id, id),
+          eq(exportJobs.createdBy, createdBy),
+          sql`${exportJobs.expiresAt} > now()`,
+        ),
+      );
     return row;
   }
 
@@ -81,14 +104,14 @@ export class ExportJobRepository {
   }
 
   /** Nächsten Auftrag über alle Mandanten holen, genau einmal (`claim_export_job`). */
-  async claim(
-    db: Database,
-  ): Promise<{ readonly id: string; readonly tenantId: string } | undefined> {
-    const result = await db.execute<{ job_id: string; job_tenant: string }>(
-      sql`select job_id, job_tenant from claim_export_job()`,
+  async claim(db: Database): Promise<ExportClaim | undefined> {
+    const result = await db.execute<{ job_id: string; job_tenant: string; job_token: string }>(
+      sql`select job_id, job_tenant, job_token from claim_export_job()`,
     );
     const [row] = result.rows;
-    return row === undefined ? undefined : { id: row.job_id, tenantId: row.job_tenant };
+    return row === undefined
+      ? undefined
+      : { id: row.job_id, tenantId: row.job_tenant, token: row.job_token };
   }
 
   async findForWorker(tx: TenantTx, id: string): Promise<ExportJobSummary | undefined> {
@@ -96,16 +119,16 @@ export class ExportJobRepository {
     return row;
   }
 
-  async progress(tx: TenantTx, id: string, progress: number): Promise<void> {
+  async progress(tx: TenantTx, claim: ExportClaim, progress: number): Promise<void> {
     await tx
       .update(exportJobs)
       .set({ progress: Math.max(0, Math.min(99, Math.round(progress))), updatedAt: sql`now()` })
-      .where(eq(exportJobs.id, id));
+      .where(owned(claim));
   }
 
   async complete(
     tx: TenantTx,
-    id: string,
+    claim: ExportClaim,
     file: { readonly fileName: string; readonly contentType: string; readonly content: Buffer },
   ): Promise<void> {
     await tx
@@ -116,15 +139,22 @@ export class ExportJobRepository {
         progress: 100,
         finishedAt: sql`now()`,
         updatedAt: sql`now()`,
+        claimToken: null,
       })
-      .where(eq(exportJobs.id, id));
+      .where(owned(claim));
   }
 
-  async fail(tx: TenantTx, id: string, error: string): Promise<void> {
+  async fail(tx: TenantTx, claim: ExportClaim, error: string): Promise<void> {
     await tx
       .update(exportJobs)
-      .set({ status: "failed", error, finishedAt: sql`now()`, updatedAt: sql`now()` })
-      .where(eq(exportJobs.id, id));
+      .set({
+        status: "failed",
+        error,
+        finishedAt: sql`now()`,
+        updatedAt: sql`now()`,
+        claimToken: null,
+      })
+      .where(owned(claim));
   }
 
   async prune(db: Database): Promise<void> {

@@ -3,7 +3,7 @@ import type { FieldDeviceSpecification } from "./model.ts";
 import { csvCell } from "./csv.ts";
 import { objectAddress } from "./template.ts";
 import type { BacnetObjectType, HwPoint, HwPointCounts, Responsibility } from "./values.ts";
-import { BACNET_OBJECT_TYPES, isOneOf } from "./values.ts";
+import { addressWidth, BACNET_OBJECT_TYPES, isOneOf } from "./values.ts";
 
 /**
  * Layout eines B5-Blatts «Projekt Controller …» (Pflichtenheft 6.2, 6.4): Kopf in den Zeilen 1–17, Zähler in
@@ -424,7 +424,8 @@ export function b5FileName(
   day: string,
   extension: "xlsx" | "xlsm",
 ): string {
-  return `E_${buildingGroup}_${firstPlant}_42_GA-Objektliste_${day.replaceAll("-", "_")}.${extension}`;
+  const group = String(buildingGroup).padStart(3, "0");
+  return `E_${group}_${firstPlant}_42_GA-Objektliste_${day.replaceAll("-", "_")}.${extension}`;
 }
 
 // ── CSV und Beilagen (Pflichtenheft 6.4, 6.5) ───────────────────────────────
@@ -625,8 +626,9 @@ function numberOrUndefined(value: string): number | undefined {
   return Number.isFinite(number) ? number : undefined;
 }
 
+/** Nur ISO-Text (aus Datumszellen); andere Schreibweisen wie «07.12.2026» deutet JavaScript falsch. */
 function dateOrUndefined(value: string): Date | undefined {
-  if (optional(value) === undefined) {
+  if (optional(value) === undefined || !/^\d{4}-\d{2}-\d{2}/.test(value)) {
     return undefined;
   }
   const date = new Date(value);
@@ -647,6 +649,19 @@ function plantOfName(name: string): number | undefined {
   // B015_228_2111_BAA_R03Vtl14 → 2111
   const part = name.split("_")[2] ?? "";
   return /^\d{4}$/.test(part) ? Number(part) : undefined;
+}
+
+function waitingList(
+  waiting: Map<string, Array<B5ReadObject>>,
+  deviceName: string,
+): Array<B5ReadObject> {
+  const list = waiting.get(deviceName);
+  if (list !== undefined) {
+    return list;
+  }
+  const created: Array<B5ReadObject> = [];
+  waiting.set(deviceName, created);
+  return created;
 }
 
 function isDefined<T>(value: T | undefined): value is T {
@@ -714,6 +729,16 @@ export function readB5ControllerSheet(
   const byName = new Map<string, DeviceDraft>();
   let plant = firstPlant;
   let current: DeviceDraft | undefined;
+  // Namen aller Feldgerätezeilen, damit Objekte vor ihrem Gerät richtig zugeordnet werden.
+  const laterDevices = new Set(
+    rows.slice(B5_FIRST_DATA_ROW - 1).flatMap((data) => {
+      const name = cell(data, "B");
+      return name === "" || OBJECT_SUFFIX.test(name) || cell(data, "C").startsWith("Optional")
+        ? []
+        : [name];
+    }),
+  );
+  const waiting = new Map<string, Array<B5ReadObject>>();
   for (let line = B5_FIRST_DATA_ROW; line <= rows.length; line += 1) {
     const data = at(line) ?? [];
     if (cell(data, "N") === "Anlageart/Laufnummer:") {
@@ -730,7 +755,12 @@ export function readB5ControllerSheet(
     }
     const suffix = OBJECT_SUFFIX.exec(name);
     const type = suffix?.[1];
-    if (suffix === null || type === undefined || !isOneOf(BACNET_OBJECT_TYPES, type)) {
+    if (
+      suffix === null ||
+      type === undefined ||
+      !isOneOf(BACNET_OBJECT_TYPES, type) ||
+      (suffix[2] ?? "").length !== addressWidth(type)
+    ) {
       if (name === NOT_AVAILABLE || cell(data, "C").startsWith("Optional")) {
         // «Optional»-Kopfzeile oder #N/A: gehört zum vorangehenden Feldgerät.
         if (name === NOT_AVAILABLE) {
@@ -771,23 +801,29 @@ export function readB5ControllerSheet(
       if (draft.device.systemPart === "" || draft.device.apparatus === "") {
         issue(line, "error", `Feldgerät ${name}: Anlageteil oder Apparat fehlt`);
       }
+      draft.objects.push(...(waiting.get(name) ?? []));
+      waiting.delete(name);
       drafts.push(draft);
       byName.set(name, draft);
       current = draft;
       continue;
     }
     const deviceName = name.slice(0, name.length - suffix[0].length);
-    const owner = byName.get(deviceName) ?? current;
-    if (owner === undefined) {
+    // Steht das Feldgerät erst weiter unten, wartet das Objekt auf seine Zeile.
+    const waitingFor =
+      byName.has(deviceName) || !laterDevices.has(deviceName) ? undefined : deviceName;
+    const owner = waitingFor === undefined ? (byName.get(deviceName) ?? current) : undefined;
+    if (owner === undefined && waitingFor === undefined) {
       issue(line, "error", `Objekt ${name} ohne Feldgerät`);
       continue;
     }
-    if (owner.device.name !== deviceName) {
+    if (owner !== undefined && owner.device.name !== deviceName) {
       issue(line, "warning", `Objekt ${name} steht unter ${owner.device.name}`);
     }
     const remark = optional(cell(data, "AT"));
     const isUnit = remark !== undefined && ANALOG.has(type) && UNIT.test(remark);
-    owner.objects.push({
+    const target = owner?.objects ?? waitingList(waiting, deviceName);
+    target.push({
       row: line,
       objectName: name,
       description: cell(data, "C"),

@@ -274,6 +274,69 @@ describe("Exporte (Pflichtenheft Kapitel 6)", () => {
     expect(Array.isArray(list) && list.length >= 2).toBe(true);
   });
 
+  test("Sammeländerung stempelt nur geänderte Objekte; langes E-Mail-Kürzel passt in AV (FA-106, FA-514)", async () => {
+    const longEmail = "sehr.langer.name.einer.person.mit.teilen@bau.example";
+    const longId = await h.member("planner", longEmail);
+    await h.database.admin.query(
+      "insert into project_member (tenant_id, project_id, user_id, access) values ($1, $2, $3, 'edit')",
+      [h.tenant, ids.project, longId],
+    );
+    const longAgent = await h.signIn(longEmail);
+    const second = createdDeviceSchema.parse(
+      (
+        await h.call(
+          planner,
+          "post",
+          `/controllers/${ids.controllerB}/field-devices`,
+          body({ systemPart: "R03", position: 15 }),
+        )
+      ).body,
+    ).id;
+    const objects = await h.database.admin.query<{ id: string; field_device_id: string }>(
+      "select id, field_device_id from bacnet_object where field_device_id = any($1::uuid[])",
+      [[valve, second]],
+    );
+    const valveObjects = objects.rows.filter((row) => row.field_device_id === valve);
+    const first = await h.call(planner, "post", `/controllers/${ids.controllerB}/objects/bulk`, {
+      ids: valveObjects.map((row) => row.id),
+      field: "unit",
+      value: "K",
+    });
+    expect(first.status).toBe(200);
+    const all = await h.call(longAgent, "post", `/controllers/${ids.controllerB}/objects/bulk`, {
+      ids: objects.rows.map((row) => row.id),
+      field: "unit",
+      value: "K",
+    });
+    expect(all.status).toBe(200);
+    const stamps = await h.database.admin.query<{
+      field_device_id: string;
+      changed_by_code: string;
+    }>(
+      "select field_device_id, changed_by_code from bacnet_object where field_device_id = any($1::uuid[])",
+      [[valve, second]],
+    );
+    for (const row of stamps.rows) {
+      expect(row.changed_by_code).toBe(
+        row.field_device_id === valve ? "SPAU0027" : "sehr.langer.name.einer.person.mi",
+      );
+    }
+  });
+
+  test("Revisionen ohne B5-Stand: kein B5-Export, Hinweis statt Fehler (ADR 0005)", async () => {
+    const old = await insertId(
+      h.database.admin,
+      "insert into controller_revision (tenant_id, controller_id, number, name, status, snapshot) values ($1, $2, 99, 'M9-Stand', 'released-phase-3', '{\"objects\": []}') ",
+      [h.tenant, ids.controllerB],
+    );
+    const response = await h.call(owner, "post", `/revisions/${old}/exports`, { kind: "b5-xlsx" });
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({ code: "REVISION_TOO_OLD" });
+    const list = await h.call(owner, "get", `/controllers/${ids.controllerB}/revisions`);
+    expect(JSON.stringify(list.body)).toContain('"b5Exportable":false');
+    await h.database.admin.query("delete from controller_revision where id = $1", [old]);
+  });
+
   test("Export einer Revision ist reproduzierbar (Kapitel 6, FA-703)", async () => {
     const view = reviewStateSchema.parse(
       (await h.call(owner, "get", `/controllers/${ids.controllerB}/review`)).body,
@@ -299,6 +362,8 @@ describe("Exporte (Pflichtenheft Kapitel 6)", () => {
       ).body,
     );
     const revision = released.revision?.id ?? "";
+    const revisions = await h.call(owner, "get", `/controllers/${ids.controllerB}/revisions`);
+    expect(JSON.stringify(revisions.body)).toContain('"b5Exportable":true');
     const first = await download(
       owner,
       await finished(

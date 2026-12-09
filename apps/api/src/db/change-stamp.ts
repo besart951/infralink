@@ -13,6 +13,6 @@ export function changeStamp(actorId: string | undefined): ChangeStamp {
     changedByCode:
       actorId === undefined
         ? sql`null`
-        : sql`(select coalesce(nullif(code, ''), split_part(email, '@', 1)) from auth_user where id = ${actorId}::uuid)`,
+        : sql`(select left(coalesce(nullif(code, ''), split_part(email, '@', 1)), 32) from auth_user where id = ${actorId}::uuid)`,
   };
 }

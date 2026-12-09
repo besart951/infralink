@@ -517,20 +517,22 @@ function Revisions({
                 <td>{revision.objectCount}</td>
                 <td>
                   <div className="app-actions">
-                    <ExportButton
-                      tenantId={tenantId}
-                      label="B5"
-                      accessibleName={`B5 ${revision.name}`}
-                      variant="ghost"
-                      request={async () =>
-                        unwrap(
-                          await api.POST("/revisions/{id}/exports", {
-                            params: { path: { id: revision.id }, header: tenantHeader(tenantId) },
-                            body: { kind: "b5-xlsx" },
-                          }),
-                        )
-                      }
-                    />
+                    {revision.b5Exportable ? (
+                      <ExportButton
+                        tenantId={tenantId}
+                        label="B5"
+                        accessibleName={`B5 ${revision.name}`}
+                        variant="ghost"
+                        request={async () =>
+                          unwrap(
+                            await api.POST("/revisions/{id}/exports", {
+                              params: { path: { id: revision.id }, header: tenantHeader(tenantId) },
+                              body: { kind: "b5-xlsx" },
+                            }),
+                          )
+                        }
+                      />
+                    ) : null}
                     <Button
                       size="sm"
                       variant="ghost"

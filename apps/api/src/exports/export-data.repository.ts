@@ -61,8 +61,6 @@ export type TenantData = {
   readonly deviationConfirmations: ReadonlyArray<Row<typeof deviationConfirmations>>;
 };
 
-const STEPS = 6;
-
 /**
  * Vollständiger Datenexport eines Mandanten als JSON (Pflichtenheft 6.5, 7.5): alle Tabellen normalisiert mit
  * ihren IDs, damit sich die Struktur Gebäudegruppe bis BACnet-Objekt ohne InfraLink wieder aufbauen lässt.
@@ -74,7 +72,6 @@ export class ExportDataRepository {
     tx: TenantTx,
     tenantId: string,
     catalogContent: (versionId: string) => Promise<CatalogContent>,
-    step: (done: number, total: number) => Promise<void>,
   ): Promise<TenantData> {
     const [tenant] = await tx.select().from(tenants).where(eq(tenants.id, tenantId));
     const companyRows = await tx.select().from(companies).orderBy(asc(companies.name));
@@ -88,7 +85,6 @@ export class ExportDataRepository {
       .from(tenantMembers)
       .innerJoin(authUsers, eq(authUsers.id, tenantMembers.userId))
       .orderBy(asc(authUsers.email));
-    await step(1, STEPS);
     const structure = {
       buildingGroups: await tx.select().from(buildingGroups).orderBy(asc(buildingGroups.number)),
       iwsCodes: await tx.select().from(iwsCodes),
@@ -100,16 +96,13 @@ export class ExportDataRepository {
       controllerPlants: await tx.select().from(controllerPlants),
       mstpDevices: await tx.select().from(mstpDevices),
     };
-    await step(2, STEPS);
     const fieldDeviceRows = await tx.select().from(fieldDevices);
     const objectRows = await tx.select().from(bacnetObjects);
-    await step(3, STEPS);
     const projectData = {
       projects: await tx.select().from(projects),
       projectControlCabinets: await tx.select().from(projectControlCabinets),
       projectMembers: await tx.select().from(projectMembers),
     };
-    await step(4, STEPS);
     const versions = await tx
       .select()
       .from(catalogVersions)
@@ -118,13 +111,11 @@ export class ExportDataRepository {
     for (const version of versions) {
       catalogs.push({ ...version, content: await catalogContent(version.id) });
     }
-    await step(5, STEPS);
     const review = {
       controllerRevisions: await tx.select().from(controllerRevisions),
       comments: await tx.select().from(comments),
       deviationConfirmations: await tx.select().from(deviationConfirmations),
     };
-    await step(6, STEPS);
     return {
       tenant,
       companies: companyRows,

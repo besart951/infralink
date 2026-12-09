@@ -12483,6 +12483,9 @@
                             "type": "integer",
                             "minimum": -9007199254740991,
                             "maximum": 9007199254740991
+                          },
+                          "b5Exportable": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -12491,7 +12494,8 @@
                           "name",
                           "status",
                           "createdAt",
-                          "objectCount"
+                          "objectCount",
+                          "b5Exportable"
                         ],
                         "additionalProperties": false
                       }
@@ -12653,6 +12657,9 @@
                           "type": "integer",
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991
+                        },
+                        "b5Exportable": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -12661,7 +12668,8 @@
                         "name",
                         "status",
                         "createdAt",
-                        "objectCount"
+                        "objectCount",
+                        "b5Exportable"
                       ],
                       "additionalProperties": false
                     }
@@ -12855,6 +12863,9 @@
                         "type": "integer",
                         "minimum": -9007199254740991,
                         "maximum": 9007199254740991
+                      },
+                      "b5Exportable": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -12863,7 +12874,8 @@
                       "name",
                       "status",
                       "createdAt",
-                      "objectCount"
+                      "objectCount",
+                      "b5Exportable"
                     ],
                     "additionalProperties": false
                   }

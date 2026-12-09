@@ -90,7 +90,7 @@ export class ExportWorker implements OnApplicationBootstrap, BeforeApplicationSh
         if (job === undefined) {
           return;
         }
-        await this.exports.run(job.id, job.tenantId);
+        await this.exports.run(job);
       }
     } catch (error: unknown) {
       this.logger.warn(`Exportaufträge holen fehlgeschlagen: ${String(error)}`);
@@ -113,6 +113,10 @@ export class ExportWorker implements OnApplicationBootstrap, BeforeApplicationSh
     });
     try {
       await client.connect();
+      if (this.stopped) {
+        await client.end();
+        return;
+      }
       await client.query(`LISTEN ${CHANNEL}`);
       this.listener = client;
     } catch {

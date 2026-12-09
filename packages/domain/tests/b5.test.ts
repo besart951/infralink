@@ -212,6 +212,9 @@ describe("B5-Export (Pflichtenheft 6.4)", () => {
     expect(b5FileName(228, 1111, "2026-12-07", "xlsx")).toBe(
       "E_228_1111_42_GA-Objektliste_2026_12_07.xlsx",
     );
+    expect(b5FileName(42, 1111, "2026-12-07", "xlsx")).toBe(
+      "E_042_1111_42_GA-Objektliste_2026_12_07.xlsx",
+    );
     expect(withoutLeadingZeros("ungültig")).toBe("ungültig");
   });
 });
@@ -366,5 +369,45 @@ describe("CSV, Beilagen und JSON (Pflichtenheft 6.4, 6.5, ADR 0005)", () => {
   test("Modell übersteht JSON mit Zeitpunkten", () => {
     expect(JSON.stringify(b5ToJson(controller))).toBe(JSON.stringify(controller));
     expect(b5FromJson(b5ToJson(controller))).toEqual(controller);
+  });
+});
+
+describe("B5-Lesen: Grenzfälle aus dem Review", () => {
+  test("Objekt vor seinem Feldgerät gehört trotzdem zu ihm", () => {
+    const rows = asText(b5ControllerRows(controller)).map((row) => [...row]);
+    // Ventil-Objekt AO01 vor die Zeile des Ventils verschieben.
+    const objectRow = rows.splice(25, 1)[0] ?? blank();
+    rows.splice(23, 0, objectRow);
+    const { controller: read } = readB5ControllerSheet("Projekt Controller BAA", rows);
+    expect(read.devices[1]?.objects.map((entry) => entry.objectName)).toContain(
+      "B015_228_2111_BAA_R03Vtl14_AO01",
+    );
+    expect(read.devices[0]?.objects.map((entry) => entry.objectName)).not.toContain(
+      "B015_228_2111_BAA_R03Vtl14_AO01",
+    );
+  });
+
+  test("dreistellige Adresse nur bei NC; Datum nur aus Datumszellen", () => {
+    const rows = asText(b5ControllerRows(controller)).map((row) => [...row]);
+    const wrong = [...(rows[25] ?? blank())];
+    wrong[columnIndex("B")] = "B015_228_2111_BAA_R03Vtl14_AO001";
+    wrong[columnIndex("AU")] = "07.12.2026 14:30";
+    rows.push(wrong);
+    const { controller: read } = readB5ControllerSheet("Projekt Controller BAA", rows);
+    expect(read.devices.map((device) => device.name)).toContain("B015_228_2111_BAA_R03Vtl14_AO001");
+    const changed = read.devices.find((device) => device.name.endsWith("AO001"))?.changedAt;
+    expect(changed).toBeUndefined();
+  });
+});
+
+describe("CSV-Zellen wie B5 (Pflichtenheft 6.5)", () => {
+  test("«-» und «-; -; …» bleiben, Formeln werden entschärft", () => {
+    const line = b5Csv([controller])
+      .split("\r\n")
+      .find((entry) => entry.startsWith("BAA;B015_228_2111_BAA_R03Vtl14_AO01;"));
+    const cells = line?.split(";") ?? [];
+    expect(line).toContain(';"-; -; -; -; -; -; -; -; -; -; -; -; -; -; -; -";');
+    expect(cells.filter((entry) => entry === "-")).toHaveLength(14);
+    expect(line).not.toContain("'-");
   });
 });
