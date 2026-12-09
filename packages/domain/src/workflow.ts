@@ -1,6 +1,7 @@
 import type { Result } from "./result.ts";
 import { err, ok } from "./result.ts";
-import type { ControllerStatus, Role } from "./values.ts";
+import type { ProjectStatus } from "./structure-access.ts";
+import type { ControllerStatus, ProjectPhase, Role } from "./values.ts";
 import { assertNever } from "./values.ts";
 
 /** Statusübergänge pro SPS-Controller und Rechte nach Rolle und Phase (Pflichtenheft 2.3, 2.4). */
@@ -186,4 +187,36 @@ export function canEdit(role: Role, status: ControllerStatus, scope: EditScope):
     default:
       return assertNever(group);
   }
+}
+
+/**
+ * Projektvorlagen anlegen und ändern (FA-409 bis FA-412): Bauherr/MTE immer, Planer in Phase 3, Unternehmer in
+ * Phase 5, nur in offenen Projekten. Lesezugriff nie (ADR 0006).
+ */
+export function mayEditProjectTemplates(
+  role: Role,
+  phase: ProjectPhase,
+  projectStatus: ProjectStatus,
+): boolean {
+  if (projectStatus !== "open") {
+    return false;
+  }
+  const group = groupOf(role);
+  switch (group) {
+    case "owner":
+      return true;
+    case "planner":
+      return phase === "phase-3";
+    case "contractor":
+      return phase === "phase-5";
+    case "read-only":
+      return false;
+    default:
+      return assertNever(group);
+  }
+}
+
+/** Projektvorlagen bestätigt nur Bauherr/MTE (PR-18, geklärt am 9.12.2026). */
+export function mayConfirmProjectTemplates(role: Role): boolean {
+  return groupOf(role) === "owner";
 }

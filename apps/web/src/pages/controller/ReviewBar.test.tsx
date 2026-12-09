@@ -35,6 +35,8 @@ function state(values: Partial<ReviewStateDto> = {}): ReviewStateDto {
     canReadHistory: false,
     revisions: [],
     openComments: 0,
+    projectTemplates: [],
+    canConfirmTemplates: false,
     ...values,
   };
 }

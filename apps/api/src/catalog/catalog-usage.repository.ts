@@ -13,6 +13,8 @@ import {
   fieldDevices,
   objectDataTemplates,
   plants,
+  projectTemplateRevisions,
+  projectTemplates,
   spsControllers,
 } from "../db/schema/index.ts";
 import type { Actor } from "../structure/actor.ts";
@@ -30,6 +32,8 @@ export type DeviceUse = {
   readonly catalogVersionId: string;
   readonly templatePattern: string;
   readonly templateVersion: number;
+  /** Projektvorlage (ADR 0006); dann ist `templateVersion` ihre Revision. */
+  readonly projectTemplateId: string | null;
 };
 
 /** Warum ein Gerät ersetzt werden muss: Kombination läuft aus (FA-404) oder Vorlage ist nicht mehr im Katalog. */
@@ -69,6 +73,7 @@ export class CatalogUsageRepository {
         catalogVersionId: fieldDevices.catalogVersionId,
         templatePattern: fieldDevices.templatePattern,
         templateVersion: fieldDevices.templateVersion,
+        projectTemplateId: fieldDevices.projectTemplateId,
       })
       .from(fieldDevices)
       .innerJoin(plants, eq(plants.id, fieldDevices.plantId))
@@ -93,6 +98,8 @@ export class CatalogUsageRepository {
       )
       .where(
         and(
+          // Geräte aus Projektvorlagen vergleichen mit deren Revision, nicht mit dem Katalog (ADR 0006).
+          isNull(fieldDevices.projectTemplateId),
           sql`${fieldDevices.templateVersion} < ${objectDataTemplates.templateVersion}`,
           inScope(scope),
         ),
@@ -118,6 +125,54 @@ export class CatalogUsageRepository {
       ...row,
       latestVersion: versions.get(row.templatePattern) ?? row.templateVersion,
     }));
+  }
+
+  /** Geräte aus Projektvorlagen mit neuerer Revision (FA-405, FA-412). */
+  async outdatedFromProjectTemplates(
+    tx: TenantTx,
+    scope: CabinetScope,
+  ): Promise<ReadonlyArray<DeviceUse & { readonly latestVersion: number }>> {
+    const rows = await this.devices(tx)
+      .innerJoin(projectTemplates, eq(projectTemplates.id, fieldDevices.projectTemplateId))
+      .where(
+        and(sql`${fieldDevices.templateVersion} < ${projectTemplates.revision}`, inScope(scope)),
+      )
+      .orderBy(asc(buildingGroups.number), asc(plants.code), asc(fieldDevices.position));
+    const ids = [...new Set(rows.flatMap((row) => row.projectTemplateId ?? []))];
+    if (ids.length === 0) {
+      return [];
+    }
+    const revisions = await tx
+      .select({ id: projectTemplates.id, revision: projectTemplates.revision })
+      .from(projectTemplates)
+      .where(inArray(projectTemplates.id, ids));
+    const latest = new Map(revisions.map((row) => [row.id, row.revision]));
+    return rows.map((row) => ({
+      ...row,
+      latestVersion: latest.get(row.projectTemplateId ?? "") ?? row.templateVersion,
+    }));
+  }
+
+  /** Objekte einer Revision einer Projektvorlage, für den Unterschied beim Update (FA-405). */
+  async projectTemplateRevision(tx: TenantTx, id: string, revision: number) {
+    const [row] = await tx
+      .select({
+        title: projectTemplateRevisions.title,
+        objects: projectTemplateRevisions.objects,
+        pattern: projectTemplates.pattern,
+      })
+      .from(projectTemplateRevisions)
+      .innerJoin(
+        projectTemplates,
+        eq(projectTemplates.id, projectTemplateRevisions.projectTemplateId),
+      )
+      .where(
+        and(
+          eq(projectTemplateRevisions.projectTemplateId, id),
+          eq(projectTemplateRevisions.revision, revision),
+        ),
+      );
+    return row;
   }
 
   /** Geräte, deren Kombination in der Katalogversion auslaufend ist (Liste «Ersatz nötig»). */
@@ -150,7 +205,10 @@ export class CatalogUsageRepository {
           eq(objectDataTemplates.pattern, fieldDevices.templatePattern),
         ),
       )
-      .where(and(isNull(objectDataTemplates.id), inScope(scope)))
+      // Neue Apparate aus Projektvorlagen haben keine Katalogvorlage und brauchen keinen Ersatz (FA-411).
+      .where(
+        and(isNull(objectDataTemplates.id), isNull(fieldDevices.projectTemplateId), inScope(scope)),
+      )
       .orderBy(asc(buildingGroups.number), asc(plants.code), asc(fieldDevices.position));
     const seen = new Set(retiring.map((row) => row.fieldDeviceId));
     return [

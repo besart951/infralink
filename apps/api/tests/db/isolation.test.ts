@@ -482,7 +482,27 @@ describe("Mandanten verwalten und löschen", () => {
     const repository = new BuildingGroupRepository();
     await asTenant(database, tenantC, async (client) => {
       const ids = await seedStructure(client, tenantC, { instance: 1_700_228 });
-      await seedFieldDevice(client, tenantC, ids);
+      const device = await seedFieldDevice(client, tenantC, ids);
+      // Projektvorlage mit Revision, die ein Gerät nutzt (ADR 0006).
+      const project = await insertId(
+        client,
+        "insert into project (tenant_id, name, start_date, end_date) values ($1, 'Werft', '2026-01-01', '2026-12-31')",
+        [tenantC],
+      );
+      const template = await insertId(
+        client,
+        `insert into project_template (tenant_id, project_id, pattern, variant, title, system_part, apparatus, position, objects)
+         values ($1, $2, 'AaaPueNN', 2, 'Pumpe', 'Aaa', 'Pue', 'NN', '[]')`,
+        [tenantC, project],
+      );
+      await client.query(
+        "insert into project_template_revision (tenant_id, project_template_id, revision, title, objects) values ($1, $2, 1, 'Pumpe', '[]')",
+        [tenantC, template],
+      );
+      await client.query("update field_device set project_template_id = $1 where id = $2", [
+        template,
+        device,
+      ]);
       await client.query(
         "insert into notification_class (tenant_id, catalog_version_id, number, name) values ($1, $2, 98, 'Störung')",
         [tenantC, ids.catalogVersionId],
@@ -504,14 +524,16 @@ describe("Mandanten verwalten und löschen", () => {
     const remaining = await database.admin.query<{
       tenants: string;
       groups: string;
+      templates: string;
       audit: string;
     }>(
       `select (select count(*) from tenant where id = $1) as tenants,
               (select count(*) from building_group where tenant_id = $1) as groups,
+              (select count(*) from project_template where tenant_id = $1) as templates,
               (select count(*) from audit_log where tenant_id = $1) as audit`,
       [tenantC],
     );
-    expect(remaining.rows[0]).toEqual({ tenants: "0", groups: "0", audit: "1" });
+    expect(remaining.rows[0]).toEqual({ tenants: "0", groups: "0", templates: "0", audit: "1" });
   });
 
   test("auch die Eigentümerrolle kann das Audit-Log nicht leeren (FA-704)", async () => {

@@ -25,6 +25,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { objectDataTemplates } from "./catalog.ts";
 import { tenantColumns, tenantPolicy } from "./columns.ts";
+import { projectTemplates } from "./project-templates.ts";
 import { controllerPlants, mstpDevices, spsControllers } from "./structure.ts";
 
 /**
@@ -51,7 +52,14 @@ export const fieldDevices = pgTable(
       .default("P"),
     catalogVersionId: uuid("catalog_version_id").notNull(),
     templatePattern: varchar("template_pattern", { length: 16 }).notNull(),
+    /** Bei Projektvorlagen deren Revision (ADR 0006). */
     templateVersion: integer("template_version").notNull(),
+    /** Projektvorlage statt Katalogvorlage (FA-409 bis FA-413); leer = Katalogvorlage. */
+    projectTemplateId: uuid("project_template_id"),
+    /** Muster der Katalogvorlage für den Fremdschlüssel; leer bei Projektvorlagen, die es im Katalog nicht gibt. */
+    catalogTemplatePattern: varchar("catalog_template_pattern", { length: 16 }).generatedAlwaysAs(
+      sql`case when project_template_id is null then template_pattern end`,
+    ),
     enabledOptionals: text("enabled_optionals")
       .array()
       .notNull()
@@ -100,16 +108,22 @@ export const fieldDevices = pgTable(
       columns: [t.tenantId, t.mstpDeviceId, t.controllerId],
       foreignColumns: [mstpDevices.tenantId, mstpDevices.id, mstpDevices.controllerId],
     }).onDelete("cascade"),
-    // Die Vorlage existiert in der Katalogversion des Feldgeräts (FA-401).
+    // Die Vorlage existiert in der Katalogversion des Feldgeräts (FA-401); Projektvorlagen prüft der nächste Schlüssel.
     foreignKey({
       name: "field_device_template_fk",
-      columns: [t.tenantId, t.catalogVersionId, t.templatePattern],
+      columns: [t.tenantId, t.catalogVersionId, t.catalogTemplatePattern],
       foreignColumns: [
         objectDataTemplates.tenantId,
         objectDataTemplates.catalogVersionId,
         objectDataTemplates.pattern,
       ],
     }),
+    foreignKey({
+      name: "field_device_project_template_fk",
+      columns: [t.tenantId, t.projectTemplateId],
+      foreignColumns: [projectTemplates.tenantId, projectTemplates.id],
+    }),
+    index("field_device_project_template_ix").on(t.projectTemplateId),
     check("field_device_position_ck", sql`${t.position} between 1 and 99`),
     check("field_device_responsibility_ck", sql`${t.responsibility} in ('P', 'U')`),
     index("field_device_controller_ix").on(t.controllerId),

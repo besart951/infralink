@@ -137,6 +137,19 @@ export class ProjectRepository {
     }));
   }
 
+  /** Offenes Projekt eines Schaltschranks; es gibt höchstens eines (FA-304). */
+  async openProjectOf(tx: TenantTx, cabinetId: string): Promise<string | undefined> {
+    const [row] = await tx
+      .select({ id: projects.id })
+      .from(projectControlCabinets)
+      .innerJoin(projects, eq(projects.id, projectControlCabinets.projectId))
+      .where(
+        and(eq(projectControlCabinets.controlCabinetId, cabinetId), eq(projects.status, "open")),
+      )
+      .limit(1);
+    return row?.id;
+  }
+
   /** Schaltschränke aller Projekte, denen das Konto zugewiesen ist (Sichtbarkeit für Planer und Unternehmer). */
   async cabinetIdsOfMember(tx: TenantTx, userId: string): Promise<ReadonlyArray<string>> {
     const rows = await tx

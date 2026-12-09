@@ -66,7 +66,23 @@ export function CreateDeviceDialog({
   const options = useQuery(deviceOptionsQuery(tenantId, controllerId, selection));
   const data = options.data;
   const room = data?.rooms.find((entry) => entry.code === systemPart);
-  const template = templatePattern === NONE ? data?.templates[0]?.pattern : templatePattern;
+  // Auswahl als «catalog:Muster» oder «project:ID»: Katalogvorlage oder Variante des Projekts (FA-410).
+  const firstTemplate = data?.templates[0];
+  const firstVariant = data?.projectTemplates[0];
+  const selected =
+    templatePattern !== NONE
+      ? templatePattern
+      : firstTemplate !== undefined
+        ? `catalog:${firstTemplate.pattern}`
+        : firstVariant === undefined
+          ? undefined
+          : `project:${firstVariant.id}`;
+  const projectTemplate = data?.projectTemplates.find(
+    (entry) => `project:${entry.id}` === selected,
+  );
+  const template =
+    projectTemplate?.pattern ??
+    (selected?.startsWith("catalog:") === true ? selected.slice("catalog:".length) : undefined);
   const text = textIndividual ?? room?.roomNumber ?? "";
   const ready =
     plantId !== NONE && systemPart !== NONE && apparatus !== NONE && template !== undefined;
@@ -90,6 +106,7 @@ export function CreateDeviceDialog({
     systemPart,
     apparatus,
     templatePattern: template ?? "",
+    projectTemplateId: projectTemplate?.id ?? null,
     textIndividual: text === "" ? null : text,
     enabledOptionals: [...optionals],
     placeholderValues,
@@ -232,17 +249,29 @@ export function CreateDeviceDialog({
             }}
           />
         )}
-        {apparatus === NONE || data === undefined ? null : data.templates.length === 0 ? (
+        {apparatus === NONE || data === undefined ? null : data.templates.length === 0 &&
+          data.projectTemplates.length === 0 ? (
           <p className="il-field-error">Keine Vorlage für diese Kombination im Katalog.</p>
         ) : (
           <>
             <Field
               label="Vorlage"
-              value={template ?? NONE}
-              options={data.templates.map((entry) => ({
-                value: entry.pattern,
-                label: `${entry.pattern} ${entry.title} (${entry.objectCount} + ${entry.optionalCount} opt.)`,
-              }))}
+              value={selected ?? NONE}
+              hint={
+                projectTemplate === undefined
+                  ? undefined
+                  : "Projektvorlage: gilt nur in diesem Projekt (FA-412)."
+              }
+              options={[
+                ...data.templates.map((entry) => ({
+                  value: `catalog:${entry.pattern}`,
+                  label: `${entry.pattern} ${entry.title} (${entry.objectCount} + ${entry.optionalCount} opt.)`,
+                })),
+                ...data.projectTemplates.map((entry) => ({
+                  value: `project:${entry.id}`,
+                  label: `${entry.label} ${entry.title} (${entry.objectCount} + ${entry.optionalCount} opt.)`,
+                })),
+              ]}
               onChange={(event) => setTemplatePattern(event.target.value)}
             />
             <div className="app-form-row">

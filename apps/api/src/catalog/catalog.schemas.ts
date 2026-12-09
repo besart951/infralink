@@ -22,7 +22,7 @@ const hwPoints = z.object({
 });
 
 /** Objekt einer Vorlage (FA-401, FA-408); NC-Adressen dreistellig = Meldeklasse. */
-const templateObjectSchema = z.strictObject({
+export const templateObjectSchema = z.strictObject({
   type: z.enum(BACNET_OBJECT_TYPES),
   address: z.int().min(1).max(999),
   textFix: z.string().trim().max(120),

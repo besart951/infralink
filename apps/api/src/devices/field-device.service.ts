@@ -52,11 +52,17 @@ import {
   valuesOf,
   resolveTextIndividual,
   designationName,
+  asCatalogTemplate,
+  projectTemplateLabel,
 } from "@infralink/domain";
 import { Injectable } from "@nestjs/common";
 import { B4RequestRepository } from "../catalog/catalog-usage.repository.ts";
 import { CatalogRepository, toCatalogTemplate } from "../catalog/catalog.repository.ts";
 import type { CatalogVersionRow } from "../catalog/catalog.repository.ts";
+import {
+  ProjectTemplateRepository,
+  toProjectTemplate,
+} from "../project-templates/project-template.repository.ts";
 import { LockRepository } from "../realtime/lock.repository.ts";
 import { DatabaseClient } from "../db/database.client.ts";
 import type { TenantTx } from "../db/database.ts";
@@ -231,6 +237,8 @@ export type CreateInput = {
   readonly systemPart: string;
   readonly apparatus: string;
   readonly templatePattern: string;
+  /** Variante aus den Projektvorlagen des Projekts (FA-410); leer = Katalogvorlage. */
+  readonly projectTemplateId?: string | null;
   readonly position: number | undefined;
   readonly textIndividual: string | null;
   readonly roomNumber: string | null;
@@ -274,6 +282,7 @@ export type DeviceSummary = FieldDeviceRow & {
   readonly deviationCount: number;
   readonly hwObjectCount: number;
   readonly latestTemplateVersion: number | undefined;
+  readonly templateLabel: string;
   readonly b4: B4State;
   readonly openPlaceholders: number;
   /** Wer das Gerät gerade bearbeitet (FA-706). */
@@ -320,6 +329,12 @@ export type DeviceOptions = {
   }>;
   readonly apparatus: ReadonlyArray<{ readonly code: string; readonly name: string }>;
   readonly templates: ReadonlyArray<CatalogTemplate>;
+  /** Varianten aus den Projektvorlagen des offenen Projekts (FA-410). */
+  readonly projectTemplates: ReadonlyArray<{
+    readonly id: string;
+    readonly label: string;
+    readonly template: CatalogTemplate;
+  }>;
   readonly position: number | undefined;
   readonly mstpDevices: ReadonlyArray<{ readonly id: string; readonly gaDevice: string }>;
 };
@@ -346,7 +361,98 @@ export class FieldDeviceService {
     private readonly requests: B4RequestRepository,
     private readonly names: ObjectNameRepository,
     private readonly locks: LockRepository,
+    private readonly projectTemplates: ProjectTemplateRepository,
   ) {}
+
+  /**
+   * Vorlage, aus der ein Gerät entstand: die Revision seiner Projektvorlage oder die Katalogvorlage seiner
+   * Katalogversion (ADR 0006).
+   */
+  private async deviceTemplate(
+    tx: TenantTx,
+    device: Pick<FieldDeviceRow, "projectTemplateId" | "templatePattern" | "templateVersion">,
+    catalog: Catalog | undefined,
+    /** Bei vielen Geräten, z. B. Massenänderungen: jede Revision nur einmal laden (NFA-102). */
+    cache?: Map<string, CatalogTemplate | undefined>,
+  ): Promise<CatalogTemplate | undefined> {
+    if (device.projectTemplateId === null) {
+      return catalog?.content.templates.find((entry) => entry.pattern === device.templatePattern);
+    }
+    const key = `${device.projectTemplateId}|${device.templateVersion}`;
+    if (cache?.has(key) === true) {
+      return cache.get(key);
+    }
+    const template = await this.projectTemplateRevision(
+      tx,
+      device.projectTemplateId,
+      device.templateVersion,
+    );
+    cache?.set(key, template);
+    return template;
+  }
+
+  private async projectTemplateRevision(
+    tx: TenantTx,
+    projectTemplateId: string,
+    templateVersion: number,
+  ): Promise<CatalogTemplate | undefined> {
+    const device = { projectTemplateId, templateVersion };
+    const row = await this.projectTemplates.find(tx, device.projectTemplateId);
+    const revision = await this.projectTemplates.revision(
+      tx,
+      device.projectTemplateId,
+      device.templateVersion,
+    );
+    return row === undefined || revision === undefined
+      ? undefined
+      : asCatalogTemplate({
+          ...toProjectTemplate(row),
+          revision: device.templateVersion,
+          title: revision.title,
+          objects: revision.objects,
+        });
+  }
+
+  /**
+   * Projektvorlage als Kandidat beim Anlegen: nur aus dem offenen Projekt des Schranks (FA-412, ADR 0006).
+   */
+  private async projectTemplateOf(
+    tx: TenantTx,
+    cabinetId: string,
+    id: string,
+  ): Promise<ReadonlyArray<CatalogTemplate>> {
+    const row = await this.projectTemplates.find(tx, id);
+    const project = await this.projects.openProjectOf(tx, cabinetId);
+    return row === undefined || row.projectId !== project
+      ? []
+      : [asCatalogTemplate(toProjectTemplate(row))];
+  }
+
+  /** Neuere Vorlage für ein Update: aktuelle Revision der Projektvorlage bzw. neueste Katalogversion (FA-405). */
+  private async newerTemplate(
+    tx: TenantTx,
+    device: Pick<FieldDeviceRow, "projectTemplateId" | "templatePattern" | "templateVersion">,
+  ): Promise<
+    | { readonly template: CatalogTemplate; readonly catalog: CatalogVersionRow | undefined }
+    | undefined
+  > {
+    if (device.projectTemplateId !== null) {
+      const row = await this.projectTemplates.find(tx, device.projectTemplateId);
+      return row === undefined || row.revision <= device.templateVersion
+        ? undefined
+        : { template: asCatalogTemplate(toProjectTemplate(row)), catalog: undefined };
+    }
+    const latest = await this.catalog.latestPublished(tx);
+    const next =
+      latest === undefined
+        ? undefined
+        : await this.catalog.template(tx, latest.id, device.templatePattern);
+    return latest === undefined ||
+      next === undefined ||
+      next.templateVersion <= device.templateVersion
+      ? undefined
+      : { template: toCatalogTemplate(next), catalog: latest };
+  }
 
   /** Sperre eines anderen Kontos verhindert jeden Schreibzugriff, auch über die API (FA-706, T-13). */
   private async lockedByOther(
@@ -552,14 +658,53 @@ export class FieldDeviceService {
               name: room.name,
             }));
       const systemPart = selection.systemPart;
+      const project = await this.projects.openProjectOf(tx, scope.value.cabinet.id);
+      const ownRows =
+        project === undefined ? [] : await this.projectTemplates.listByProject(tx, project);
+      // Ein neuer Apparat bleibt nur wählbar, solange sein B4-Antrag offen ist oder angenommen wurde (FA-411).
+      const usable: Array<(typeof ownRows)[number]> = [];
+      for (const row of ownRows) {
+        const request =
+          row.b4RequestId === null ? undefined : await this.requests.find(tx, row.b4RequestId);
+        if (
+          row.baseVersion !== null ||
+          request?.status === "open" ||
+          request?.status === "approved"
+        ) {
+          usable.push(row);
+        }
+      }
+      const ownTemplates = usable.map((row) => ({
+        id: row.id,
+        label: projectTemplateLabel(row.pattern, row.variant),
+        template: asCatalogTemplate(toProjectTemplate(row)),
+      }));
+      const fitting =
+        systemPart === undefined
+          ? []
+          : ownTemplates.filter(
+              (entry) =>
+                templateCandidates([entry.template], systemPart, entry.template.apparatus).length >
+                0,
+            );
       const apparatusCodes =
         plant === undefined || systemPart === undefined
           ? []
-          : selectableApparatus(combinations, plant.code, systemPart);
+          : [
+              ...new Set([
+                ...selectableApparatus(combinations, plant.code, systemPart),
+                ...fitting.map((entry) => entry.template.apparatus),
+              ]),
+            ];
       const templates =
         systemPart === undefined || selection.apparatus === undefined
           ? []
           : templateCandidates(content.templates, systemPart, selection.apparatus);
+      const apparatus = selection.apparatus;
+      const projectTemplates =
+        apparatus === undefined
+          ? []
+          : fitting.filter((entry) => entry.template.apparatus === apparatus);
       const positions =
         plant === undefined || selection.apparatus === undefined
           ? undefined
@@ -577,6 +722,7 @@ export class FieldDeviceService {
         rooms,
         apparatus: apparatusCodes.map((code) => ({ code, name: nameOf(content.apparatus, code) })),
         templates,
+        projectTemplates,
         position: position?.ok === true ? position.value : undefined,
         mstpDevices: mstpRows.map((row) => ({
           id: row.id,
@@ -618,11 +764,14 @@ export class FieldDeviceService {
     if (catalog === undefined) {
       return err({ code: "NO_CATALOG" });
     }
-    const template = templateCandidates(
-      catalog.content.templates,
-      input.systemPart,
-      input.apparatus,
-    ).find((entry) => entry.pattern === input.templatePattern);
+    const projectTemplateId = input.projectTemplateId ?? null;
+    const candidates =
+      projectTemplateId === null
+        ? catalog.content.templates
+        : await this.projectTemplateOf(tx, scope.value.cabinet.id, projectTemplateId);
+    const template = templateCandidates(candidates, input.systemPart, input.apparatus).find(
+      (entry) => entry.pattern === input.templatePattern,
+    );
     if (template === undefined) {
       return err({ code: "TEMPLATE_MISMATCH", pattern: input.templatePattern });
     }
@@ -701,6 +850,7 @@ export class FieldDeviceService {
         catalogVersionId: catalog.version.id,
         templatePattern: template.pattern,
         templateVersion: template.version,
+        projectTemplateId,
         enabledOptionals: input.enabledOptionals,
         placeholderValues: input.placeholderValues,
         specification: {},
@@ -803,6 +953,11 @@ export class FieldDeviceService {
       const latestVersions = new Map(
         (latestContent?.templates ?? []).map((template) => [template.pattern, template.version]),
       );
+      // Geräte aus Projektvorlagen vergleichen mit deren aktueller Revision (ADR 0006).
+      const projectTemplates = await this.projectTemplates.findMany(
+        tx,
+        rows.flatMap((row) => (row.projectTemplateId === null ? [] : [row.projectTemplateId])),
+      );
       const cache = new Map<string, Catalog>();
       const gaCache = new Map<string | null, string>();
       // Viele Geräte teilen Anlage, Anlageteil und Apparat: B4-Status nur einmal pro Kombination bestimmen.
@@ -851,7 +1006,11 @@ export class FieldDeviceService {
           hwObjectCount: own.filter(
             (object) => object.hwDo + object.hwAo + object.hwDi + object.hwAi > 0,
           ).length,
-          latestTemplateVersion: latestVersions.get(row.templatePattern),
+          templateLabel: labelOf(row, projectTemplates),
+          latestTemplateVersion:
+            row.projectTemplateId === null
+              ? latestVersions.get(row.templatePattern)
+              : projectTemplates.get(row.projectTemplateId)?.revision,
           b4: await b4Of(catalog, row),
           openPlaceholders: own.reduce(
             (sum, object) => sum + countOpen(object.alarmDefinition) + countOpen(object.remark),
@@ -895,9 +1054,7 @@ export class FieldDeviceService {
     }
     const plant = await this.plants.find(tx, device.plantId);
     const catalog = await this.catalogById(tx, new Map(), device.catalogVersionId);
-    const template = catalog?.content.templates.find(
-      (entry) => entry.pattern === device.templatePattern,
-    );
+    const template = await this.deviceTemplate(tx, device, catalog);
     if (plant === undefined || catalog === undefined || template === undefined) {
       return err(NOT_FOUND);
     }
@@ -956,21 +1113,13 @@ export class FieldDeviceService {
         }
       }
       const findings = await this.findingsFor(tx, scope, device.id);
-      const latest = await this.catalog.latestPublished(tx);
-      const latestTemplate =
-        latest === undefined
-          ? undefined
-          : ((await this.catalog.template(tx, latest.id, device.templatePattern)) ?? undefined);
+      const newer = await this.newerTemplate(tx, device);
       const update =
-        latestTemplate === undefined || latestTemplate.templateVersion <= device.templateVersion
+        newer === undefined
           ? undefined
           : {
-              ...planTemplateUpdate(
-                template,
-                toCatalogTemplate(latestTemplate),
-                deviationsOf(objects),
-              ),
-              latestVersion: latestTemplate.templateVersion,
+              ...planTemplateUpdate(template, newer.template, deviationsOf(objects)),
+              latestVersion: newer.template.version,
             };
       const opened = objects.flatMap((object) => {
         const address = objectAddress(object.type, object.address);
@@ -1115,6 +1264,7 @@ export class FieldDeviceService {
         catalogVersionId: catalog.version.id,
         templatePattern: template.pattern,
         templateVersion: state.templateVersion ?? device.templateVersion,
+        projectTemplateId: device.projectTemplateId,
         enabledOptionals: input.enabledOptionals,
         placeholderValues: input.placeholderValues,
         specification: input.specification,
@@ -1247,22 +1397,18 @@ export class FieldDeviceService {
         return loaded;
       }
       const { scope, device, plant, objects, template: previous } = loaded.value;
-      const latest = await this.catalog.latestPublished(tx);
-      const next =
-        latest === undefined
-          ? undefined
-          : await this.catalog.template(tx, latest.id, device.templatePattern);
-      if (
-        latest === undefined ||
-        next === undefined ||
-        next.templateVersion <= device.templateVersion
-      ) {
+      const newer = await this.newerTemplate(tx, device);
+      if (newer === undefined) {
         return err({ code: "UP_TO_DATE" });
       }
       if (!this.allowed(scope, "structure")) {
         return err({ code: "FORBIDDEN", scope: "structure" });
       }
-      const catalog = { version: latest, content: await this.catalog.content(tx, latest.id) };
+      // Projektvorlagen bleiben in der Katalogversion des Geräts; Katalogvorlagen wechseln auf die neueste.
+      const catalog =
+        newer.catalog === undefined
+          ? loaded.value.catalog
+          : { version: newer.catalog, content: await this.catalog.content(tx, newer.catalog.id) };
       const textIndividual = device.textIndividual ?? undefined;
       // Alles mitnehmen, was am Gerät vom alten Vorlagenwert abweicht; der Rest kommt aus der neuen Vorlage.
       const ga = await this.gaDevice(tx, scope, device.mstpDeviceId);
@@ -1305,8 +1451,8 @@ export class FieldDeviceService {
         plant,
         objects,
         catalog,
-        template: toCatalogTemplate(next),
-        templateVersion: next.templateVersion,
+        template: newer.template,
+        templateVersion: newer.template.version,
         input: {
           ...saveInputOf(device, objects),
           version,
@@ -1407,6 +1553,7 @@ export class FieldDeviceService {
     scope: ControllerScope,
     deviceIds: ReadonlyArray<string>,
   ): Promise<void> {
+    const templateCache = new Map<string, CatalogTemplate | undefined>();
     const cache = new Map<string, Catalog>();
     for (const id of deviceIds) {
       const device = await this.devices.find(tx, id);
@@ -1415,9 +1562,10 @@ export class FieldDeviceService {
         device === undefined
           ? undefined
           : await this.catalogById(tx, cache, device.catalogVersionId);
-      const template = catalog?.content.templates.find(
-        (entry) => entry.pattern === device?.templatePattern,
-      );
+      const template =
+        device === undefined
+          ? undefined
+          : await this.deviceTemplate(tx, device, catalog, templateCache);
       if (
         device === undefined ||
         plant === undefined ||
@@ -1567,6 +1715,17 @@ export class FieldDeviceService {
         group.push(row);
       }
     }
+    // Projektvorlagen prüfen gegen ihre aktuelle Revision; im Prüfbericht mit Variante (PR-19, ADR 0006).
+    const projectTemplates = await this.projectTemplates.findMany(
+      tx,
+      rows.flatMap((row) => (row.projectTemplateId === null ? [] : [row.projectTemplateId])),
+    );
+    const projectLabels = new Map(
+      [...projectTemplates.values()].map((row) => [
+        row.id,
+        { label: projectTemplateLabel(row.pattern, row.variant), revision: row.revision },
+      ]),
+    );
     const latestContent =
       latest === undefined ? undefined : await this.catalog.content(tx, latest.id);
     const findings: Array<Finding> = [];
@@ -1592,7 +1751,13 @@ export class FieldDeviceService {
         textIndividual: row.textIndividual ?? undefined,
         bmk: row.bmk ?? undefined,
         responsibility: row.responsibility,
-        template: { pattern: row.templatePattern, version: row.templateVersion },
+        template: {
+          pattern:
+            row.projectTemplateId === null
+              ? row.templatePattern
+              : (projectLabels.get(row.projectTemplateId)?.label ?? row.templatePattern),
+          version: row.templateVersion,
+        },
         enabledOptionals: row.enabledOptionals,
         placeholderValues: row.placeholderValues,
         specification: row.specification,
@@ -1631,9 +1796,10 @@ export class FieldDeviceService {
             notificationClasses: new Set(
               catalog.content.notificationClasses.map((entry) => entry.number),
             ),
-            templateVersions: new Map(
-              current.templates.map((entry) => [entry.pattern, entry.version]),
-            ),
+            templateVersions: new Map([
+              ...current.templates.map((entry) => [entry.pattern, entry.version] as const),
+              ...[...projectLabels.values()].map((entry) => [entry.label, entry.revision] as const),
+            ]),
           },
           deviations,
           tenant: { deviceInstances: new Set(), ipAddresses: new Set() },
@@ -1956,6 +2122,18 @@ function stateOf(device: FieldDeviceRow) {
   };
 }
 
+/** Vorlage für die Anzeige: Muster, bei Projektvorlagen mit Variante (FA-410). */
+function labelOf(
+  row: Pick<FieldDeviceRow, "projectTemplateId" | "templatePattern">,
+  templates: ReadonlyMap<string, { readonly pattern: string; readonly variant: number }>,
+): string {
+  const template =
+    row.projectTemplateId === null ? undefined : templates.get(row.projectTemplateId);
+  return template === undefined
+    ? row.templatePattern
+    : projectTemplateLabel(template.pattern, template.variant);
+}
+
 function valuesOfDevice(device: FieldDeviceRow): FieldDeviceValues {
   return {
     controllerId: device.controllerId,
@@ -1971,6 +2149,7 @@ function valuesOfDevice(device: FieldDeviceRow): FieldDeviceValues {
     catalogVersionId: device.catalogVersionId,
     templatePattern: device.templatePattern,
     templateVersion: device.templateVersion,
+    projectTemplateId: device.projectTemplateId,
     enabledOptionals: device.enabledOptionals,
     placeholderValues: device.placeholderValues,
     specification: device.specification,

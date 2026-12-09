@@ -1,0 +1,1 @@
+ALTER TABLE "project_template" ADD COLUMN "confirmed_revision" integer;

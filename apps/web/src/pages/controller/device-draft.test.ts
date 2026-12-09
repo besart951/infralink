@@ -59,6 +59,7 @@ const detail: DeviceDetailDto = {
     responsibility: "P",
     templatePattern: "AaaVtlNN",
     templateVersion: 1,
+    projectTemplateId: null,
     enabledOptionals: [],
     placeholderValues: {},
     specification: {},

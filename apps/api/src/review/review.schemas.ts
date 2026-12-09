@@ -7,6 +7,7 @@ import {
   SNAPSHOT_FIELDS,
 } from "@infralink/domain";
 import { z } from "zod";
+import { projectTemplateSchema } from "../project-templates/project-template.schemas.ts";
 
 /** Schemas für Prüfen, Freigeben, Revisionen, Historie und Kommentare (Pflichtenheft 2.4, 4.7). */
 
@@ -99,6 +100,9 @@ export const reviewStateSchema = z.object({
   canReadHistory: z.boolean(),
   revisions: z.array(revisionSchema),
   openComments: z.int(),
+  /** Projektvorlagen der Geräte, einmal zu bestätigen (PR-18). */
+  projectTemplates: z.array(projectTemplateSchema),
+  canConfirmTemplates: z.boolean(),
 });
 
 export const actionResultSchema = z.object({
