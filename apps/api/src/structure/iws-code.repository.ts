@@ -40,6 +40,7 @@ export class IwsCodeRepository {
       return err({ code: "NOT_FOUND" });
     }
     await recordChange(tx, {
+      visibility: { kind: "tenant" },
       ...actor,
       entity: "iws_code",
       entityId: row.id,
@@ -76,6 +77,7 @@ export class IwsCodeRepository {
       return err({ code: "VERSION_CONFLICT" });
     }
     await recordChange(tx, {
+      visibility: { kind: "tenant" },
       ...actor,
       entity: "iws_code",
       entityId: row.id,

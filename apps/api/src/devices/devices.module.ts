@@ -7,6 +7,7 @@ import { ControllerRepository, MstpRepository } from "../structure/controller.re
 import { IwsCodeRepository } from "../structure/iws-code.repository.ts";
 import { ObjectNameRepository } from "../structure/object-names.repository.ts";
 import { PlantRepository, RoomRepository } from "../structure/plant.repository.ts";
+import { LockRepository } from "../realtime/lock.repository.ts";
 import { ProjectRepository } from "../structure/project.repository.ts";
 import { TenancyModule } from "../tenancy/tenancy.module.ts";
 import { FieldDeviceController } from "./field-device.controller.ts";
@@ -26,11 +27,13 @@ import { FieldDeviceService } from "./field-device.service.ts";
     FieldDeviceRepository,
     FieldDeviceService,
     IwsCodeRepository,
+    LockRepository,
     MstpRepository,
     ObjectNameRepository,
     PlantRepository,
     ProjectRepository,
     RoomRepository,
   ],
+  exports: [FieldDeviceService],
 })
 export class DevicesModule {}

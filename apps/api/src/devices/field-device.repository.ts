@@ -1,3 +1,4 @@
+import { visibilityOfController } from "../db/visibility.ts";
 import type {
   BacnetObject,
   BacnetObjectType,
@@ -252,6 +253,7 @@ export class FieldDeviceRepository {
     }
     await recordChange(tx, {
       ...actor,
+      visibility: await visibilityOfController(tx, inserted.value.controllerId),
       entity: "field_device",
       entityId: inserted.value.id,
       operation: "create",
@@ -345,6 +347,7 @@ export class FieldDeviceRepository {
     const { device, removed, removedNames, added } = written.value;
     await recordChange(tx, {
       ...actor,
+      visibility: await visibilityOfController(tx, device.controllerId),
       entity: "field_device",
       entityId: device.id,
       operation: "update",
@@ -384,6 +387,7 @@ export class FieldDeviceRepository {
     }
     await recordChange(tx, {
       ...actor,
+      visibility: await visibilityOfController(tx, before.controllerId),
       entity: "field_device",
       entityId: before.id,
       operation: "delete",
@@ -501,6 +505,7 @@ export class FieldDeviceRepository {
     }
     await recordChange(tx, {
       ...actor,
+      visibility: await visibilityOfController(tx, controllerId),
       entity: "bacnet_object",
       operation: "bulk-update",
       scope: { controllerId, objects: String(updated) },

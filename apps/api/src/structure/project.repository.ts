@@ -1,3 +1,4 @@
+import { projectVisibility } from "../db/visibility.ts";
 import type { CabinetAssignment, ProjectPhase, Result } from "@infralink/domain";
 import { err, ok } from "@infralink/domain";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
@@ -181,6 +182,7 @@ export class ProjectRepository {
     await recordChange(tx, {
       ...actor,
       projectId: row.id,
+      visibility: projectVisibility(row.id),
       entity: "project",
       entityId: row.id,
       operation: "create",
@@ -228,6 +230,7 @@ export class ProjectRepository {
     await recordChange(tx, {
       ...actor,
       projectId: row.id,
+      visibility: projectVisibility(row.id),
       entity: "project",
       entityId: row.id,
       operation: "update",
@@ -259,6 +262,7 @@ export class ProjectRepository {
       await recordChange(tx, {
         ...actor,
         projectId: project.id,
+        visibility: projectVisibility(project.id),
         entity: "project",
         entityId: project.id,
         operation: "update",
@@ -291,6 +295,7 @@ export class ProjectRepository {
     await recordChange(tx, {
       ...actor,
       projectId: project.id,
+      visibility: projectVisibility(project.id),
       entity: "project",
       entityId: project.id,
       operation: "update",

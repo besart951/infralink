@@ -196,6 +196,8 @@ const deviceSummarySchema = z.object({
   hwObjectCount: z.int(),
   openPlaceholders: z.int(),
   b4: z.enum(["ok", "retiring", "pending", "missing"]),
+  /** Wer das Gerät gerade bearbeitet (FA-706). */
+  lockedBy: z.object({ userId: z.uuid(), name: z.string(), expiresAt: z.string() }).nullable(),
   version: z.int(),
 });
 
@@ -233,6 +235,7 @@ export const deviceDetailSchema = z.object({
       hwObjectCount: true,
       openPlaceholders: true,
       b4: true,
+      lockedBy: true,
     })
     .extend({
       controllerId: z.uuid(),

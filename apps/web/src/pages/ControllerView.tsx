@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api, tenantHeader, unwrap } from "../api/client.ts";
 import type { DeviceDetailDto, DeviceSummaryDto } from "../api/device-queries.ts";
 import { deviceDetailQuery, deviceListQuery, objectPageQuery } from "../api/device-queries.ts";
 import { problemOf } from "../api/problem.ts";
+import { sessionQuery } from "../api/queries.ts";
 import { structureKey } from "../api/structure-queries.ts";
 import {
   BACNET_TYPES,
@@ -36,6 +37,8 @@ import type { DeviceActions, DeviceIssue } from "./controller/DeviceList.tsx";
 import { DeviceList } from "./controller/DeviceList.tsx";
 import { ObjectList } from "./controller/ObjectList.tsx";
 import { useController } from "./controller/use-controller.ts";
+import { PresenceLine } from "./controller/PresenceLine.tsx";
+import { usePresence } from "../realtime/RealtimeProvider.tsx";
 
 const controllerRoute = getRouteApi("/m/$tenantId/anlagen/$group/$cabinet/$controller");
 const URL_DELAY_MS = 250;
@@ -69,8 +72,14 @@ export function ControllerView() {
   const draft = useListDraft<DraftField>();
   const [bases, setBases] = useState<ReadonlyMap<string, number>>(new Map());
   const [issues, setIssues] = useState<ReadonlyMap<string, DeviceIssue>>(new Map());
+  const [conflicts, setConflicts] = useState<ReadonlyMap<string, number>>(new Map());
+  const conflictTotal = [...conflicts.values()].reduce((sum, count) => sum + count, 0);
+  const session = useQuery(sessionQuery);
+  const [activeDevice, setActiveDevice] = useState<string | null>(null);
+  const userId = session.data?.user.id;
   const resolved = useController(tenantId, group, cabinet, gaDevice);
   const controllerId = resolved.controller?.id;
+  const presence = usePresence(controllerId, activeDevice);
   const list = useQuery({
     ...deviceListQuery(tenantId, controllerId ?? ""),
     enabled: controllerId !== undefined,
@@ -211,7 +220,26 @@ export function ControllerView() {
     }
   };
 
+  const onConflicts = useCallback(
+    (deviceId: string, count: number) =>
+      setConflicts((current) => {
+        if ((current.get(deviceId) ?? 0) === count) {
+          return current;
+        }
+        const updated = new Map(current);
+        if (count === 0) {
+          updated.delete(deviceId);
+        } else {
+          updated.set(deviceId, count);
+        }
+        return updated;
+      }),
+    [],
+  );
+
   const actions: DeviceActions = {
+    onConflicts,
+    onActive: setActiveDevice,
     onEdit: (detail, key, row, field, value) => {
       const deviceId = detail.device.id;
       if (!bases.has(deviceId)) {
@@ -307,7 +335,18 @@ export function ControllerView() {
             <Button
               variant="primary"
               disabled={draft.dirtyCount === 0 || saveAll.isPending}
-              onClick={() => saveAll.mutate()}
+              onClick={() => {
+                // Nichts wird still überschrieben: erst pro Konflikt wählen (FA-708, T-15).
+                if (conflictTotal > 0) {
+                  notify(
+                    `Bitte zuerst bei ${conflictTotal} ${conflictTotal === 1 ? "Konflikt" : "Konflikten"} wählen: «Meins behalten» oder «Neuen übernehmen».`,
+                    "bad",
+                  );
+                  document.querySelector<HTMLElement>(".app-conflict button")?.focus();
+                  return;
+                }
+                saveAll.mutate();
+              }}
             >
               Alle speichern{draft.dirtyCount > 0 ? ` (${draft.dirtyCount})` : ""}
             </Button>
@@ -333,6 +372,7 @@ export function ControllerView() {
           { label: gaDevice, kind: "sps" },
         ]}
       />
+      <PresenceLine entries={presence} userId={userId} devices={data?.devices ?? []} />
       {counters === undefined ? null : (
         <>
           <MetaBar
@@ -434,6 +474,7 @@ export function ControllerView() {
           draft={draft}
           issues={issues}
           actions={actions}
+          userId={userId}
         />
       )}
       {overlay?.kind === "create" && controllerId !== undefined ? (

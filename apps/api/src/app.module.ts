@@ -12,6 +12,7 @@ import { AccountRepository } from "./tenancy/account.repository.ts";
 import { CatalogModule } from "./catalog/catalog.module.ts";
 import { DevicesModule } from "./devices/devices.module.ts";
 import { ImportsModule } from "./imports/imports.module.ts";
+import { RealtimeModule } from "./realtime/realtime.module.ts";
 import { StructureModule } from "./structure/structure.module.ts";
 import { TenancyModule } from "./tenancy/tenancy.module.ts";
 
@@ -42,6 +43,7 @@ export class AppModule implements OnApplicationShutdown {
         ImportsModule,
         CatalogModule,
         DevicesModule,
+        RealtimeModule,
       ],
     };
   }

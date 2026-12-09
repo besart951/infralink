@@ -1,3 +1,4 @@
+import { cabinetVisibility, visibilityOfController } from "../db/visibility.ts";
 import type { Result } from "@infralink/domain";
 import { err, ok } from "@infralink/domain";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
@@ -104,6 +105,7 @@ export class ControllerRepository {
     }
     await recordChange(tx, {
       ...actor,
+      visibility: cabinetVisibility(row.controlCabinetId),
       entity: "sps_controller",
       entityId: row.id,
       operation: "create",
@@ -140,6 +142,7 @@ export class ControllerRepository {
     }
     await recordChange(tx, {
       ...actor,
+      visibility: cabinetVisibility(row.controlCabinetId),
       entity: "sps_controller",
       entityId: row.id,
       operation: "update",
@@ -195,6 +198,7 @@ export class ControllerRepository {
     }
     await recordChange(tx, {
       ...actor,
+      visibility: cabinetVisibility(controller.controlCabinetId),
       entity: "sps_controller",
       entityId: controller.id,
       operation: "update",
@@ -247,6 +251,7 @@ export class MstpRepository {
     }
     await recordChange(tx, {
       ...actor,
+      visibility: await visibilityOfController(tx, row.controllerId),
       entity: "mstp_device",
       entityId: row.id,
       operation: "create",
@@ -277,6 +282,7 @@ export class MstpRepository {
     }
     await recordChange(tx, {
       ...actor,
+      visibility: await visibilityOfController(tx, row.controllerId),
       entity: "mstp_device",
       entityId: row.id,
       operation: "update",

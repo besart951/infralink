@@ -241,6 +241,7 @@ export class B4RequestRepository {
       return err({ code: "NOT_FOUND" });
     }
     await recordChange(tx, {
+      visibility: { kind: "tenant" },
       ...actor,
       entity: "b4_request",
       entityId: row.id,
@@ -293,6 +294,7 @@ export class B4RequestRepository {
       return err({ code: "VERSION_CONFLICT" });
     }
     await recordChange(tx, {
+      visibility: { kind: "tenant" },
       ...actor,
       entity: "b4_request",
       entityId: row.id,

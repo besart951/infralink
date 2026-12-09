@@ -57,4 +57,17 @@ describe("Entwurfsstand einer Liste (FA-554, #35)", () => {
     act(() => result.current.settle(["c1"], new Map([["c1", new Map([["name" as const, "AB"]])]])));
     expect(result.current.changes.size).toBe(0);
   });
+  test("Konflikt, wenn jemand das Feld im Entwurf speichert; wählen löst ihn (FA-708, T-15)", () => {
+    const { result } = renderHook(() => useListDraft<"name">());
+    act(() => result.current.set("c1", row, "name", "Meins"));
+    const theirs = { name: "Neu von A", version: 2 };
+    expect(result.current.isConflict("c1", row, "name")).toBe(false);
+    expect(result.current.isConflict("c1", theirs, "name")).toBe(true);
+    act(() => result.current.keepMine("c1", theirs, "name"));
+    expect(result.current.isConflict("c1", theirs, "name")).toBe(false);
+    expect(result.current.value("c1", theirs, "name")).toBe("Meins");
+    expect(result.current.changes.get("c1")?.baseVersion).toBe(2);
+    act(() => result.current.takeTheirs("c1", "name"));
+    expect(result.current.changes.size).toBe(0);
+  });
 });

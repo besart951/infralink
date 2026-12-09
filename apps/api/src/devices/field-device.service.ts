@@ -11,6 +11,7 @@ import type {
   FieldDeviceNameParts,
   FieldDeviceSpecification,
   Finding,
+  LockHolder,
   MaterializedDevice,
   NamingScheme,
   ObjectValues,
@@ -51,6 +52,7 @@ import { Injectable } from "@nestjs/common";
 import { B4RequestRepository } from "../catalog/catalog-usage.repository.ts";
 import { CatalogRepository, toCatalogTemplate } from "../catalog/catalog.repository.ts";
 import type { CatalogVersionRow } from "../catalog/catalog.repository.ts";
+import { LockRepository } from "../realtime/lock.repository.ts";
 import { DatabaseClient } from "../db/database.client.ts";
 import type { TenantTx } from "../db/database.ts";
 import type { WriteError } from "../db/guarded.ts";
@@ -91,7 +93,9 @@ export type FieldDeviceError =
   | { readonly code: "NO_FREE_POSITION" }
   | { readonly code: "MATERIALIZE"; readonly error: DeviceError }
   | { readonly code: "RULES"; readonly findings: ReadonlyArray<Finding> }
-  | { readonly code: "UP_TO_DATE" };
+  | { readonly code: "UP_TO_DATE" }
+  /** Jemand anderes bearbeitet das Feldgerät gerade (FA-706). */
+  | { readonly code: "LOCKED"; readonly holder: LockHolder };
 
 const NOT_FOUND = { code: "NOT_FOUND" } as const;
 
@@ -158,6 +162,8 @@ export type DeviceSummary = FieldDeviceRow & {
   readonly latestTemplateVersion: number | undefined;
   readonly b4: B4State;
   readonly openPlaceholders: number;
+  /** Wer das Gerät gerade bearbeitet (FA-706). */
+  readonly lockedBy: LockHolder | undefined;
 };
 
 export type DeviceDetail = {
@@ -225,7 +231,23 @@ export class FieldDeviceService {
     private readonly catalog: CatalogRepository,
     private readonly requests: B4RequestRepository,
     private readonly names: ObjectNameRepository,
+    private readonly locks: LockRepository,
   ) {}
+
+  /** Sperre eines anderen Kontos verhindert jeden Schreibzugriff, auch über die API (FA-706, T-13). */
+  private async lockedByOther(
+    tx: TenantTx,
+    context: TenantContext,
+    deviceIds: ReadonlyArray<string>,
+  ): Promise<Result<undefined, FieldDeviceError>> {
+    const held = await this.locks.heldByOther(tx, deviceIds, context.userId);
+    return held === undefined
+      ? ok(undefined)
+      : err({
+          code: "LOCKED",
+          holder: { userId: held.userId, name: held.name, expiresAt: held.expiresAt },
+        });
+  }
 
   private read<T>(context: TenantContext, work: (tx: TenantTx) => Promise<T>): Promise<T> {
     return inTenantTransaction(this.database.db, context.tenantId, work);
@@ -278,6 +300,19 @@ export class FieldDeviceService {
       plants,
       scheme: await this.names.namingScheme(tx, context.tenantId),
     });
+  }
+
+  /**
+   * Darf das Konto das Feldgerät überhaupt bearbeiten? Nur dann holt es die Sperre (FA-706): wer nur liest,
+   * blockiert niemanden (Review M8). Läuft in der Transaktion des Aufrufers.
+   */
+  async mayEdit(tx: TenantTx, context: TenantContext, fieldDeviceId: string): Promise<boolean> {
+    const device = await this.devices.find(tx, fieldDeviceId);
+    if (device === undefined) {
+      return false;
+    }
+    const scope = await this.scope(tx, context, device.controllerId);
+    return scope.ok && editableScopes(scope.value).length > 0;
   }
 
   private allowed(scope: ControllerScope, edit: EditScope): boolean {
@@ -628,6 +663,10 @@ export class FieldDeviceService {
         return scope;
       }
       const rows = await this.devices.listByController(tx, controllerId);
+      const holders = await this.locks.holdersOf(
+        tx,
+        rows.map((row) => row.id),
+      );
       const objects = await this.devices.objectsOfController(tx, controllerId);
       const byDevice = new Map<string, Array<BacnetObjectRow>>();
       for (const object of objects) {
@@ -683,6 +722,7 @@ export class FieldDeviceService {
         gaCache.set(row.mstpDeviceId, ga);
         devices.push({
           ...row,
+          lockedBy: holders.get(row.id),
           name: deviceName(scope.value, ga, row),
           objectCount: own.length,
           deviationCount: own.filter(
@@ -876,6 +916,10 @@ export class FieldDeviceService {
     },
   ): Promise<Result<FieldDeviceRow, FieldDeviceError>> {
     const { scope, device, plant, objects, catalog, template, input } = state;
+    const unlocked = await this.lockedByOther(tx, context, [device.id]);
+    if (!unlocked.ok) {
+      return unlocked;
+    }
     const ga = await this.gaDevice(tx, scope, device.mstpDeviceId);
     const materialized = materializeDevice(
       {
@@ -1054,6 +1098,10 @@ export class FieldDeviceService {
       if (!this.allowed(scope.value, "structure")) {
         return err({ code: "FORBIDDEN", scope: "structure" });
       }
+      const unlocked = await this.lockedByOther(tx, context, [id]);
+      if (!unlocked.ok) {
+        return unlocked;
+      }
       const objects = await this.devices.objects(tx, id);
       const removed = await this.devices.delete(
         tx,
@@ -1210,6 +1258,12 @@ export class FieldDeviceService {
         if (!this.allowed(scope.value, edit)) {
           return err({ code: "FORBIDDEN", scope: edit });
         }
+      }
+      const unlocked = await this.lockedByOther(tx, context, [
+        ...new Set(rows.map((row) => row.fieldDeviceId)),
+      ]);
+      if (!unlocked.ok) {
+        return unlocked;
       }
       const updated = await this.devices.bulkUpdate(
         tx,

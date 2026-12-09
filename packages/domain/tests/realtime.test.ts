@@ -1,0 +1,43 @@
+import { describe, expect, test } from "vite-plus/test";
+import type { Member, Viewer } from "../src/index.ts";
+import { canSeeEvent, visibilityOf } from "../src/index.ts";
+
+function viewer(member: Partial<Member>, cabinets: ReadonlyArray<string> = []): Viewer {
+  return {
+    member: { userId: "u", companyId: "c", companyType: "planner", isAdmin: false, ...member },
+    cabinetIds: new Set(cabinets),
+    buildingGroupIds: new Set(cabinets.length > 0 ? ["g228"] : []),
+    projectIds: new Set(cabinets.length > 0 ? ["p1"] : []),
+  };
+}
+
+describe("Live-Ereignisse nur an Berechtigte (T-14, Pflichtenheft 7.4)", () => {
+  test("Planer B mit Projekt sieht Gruppe 228 und Controller BAA, C ohne Projekt nichts davon", () => {
+    const b = viewer({}, ["k1111"]);
+    const c = viewer({});
+    const group = { kind: "building-group", id: "g228" } as const;
+    const cabinet = { kind: "cabinet", id: "k1111" } as const;
+    expect([canSeeEvent(b, group), canSeeEvent(b, cabinet)]).toEqual([true, true]);
+    expect([canSeeEvent(c, group), canSeeEvent(c, cabinet)]).toEqual([false, false]);
+    expect(canSeeEvent(c, { kind: "tenant" })).toBe(true);
+    expect(canSeeEvent(c, { kind: "project", id: "p1" })).toBe(false);
+  });
+
+  test("Bauherr sieht die ganze Struktur, Mitgliederänderungen nur Admins", () => {
+    const owner = viewer({ companyType: "owner" });
+    expect(canSeeEvent(owner, { kind: "cabinet", id: "k9" })).toBe(true);
+    expect(canSeeEvent(owner, { kind: "admins" })).toBe(false);
+    expect(canSeeEvent(viewer({ companyType: "owner", isAdmin: true }), { kind: "admins" })).toBe(
+      true,
+    );
+    // Admin einer Planerfirma ist kein Mandanten-Admin (ADR 0003).
+    expect(canSeeEvent(viewer({ isAdmin: true }), { kind: "admins" })).toBe(false);
+  });
+
+  test("gespeicherte Sichtbarkeit: unbekannt oder ohne ID nur für Admins", () => {
+    expect(visibilityOf("cabinet", "k1")).toEqual({ kind: "cabinet", id: "k1" });
+    expect(visibilityOf("cabinet", null)).toEqual({ kind: "admins" });
+    expect(visibilityOf("irgendwas", "x")).toEqual({ kind: "admins" });
+    expect(visibilityOf("tenant", null)).toEqual({ kind: "tenant" });
+  });
+});

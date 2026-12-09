@@ -239,6 +239,8 @@ export class PlantDatabaseImportRepository {
     // Ein Ereignis mit Geltungsbereich statt Tausender einzelner (AGENTS.md, Massenänderungen).
     await recordChange(tx, {
       ...actor,
+      // Der Import betrifft Schaltschränke vieler Gebäudegruppen: alle laden neu; das Ereignis enthält nur Zahlen.
+      visibility: { kind: "tenant" },
       entity: "control_cabinet",
       operation: "bulk-update",
       scope: {

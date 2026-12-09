@@ -80,6 +80,7 @@ export class MemberRepository {
         return err({ code: "DUPLICATE" });
       }
       await recordChange(tx, {
+        visibility: { kind: "admins" },
         ...actor,
         entity: "tenant_member",
         entityId: row.id,
@@ -119,6 +120,7 @@ export class MemberRepository {
       return err({ code: "VERSION_CONFLICT" });
     }
     await recordChange(tx, {
+      visibility: { kind: "admins" },
       ...actor,
       entity: "tenant_member",
       entityId: row.id,
@@ -133,6 +135,7 @@ export class MemberRepository {
   async remove(tx: TenantTx, actor: Actor, member: MemberView): Promise<void> {
     await tx.delete(tenantMembers).where(eq(tenantMembers.id, member.id));
     await recordChange(tx, {
+      visibility: { kind: "admins" },
       ...actor,
       entity: "tenant_member",
       entityId: member.id,
@@ -190,6 +193,7 @@ export class MemberRepository {
     const operation = before === undefined ? "create" : access === undefined ? "delete" : "update";
     // Eine Zuweisung hat keine eigene ID; das Ereignis trägt das Konto und den Geltungsbereich Projekt.
     await recordChange(tx, {
+      visibility: { kind: "admins" },
       ...actor,
       projectId,
       entity: "project_member",

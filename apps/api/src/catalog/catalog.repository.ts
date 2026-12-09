@@ -265,6 +265,7 @@ export class CatalogRepository {
       return written;
     }
     await recordChange(tx, {
+      visibility: { kind: "tenant" },
       ...actor,
       entity: "catalog_version",
       entityId: version.id,
@@ -398,6 +399,7 @@ export class CatalogRepository {
       return err({ code: "VERSION_CONFLICT" });
     }
     await recordChange(tx, {
+      visibility: { kind: "tenant" },
       ...actor,
       entity: "catalog_version",
       entityId: row.id,
@@ -424,6 +426,7 @@ export class CatalogRepository {
       return deleted;
     }
     await recordChange(tx, {
+      visibility: { kind: "tenant" },
       ...actor,
       entity: "catalog_version",
       entityId: version.id,
@@ -482,6 +485,7 @@ export class CatalogRepository {
       return err({ code: "NOT_FOUND" });
     }
     await recordChange(tx, {
+      visibility: { kind: "tenant" },
       ...actor,
       entity: "object_data_template",
       entityId: row.id,
@@ -527,6 +531,7 @@ export class CatalogRepository {
       return updated.ok ? err({ code: "NOT_FOUND" }) : updated;
     }
     await recordChange(tx, {
+      visibility: { kind: "tenant" },
       ...actor,
       entity: "b4_combination",
       operation: "bulk-update",
