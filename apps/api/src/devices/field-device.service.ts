@@ -41,6 +41,7 @@ import {
   isRoomOrZone,
   materializeDevice,
   objectAddress,
+  withTemplateApparatus,
   ok,
   planTemplateUpdate,
   changedValues,
@@ -828,7 +829,7 @@ export class FieldDeviceService {
           importing?.systemPartApparatusText ??
           designationText(
             catalog.content.systemParts,
-            catalog.content.apparatus,
+            withTemplateApparatus(catalog.content.apparatus, template),
             input.systemPart,
             input.apparatus,
           ),
@@ -900,6 +901,78 @@ export class FieldDeviceService {
       importing.stamps,
     );
     return created.ok ? ok(created.value) : err(fromWrite(created.error));
+  }
+
+  /**
+   * Abgleich eines vorhandenen Feldgeräts mit der B5-Datei (6.2, ADR 0007): gewählte Felder aus der Datei, dazu
+   * Objekte, die nur die Datei hat, als eigene Objekte (FA-507). Dieselben Prüfungen wie beim Speichern von Hand:
+   * Version seit der Vorschau, Sperre (FA-706), Rechte pro Bereich, Prüfregeln. Läuft in der Transaktion des
+   * Imports.
+   */
+  async importMerge(
+    tx: TenantTx,
+    context: TenantContext,
+    id: string,
+    version: number,
+    values: Readonly<Record<string, ObjectValues>>,
+    added: ReadonlyArray<CustomObjectValues>,
+  ): Promise<Result<FieldDeviceRow, FieldDeviceError>> {
+    const loaded = await this.loadDevice(tx, context, id, "write");
+    if (!loaded.ok) {
+      return loaded;
+    }
+    const { scope, device, plant, objects, catalog, template } = loaded.value;
+    if (device.version !== version) {
+      return err({ code: "VERSION_CONFLICT" });
+    }
+    const base = saveInputOf(device, objects);
+    const current = templateValuesOf(objects, device.textIndividual ?? undefined);
+    const objectValues: Record<string, ObjectValues> = Object.fromEntries(
+      Object.entries(current).map(([address, entry]) => [
+        address,
+        { ...entry, ...values[address] },
+      ]),
+    );
+    // Ein Objekt nur in der Datei ist eine Option der Vorlage (einschalten) oder ein eigenes Objekt (FA-507).
+    const optionals = new Set(
+      template.objects
+        .filter((object) => object.optional)
+        .map((object) => objectAddress(object.type, object.address)),
+    );
+    const enabledOptionals = new Set(base.enabledOptionals);
+    const customs: Array<CustomObjectValues> = [];
+    for (const entry of added) {
+      const address = objectAddress(entry.type, entry.address);
+      if (optionals.has(address)) {
+        enabledOptionals.add(address);
+        const { type: _type, address: _address, ...rest } = entry;
+        objectValues[address] = rest;
+      } else {
+        customs.push(entry);
+      }
+    }
+    const customObjects = [
+      ...base.customObjects.map((entry) => ({
+        ...entry,
+        ...values[objectAddress(entry.type, entry.address)],
+      })),
+      ...customs,
+    ];
+    return this.persist(tx, context, {
+      scope,
+      device,
+      plant,
+      objects,
+      catalog,
+      template,
+      input: {
+        ...base,
+        version,
+        enabledOptionals: [...enabledOptionals],
+        objectValues,
+        customObjects,
+      },
+    });
   }
 
   /** Live-Vorschau aller Objekte vor dem Anlegen (FA-503). */
@@ -1129,7 +1202,7 @@ export class FieldDeviceService {
           name: this.nameParts(scope, ga, plant.code, device),
           systemPartApparatusText: designationText(
             catalog.content.systemParts,
-            catalog.content.apparatus,
+            withTemplateApparatus(catalog.content.apparatus, template),
             device.systemPart,
             device.apparatus,
           ),
@@ -1241,7 +1314,7 @@ export class FieldDeviceService {
         name: this.nameParts(scope, ga, plant.code, { ...device, position: input.position }),
         systemPartApparatusText: designationText(
           catalog.content.systemParts,
-          catalog.content.apparatus,
+          withTemplateApparatus(catalog.content.apparatus, template),
           device.systemPart,
           device.apparatus,
         ),
@@ -1350,7 +1423,7 @@ export class FieldDeviceService {
           name: this.nameParts(scope, ga, plant.code, { ...device, position: next.value }),
           systemPartApparatusText: designationText(
             catalog.content.systemParts,
-            catalog.content.apparatus,
+            withTemplateApparatus(catalog.content.apparatus, template),
             device.systemPart,
             device.apparatus,
           ),
@@ -1462,7 +1535,7 @@ export class FieldDeviceService {
           name: this.nameParts(scope, ga, plant.code, device),
           systemPartApparatusText: designationText(
             loaded.value.catalog.content.systemParts,
-            loaded.value.catalog.content.apparatus,
+            withTemplateApparatus(loaded.value.catalog.content.apparatus, previous),
             device.systemPart,
             device.apparatus,
           ),
@@ -1627,7 +1700,7 @@ export class FieldDeviceService {
           name: this.nameParts(scope, ga, plant.code, device),
           systemPartApparatusText: designationText(
             catalog.content.systemParts,
-            catalog.content.apparatus,
+            withTemplateApparatus(catalog.content.apparatus, template),
             device.systemPart,
             device.apparatus,
           ),

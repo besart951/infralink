@@ -806,3 +806,41 @@ body {
   display: grid;
   gap: var(--space-1);
 }
+
+/* Abgleich im B5-Import: Grundwahl und Wahl pro Feld (Pflichtenheft 6.2, ADR 0007). */
+.app-merge {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+.app-merge-options,
+.app-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-4);
+}
+
+.app-choice {
+  margin: 0;
+  padding: var(--space-1) 0;
+  border: 0;
+  min-inline-size: 0;
+}
+
+.app-choice legend {
+  float: inline-start;
+  margin-inline-end: var(--space-2);
+  padding: 0;
+}
+
+.app-merge-option {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+}

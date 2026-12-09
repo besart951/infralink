@@ -11,6 +11,7 @@ import {
   editScopesOf,
   normalizeObjectValues,
   designationText,
+  withTemplateApparatus,
   materializeDevice,
   objectScope,
   templateCandidates,
@@ -108,6 +109,24 @@ describe("Vorlage wählen (FA-501)", () => {
         "Vtl",
       ),
     ).toBe("Raum Ventil");
+  });
+
+  test("Apparat ohne B3-Eintrag: Name aus der Projektvorlage, nicht der Code (FA-411)", () => {
+    const apparatus = [{ code: "Vtl", name: "Ventil" }];
+    const ulh = { apparatus: "Ulh", apparatusName: "Umluftheizung" };
+    expect(
+      designationText(
+        [{ code: "R01", name: "Raum" }],
+        withTemplateApparatus(apparatus, ulh),
+        "R03",
+        "Ulh",
+      ),
+    ).toBe("Raum Umluftheizung");
+    expect(
+      withTemplateApparatus(apparatus, { apparatus: "Vtl", apparatusName: "Ventil gross" }),
+    ).toBe(apparatus);
+    // Katalogvorlagen und Varianten mit Basis haben keinen eigenen Apparatnamen: der Code bleibt.
+    expect(withTemplateApparatus(apparatus, { apparatus: "Ulh" })).toBe(apparatus);
   });
 });
 
