@@ -505,7 +505,7 @@ Referenz für alle Tests ist Schaltschrank 228 1111 00 «Klimazentrale Busgate S
 | T-11 | Synthetisches Projekt mit 100'000 Objekten | Zielwerte aus Kapitel 7.1 eingehalten | NFA-101 bis NFA-105 |
 | T-12 | EDE-Export von Controller AAA beim GMS-Integrator einlesen | Import ohne Fehler | Kapitel 6.6 |
 | T-13 | A klickt in ein Feld von Feldgerät R03Vtl14, B öffnet dasselbe Gerät | B sieht innert 1 s die Sperre und A; Speichern von B wird auch per API abgewiesen; nach 2 Minuten ohne Aktivität von A ist das Gerät frei | FA-706, NFA-106 |
-| T-14 | A benennt Gebäudegruppe 228 um und ändert eine Description in Controller BAA | B sieht beide Änderungen ohne Neuladen; C ohne Projektzugriff erhält kein Ereignis | FA-707, Kapitel 7.4 |
+| T-14 | A benennt Gebäudegruppe 228 um und ändert eine Description in Controller BAA | B sieht beide Änderungen ohne Neuladen; C ohne Projektzugriff erhält keine Ereignisse dieses Projekts; Ereignisse zu mandantenweiten Stammdaten, die C ohnehin lesen darf (Kataloge, IWS-Codes), erreichen C weiterhin (geklärt am 9.12.2026) | FA-707, Kapitel 7.4 |
 | T-15 | B hat eine Description im Entwurf, A speichert dasselbe Feld | B sieht den Konflikt und wählt beim «Alle speichern» | FA-708 |
 
 ### 8.2 Validierung
