@@ -195,6 +195,8 @@ const deviceSummarySchema = z.object({
   /** Projektvorlage (ADR 0006); `templateVersion` ist dann ihre Revision. */
   projectTemplateId: z.uuid().nullable(),
   latestTemplateVersion: z.int().nullable(),
+  /** Anzeige der Vorlage, bei Projektvorlagen mit Variante, z. B. «AaaVerNN · Variante 2» (FA-410). */
+  templateLabel: z.string(),
   objectCount: z.int(),
   deviationCount: z.int(),
   hwObjectCount: z.int(),
@@ -234,6 +236,7 @@ export const deviceDetailSchema = z.object({
   device: deviceSummarySchema
     .omit({
       latestTemplateVersion: true,
+      templateLabel: true,
       objectCount: true,
       deviationCount: true,
       hwObjectCount: true,
@@ -288,6 +291,8 @@ export const deviceOptionsSchema = z.object({
   rooms: z.array(z.object({ code: z.string(), roomNumber: z.string(), name: z.string() })),
   apparatus: z.array(z.object({ code: z.string(), name: z.string() })),
   templates: z.array(templateSchema),
+  /** Varianten aus den Projektvorlagen (FA-410). */
+  projectTemplates: z.array(templateSchema.extend({ id: z.uuid(), label: z.string() })),
   position: z.int().nullable(),
   mstpDevices: z.array(z.object({ id: z.uuid(), gaDevice: z.string() })),
 });

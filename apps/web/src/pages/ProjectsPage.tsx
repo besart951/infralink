@@ -18,6 +18,7 @@ import { Button, Dialog, EmptyState, Field, PanelHeader, Tag } from "../design-s
 import { useNotify } from "../feedback/toaster.tsx";
 import { LoadError } from "../feedback/LoadError.tsx";
 import { TableScroll } from "../shell/TableScroll.tsx";
+import { ProjectTemplatesDialog } from "./project-templates/ProjectTemplatesDialog.tsx";
 
 const route = getRouteApi("/m/$tenantId/projekte");
 
@@ -53,6 +54,7 @@ export function ProjectsPage() {
   const [dialog, setDialog] = useState<Project | "new">();
   const [cabinetsFor, setCabinetsFor] = useState<Project>();
   const [closing, setClosing] = useState<Project>();
+  const [templatesFor, setTemplatesFor] = useState<Project>();
   const queryClient = useQueryClient();
   const notify = useNotify();
 
@@ -122,6 +124,7 @@ export function ProjectsPage() {
                 <th scope="col">Status</th>
                 <th scope="col">Schaltschränke</th>
                 <th scope="col">Katalog</th>
+                <th scope="col">Vorlagen</th>
                 {manage ? (
                   <th scope="col">
                     <span className="il-visually-hidden">Aktionen</span>
@@ -147,6 +150,16 @@ export function ProjectsPage() {
                       project={project}
                       editable={manage && project.status === "open"}
                     />
+                  </td>
+                  <td>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`Projektvorlagen von «${project.name}»`}
+                      onClick={() => setTemplatesFor(project)}
+                    >
+                      Projektvorlagen
+                    </Button>
                   </td>
                   {manage ? (
                     <td>
@@ -213,6 +226,13 @@ export function ProjectsPage() {
           tenantId={tenantId}
           project={dialog === "new" ? undefined : dialog}
           onClose={() => setDialog(undefined)}
+        />
+      )}
+      {templatesFor === undefined ? null : (
+        <ProjectTemplatesDialog
+          tenantId={tenantId}
+          project={templatesFor}
+          onClose={() => setTemplatesFor(undefined)}
         />
       )}
       {cabinetsFor === undefined ? null : (

@@ -53,6 +53,10 @@ export function invalidationsFor(tenantId: string, event: LiveEvent): ReadonlyAr
   if (REVIEW.has(event.entity)) {
     return [review];
   }
+  if (event.entity === "project_template") {
+    // Projektvorlagen: Liste im Projekt, «veraltet» an Geräten, Bestätigung in der Prüfansicht (ADR 0006).
+    return [{ kind: "prefix", key: structureKey(tenantId) }, review];
+  }
   if (STRUCTURE.has(event.entity)) {
     // Status und Kopfdaten des Controllers stehen auch in der Prüfansicht.
     return event.entity === "sps_controller"

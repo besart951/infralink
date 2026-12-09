@@ -16,8 +16,11 @@ import {
   comparisonQuery,
   historyQuery,
   reviewKey,
+  reviewsKey,
 } from "../../api/review-queries.ts";
-import { Button, Chip, EmptyState, Field, Flag } from "../../design-system/index.ts";
+import { Button, Chip, EmptyState, Field, Flag, Tag } from "../../design-system/index.ts";
+import { TableScroll } from "../../shell/TableScroll.tsx";
+import { changeDetails } from "../project-templates/ProjectTemplatesDialog.tsx";
 import { LoadError } from "../../feedback/LoadError.tsx";
 import { ExportButton } from "../../exports/ExportButton.tsx";
 import { useNotify } from "../../feedback/toaster.tsx";
@@ -68,7 +71,9 @@ export function ReviewPanel({
   const [section, setSection] = useState<Section>("findings");
   const [commentTarget, setCommentTarget] = useState<CommentTarget>();
   const [history, setHistory] = useState<HistoryView>();
-  const openDeviations = state.deviations.filter((entry) => !entry.confirmed).length;
+  const openDeviations =
+    state.deviations.filter((entry) => !entry.confirmed).length +
+    state.projectTemplates.filter((entry) => entry.status === "open").length;
   const sections: ReadonlyArray<readonly [Section, string]> = [
     ["findings", `Prüfbericht (${state.findings.length})`],
     ["deviations", `Abweichungen (${openDeviations} offen)`],
@@ -91,6 +96,9 @@ export function ReviewPanel({
         ) : (
           <FindingList findings={state.findings} />
         )
+      ) : null}
+      {section === "deviations" && state.projectTemplates.length > 0 ? (
+        <ProjectTemplateDeviations tenantId={tenantId} state={state} />
       ) : null}
       {section === "deviations" ? (
         <Deviations
@@ -133,6 +141,83 @@ export function ReviewPanel({
         />
       ) : null}
     </section>
+  );
+}
+
+/**
+ * Projektvorlagen der Geräte: einmal pro Variante zu bestätigen, nicht pro Gerät (PR-18, geklärt am 9.12.2026).
+ */
+function ProjectTemplateDeviations({
+  tenantId,
+  state,
+}: {
+  readonly tenantId: string;
+  readonly state: ReviewStateDto;
+}) {
+  const queryClient = useQueryClient();
+  const notify = useNotify();
+  const confirm = useMutation({
+    mutationFn: async (template: ReviewStateDto["projectTemplates"][number]) =>
+      unwrap(
+        await api.POST("/project-templates/{id}/confirm", {
+          params: { path: { id: template.id }, header: tenantHeader(tenantId) },
+          body: { version: template.version },
+        }),
+      ),
+    onSuccess: async (template) => {
+      await queryClient.invalidateQueries({ queryKey: reviewsKey(tenantId) });
+      notify(`${template.label} bestätigt`, "ok");
+    },
+    onError: (error) => notify(failure(error), "bad"),
+  });
+  return (
+    <TableScroll label="Projektvorlagen">
+      <table className="il-table app-table">
+        <caption className="il-panel-label">Projektvorlagen</caption>
+        <thead>
+          <tr>
+            <th scope="col">Variante</th>
+            <th scope="col">Unterschied zur Katalogvorlage</th>
+            <th scope="col">Geräte</th>
+            <th scope="col">Status</th>
+            {state.canConfirmTemplates ? (
+              <th scope="col">
+                <span className="il-visually-hidden">Aktion</span>
+              </th>
+            ) : null}
+          </tr>
+        </thead>
+        <tbody>
+          {state.projectTemplates.map((template) => (
+            <tr key={template.id}>
+              <td>
+                <span className="il-mono">{template.label}</span> {template.title}
+              </td>
+              <td>{changeDetails(template.changes) || "wie Katalog"}</td>
+              <td>{template.deviceCount}</td>
+              <td>
+                <Tag>{template.status === "confirmed" ? "bestätigt" : "offen"}</Tag>
+              </td>
+              {state.canConfirmTemplates ? (
+                <td>
+                  {template.status === "open" ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`${template.label} bestätigen`}
+                      disabled={confirm.isPending}
+                      onClick={() => confirm.mutate(template)}
+                    >
+                      Bestätigen
+                    </Button>
+                  ) : null}
+                </td>
+              ) : null}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </TableScroll>
   );
 }
 

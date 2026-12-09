@@ -9683,6 +9683,57 @@
                         "additionalProperties": false
                       }
                     },
+                    "projectTemplates": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "pattern": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "category": {
+                            "type": "string"
+                          },
+                          "version": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "objectCount": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "optionalCount": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "label": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "pattern",
+                          "title",
+                          "category",
+                          "version",
+                          "objectCount",
+                          "optionalCount",
+                          "id",
+                          "label"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "position": {
                       "nullable": true,
                       "type": "integer",
@@ -9718,6 +9769,7 @@
                     "rooms",
                     "apparatus",
                     "templates",
+                    "projectTemplates",
                     "position",
                     "mstpDevices"
                   ],
@@ -10346,6 +10398,9 @@
                             "minimum": -9007199254740991,
                             "maximum": 9007199254740991
                           },
+                          "templateLabel": {
+                            "type": "string"
+                          },
                           "objectCount": {
                             "type": "integer",
                             "minimum": -9007199254740991,
@@ -10421,6 +10476,7 @@
                           "templateVersion",
                           "projectTemplateId",
                           "latestTemplateVersion",
+                          "templateLabel",
                           "objectCount",
                           "deviationCount",
                           "hwObjectCount",

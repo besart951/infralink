@@ -770,3 +770,30 @@ body {
 .app-review td .app-actions {
   flex-wrap: wrap;
 }
+
+/* Kurze Kennungen wie «AaaVerNN · Variante 2» nicht umbrechen. */
+.app-nowrap {
+  white-space: nowrap;
+}
+
+/* Objekttabelle im Formular: so breit wie der Dialog, nicht wie ihr Inhalt. */
+.app-fieldset {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.app-table caption {
+  text-align: start;
+  padding-block: var(--space-2);
+}
+
+/* Kompakte Zellen in der Objekttabelle einer Vorlage: Auswahl so breit wie ihr Wert, Zahlenfelder schmal. */
+.app-fieldset .il-select {
+  inline-size: auto;
+}
+
+.app-fieldset .il-inline-input {
+  min-inline-size: 0;
+}

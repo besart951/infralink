@@ -70,7 +70,7 @@ type Props = {
 /** Hinweise in der Zeile: Vorlagenstand, B4-Status, Abweichungen und offene Platzhalter (FA-405, FA-406, PR-18). */
 function subtitle(device: DeviceSummaryDto): string {
   const parts = [
-    `${device.templatePattern} v${device.templateVersion}`,
+    `${device.templateLabel} v${device.templateVersion}`,
     device.roomNumber ?? device.textIndividual ?? undefined,
     device.bmk ?? undefined,
   ];
@@ -415,7 +415,7 @@ function DeviceBody({
       )}
       {outdated === null ? null : (
         <p className="app-template-update">
-          Vorlage {device.templatePattern} v{outdated.latestVersion}:{" "}
+          Vorlage {device.templateLabel} v{outdated.latestVersion}:{" "}
           {outdated.changes
             .map((change) => `${change.address} ${changeLabel(change.kind)}`)
             .join(", ")}

@@ -282,6 +282,7 @@ export type DeviceSummary = FieldDeviceRow & {
   readonly deviationCount: number;
   readonly hwObjectCount: number;
   readonly latestTemplateVersion: number | undefined;
+  readonly templateLabel: string;
   readonly b4: B4State;
   readonly openPlaceholders: number;
   /** Wer das Gerät gerade bearbeitet (FA-706). */
@@ -328,6 +329,12 @@ export type DeviceOptions = {
   }>;
   readonly apparatus: ReadonlyArray<{ readonly code: string; readonly name: string }>;
   readonly templates: ReadonlyArray<CatalogTemplate>;
+  /** Varianten aus den Projektvorlagen des offenen Projekts (FA-410). */
+  readonly projectTemplates: ReadonlyArray<{
+    readonly id: string;
+    readonly label: string;
+    readonly template: CatalogTemplate;
+  }>;
   readonly position: number | undefined;
   readonly mstpDevices: ReadonlyArray<{ readonly id: string; readonly gaDevice: string }>;
 };
@@ -630,14 +637,41 @@ export class FieldDeviceService {
               name: room.name,
             }));
       const systemPart = selection.systemPart;
+      const project = await this.projects.openProjectOf(tx, scope.value.cabinet.id);
+      const ownTemplates = (
+        project === undefined ? [] : await this.projectTemplates.listByProject(tx, project)
+      ).map((row) => ({
+        id: row.id,
+        label: projectTemplateLabel(row.pattern, row.variant),
+        template: asCatalogTemplate(toProjectTemplate(row)),
+      }));
+      const fitting =
+        systemPart === undefined
+          ? []
+          : ownTemplates.filter(
+              (entry) =>
+                templateCandidates([entry.template], systemPart, entry.template.apparatus).length >
+                0,
+            );
+      // Ein neuer Apparat aus einer Projektvorlage ist wählbar, solange sein B4-Antrag läuft (FA-411).
       const apparatusCodes =
         plant === undefined || systemPart === undefined
           ? []
-          : selectableApparatus(combinations, plant.code, systemPart);
+          : [
+              ...new Set([
+                ...selectableApparatus(combinations, plant.code, systemPart),
+                ...fitting.map((entry) => entry.template.apparatus),
+              ]),
+            ];
       const templates =
         systemPart === undefined || selection.apparatus === undefined
           ? []
           : templateCandidates(content.templates, systemPart, selection.apparatus);
+      const apparatus = selection.apparatus;
+      const projectTemplates =
+        apparatus === undefined
+          ? []
+          : fitting.filter((entry) => entry.template.apparatus === apparatus);
       const positions =
         plant === undefined || selection.apparatus === undefined
           ? undefined
@@ -655,6 +689,7 @@ export class FieldDeviceService {
         rooms,
         apparatus: apparatusCodes.map((code) => ({ code, name: nameOf(content.apparatus, code) })),
         templates,
+        projectTemplates,
         position: position?.ok === true ? position.value : undefined,
         mstpDevices: mstpRows.map((row) => ({
           id: row.id,
@@ -938,6 +973,7 @@ export class FieldDeviceService {
           hwObjectCount: own.filter(
             (object) => object.hwDo + object.hwAo + object.hwDi + object.hwAi > 0,
           ).length,
+          templateLabel: labelOf(row, projectTemplates),
           latestTemplateVersion:
             row.projectTemplateId === null
               ? latestVersions.get(row.templatePattern)
@@ -2048,6 +2084,18 @@ function stateOf(device: FieldDeviceRow) {
     placeholderValues: device.placeholderValues,
     specification: { ...device.specification },
   };
+}
+
+/** Vorlage für die Anzeige: Muster, bei Projektvorlagen mit Variante (FA-410). */
+function labelOf(
+  row: Pick<FieldDeviceRow, "projectTemplateId" | "templatePattern">,
+  templates: ReadonlyMap<string, { readonly pattern: string; readonly variant: number }>,
+): string {
+  const template =
+    row.projectTemplateId === null ? undefined : templates.get(row.projectTemplateId);
+  return template === undefined
+    ? row.templatePattern
+    : projectTemplateLabel(template.pattern, template.variant);
 }
 
 function valuesOfDevice(device: FieldDeviceRow): FieldDeviceValues {
