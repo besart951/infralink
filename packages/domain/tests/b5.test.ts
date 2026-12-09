@@ -209,12 +209,15 @@ describe("B5-Export (Pflichtenheft 6.4)", () => {
   });
 
   test("Dateiname nach Nummerierungskatalog", () => {
-    expect(b5FileName(228, 1111, "2026-12-07", "xlsx")).toBe(
-      "E_228_1111_42_GA-Objektliste_2026_12_07.xlsx",
-    );
-    expect(b5FileName(42, 1111, "2026-12-07", "xlsx")).toBe(
-      "E_042_1111_42_GA-Objektliste_2026_12_07.xlsx",
-    );
+    expect(
+      b5FileName({ buildingGroup: 228, firstPlant: 1111, suffix: 0 }, "2026-12-07", "xlsx"),
+    ).toBe("E_228_1111_42_GA-Objektliste_2026_12_07.xlsx");
+    expect(
+      b5FileName({ buildingGroup: 42, firstPlant: 1111, suffix: 0 }, "2026-12-07", "xlsx"),
+    ).toBe("E_042_1111_42_GA-Objektliste_2026_12_07.xlsx");
+    expect(
+      b5FileName({ buildingGroup: 228, firstPlant: 6500, suffix: 1 }, "2026-12-07", "xlsx"),
+    ).toBe("E_228_6500.01_42_GA-Objektliste_2026_12_07.xlsx");
     expect(withoutLeadingZeros("ungültig")).toBe("ungültig");
   });
 });

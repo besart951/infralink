@@ -177,6 +177,7 @@ Die BACnet-Objekte werden als eigene Datensätze gespeichert, nicht bei jedem Au
 | Projekt | Name, Phase, Start, Ende, Team | bearbeitet ausgewählte Schaltschränke |
 | Revision | Name, Zeitpunkt, Auslöser, vollständiger Stand | pro SPS-Controller |
 | Audit-Eintrag | Wer, wann, Objekt, alt, neu | zu jeder Änderung |
+| Projektvorlage | Muster und Variante (z. B. AaaVerNN · Variante 2), Basis (Katalogvorlage und Version, leer bei neuem Apparat), Objekte, Status der Bestätigung | gehört zu einem Projekt; wirkt nur auf Feldgeräte dieses Projekts |
 
 Drei Regeln der MTE prägen das Modell. Ein SPS-Controller existiert nur in einem Schaltschrank, nie ausserhalb. Die Raum-Nr. gehört zum Feldgerät; BACnet-Objekte haben keine eigene Raum-Nr. Ein HW-Datenpunkt gehört zu genau einem BACnet-Objekt. Ein Objekt führt pro Typ (DO, AO, DI, AI) eine Anzahl, wie in den Excel-Spalten AP–AS: die Freigabe BO01 einer Pumpe führt DO 1 und DI 1, die Betriebswahl MI01 Auto/Aus/Ein DI 3. Die Zähler in Zeile 14 sind die Summen. Bei Regeln ist die fertige Excel-Liste führend.
 
@@ -234,7 +235,7 @@ Priorität: **M** = Muss (MVP), **S** = Soll (nach MVP), **K** = Kann. Jede Anfo
 | FA-201 | Gebäudegruppen mit n:m zugeordneten IWS-Codes verwalten | M | Gebäudegruppe 228 ist IWS B15 zugeordnet; A20 umfasst 131, 132, 133 |
 | FA-202 | Schaltschränke und Anlagen aus der Anlagedatenbank importieren | M | Siehe FA-601; 228 1111 00 erscheint mit 18 Anlagen und Raum-Nr. 1-125 |
 | FA-203 | Neue Schaltschrank- und Anlagenummern vorschlagen | M | Nächste freie Nummer pro Gebäudegruppe und Anlageart, z. B. 228 1112; Status «provisorisch» bis zur Bestätigung |
-| FA-204 | Provisorische Nummern bestätigen oder ändern | M | Bestätigen setzt Status «bestätigt»; eine Änderung benennt alle abhängigen Objektnamen um und protokolliert das. Ändert sich die Nummer der ersten Anlage oder die Schaltschrank-Nr., fragt InfraLink, ob die andere Nummer den neuen Wert übernimmt (geklärt am 8.12.2026). Den IWS-Code eines Schaltschranks dürfen auch Planer in Phase 3 ändern |
+| FA-204 | Provisorische Nummern bestätigen oder ändern | M | Bestätigen setzt Status «bestätigt»; eine Änderung benennt alle abhängigen Objektnamen um und protokolliert das. Ändert sich die Nummer der ersten Anlage oder die Schaltschrank-Nr., fragt InfraLink, ob die andere Nummer den neuen Wert übernimmt (geklärt am 8.12.2026). Erhält eine Anlage im Schrank eine tiefere Nummer als die bisherige erste Anlage, fragt InfraLink ebenso, ob die Schaltschrank-Nr. sie übernimmt. Die Schaltschrank-Nr. bleibt eindeutig; ist sie vergeben, zählt der Vorschlag zur nächsten freien Nummer hoch (geklärt am 9.12.2026). Den IWS-Code eines Schaltschranks dürfen auch Planer in Phase 3 ändern |
 | FA-205 | SPS-Controller im Schaltschrank anlegen, Buchstabe automatisch | M | Dritter Controller in 228 1111 00 erhält «C»; Device Name `B015_228_1111_CAA` |
 | FA-206 | Device Instance vorschlagen | M | Vorschlag 1502228 für CAA; Doppelvergabe im Mandanten wird blockiert |
 | FA-207 | Kopfdaten pro Controller pflegen: Description, Location, IP, Subnetz, Gateway, VLAN optional | M | IP wird normiert gespeichert; Eingabe `010.014.147.110` ergibt `10.14.147.110` |
@@ -263,6 +264,11 @@ Priorität: **M** = Muss (MVP), **S** = Soll (nach MVP), **K** = Kann. Jede Anfo
 | FA-406 | B4-Antrag für eine fehlende Kombination stellen | M | Antrag mit Anlageart, Anlageteil, Apparat, Begründung; Gerät bleibt Entwurf mit Markierung «wartet auf B4-Freigabe» |
 | FA-407 | B4-Antrag entscheiden | M | Freigabe erzeugt neue B4-Version; Ablehnung verlangt Umstellung des Geräts |
 | FA-408 | Einheit pro analogem Objekt in der Vorlage | M | Vorlage AaaTemNN AI01 hat Einheit °C |
+| FA-409 | Projektvorlage aus einer Katalogvorlage ableiten und anpassen: Objekte entfernen, hinzufügen, Werte ändern | M | Planer leitet AaaVerNN ab, entfernt AV01 und AI01; neue Geräte des Projekts mit dieser Variante haben diese Objekte nicht |
+| FA-410 | Mehrere Varianten derselben Vorlage pro Projekt | M | Im Projekt gibt es AaaVerNN (Katalog) und AaaVerNN · Variante 2; jedes Gerät nutzt genau eine |
+| FA-411 | Projektvorlage für einen Apparat, den der Katalog nicht kennt (z. B. aus KBOB oder ETH-BACnet-Code), mit B4-Antrag | M | Vorlage R01Ulh mit eigenen Objekten; der B4-Antrag für Apparat «Ulh» liegt bei MTE; MTE nimmt an oder nennt einen Ersatz |
+| FA-412 | Projektvorlagen wirken nur im eigenen Projekt. Planer (Phase 3) und Unternehmer (Phase 5) legen sie an und ändern sie wie Feldgeräte; Bauherr/MTE darf alles. Änderungen gelten für die Geräte wie ein Vorlagen-Update (FA-405) | M | Eine Änderung an der Projektvorlage ändert keine Geräte anderer Projekte und nicht den Katalog; Geräte des Projekts zeigen «veraltet» mit Unterschied |
+| FA-413 | Neuere Katalogversion einer Basisvorlage anzeigen, nicht automatisch übernehmen | M | Nach Veröffentlichung einer neuen AaaVerNN zeigt die Projektvorlage «Basis veraltet» mit Unterschied; Übernahme nur bewusst |
 
 ### 4.5 Feldgeräte und BACnet-Objekte
 
@@ -329,7 +335,7 @@ Das System prüft bei jedem Speichern und zeigt Fehler direkt am betroffenen Fel
 | PR-15 | Keine offenen Platzhalter (`???`) | Blockiert Einreichen Phase 5 | Vorlagen mit 110 Grenzwert-Platzhaltern |
 | PR-16 | Pflichtfelder Phase 3: Anlage, Anlageteil, Apparat, Position, Vorlage, Raum/Zone bei Anlageteil R/Z | Blockiert Einreichen Phase 3 | MTE |
 | PR-17 | Pflichtfelder Phase 5: Kopfdaten des Controllers (Description, Location, IP, Subnetz, Gateway); Lieferant, Fabrikat und Typ für Feldgeräte mit HW-Punkten; BMK am Feldgerät oder an jedem HW-Objekt (FA-510) | Blockiert Einreichen Phase 5 | MTE |
-| PR-18 | Abweichungen von der Vorlage (überschriebene Felder, eigene Objekte) | Warnung; beim Prüfen einzeln zu bestätigen | RE-Entscheid |
+| PR-18 | Abweichungen von der Vorlage (überschriebene Felder, eigene Objekte) und Projektvorlagen mit ihren Unterschieden zur Katalogvorlage (entfernte, hinzugefügte, geänderte Objekte) | Warnung; beim Prüfen einzeln zu bestätigen, eine Projektvorlage einmal für alle ihre Geräte | RE-Entscheid, geklärt am 9.12.2026 |
 | PR-19 | Feldgerät basiert auf veralteter Vorlagenversion | Hinweis mit Update-Vorschlag | RE-Entscheid |
 | PR-20 | HW-Punkte als ganze Anzahl ≥ 0 pro Typ (DO, AO, DI, AI); mehrere Typen pro Objekt erlaubt, z. B. BO01 Freigabe DO 1 + DI 1, MI01 Betriebswahl DI 3 | Blockiert Speichern | Excel Spalten AP–AS, Referenzliste 228 1111 00 |
 | PR-21 | Ein SPS-Controller gehört zu einem Schaltschrank | Blockiert Speichern | MTE |
@@ -378,6 +384,8 @@ Regeln beim Lesen (Entscheid 8.12.2026):
 
 - Die Kategorie einer Vorlage ist der Apparat aus B4 (z. B. «Pumpe» für AaaPueNN); danach filtert die Vorlagen-Bibliothek (FA-555).
 - Die Einheit analoger Objekte (AI, AO, AV) wird aus der Bemerkungsspalte übernommen, wenn die Zelle nur eine Einheit enthält (°C, %, lux, m3/h …). Alles andere bleibt Bemerkung (FA-408).
+- Zuordnung zur Katalogvorlage über Apparat, Variante und Objektadressen. Fehlen einem Gerät Objekte oder kommen welche hinzu, legt der Import pro unterschiedlicher Objektmenge eine Projektvorlage an (Variante 2, 3 …) und ordnet die Geräte ihr zu. Abweichende Werte einzelner Objekte bleiben Abweichungen am Gerät (FA-409, FA-410).
+- Ein Apparat ohne Katalogvorlage wird zur Projektvorlage ohne Basis; der Import stellt den B4-Antrag dafür und meldet ihn im Prüfbericht (FA-411).
 - Der Import erzeugt zuerst einen Entwurf mit Prüfbericht; veröffentlicht wird er in einem zweiten, bewussten Schritt (FA-403). Unveränderte Vorlagen behalten ihre Versionsnummer, geänderte zählen um eins hoch.
 - B4-Kombinationen aus freigegebenen Anträgen bleiben aktiv, auch wenn sie in der Datei fehlen; der Prüfbericht führt sie separat auf.
 - Veröffentlicht wird nur ein Entwurf, der auf der neuesten veröffentlichten Version beruht. Eine B4-Freigabe übernimmt die Kombination in offene Entwürfe und hebt sie auf die neue Version an.
@@ -385,7 +393,7 @@ Regeln beim Lesen (Entscheid 8.12.2026):
 
 ### 6.4 Export B5-Excel
 
-Eine Datei pro Schaltschrank, ein Blatt pro SPS-Controller (bzw. MS/TP-Gerät), dazu die verwendeten Beilagen B2, B3, B4 und die Vorlagen der gebundenen Katalogversion. Im MVP als .xlsx ohne Makros. Später optional als .xlsm mit dem Makro-Paket der Mastervorlage, falls das ohne grossen Aufwand geht. Dateiname nach Nummerierungskatalog, Dokumentart 42: `E_228_1111_42_GA-Objektliste_2026_12_07.xlsx`.
+Eine Datei pro Schaltschrank, ein Blatt pro SPS-Controller (bzw. MS/TP-Gerät), dazu die verwendeten Beilagen B2, B3, B4 und die Vorlagen der gebundenen Katalogversion. Im MVP als .xlsx ohne Makros. Später optional als .xlsm mit dem Makro-Paket der Mastervorlage, falls das ohne grossen Aufwand geht. Dateiname nach Nummerierungskatalog aus der Schaltschrank-Nr. (bei Medienschränken mit Zusatz, z. B. E_228_6500.01_42_…), Dokumentart 42: `E_228_1111_42_GA-Objektliste_2026_12_07.xlsx`.
 
 | Spalten | Inhalt |
 | --- | --- |
@@ -508,6 +516,7 @@ Referenz für alle Tests ist Schaltschrank 228 1111 00 «Klimazentrale Busgate S
 | T-13 | A klickt in ein Feld von Feldgerät R03Vtl14, B öffnet dasselbe Gerät | B sieht innert 1 s die Sperre und A; Speichern von B wird auch per API abgewiesen; nach 2 Minuten ohne Aktivität von A ist das Gerät frei | FA-706, NFA-106 |
 | T-14 | A benennt Gebäudegruppe 228 um und ändert eine Description in Controller BAA | B sieht beide Änderungen ohne Neuladen; C ohne Projektzugriff erhält keine Ereignisse dieses Projekts; Ereignisse zu mandantenweiten Stammdaten, die C ohnehin lesen darf (Kataloge, IWS-Codes), erreichen C weiterhin (geklärt am 9.12.2026) | FA-707, Kapitel 7.4 |
 | T-15 | B hat eine Description im Entwurf, A speichert dasselbe Feld | B sieht den Konflikt und wählt beim «Alle speichern» | FA-708 |
+| T-16 | Projektvorlage AaaVerNN · Variante 2 ohne AV01 ableiten, ein Gerät damit anlegen | Gerät ohne AV01; anderes Projekt unverändert; beim Prüfen erscheint die Variante einmal als zu bestätigende Abweichung | FA-409 bis FA-412, PR-18 |
 
 ### 8.2 Validierung
 
@@ -536,6 +545,7 @@ Ein Pilotprojekt der FZAG läuft vollständig in InfraLink, parallel zur bisheri
 | P / U | Zuständigkeit Planer (SIA-Phase 3) bzw. Unternehmer (SIA-Phase 5) |
 | Platzhalter | Wert `???` in einer Vorlage, der pro Feldgerät ausgefüllt werden muss |
 | Text-Fix, Text-Individuell | Fester Text aus der Vorlage bzw. gerätespezifischer Zusatz (z. B. Raumnummer) |
+| Projektvorlage | Projektspezifische Variante einer Vorlage aus «Definition AT Funktionen» oder neue Vorlage für einen Apparat ohne Katalogeintrag; wirkt nur im Projekt |
 
 ### 9.2 Offene Punkte
 

@@ -1,4 +1,4 @@
-import { canEditMasterData, suggestControllerLetter } from "@infralink/domain";
+import { canEditMasterData, lowerThanFirstPlant, suggestControllerLetter } from "@infralink/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import type { FormEvent } from "react";
@@ -431,6 +431,9 @@ function EditCabinetDialog({ tenantId, detail, onClose }: DialogProps) {
   );
 }
 
+const KEEP = "keep";
+const FOLLOW = "follow";
+
 /**
  * Neue Anlage (FA-203) mit Progressive Disclosure: zuerst Vorschlag oder eigene Nummer, beim Vorschlag die
  * Anlageart; der vorgeschlagene Code erscheint, bevor die Bezeichnung verlangt wird.
@@ -443,6 +446,7 @@ function PlantDialog({ tenantId, detail, onClose }: DialogProps) {
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
   const [roomNumber, setRoomNumber] = useState(detail.roomNumber ?? "");
+  const [adopt, setAdopt] = useState("");
   const [error, setError] = useState<string>();
   const typeValue = Number(plantType);
   const typeValid = /^[1-9][1-9]$/.test(plantType);
@@ -466,6 +470,9 @@ function PlantDialog({ tenantId, detail, onClose }: DialogProps) {
     Number.isInteger(codeValue) &&
     codeValue >= 1000 &&
     codeValue <= 9999;
+  // Tiefer als die erste Anlage: übernimmt die Schaltschrank-Nr. sie? (FA-204, geklärt am 9.12.2026)
+  const lower = ready && lowerThanFirstPlant(detail, codeValue);
+  const group = String(detail.buildingGroup.number).padStart(3, "0");
 
   const create = useMutation({
     mutationFn: async () =>
@@ -476,12 +483,18 @@ function PlantDialog({ tenantId, detail, onClose }: DialogProps) {
             code: codeValue,
             name: name.trim(),
             roomNumber: roomNumber.trim() === "" ? null : roomNumber.trim(),
+            withCabinet: lower && adopt === FOLLOW,
           },
         }),
       ),
     onSuccess: async (plant) => {
       await queryClient.invalidateQueries({ queryKey: structureKey(tenantId) });
-      notify(`Anlage ${detail.buildingGroup.number} ${plant.code} angelegt (provisorisch)`, "ok");
+      notify(
+        lower && adopt === FOLLOW
+          ? `Anlage ${group} ${plant.code} angelegt, Schaltschrank-Nr. ${group} ${plant.code} 00`
+          : `Anlage ${group} ${plant.code} angelegt (provisorisch)`,
+        "ok",
+      );
       onClose();
     },
     onError: (failure) => setError(message(failure)),
@@ -504,7 +517,7 @@ function PlantDialog({ tenantId, detail, onClose }: DialogProps) {
             type="submit"
             form="plant-form"
             variant="primary"
-            disabled={!ready || create.isPending}
+            disabled={!ready || (lower && adopt === "") || create.isPending}
           >
             Anlegen
           </Button>
@@ -557,8 +570,22 @@ function PlantDialog({ tenantId, detail, onClose }: DialogProps) {
         {ready ? (
           <>
             <output className="app-preview il-mono" aria-live="polite">
-              {String(detail.buildingGroup.number).padStart(3, "0")} {codeValue}
+              {group} {codeValue}
             </output>
+            {lower ? (
+              <Field
+                label={`Schaltschrank-Nr. ${detail.number} ändern?`}
+                hint={`Die Anlage ist tiefer als die erste Anlage ${detail.firstPlant}.`}
+                required
+                value={adopt}
+                options={[
+                  { value: "", label: "– bitte wählen –" },
+                  { value: FOLLOW, label: `Ja, Schaltschrank wird ${group} ${codeValue} 00` },
+                  { value: KEEP, label: "Nein, unverändert lassen" },
+                ]}
+                onChange={(event) => setAdopt(event.target.value)}
+              />
+            ) : null}
             <Field
               label="Bezeichnung"
               required
@@ -749,9 +776,6 @@ type RenumberProps = {
   readonly onClose: () => void;
 };
 
-const KEEP = "keep";
-const FOLLOW = "follow";
-
 /**
  * Nummer ändern (FA-204): Objektnamen werden umbenannt. Hängen Schrank-Nr. und erste Anlage zusammen, fragt der
  * Dialog nach, ob die andere Nummer mitgeht (geklärt am 8.12.2026); ohne Antwort wird nicht gespeichert.
@@ -768,11 +792,12 @@ function RenumberDialog({ tenantId, detail, target, onClose }: RenumberProps) {
   const valid = /^[1-9]\d{3}$/.test(code) && value !== current;
   const firstPlant = detail.plants.find((plant) => plant.code === detail.firstPlant);
   // Nur wenn die beiden Nummern heute übereinstimmen, stellt sich die Frage.
+  // Eine tiefere Anlagenummer darf die Schrank-Nr. ebenfalls übernehmen (FA-204, geklärt am 9.12.2026).
   const linked =
     detail.suffix === 0 &&
     (target.kind === "cabinet"
       ? firstPlant !== undefined
-      : target.plant.code === detail.firstPlant);
+      : target.plant.code === detail.firstPlant || (valid && lowerThanFirstPlant(detail, value)));
   const question =
     target.kind === "cabinet"
       ? `Anlage ${group} ${detail.firstPlant}`

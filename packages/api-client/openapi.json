@@ -3211,6 +3211,10 @@
                     "nullable": true,
                     "type": "string",
                     "maxLength": 500
+                  },
+                  "withCabinet": {
+                    "default": false,
+                    "type": "boolean"
                   }
                 },
                 "required": [

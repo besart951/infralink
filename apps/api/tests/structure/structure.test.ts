@@ -718,4 +718,47 @@ describe("Nummern von Schrank und erster Anlage (FA-204, geklärt am 8.12.2026)"
     });
     expect(taken.body).toMatchObject({ code: "PLANT_ELSEWHERE" });
   });
+
+  test("tiefere Anlage im Schrank: Schrank-Nr. übernimmt sie nur auf Wunsch (FA-204, geklärt am 9.12.2026)", async () => {
+    const created = cabinetSchema.parse(
+      (
+        await call(owner, "post", `/building-groups/${ids.group}/cabinets`, {
+          kind: "standard",
+          firstPlant: 4513,
+          name: "Sprinkler",
+        })
+      ).body,
+    );
+    const kept = await call(owner, "post", `/cabinets/${created.id}/plants`, {
+      code: 4512,
+      name: "Druckerhöhung",
+    });
+    expect(kept.status).toBe(201);
+    const unchanged = cabinetDetailSchema.parse(
+      (await call(owner, "get", `/cabinets/${created.id}`)).body,
+    );
+    expect(unchanged.number).toBe("228 4513 00");
+    const adopted = await call(owner, "post", `/cabinets/${created.id}/plants`, {
+      code: 4511,
+      name: "Sprinkler Nord",
+      withCabinet: true,
+    });
+    expect(adopted.status).toBe(201);
+    const after = cabinetDetailSchema.parse(
+      (await call(owner, "get", `/cabinets/${created.id}`)).body,
+    );
+    expect(after.number).toBe("228 4511 00");
+    // Umnummerieren einer anderen Anlage auf eine tiefere Nummer fragt ebenso.
+    const other = after.plants.find((plant) => plant.code === 4512);
+    const moved = await call(owner, "post", `/plants/${other?.id ?? ""}/number`, {
+      code: 4411,
+      withCabinet: true,
+      version: other?.version ?? 0,
+    });
+    expect(moved.body).toMatchObject({ cabinetRenumbered: true, plant: { code: 4411 } });
+    const last = cabinetDetailSchema.parse(
+      (await call(owner, "get", `/cabinets/${created.id}`)).body,
+    );
+    expect(last.number).toBe("228 4411 00");
+  });
 });

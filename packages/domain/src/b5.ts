@@ -1,6 +1,8 @@
 import type { CatalogContent } from "./catalog-diff.ts";
 import type { FieldDeviceSpecification } from "./model.ts";
 import { csvCell } from "./csv.ts";
+import type { CabinetNumber } from "./formats.ts";
+import { cabinetFileNumber } from "./formats.ts";
 import { objectAddress } from "./template.ts";
 import type { BacnetObjectType, HwPoint, HwPointCounts, Responsibility } from "./values.ts";
 import { addressWidth, BACNET_OBJECT_TYPES, isOneOf } from "./values.ts";
@@ -415,17 +417,17 @@ export function b5SheetName(gaDevice: string): string {
 }
 
 /**
- * Dateiname nach Nummerierungskatalog, Dokumentart 42 (Pflichtenheft 6.4), z. B.
- * `E_228_1111_42_GA-Objektliste_2026_12_07.xlsx`. `day` ist das Datum als «YYYY-MM-DD».
+ * Dateiname nach Nummerierungskatalog aus der Schaltschrank-Nr., Dokumentart 42 (Pflichtenheft 6.4), z. B.
+ * `E_228_1111_42_GA-Objektliste_2026_12_07.xlsx`, Medienschrank `E_228_6500.01_42_…`. `day` als «YYYY-MM-DD».
  */
 export function b5FileName(
-  buildingGroup: number,
-  firstPlant: number,
+  cabinetNumber: CabinetNumber,
   day: string,
   extension: "xlsx" | "xlsm",
 ): string {
-  const group = String(buildingGroup).padStart(3, "0");
-  return `E_${group}_${firstPlant}_42_GA-Objektliste_${day.replaceAll("-", "_")}.${extension}`;
+  const group = String(cabinetNumber.buildingGroup).padStart(3, "0");
+  const cabinet = cabinetFileNumber(cabinetNumber);
+  return `E_${group}_${cabinet}_42_GA-Objektliste_${day.replaceAll("-", "_")}.${extension}`;
 }
 
 // ── CSV und Beilagen (Pflichtenheft 6.4, 6.5) ───────────────────────────────
