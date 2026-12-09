@@ -1,4 +1,5 @@
 import type {
+  OverridableField,
   BacnetObjectType,
   FieldDeviceSpecification,
   ObjectOrigin,
@@ -150,6 +151,12 @@ export const bacnetObjects = pgTable(
       .notNull()
       .default("P"),
     origin: varchar("origin", { length: 8 }).$type<ObjectOrigin>().notNull().default("template"),
+    /** Felder, die von der Vorlage abweichen; beim Speichern berechnet, damit der Filter «Abweichung» in SQL läuft. */
+    overrides: text("overrides")
+      .array()
+      .$type<Array<OverridableField>>()
+      .notNull()
+      .default(sql`'{}'::text[]`),
   },
   (t) => [
     unique("bacnet_object_address_uq").on(t.tenantId, t.fieldDeviceId, t.type, t.address),

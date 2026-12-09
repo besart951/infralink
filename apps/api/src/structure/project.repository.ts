@@ -48,6 +48,19 @@ export class ProjectRepository {
     return rows.map((row) => row.id);
   }
 
+  /** Katalogversion des offenen Projekts, das den Schrank enthält; `undefined`: neueste veröffentlichte gilt. */
+  async boundCatalogOf(tx: TenantTx, cabinetId: string): Promise<string | undefined> {
+    const [row] = await tx
+      .select({ catalogVersionId: projects.catalogVersionId })
+      .from(projectControlCabinets)
+      .innerJoin(projects, eq(projects.id, projectControlCabinets.projectId))
+      .where(
+        and(eq(projectControlCabinets.controlCabinetId, cabinetId), eq(projects.status, "open")),
+      )
+      .limit(1);
+    return row?.catalogVersionId ?? undefined;
+  }
+
   /** Schaltschränke aller Projekte in einer Abfrage, für die Projektliste. */
   async cabinetIdsByProject(tx: TenantTx): Promise<ReadonlyMap<string, ReadonlyArray<string>>> {
     const rows = await tx

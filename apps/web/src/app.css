@@ -531,3 +531,104 @@ body {
 .app-table tr[aria-current="true"] > td {
   background: var(--bg-hover);
 }
+
+/* Feldgeräte und Objekte (M7): flache Zeilen, Hinweise, Inline-Bearbeitung, Seiten der Objektliste. */
+.app-device-list {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+.app-device-list .il-fd-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  overflow-x: auto;
+}
+
+.app-device-flags:empty {
+  display: none;
+}
+
+.app-device-loading {
+  margin: 0;
+}
+
+.app-description-edit {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1);
+}
+
+.app-findings {
+  color: var(--ink-muted);
+}
+
+.app-findings > summary {
+  cursor: pointer;
+}
+
+.app-findings > ul {
+  margin: var(--space-1) 0 0;
+  padding-inline-start: var(--space-4);
+}
+
+.app-template-update {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.app-list-toolbar,
+.app-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.app-pager {
+  justify-content: center;
+}
+
+.app-preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-inline-size: 0;
+  overflow-x: auto;
+}
+
+.app-preview > p {
+  margin: 0;
+}
+
+.app-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+}
+
+.app-form-grid > .app-form-alert {
+  grid-column: 1 / -1;
+}
+
+.app-device-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+
+.app-device-field {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+}
+
+.app-template-value {
+  flex-basis: 100%;
+}

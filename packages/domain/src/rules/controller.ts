@@ -487,17 +487,17 @@ function checkFieldDevice(
       object.refObject.trim() !== "" &&
       object.refObject !== "-"
     ) {
-      for (const reference of object.refObject.split("/").map((part) => part.trim())) {
-        if (!addresses.has(reference)) {
-          add(
-            context,
-            "PR-13",
-            "blocks-save",
-            `Ref.Obj. ${reference} existiert im Feldgerät nicht.`,
-            "Auf ein vorhandenes Objekt desselben Feldgeräts verweisen.",
-            { fieldDevice, objectName: object.objectName, field: "refObject" },
-          );
-        }
+      // Alternativen «AO01/BO01»: mindestens eine muss vorhanden sein (PR-13).
+      const references = object.refObject.split("/").map((part) => part.trim());
+      if (!references.some((reference) => addresses.has(reference))) {
+        add(
+          context,
+          "PR-13",
+          "blocks-save",
+          `Ref.Obj. ${object.refObject} existiert im Feldgerät nicht.`,
+          "Auf ein vorhandenes Objekt desselben Feldgeräts verweisen.",
+          { fieldDevice, objectName: object.objectName, field: "refObject" },
+        );
       }
     }
     const first = seenObjectNames.get(object.objectName);

@@ -160,6 +160,24 @@ describe("Objektregeln", () => {
     );
   });
 
+  test("PR-13: Alternativen «AO01/BO01» genügen, wenn eine vorhanden ist", () => {
+    const base = device();
+    const withAlternative = base.objects.map((object, index) =>
+      index === 0 ? { ...object, refObject: "AO01/BO01" } : object,
+    );
+    const ok = checkControllerRules(
+      input({ fieldDevices: [{ ...base, objects: withAlternative }] }),
+    );
+    expect(ok.filter((finding) => finding.rule === "PR-13")).toEqual([]);
+    const missing = withAlternative.map((object, index) =>
+      index === 0 ? { ...object, refObject: "BO07/BI07" } : object,
+    );
+    const findings = checkControllerRules(input({ fieldDevices: [{ ...base, objects: missing }] }));
+    expect(findings.find((finding) => finding.rule === "PR-13")?.message).toBe(
+      "Ref.Obj. BO07/BI07 existiert im Feldgerät nicht.",
+    );
+  });
+
   test("PR-14: Zustandstext nicht in B2, Meldeklasse nicht in B3", () => {
     const base = device();
     const objects = base.objects.map((object, index) =>

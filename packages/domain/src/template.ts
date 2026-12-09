@@ -140,5 +140,32 @@ export function expandFieldDevice(
       origin: "template",
     });
   }
-  return ok({ fieldDeviceName: fieldDeviceName.value, objects, openPlaceholders });
+  const present = new Set(objects.map((object) => objectAddress(object.type, object.address)));
+  return ok({
+    fieldDeviceName: fieldDeviceName.value,
+    objects: objects.map((object) => ({
+      ...object,
+      refObject: resolveReference(object.refObject, present),
+    })),
+    openPlaceholders,
+  });
+}
+
+/**
+ * Ref.Obj. mit Alternativen wie «AO01/BO01» (TL01 einer Ventilvorlage) zeigt auf das Objekt, das das Feldgerät
+ * tatsächlich hat: in der Referenzliste 228 1111 00 steht bei einem Ventil mit AO01 nur «AO01» (PR-13). Ist keine
+ * Alternative vorhanden, bleibt der Text, und PR-13 meldet ihn.
+ */
+export function resolveReference(
+  reference: string | undefined,
+  present: ReadonlySet<string>,
+): string | undefined {
+  if (reference === undefined || !reference.includes("/")) {
+    return reference;
+  }
+  const found = reference
+    .split("/")
+    .map((part) => part.trim())
+    .filter((part) => present.has(part));
+  return found.length === 0 ? reference : found.join("/");
 }

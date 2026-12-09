@@ -6,7 +6,7 @@ export { BACNET_TYPES, Flag, MetaBar, Tag, TypeBadge, TypeRail } from "./data.ts
 export type { BacnetType, MetaItem } from "./data.tsx";
 export { FieldDeviceRow, HW_POINT_TYPES, ObjectTable, TemplateCard } from "./domain.tsx";
 export type { HwPointType } from "./domain.tsx";
-export type { ObjectRow, TemplateObject } from "./domain.tsx";
+export type { ObjectEditColumn, ObjectRow, TemplateObject } from "./domain.tsx";
 export { EmptyState } from "./EmptyState.tsx";
 export { Dialog, Toast } from "./feedback.tsx";
 export { Icon } from "./Icon.tsx";

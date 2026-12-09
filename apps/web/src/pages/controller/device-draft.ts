@@ -1,0 +1,224 @@
+import type { paths } from "@infralink/api-client";
+import type { DeviceDetailDto, ObjectRowDto } from "../../api/device-queries.ts";
+
+/**
+ * Entwurf der Controller-Ansicht (FA-554). Jede Zeile der Objekttabelle ist ein Entwurfseintrag mit dem Schlüssel
+ * `Gerät/Objekt`; ausgeschaltete Optionen haben noch kein Objekt und heissen `Gerät/opt:AI01`.
+ */
+const DRAFT_FIELDS = [
+  "textFix",
+  "stateText",
+  "nc",
+  "active",
+  "textIndividual",
+  "bmk",
+  "placeholder",
+] as const;
+export type DraftField = (typeof DRAFT_FIELDS)[number];
+
+export type DraftRow = Readonly<Record<DraftField, string>> & { readonly version: number };
+
+export type SaveBody =
+  paths["/field-devices/{id}"]["put"]["requestBody"]["content"]["application/json"];
+
+type ObjectValues = SaveBody["objectValues"][string];
+
+export function objectKey(deviceId: string, objectId: string): string {
+  return `${deviceId}/${objectId}`;
+}
+
+export function optionalKey(deviceId: string, address: string): string {
+  return `${deviceId}/opt:${address}`;
+}
+
+/** Angaben am Feldgerät selbst: Text individuell und BMK (FA-505, FA-511). */
+export function deviceKey(deviceId: string): string {
+  return `${deviceId}/device`;
+}
+
+/** Werte für «???» eines Objektfelds, mit «;» getrennt (FA-508). */
+export function placeholderKey(
+  deviceId: string,
+  address: string,
+  field: "alarmDefinition" | "remark",
+): string {
+  return `${deviceId}/ph:${address}:${field}`;
+}
+
+export function deviceOfKey(key: string): string {
+  return key.slice(0, key.indexOf("/"));
+}
+
+export function addressOf(object: { readonly type: string; readonly address: number }): string {
+  return `${object.type}${String(object.address).padStart(object.type === "NC" ? 3 : 2, "0")}`;
+}
+
+/** Gespeicherter Stand einer Objektzeile als Entwurfszeile. */
+export function draftRowOf(object: ObjectRowDto, optional: boolean): DraftRow {
+  return {
+    ...EMPTY_ROW,
+    textFix: object.textFix,
+    stateText: object.stateText ?? "",
+    nc: object.notificationClass === null ? "" : String(object.notificationClass),
+    active: optional ? "true" : "",
+    version: object.version,
+  };
+}
+
+const EMPTY_ROW: DraftRow = {
+  textFix: "",
+  stateText: "",
+  nc: "",
+  active: "",
+  textIndividual: "",
+  bmk: "",
+  placeholder: "",
+  version: 0,
+};
+
+/** Ausgeschaltete Option: noch kein Objekt, nur der Schalter ist bearbeitbar. */
+export function inactiveOptionalRow(textFix: string): DraftRow {
+  return { ...EMPTY_ROW, textFix, active: "false" };
+}
+
+/** Gespeicherter Stand der Geräteangaben als Entwurfszeile. */
+export function deviceRowOf(detail: DeviceDetailDto): DraftRow {
+  return {
+    ...EMPTY_ROW,
+    textIndividual: detail.device.textIndividual ?? "",
+    bmk: detail.device.bmk ?? "",
+    version: detail.device.version,
+  };
+}
+
+/** Gespeicherte Platzhalterwerte eines Objektfelds als Entwurfszeile. */
+export function placeholderRowOf(
+  detail: DeviceDetailDto,
+  address: string,
+  field: "alarmDefinition" | "remark",
+): DraftRow {
+  return {
+    ...EMPTY_ROW,
+    placeholder: (detail.device.placeholderValues[address]?.[field] ?? []).join("; "),
+    version: detail.device.version,
+  };
+}
+
+function valuesOfRow(object: ObjectRowDto): ObjectValues {
+  return {
+    textFix: object.textFix,
+    // Ohne eigene Abweichung folgen Text-Individuell und ausgefüllte Platzhalter dem Gerät (FA-505, FA-508).
+    textIndividual: object.overrides.includes("textIndividual") ? object.textIndividual : null,
+    stateText: object.stateText,
+    notificationClass: object.notificationClass,
+    alarmDefinition: object.overrides.includes("alarmDefinition")
+      ? object.alarmDefinition
+      : undefined,
+    gmsVisible: object.gmsVisible,
+    refObject: object.refObject,
+    hwPoints: object.hwPoints,
+    unit: object.unit,
+    remark: object.remark,
+    bmk: object.bmk,
+    responsibility: object.responsibility,
+    instanceNumber: object.instanceNumber,
+  };
+}
+
+/** Entwurfswert eines Textfelds: unverändert, geleert (`null`) oder neu. */
+function nullable(text: string | undefined, stored: string | null): string | null {
+  return text === undefined ? stored : text.trim() === "" ? null : text.trim();
+}
+
+/** Meldeklasse leer oder ganze Zahl 0–255 (PR-14 prüft der Server gegen B3). */
+export function parseNc(text: string): number | null | undefined {
+  const trimmed = text.trim();
+  if (trimmed === "") {
+    return null;
+  }
+  const value = Number(trimmed);
+  return Number.isInteger(value) && value >= 0 && value <= 255 ? value : undefined;
+}
+
+/**
+ * Vollständiger Speicherstand eines Feldgeräts aus dem geladenen Detail und den Entwurfsänderungen. Der Server
+ * vergleicht jedes Objekt mit der Vorlage und bestimmt daraus Abweichungen und den Rechtebereich (PR-18, 2.3).
+ */
+export function saveBodyOf(
+  detail: DeviceDetailDto,
+  baseVersion: number,
+  changes: ReadonlyMap<string, ReadonlyMap<DraftField, string>>,
+): SaveBody {
+  const deviceId = detail.device.id;
+  const enabled = new Set(detail.device.enabledOptionals);
+  for (const optional of detail.optionals) {
+    const active = changes.get(optionalKey(deviceId, optional.address))?.get("active");
+    if (active === "true") {
+      enabled.add(optional.address);
+    }
+  }
+  const optionalAddresses = new Set(detail.optionals.map((optional) => optional.address));
+  const merged = (object: ObjectRowDto): ObjectValues => {
+    const fields = changes.get(objectKey(deviceId, object.id));
+    const textFix = fields?.get("textFix");
+    const stateText = fields?.get("stateText");
+    const nc = fields?.get("nc");
+    const values = valuesOfRow(object);
+    return {
+      ...values,
+      textFix: textFix ?? values.textFix,
+      stateText: stateText === undefined ? values.stateText : stateText === "" ? null : stateText,
+      notificationClass: nc === undefined ? values.notificationClass : (parseNc(nc) ?? null),
+    };
+  };
+  const objectValues: Record<string, ObjectValues> = {};
+  const customObjects: Array<SaveBody["customObjects"][number]> = [];
+  for (const object of detail.objects) {
+    const address = addressOf(object);
+    if (changes.get(objectKey(deviceId, object.id))?.get("active") === "false") {
+      enabled.delete(address);
+      continue;
+    }
+    if (object.origin === "custom") {
+      customObjects.push({ ...merged(object), type: object.type, address: object.address });
+    } else if (!optionalAddresses.has(address) || enabled.has(address)) {
+      objectValues[address] = merged(object);
+    }
+  }
+  const own = changes.get(deviceKey(deviceId));
+  const textIndividual = own?.get("textIndividual");
+  const bmk = own?.get("bmk");
+  const placeholderValues: SaveBody["placeholderValues"] = { ...detail.device.placeholderValues };
+  for (const [key, fields] of changes) {
+    const match = /\/ph:([A-Z]{2}\d{2,3}):(alarmDefinition|remark)$/.exec(key);
+    const value = fields.get("placeholder");
+    const address = match?.[1];
+    const field = match?.[2];
+    if (
+      address === undefined ||
+      value === undefined ||
+      (field !== "alarmDefinition" && field !== "remark")
+    ) {
+      continue;
+    }
+    // Leer heisst wieder offen: «???» bleibt stehen (FA-508).
+    const { [field]: _cleared, ...rest } = placeholderValues[address] ?? {};
+    placeholderValues[address] =
+      value.trim() === ""
+        ? rest
+        : { ...rest, [field]: value.split(";").map((part) => part.trim()) };
+  }
+  return {
+    version: baseVersion,
+    position: detail.device.position,
+    textIndividual: nullable(textIndividual, detail.device.textIndividual),
+    roomNumber: detail.device.roomNumber,
+    bmk: nullable(bmk, detail.device.bmk),
+    responsibility: detail.device.responsibility,
+    enabledOptionals: [...enabled],
+    placeholderValues,
+    specification: detail.device.specification,
+    objectValues,
+    customObjects,
+  };
+}

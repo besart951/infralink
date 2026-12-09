@@ -172,17 +172,19 @@
   }
 
   function ObjectTable(p) {
+    // renderEdit(row, 'description' | 'stateText' | 'nc') liefert eine bearbeitbare Zelle (FA-554); null = lesend.
+    var cell = function (r, column, fallback) { var edit = p.renderEdit ? p.renderEdit(r, column) : null; return edit != null ? edit : fallback; };
     return h('table', { className: 'il-table' },
       h('thead', null, h('tr', null, ['Typ', 'Adr.', 'BACnet Object Name', 'Description', 'Zustandstext', 'NC', 'Flags', 'Aktiv'].map(function (c) { return h('th', { key: c, scope: 'col' }, c); }))),
       h('tbody', null, (p.rows || []).map(function (r) {
         var on = !r.optional || r.active;
-        return h('tr', { key: r.name, 'data-off': on ? undefined : 'true' },
+        return h('tr', { key: r.id || r.name, 'data-off': on ? undefined : 'true' },
           h('td', null, h(TypeBadge, { type: r.type })),
           h('td', { className: 'il-td-addr' }, r.address),
           h('td', { className: 'il-td-name' }, r.name),
-          h('td', null, r.description),
-          h('td', { className: 'il-td-meta' }, r.stateText || '–'),
-          h('td', { className: 'il-td-addr' }, r.nc != null ? r.nc : '–'),
+          h('td', null, cell(r, 'description', r.description)),
+          h('td', { className: 'il-td-meta' }, cell(r, 'stateText', r.stateText || '–')),
+          h('td', { className: 'il-td-addr' }, cell(r, 'nc', r.nc != null ? r.nc : '–')),
           h('td', null, h('span', { className: 'il-td-flags' },
             ['DO', 'AO', 'DI', 'AI'].filter(function (t) { return r.hw && r.hw[t] > 0; }).map(function (t) { return h(Flag, { key: t, kind: 'hw' }, t + ' ' + r.hw[t]); }),
             r.alarm ? h(Flag, { kind: 'alarm' }, 'ALM') : null,

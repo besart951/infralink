@@ -1,0 +1,95 @@
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import type { ObjectQuery } from "../../api/device-queries.ts";
+import { objectPageQuery } from "../../api/device-queries.ts";
+import type { ObjectRow } from "../../design-system/index.ts";
+import { Button, EmptyState, ObjectTable } from "../../design-system/index.ts";
+import { LoadError } from "../../feedback/LoadError.tsx";
+import { addressOf } from "./device-draft.ts";
+
+const PAGE_SIZE = 200;
+
+type Props = {
+  readonly tenantId: string;
+  readonly controllerId: string;
+  readonly filter: Omit<ObjectQuery, "offset" | "limit">;
+  /** Massenbearbeitung für alle gefilterten Objekte (FA-514); nur mit Recht. */
+  readonly onBulk: ((total: number) => void) | undefined;
+};
+
+/**
+ * Flache Objektliste mit Filtern, seitenweise vom Server (FA-552, FA-553, NFA-102). Auch bei 20'000 Objekten lädt
+ * jede Seite nur 200 Zeilen.
+ */
+export function ObjectList({ tenantId, controllerId, filter, onBulk }: Props) {
+  const [page, setPage] = useState(0);
+  const [seenFilter, setSeenFilter] = useState(filter);
+  // Neuer Filter: zurück auf die erste Seite (React «adjusting state»).
+  if (JSON.stringify(seenFilter) !== JSON.stringify(filter)) {
+    setSeenFilter(filter);
+    setPage(0);
+  }
+  const objects = useQuery(
+    objectPageQuery(tenantId, controllerId, {
+      ...filter,
+      offset: page * PAGE_SIZE,
+      limit: PAGE_SIZE,
+    }),
+  );
+  if (objects.isError) {
+    return <LoadError error={objects.error} onRetry={() => void objects.refetch()} />;
+  }
+  const data = objects.data;
+  if (data === undefined) {
+    return <EmptyState title="Objekte werden geladen …" />;
+  }
+  if (data.total === 0) {
+    return <EmptyState title="Keine Objekte" text="Kein Objekt passt zum Filter." />;
+  }
+  const rows: Array<ObjectRow> = data.rows.map((object) => ({
+    id: object.id,
+    type: object.type,
+    address: addressOf(object),
+    name: object.objectName,
+    description: object.description,
+    stateText: object.stateText ?? undefined,
+    nc: object.notificationClass ?? undefined,
+    hw: object.hwPoints,
+    alarm: object.alarmDefinition !== null,
+    role: object.responsibility,
+    deviation: object.origin === "custom" || object.overrides.length > 0,
+  }));
+  const pages = Math.ceil(data.total / PAGE_SIZE);
+  const first = page * PAGE_SIZE + 1;
+  const last = Math.min(data.total, (page + 1) * PAGE_SIZE);
+  return (
+    <>
+      <div className="app-list-toolbar">
+        <span className="il-td-meta" aria-live="polite">
+          {data.total === 1 ? "1 Objekt" : `${first}–${last} von ${data.total} Objekten`}
+        </span>
+        {onBulk === undefined ? null : (
+          <Button size="sm" onClick={() => onBulk(data.total)}>
+            Alle {data.total} bearbeiten …
+          </Button>
+        )}
+      </div>
+      <div className="app-table-scroll" tabIndex={0} role="region" aria-label="Gefilterte Objekte">
+        <ObjectTable rows={rows} />
+      </div>
+      {pages <= 1 ? null : (
+        <nav className="app-pager" aria-label="Seiten">
+          <Button size="sm" disabled={page === 0} onClick={() => setPage(page - 1)}>
+            Zurück
+          </Button>
+          <span className="il-td-meta">
+            Seite {page + 1} von {pages}
+          </span>
+          <Button size="sm" disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>
+            Weiter
+          </Button>
+        </nav>
+      )}
+    </>
+  );
+}

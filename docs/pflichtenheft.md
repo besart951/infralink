@@ -323,7 +323,7 @@ Das System prüft bei jedem Speichern und zeigt Fehler direkt am betroffenen Fel
 | PR-10 | IP-Adresse, Subnetz und Gateway sind gültige IPv4-Adressen; Gateway liegt im Subnetz | Ungültig: blockiert; Gateway ausserhalb: Warnung | MTE |
 | PR-11 | IP-Adresse eindeutig im Mandanten | Warnung | MTE |
 | PR-12 | Objekttyp + Adresse eindeutig pro Feldgerät; Typ + Instanznummer eindeutig pro Controller | Blockiert Speichern | Voraussetzung EDE-Export |
-| PR-13 | Ref.Obj. verweist auf ein vorhandenes Objekt desselben Feldgeräts | Blockiert Speichern | Excel Spalte AM |
+| PR-13 | Ref.Obj. verweist auf ein vorhandenes Objekt desselben Feldgeräts. Nennt die Vorlage Alternativen («AO01/BO01»), übernimmt das Feldgerät die vorhandenen, und mindestens eine muss vorhanden sein (Referenzliste 228 1111 00: TL01 eines Ventils mit AO01 verweist auf AO01) | Blockiert Speichern | Excel Spalte AM |
 | PR-14 | Zustandstext stammt aus B2; Meldeklasse existiert in B3; bei NC-Objekten ist die Adresse die Meldeklasse (NC007 = 7) | Blockiert Speichern | Beilagen B2, B3 |
 | PR-15 | Keine offenen Platzhalter (`???`) | Blockiert Einreichen Phase 5 | Vorlagen mit 110 Grenzwert-Platzhaltern |
 | PR-16 | Pflichtfelder Phase 3: Anlage, Anlageteil, Apparat, Position, Vorlage, Raum/Zone bei Anlageteil R/Z | Blockiert Einreichen Phase 3 | MTE |

@@ -1,6 +1,11 @@
 import { describe, expect, test } from "vite-plus/test";
 import type { FieldDeviceNameParts } from "../src/index.ts";
-import { expandFieldDevice, fillPlaceholders, isObjectActive } from "../src/index.ts";
+import {
+  expandFieldDevice,
+  fillPlaceholders,
+  isObjectActive,
+  resolveReference,
+} from "../src/index.ts";
 import { aaaPueNN, aaaTemNN } from "./fixtures/templates.ts";
 
 const pump: FieldDeviceNameParts = {
@@ -16,9 +21,9 @@ const pump: FieldDeviceNameParts = {
 const none = new Set<string>();
 
 describe("Vorlage AaaPueNN (FA-401)", () => {
-  test("9 Basis- und 4 optionale Objekte", () => {
+  test("9 Basis- und 5 optionale Objekte (Master V2.2.3)", () => {
     expect(aaaPueNN.objects.filter((object) => !object.optional)).toHaveLength(9);
-    expect(aaaPueNN.objects.filter((object) => object.optional)).toHaveLength(4);
+    expect(aaaPueNN.objects.filter((object) => object.optional)).toHaveLength(5);
   });
 
   test("ohne Optionen entstehen die 9 Basisobjekte mit Namen und Description", () => {
@@ -118,5 +123,15 @@ describe("Fehler", () => {
       placeholderValues: {},
     });
     expect(result.ok ? undefined : result.error).toMatchObject({ code: "PR-03", address: "BO01" });
+  });
+});
+
+describe("Ref.Obj. mit Alternativen (PR-13)", () => {
+  test("TL01 «AO01/BO01» zeigt beim Ventil mit AO01 auf AO01 wie in der Referenzliste 228 1111 00", () => {
+    expect(resolveReference("AO01/BO01", new Set(["AO01", "TL01"]))).toBe("AO01");
+    expect(resolveReference("AO01/BO01", new Set(["AO01", "BO01"]))).toBe("AO01/BO01");
+    expect(resolveReference("AO01/BO01", new Set(["TL01"]))).toBe("AO01/BO01");
+    expect(resolveReference("AI01", new Set())).toBe("AI01");
+    expect(resolveReference(undefined, new Set())).toBeUndefined();
   });
 });

@@ -91,6 +91,8 @@ export const HW_POINT_TYPES = ["DO", "AO", "DI", "AI"] as const;
 export type HwPointType = (typeof HW_POINT_TYPES)[number];
 
 export type ObjectRow = {
+  /** Schlüssel der Zeile; ohne Angabe der Object Name. */
+  id?: string;
   type: BacnetType;
   address: string;
   name: string;
@@ -105,9 +107,14 @@ export type ObjectRow = {
   optional?: boolean;
   active?: boolean;
 };
+/** Spalten, die eine Liste inline bearbeiten kann (FA-554). */
+export type ObjectEditColumn = "description" | "stateText" | "nc";
+
 export type ObjectTableProps = {
   rows: ReadonlyArray<ObjectRow>;
   onToggle?: (row: ObjectRow, active: boolean) => void;
+  /** Bearbeitbare Zelle, z. B. ein `InlineInput` mit Entwurfsstand; `undefined` zeigt den Wert lesend. */
+  renderEdit?: (row: ObjectRow, column: ObjectEditColumn) => ReactNode;
 };
 
 const COLUMNS = [
@@ -122,7 +129,9 @@ const COLUMNS = [
 ];
 
 /** InfraLink Design System: ObjectTable. Native Tabelle mit Spaltenköpfen; Bedienelemente per Tab erreichbar. */
-export function ObjectTable({ rows, onToggle }: ObjectTableProps) {
+export function ObjectTable({ rows, onToggle, renderEdit }: ObjectTableProps) {
+  const cell = (row: ObjectRow, column: ObjectEditColumn, fallback: ReactNode) =>
+    renderEdit?.(row, column) ?? fallback;
   return (
     <table className="il-table">
       <thead>
@@ -138,15 +147,15 @@ export function ObjectTable({ rows, onToggle }: ObjectTableProps) {
         {rows.map((row) => {
           const on = row.optional !== true || row.active === true;
           return (
-            <tr key={row.name} data-off={on ? undefined : "true"}>
+            <tr key={row.id ?? row.name} data-off={on ? undefined : "true"}>
               <td>
                 <TypeBadge type={row.type} />
               </td>
               <td className="il-td-addr">{row.address}</td>
               <td className="il-td-name">{row.name}</td>
-              <td>{row.description}</td>
-              <td className="il-td-meta">{row.stateText ?? "–"}</td>
-              <td className="il-td-addr">{row.nc ?? "–"}</td>
+              <td>{cell(row, "description", row.description)}</td>
+              <td className="il-td-meta">{cell(row, "stateText", row.stateText ?? "–")}</td>
+              <td className="il-td-addr">{cell(row, "nc", row.nc ?? "–")}</td>
               <td>
                 <span className="il-td-flags">
                   {HW_POINT_TYPES.flatMap((point) => {
