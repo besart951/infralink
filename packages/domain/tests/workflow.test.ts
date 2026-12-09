@@ -5,6 +5,7 @@ import {
   canEdit,
   mayComment,
   mayConfirmDeviations,
+  mayReadHistory,
 } from "../src/index.ts";
 
 describe("Statusübergänge (FA-701, Pflichtenheft 2.4)", () => {
@@ -128,6 +129,13 @@ describe("Prüfen: Abweichungen und Kommentare (PR-18, FA-705)", () => {
     expect(mayConfirmDeviations("review-phase-5", "tenant-admin")).toBe(true);
     expect(mayConfirmDeviations("draft", "owner")).toBe(false);
     expect(mayConfirmDeviations("review-phase-3", "planner")).toBe(false);
+  });
+
+  test("Historie sieht die Bauherrschaft (Pflichtenheft 7.2)", () => {
+    expect(mayReadHistory("owner")).toBe(true);
+    expect(mayReadHistory("tenant-admin")).toBe(true);
+    expect(mayReadHistory("planner")).toBe(false);
+    expect(mayReadHistory("read-only")).toBe(false);
   });
 
   test("Lesende kommentieren nicht", () => {

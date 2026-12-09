@@ -146,7 +146,7 @@ describe("CSV einer Revision (Pflichtenheft 6.5)", () => {
     const snapshot = {
       objects: [
         object("2", { remark: "=SUMME(A1)", description: 'Text; mit "Zeichen"' }),
-        object("1", { alarmDefinition: "-5", stateText: "-Aus" }),
+        object("1", { alarmDefinition: "-5", stateText: "-Aus", bmk: "-1+1" }),
       ],
     };
     const csv = revisionCsv(snapshot);
@@ -155,6 +155,7 @@ describe("CSV einer Revision (Pflichtenheft 6.5)", () => {
     expect(lines[1]).toContain("B015_228_2111_BAA_R03Vtl14_AO01;AO;1;");
     expect(lines[1]).toContain(";'-Aus;");
     expect(lines[1]).toContain(";-5;");
+    expect(lines[1]).toContain(";'-1+1;");
     expect(lines[2]).toContain(';"Text; mit ""Zeichen""";');
     expect(lines[2]).toContain(";'=SUMME(A1);");
     expect(revisionCsv({ objects: [...snapshot.objects].reverse() })).toBe(csv);

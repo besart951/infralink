@@ -210,6 +210,12 @@ function httpError(error: StructureError): never {
       );
     case "PROJECT_CLOSED":
       throw apiError(409, "PROJECT_CLOSED", "Das Projekt ist abgeschlossen.");
+    case "CONTROLLER_LOCKED":
+      throw apiError(
+        403,
+        "CONTROLLER_LOCKED",
+        "Der Controller ist in Prüfung, freigegeben oder abgenommen und damit gesperrt (Pflichtenheft 2.4).",
+      );
     default:
       return error satisfies never;
   }

@@ -127,6 +127,28 @@ export type ControllerReview = {
   readonly objects: ReadonlyArray<{ readonly row: BacnetObjectRow; readonly deviceName: string }>;
 };
 
+/**
+ * Die Prüfung läuft pro MS/TP-Gerät; Befunde zu Kopfdaten des Controllers (ohne Feldgerät) kommen dann mehrfach.
+ * Gleiche Befunde ohne Feldgerät erscheinen nur einmal.
+ */
+function withoutRepeatedHeader(findings: ReadonlyArray<Finding>): ReadonlyArray<Finding> {
+  const seen = new Set<string>();
+  return findings.filter((finding) => {
+    if (finding.target.fieldDevice !== undefined) {
+      return true;
+    }
+    const key = `${finding.rule}|${finding.target.field ?? ""}|${finding.message}`;
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
+}
+
+/** Schreibende Zugriffe sperren den Controller gemeinsam, lesende nicht (M9). */
+type ScopeLock = "read" | "write";
+
 /** Stand der B4-Kombination eines Geräts für die Anzeige (PR-06, PR-07, FA-406). */
 export type B4State = "ok" | "retiring" | "pending" | "missing";
 
@@ -286,9 +308,13 @@ export class FieldDeviceService {
     tx: TenantTx,
     context: TenantContext,
     controllerId: string,
+    lock: ScopeLock = "read",
   ): Promise<Result<ControllerScope, FieldDeviceError>> {
-    // Gemeinsame Sperre: ein Statusübergang wartet, bis laufende Änderungen am Controller abgeschlossen sind (M9).
-    const controller = await this.controllers.findLocked(tx, controllerId, "share");
+    // Schreibvorgänge sperren gemeinsam: ein Statusübergang wartet, bis sie abgeschlossen sind (M9). Lesen sperrt nicht.
+    const controller =
+      lock === "write"
+        ? await this.controllers.findLocked(tx, controllerId, "share")
+        : await this.controllers.find(tx, controllerId);
     const cabinet =
       controller === undefined
         ? undefined
@@ -493,6 +519,7 @@ export class FieldDeviceService {
     context: TenantContext,
     controllerId: string,
     input: CreateInput,
+    lock: ScopeLock,
   ): Promise<
     Result<
       {
@@ -507,7 +534,7 @@ export class FieldDeviceService {
       FieldDeviceError
     >
   > {
-    const scope = await this.scope(tx, context, controllerId);
+    const scope = await this.scope(tx, context, controllerId, lock);
     if (!scope.ok) {
       return scope;
     }
@@ -616,7 +643,7 @@ export class FieldDeviceService {
     input: CreateInput,
   ): Promise<Result<Preview, FieldDeviceError>> {
     return this.read(context, async (tx) => {
-      const prepared = await this.prepareCreate(tx, context, controllerId, input);
+      const prepared = await this.prepareCreate(tx, context, controllerId, input, "read");
       if (!prepared.ok) {
         return prepared;
       }
@@ -639,7 +666,7 @@ export class FieldDeviceService {
     input: CreateInput,
   ): Promise<Result<FieldDeviceRow, FieldDeviceError>> {
     return this.write(context, async (tx) => {
-      const prepared = await this.prepareCreate(tx, context, controllerId, input);
+      const prepared = await this.prepareCreate(tx, context, controllerId, input, "write");
       if (!prepared.ok) {
         return prepared;
       }
@@ -772,6 +799,7 @@ export class FieldDeviceService {
     tx: TenantTx,
     context: TenantContext,
     id: string,
+    lock: ScopeLock,
   ): Promise<
     Result<
       {
@@ -789,7 +817,7 @@ export class FieldDeviceService {
     if (device === undefined) {
       return err(NOT_FOUND);
     }
-    const scope = await this.scope(tx, context, device.controllerId);
+    const scope = await this.scope(tx, context, device.controllerId, lock);
     if (!scope.ok) {
       return scope;
     }
@@ -816,7 +844,7 @@ export class FieldDeviceService {
     id: string,
   ): Promise<Result<DeviceDetail, FieldDeviceError>> {
     return this.read(context, async (tx) => {
-      const loaded = await this.loadDevice(tx, context, id);
+      const loaded = await this.loadDevice(tx, context, id, "read");
       if (!loaded.ok) {
         return loaded;
       }
@@ -905,7 +933,7 @@ export class FieldDeviceService {
     input: SaveInput,
   ): Promise<Result<FieldDeviceRow, FieldDeviceError>> {
     return this.write(context, async (tx) => {
-      const loaded = await this.loadDevice(tx, context, id);
+      const loaded = await this.loadDevice(tx, context, id, "write");
       if (!loaded.ok) {
         return loaded;
       }
@@ -1034,7 +1062,7 @@ export class FieldDeviceService {
     id: string,
   ): Promise<Result<FieldDeviceRow, FieldDeviceError>> {
     return this.write(context, async (tx) => {
-      const loaded = await this.loadDevice(tx, context, id);
+      const loaded = await this.loadDevice(tx, context, id, "write");
       if (!loaded.ok) {
         return loaded;
       }
@@ -1112,7 +1140,7 @@ export class FieldDeviceService {
       if (device === undefined) {
         return err(NOT_FOUND);
       }
-      const scope = await this.scope(tx, context, device.controllerId);
+      const scope = await this.scope(tx, context, device.controllerId, "write");
       if (!scope.ok) {
         return scope;
       }
@@ -1142,7 +1170,7 @@ export class FieldDeviceService {
     version: number,
   ): Promise<Result<FieldDeviceRow, FieldDeviceError>> {
     return this.write(context, async (tx) => {
-      const loaded = await this.loadDevice(tx, context, id);
+      const loaded = await this.loadDevice(tx, context, id, "write");
       if (!loaded.ok) {
         return loaded;
       }
@@ -1245,7 +1273,7 @@ export class FieldDeviceService {
     change: BulkField,
   ): Promise<Result<{ readonly updated: number }, FieldDeviceError>> {
     return this.write(context, async (tx) => {
-      const scope = await this.scope(tx, context, controllerId);
+      const scope = await this.scope(tx, context, controllerId, "write");
       if (!scope.ok) {
         return scope;
       }
@@ -1460,8 +1488,15 @@ export class FieldDeviceService {
       if (target !== undefined && row.mstpDeviceId !== target.mstpDeviceId) {
         continue;
       }
-      groups.set(row.mstpDeviceId, [...(groups.get(row.mstpDeviceId) ?? []), row]);
+      const group = groups.get(row.mstpDeviceId);
+      if (group === undefined) {
+        groups.set(row.mstpDeviceId, [row]);
+      } else {
+        group.push(row);
+      }
     }
+    const latestContent =
+      latest === undefined ? undefined : await this.catalog.content(tx, latest.id);
     const findings: Array<Finding> = [];
     // Ohne Feldgeräte gelten trotzdem die Kopfdaten des Controllers (PR-17).
     const entries = groups.size === 0 ? [[null, []] as const] : [...groups.entries()];
@@ -1474,8 +1509,7 @@ export class FieldDeviceService {
       if (catalog === undefined) {
         continue;
       }
-      const latestContent =
-        latest === undefined ? catalog.content : await this.catalog.content(tx, latest.id);
+      const current = latestContent ?? catalog.content;
       const ga = gaCache.get(mstpDeviceId) ?? (await this.gaDevice(tx, scope, mstpDeviceId));
       const fieldDevices: Array<FieldDevice> = group.map((row) => ({
         plant: row.plantCode,
@@ -1520,13 +1554,13 @@ export class FieldDeviceService {
           },
           fieldDevices,
           catalog: {
-            b4: latestContent.combinations.map((entry) => ({ ...entry })),
+            b4: current.combinations.map((entry) => ({ ...entry })),
             stateTexts: new Set(catalog.content.stateTexts.map((entry) => entry.text)),
             notificationClasses: new Set(
               catalog.content.notificationClasses.map((entry) => entry.number),
             ),
             templateVersions: new Map(
-              latestContent.templates.map((entry) => [entry.pattern, entry.version]),
+              current.templates.map((entry) => [entry.pattern, entry.version]),
             ),
           },
           deviations,
@@ -1534,7 +1568,7 @@ export class FieldDeviceService {
         }),
       );
     }
-    return { findings, names, rows, objects };
+    return { findings: withoutRepeatedHeader(findings), names, rows, objects };
   }
 
   /**

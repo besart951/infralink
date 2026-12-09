@@ -108,8 +108,9 @@ function same(a: SnapshotValue, b: SnapshotValue): boolean {
   return a === b;
 }
 
+/** Ordinal statt `localeCompare`: unabhängig von Laufzeit und Sprache, damit Exporte reproduzierbar sind. */
 function byName(a: SnapshotObject, b: SnapshotObject): number {
-  return a.objectName.localeCompare(b.objectName);
+  return a.objectName < b.objectName ? -1 : a.objectName > b.objectName ? 1 : 0;
 }
 
 function auditText(value: SnapshotValue): string {
@@ -298,7 +299,9 @@ function csvCell(value: string | number | boolean | null): string {
   if (typeof value !== "string") {
     return typeof value === "boolean" ? (value ? "ja" : "nein") : String(value);
   }
-  const safe = /^[=+@\t\r]|^-(?!\d)/.test(value) ? `'${value}` : value;
+  // Alles, was Excel als Formel lesen könnte, ausser reinen Zahlen wie «-5» (OWASP CSV Injection).
+  const formula = /^[=+\-@\t\r]/.test(value) && !/^[-+]?\d+([.,]\d+)?$/.test(value);
+  const safe = formula ? `'${value}` : value;
   return /[";\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
 }
 

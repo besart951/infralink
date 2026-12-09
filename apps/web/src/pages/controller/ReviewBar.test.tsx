@@ -32,6 +32,7 @@ function state(values: Partial<ReviewStateDto> = {}): ReviewStateDto {
     deviations: [],
     canConfirm: false,
     canComment: true,
+    canReadHistory: false,
     revisions: [],
     openComments: 0,
     ...values,
@@ -47,6 +48,7 @@ function show(review: ReviewStateDto) {
           controllerId="c1"
           state={review}
           panelOpen={false}
+          panelId="review"
           onTogglePanel={() => undefined}
         />
       </Toaster>

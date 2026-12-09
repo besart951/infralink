@@ -1,7 +1,7 @@
 import type { ControllerStatus, DeviationConfirmation, RevisionSnapshot } from "@infralink/domain";
 import { Injectable } from "@nestjs/common";
 import type { SQL } from "drizzle-orm";
-import { and, asc, desc, eq, inArray, isNull, max, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, max, or, sql } from "drizzle-orm";
 import { recordChange } from "../db/change-log.ts";
 import type { TenantTx } from "../db/database.ts";
 import type { Actor } from "../structure/actor.ts";
@@ -16,6 +16,14 @@ import type { AuditValues } from "../db/schema/audit-values.ts";
 import { visibilityOfController } from "../db/visibility.ts";
 
 export type RevisionRow = typeof controllerRevisions.$inferSelect;
+/** Revision ohne Objektstand, für Listen; der Stand kann mehrere MB gross sein (NFA-102). */
+export type RevisionSummary = Omit<RevisionRow, "snapshot"> & { readonly objectCount: number };
+
+/** Revision als Zusammenfassung, z. B. direkt nach dem Festhalten. */
+export function summaryOf(row: RevisionRow): RevisionSummary {
+  const { snapshot, ...rest } = row;
+  return { ...rest, objectCount: snapshot.objects.length };
+}
 export type CommentRow = typeof comments.$inferSelect;
 
 /** Kommentar mit Namen der Personen für die Anzeige. */
@@ -23,6 +31,11 @@ export type CommentView = CommentRow & {
   readonly authorName: string;
   readonly resolvedByName: string | null;
 };
+
+/** Ausdrücke wie in den Teilindizes von `audit_log` (Migration 0015), damit die Historie sie nutzt. */
+const DEVICE_CONTROLLER = sql`coalesce(${auditLog.newValues} ->> 'controllerId', ${auditLog.oldValues} ->> 'controllerId')`;
+const OBJECT_DEVICE = sql`(${auditLog.oldValues} ->> 'fieldDeviceId')`;
+const SCOPE_CONTROLLER = sql`(${auditLog.newValues} -> 'scope' ->> 'controllerId')`;
 
 /** Höchstens so viele Einträge pro Abfrage; die Oberfläche sagt, wenn es mehr gibt. */
 export const HISTORY_LIMIT = 500;
@@ -41,9 +54,21 @@ export type HistoryEntry = {
 /** Revisionen, Bestätigungen von Abweichungen, Kommentare und Historie (Pflichtenheft 4.7). */
 @Injectable()
 export class ReviewRepository {
-  async revisions(tx: TenantTx, controllerId: string): Promise<ReadonlyArray<RevisionRow>> {
+  async revisions(tx: TenantTx, controllerId: string): Promise<ReadonlyArray<RevisionSummary>> {
     return tx
-      .select()
+      .select({
+        id: controllerRevisions.id,
+        tenantId: controllerRevisions.tenantId,
+        version: controllerRevisions.version,
+        createdAt: controllerRevisions.createdAt,
+        updatedAt: controllerRevisions.updatedAt,
+        controllerId: controllerRevisions.controllerId,
+        number: controllerRevisions.number,
+        name: controllerRevisions.name,
+        status: controllerRevisions.status,
+        createdBy: controllerRevisions.createdBy,
+        objectCount: sql<number>`jsonb_array_length(${controllerRevisions.snapshot} -> 'objects')`,
+      })
       .from(controllerRevisions)
       .where(eq(controllerRevisions.controllerId, controllerId))
       .orderBy(asc(controllerRevisions.number));
@@ -124,23 +149,29 @@ export class ReviewRepository {
     controllerId: string,
     items: ReadonlyArray<DeviationConfirmation>,
   ): Promise<void> {
-    for (const item of items) {
+    for (let start = 0; start < items.length; start += 500) {
       await tx
         .insert(deviationConfirmations)
-        .values({
-          tenantId: actor.tenantId,
-          bacnetObjectId: item.objectId,
-          field: item.field,
-          value: item.value,
-          confirmedBy: actor.actorId,
-        })
+        .values(
+          items.slice(start, start + 500).map((item) => ({
+            tenantId: actor.tenantId,
+            bacnetObjectId: item.objectId,
+            field: item.field,
+            value: item.value,
+            confirmedBy: actor.actorId,
+          })),
+        )
         .onConflictDoUpdate({
           target: [
             deviationConfirmations.tenantId,
             deviationConfirmations.bacnetObjectId,
             deviationConfirmations.field,
           ],
-          set: { value: item.value, confirmedBy: actor.actorId, confirmedAt: sql`now()` },
+          set: {
+            value: sql`excluded.value`,
+            confirmedBy: actor.actorId,
+            confirmedAt: sql`now()`,
+          },
         });
     }
     await recordChange(tx, {
@@ -163,14 +194,22 @@ export class ReviewRepository {
     const rows = await tx
       .select({ comment: comments, authorName: authUsers.name, resolvedByName: resolver })
       .from(comments)
-      .innerJoin(authUsers, eq(authUsers.id, comments.authorId))
+      .leftJoin(authUsers, eq(authUsers.id, comments.authorId))
       .where(eq(comments.controllerId, controllerId))
       .orderBy(desc(comments.createdAt));
     return rows.map((row) => ({
       ...row.comment,
-      authorName: row.authorName,
+      authorName: row.authorName ?? "Gelöschtes Konto",
       resolvedByName: row.resolvedByName,
     }));
+  }
+
+  async openCommentCount(tx: TenantTx, controllerId: string): Promise<number> {
+    const [row] = await tx
+      .select({ total: count() })
+      .from(comments)
+      .where(and(eq(comments.controllerId, controllerId), eq(comments.status, "open")));
+    return row?.total ?? 0;
   }
 
   async comment(tx: TenantTx, id: string): Promise<CommentRow | undefined> {
@@ -276,14 +315,15 @@ export class ReviewRepository {
         and(
           eq(auditLog.entity, "field_device"),
           or(
-            sql`${auditLog.newValues} ->> 'controllerId' = ${controllerId}`,
-            sql`${auditLog.oldValues} ->> 'controllerId' = ${controllerId}`,
+            sql`${DEVICE_CONTROLLER} = ${controllerId}`,
             sql`${auditLog.entityId} in (select id from field_device where controller_id = ${controllerId})`,
           ),
         ),
+        // Massenänderungen und Bestätigungen von Abweichungen (PR-18) über ihren Geltungsbereich.
         and(
+          inArray(auditLog.entity, ["bacnet_object", "deviation_confirmation"]),
           isNull(auditLog.entityId),
-          sql`${auditLog.newValues} -> 'scope' ->> 'controllerId' = ${controllerId}`,
+          sql`${SCOPE_CONTROLLER} = ${controllerId}`,
         ),
       ),
     );
@@ -303,7 +343,7 @@ export class ReviewRepository {
           eq(auditLog.entity, "bacnet_object"),
           or(
             objectIds.length === 0 ? undefined : inArray(auditLog.entityId, [...objectIds]),
-            sql`${auditLog.oldValues} ->> 'fieldDeviceId' = ${fieldDeviceId}`,
+            sql`${OBJECT_DEVICE} = ${fieldDeviceId}`,
           ),
         ),
       ),

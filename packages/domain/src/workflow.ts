@@ -111,6 +111,11 @@ export function mayConfirmDeviations(status: ControllerStatus, role: Role): bool
   return groupOf(role) === "owner" && (status === "review-phase-3" || status === "review-phase-5");
 }
 
+/** Das Audit-Log sieht die Bauherrschaft (Pflichtenheft 7.2, FA-704). */
+export function mayReadHistory(role: Role): boolean {
+  return groupOf(role) === "owner";
+}
+
 /** Kommentieren und Kommentare erledigen dürfen alle mit Schreibrolle (FA-705). */
 export function mayComment(role: Role): boolean {
   return groupOf(role) !== "read-only";

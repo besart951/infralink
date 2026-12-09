@@ -30,6 +30,7 @@ import {
   checkPlantInCabinet,
   MEDIA_PLANT_CODE,
   NO_SCHEMA_CABINET,
+  isLocked,
 } from "@infralink/domain";
 import { Injectable } from "@nestjs/common";
 import { DatabaseClient } from "../db/database.client.ts";
@@ -82,7 +83,9 @@ export type StructureError =
   | { readonly code: "IWS_HAS_OBJECTS" }
   | { readonly code: "MEDIA_CABINET" }
   | { readonly code: "SPECIAL_NUMBER"; readonly reason: "media-plant" | "no-schema" }
-  | { readonly code: "PLANT_ELSEWHERE"; readonly cabinet: string };
+  | { readonly code: "PLANT_ELSEWHERE"; readonly cabinet: string }
+  /** In Prüfung, freigegeben oder abgenommen: für alle gesperrt (Pflichtenheft 2.4). */
+  | { readonly code: "CONTROLLER_LOCKED" };
 
 const FORBIDDEN = { code: "FORBIDDEN" } as const;
 const NOTHING_RENAMED: RenameOutcome = { renamed: 0, skipped: [] };
@@ -1275,7 +1278,8 @@ export class StructureService {
   ): Promise<
     Result<{ readonly controller: ControllerRow; readonly cabinet: CabinetRow }, StructureError>
   > {
-    const controller = await this.controllers.find(tx, controllerId);
+    // Gemeinsame Sperre wie bei Feldgeräten: ein Statusübergang wartet auf laufende Änderungen (M9).
+    const controller = await this.controllers.findLocked(tx, controllerId, "share");
     if (controller === undefined) {
       return err(NOT_FOUND);
     }
@@ -1284,7 +1288,13 @@ export class StructureService {
       context,
       await this.cabinets.find(tx, controller.controlCabinetId),
     );
-    return editable.ok ? ok({ controller, cabinet: editable.value }) : editable;
+    if (!editable.ok) {
+      return editable;
+    }
+    // Kopfdaten, gesteuerte Anlagen und MS/TP-Geräte gehören zum gesperrten Stand (Pflichtenheft 2.4, FA-701).
+    return isLocked(controller.status)
+      ? err({ code: "CONTROLLER_LOCKED" })
+      : ok({ controller, cabinet: editable.value });
   }
 
   async updateController(

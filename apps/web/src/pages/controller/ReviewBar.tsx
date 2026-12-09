@@ -5,6 +5,7 @@ import { useState } from "react";
 import { api, tenantHeader, unwrap } from "../../api/client.ts";
 import { problemOf } from "../../api/problem.ts";
 import type { FindingDto, ReviewStateDto } from "../../api/review-queries.ts";
+import { reviewKey } from "../../api/review-queries.ts";
 import { structureKey } from "../../api/structure-queries.ts";
 import { Button, Dialog, Field, MetaBar } from "../../design-system/index.ts";
 import { useNotify } from "../../feedback/toaster.tsx";
@@ -58,12 +59,15 @@ export function ReviewBar({
   controllerId,
   state,
   panelOpen,
+  panelId,
   onTogglePanel,
 }: {
   readonly tenantId: string;
   readonly controllerId: string;
   readonly state: ReviewStateDto;
   readonly panelOpen: boolean;
+  /** `id` der Prüfansicht für `aria-controls`. */
+  readonly panelId: string;
   readonly onTogglePanel: () => void;
 }) {
   const [action, setAction] = useState<ControllerAction>();
@@ -87,7 +91,12 @@ export function ReviewBar({
         ]}
       />
       <div className="app-actions">
-        <Button variant="ghost" aria-expanded={panelOpen} onClick={onTogglePanel}>
+        <Button
+          variant="ghost"
+          aria-expanded={panelOpen}
+          aria-controls={panelOpen ? panelId : undefined}
+          onClick={onTogglePanel}
+        >
           {panelOpen ? "Prüfansicht schliessen" : "Prüfansicht"}
         </Button>
         {state.actions.map((entry) => {
@@ -142,6 +151,7 @@ function ActionDialog({
   );
   const [name, setName] = useState(suggestion);
   const [rejected, setRejected] = useState<ReadonlyArray<FindingDto>>([]);
+  const [reason, setReason] = useState("");
   const check = checkOf(action);
   const blocking =
     rejected.length > 0
@@ -152,8 +162,17 @@ function ActionDialog({
   const openDeviations = state.deviations.filter((entry) => !entry.confirmed).length;
   const nameError = info.kind === "record" && name.trim() === "" ? "Namen eingeben." : undefined;
   const run = useMutation({
-    mutationFn: async () =>
-      unwrap(
+    mutationFn: async () => {
+      // Die Begründung einer Rückweisung landet als Kommentar am Controller (FA-705).
+      if (info.kind === "reject" && reason.trim() !== "") {
+        unwrap(
+          await api.POST("/controllers/{id}/comments", {
+            params: { path: { id: controllerId }, header: tenantHeader(tenantId) },
+            body: { text: `Zurückgewiesen: ${reason.trim()}` },
+          }),
+        );
+      }
+      return unwrap(
         await api.POST("/controllers/{id}/actions", {
           params: { path: { id: controllerId }, header: tenantHeader(tenantId) },
           body: {
@@ -162,9 +181,13 @@ function ActionDialog({
             revisionName: info.kind === "record" ? name.trim() : undefined,
           },
         }),
-      ),
+      );
+    },
     onSuccess: async (result) => {
-      await queryClient.invalidateQueries({ queryKey: structureKey(tenantId) });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: structureKey(tenantId) }),
+        queryClient.invalidateQueries({ queryKey: reviewKey(tenantId, controllerId) }),
+      ]);
       notify(
         result.revision === null
           ? `Status: ${statusLabel(result.status)}`
@@ -244,9 +267,16 @@ function ActionDialog({
         </>
       ) : null}
       {info.kind === "reject" ? (
-        <p>
-          Der Controller geht zurück zur Bearbeitung. Begründen Sie die Rückweisung als Kommentar.
-        </p>
+        <>
+          <p>Der Controller geht zurück zur Bearbeitung.</p>
+          <Field
+            label="Begründung"
+            value={reason}
+            maxLength={1900}
+            onChange={(event) => setReason(event.target.value)}
+            hint="Erscheint als Kommentar am Controller."
+          />
+        </>
       ) : null}
       {action === "reopen-to-draft" || action === "reopen-to-execution" ? (
         <p>

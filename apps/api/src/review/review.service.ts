@@ -16,6 +16,7 @@ import {
   err,
   mayComment,
   mayConfirmDeviations,
+  mayReadHistory,
   objectDeviations,
   ok,
   revisionCsv,
@@ -31,8 +32,14 @@ import { FieldDeviceService } from "../devices/field-device.service.ts";
 import type { ControllerReview, FieldDeviceError } from "../devices/field-device.service.ts";
 import { ControllerRepository } from "../structure/controller.repository.ts";
 import type { TenantContext } from "../tenancy/tenant-context.ts";
-import type { CommentRow, CommentView, HistoryEntry, RevisionRow } from "./review.repository.ts";
-import { HISTORY_LIMIT, ReviewRepository } from "./review.repository.ts";
+import type {
+  CommentRow,
+  CommentView,
+  HistoryEntry,
+  RevisionRow,
+  RevisionSummary,
+} from "./review.repository.ts";
+import { HISTORY_LIMIT, ReviewRepository, summaryOf } from "./review.repository.ts";
 
 export type ReviewError =
   | { readonly code: "NOT_FOUND" }
@@ -58,14 +65,15 @@ export type ReviewState = {
   readonly deviations: ReadonlyArray<ObjectDeviation>;
   readonly canConfirm: boolean;
   readonly canComment: boolean;
-  readonly revisions: ReadonlyArray<RevisionRow>;
+  readonly canReadHistory: boolean;
+  readonly revisions: ReadonlyArray<RevisionSummary>;
   readonly openComments: number;
 };
 
 export type ActionResult = {
   readonly status: ControllerStatus;
   readonly version: number;
-  readonly revision: RevisionRow | undefined;
+  readonly revision: RevisionSummary | undefined;
 };
 
 export type Comparison = RevisionComparison & {
@@ -177,7 +185,6 @@ export class ReviewService {
         tx,
         review.value.objects.map((entry) => entry.row.id),
       );
-      const comments = await this.reviews.comments(tx, controllerId);
       return ok({
         controller: { id: controller.id, status: controller.status, version: controller.version },
         actions: availableActions(controller.status, role),
@@ -185,8 +192,9 @@ export class ReviewService {
         deviations: deviationsOf(review.value, confirmations),
         canConfirm: mayConfirmDeviations(controller.status, role),
         canComment: mayComment(role),
+        canReadHistory: mayReadHistory(role),
         revisions: await this.reviews.revisions(tx, controllerId),
-        openComments: comments.filter((comment) => comment.status === "open").length,
+        openComments: await this.reviews.openCommentCount(tx, controllerId),
       });
     });
   }
@@ -203,9 +211,14 @@ export class ReviewService {
     revisionName: string | undefined,
   ): Promise<Result<ActionResult, ReviewError>> {
     return this.run(context, async (tx) => {
-      // Zuerst sperren, dann lesen: Änderungen an Feldgeräten warten, bis Status und Revision geschrieben sind.
-      if ((await this.controllers.findLocked(tx, controllerId, "update")) === undefined) {
-        return err(NOT_FOUND);
+      // Zuerst Zugriff prüfen, dann sperren und lesen: Änderungen an Feldgeräten warten, bis Status und Revision
+      // geschrieben sind. Wer keinen Zugriff hat, sperrt nichts.
+      const access = await this.devices.controllerAccess(tx, context, controllerId);
+      if (!access.ok) {
+        return err(fromDevices(access.error));
+      }
+      if (applyControllerAction(access.value.controller.status, action, access.value.role).ok) {
+        await this.controllers.findLocked(tx, controllerId, "update");
       }
       const review = await this.devices.controllerReview(tx, context, controllerId);
       if (!review.ok) {
@@ -239,16 +252,17 @@ export class ReviewService {
         return err(updated.error.code === "VERSION_CONFLICT" ? updated.error : FORBIDDEN);
       }
       const kind = revisionKind(action);
-      let revision: RevisionRow | undefined;
+      let revision: RevisionSummary | undefined;
       if (kind !== undefined) {
         const number = await this.reviews.nextRevisionNumber(tx, controllerId);
-        revision = await this.reviews.createRevision(tx, this.actor(context), {
+        const created = await this.reviews.createRevision(tx, this.actor(context), {
           controllerId,
           number,
           name: revisionName ?? suggestRevisionName(number, kind),
           status: next.value,
           snapshot: snapshotOf(review.value),
         });
+        revision = summaryOf(created);
       }
       return ok({ status: updated.value.status, version: updated.value.version, revision });
     });
@@ -292,7 +306,7 @@ export class ReviewService {
   async revisions(
     context: TenantContext,
     controllerId: string,
-  ): Promise<Result<ReadonlyArray<RevisionRow>, ReviewError>> {
+  ): Promise<Result<ReadonlyArray<RevisionSummary>, ReviewError>> {
     return this.run(context, async (tx) => {
       const access = await this.devices.controllerAccess(tx, context, controllerId);
       if (!access.ok) {
@@ -394,6 +408,9 @@ export class ReviewService {
         if (!access.ok) {
           return err(NOT_FOUND);
         }
+        if (!mayReadHistory(access.value.role)) {
+          return err(FORBIDDEN);
+        }
         return ok(await this.reviews.controllerHistory(tx, target.id));
       }
       case "field-device": {
@@ -404,6 +421,9 @@ export class ReviewService {
         const access = await this.devices.controllerAccess(tx, context, device.controllerId);
         if (!access.ok) {
           return err(NOT_FOUND);
+        }
+        if (!mayReadHistory(access.value.role)) {
+          return err(FORBIDDEN);
         }
         const objects = await this.deviceRows.objects(tx, device.id);
         return ok(
@@ -422,6 +442,9 @@ export class ReviewService {
         const access = await this.devices.controllerAccess(tx, context, object.controllerId);
         if (!access.ok) {
           return err(NOT_FOUND);
+        }
+        if (!mayReadHistory(access.value.role)) {
+          return err(FORBIDDEN);
         }
         return ok(await this.reviews.objectHistory(tx, object.id));
       }

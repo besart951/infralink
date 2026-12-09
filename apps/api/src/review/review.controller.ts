@@ -17,7 +17,7 @@ import { apiError } from "../http/api-error.ts";
 import { TenantHeader, ZodResponse } from "../http/openapi.ts";
 import type { TenantContext } from "../tenancy/tenant-context.ts";
 import { CurrentTenant, TenantGuard } from "../tenancy/tenant-context.ts";
-import type { CommentRow, CommentView, RevisionRow } from "./review.repository.ts";
+import type { CommentRow, CommentView, RevisionSummary } from "./review.repository.ts";
 import {
   actionBody,
   actionResultSchema,
@@ -88,14 +88,14 @@ function unwrap<T>(
   return result.ok ? result.value : httpError(result.error);
 }
 
-function toRevision(row: RevisionRow): Dto<typeof revisionListSchema>[number] {
+function toRevision(row: RevisionSummary): Dto<typeof revisionListSchema>[number] {
   return {
     id: row.id,
     number: row.number,
     name: row.name,
     status: row.status,
     createdAt: row.createdAt.toISOString(),
-    objectCount: row.snapshot.objects.length,
+    objectCount: row.objectCount,
   };
 }
 
@@ -201,6 +201,7 @@ export class ReviewController {
       })),
       canConfirm: state.canConfirm,
       canComment: state.canComment,
+      canReadHistory: state.canReadHistory,
       revisions: state.revisions.map(toRevision),
       openComments: state.openComments,
     };

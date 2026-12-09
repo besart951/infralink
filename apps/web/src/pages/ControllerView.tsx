@@ -386,11 +386,13 @@ export function ControllerView() {
           controllerId={controllerId}
           state={review.data}
           panelOpen={reviewOpen}
+          panelId="controller-review"
           onTogglePanel={() => setReviewOpen((open) => !open)}
         />
       )}
       {reviewOpen && controllerId !== undefined && review.data !== undefined ? (
         <ReviewPanel
+          id="controller-review"
           tenantId={tenantId}
           controllerId={controllerId}
           state={review.data}

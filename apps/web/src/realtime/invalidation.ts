@@ -1,6 +1,7 @@
 import type { LiveEvent } from "@infralink/domain";
 import type { QueryKey } from "@tanstack/react-query";
 import { catalogKey } from "../api/catalog-queries.ts";
+import { reviewsKey } from "../api/review-queries.ts";
 import { structureKey } from "../api/structure-queries.ts";
 
 /** Welche Abfragen ein Live-Ereignis betrifft (FA-707, ADR 0004). */
@@ -21,7 +22,7 @@ const STRUCTURE = new Set([
   "project_member",
 ]);
 const DEVICES = new Set(["field_device", "bacnet_object", "field_device_lock"]);
-/** Prüfen und Revisionen hängen unter den Feldgeräten (`reviewKey`), M9. */
+/** Prüfansicht (M9): Kommentare, Revisionen, Bestätigungen. */
 const REVIEW = new Set(["comment", "controller_revision", "deviation_confirmation"]);
 const CATALOG = new Set([
   "catalog_version",
@@ -36,21 +37,27 @@ const TENANCY = new Set(["tenant", "tenant_member", "company"]);
  * Ereignis und lädt den Bereich einmal (ADR 0001 Abschnitt 5). Inhalte kommen immer über die REST-API.
  */
 export function invalidationsFor(tenantId: string, event: LiveEvent): ReadonlyArray<Invalidation> {
+  const review: Invalidation = { kind: "prefix", key: reviewsKey(tenantId) };
+  if (event.entity === "field_device_lock") {
+    // Sperren ändern weder Befunde noch Abweichungen: die Prüfansicht bleibt (Review M9).
+    return [{ kind: "devices", tenantId }];
+  }
   if (DEVICES.has(event.entity)) {
     // Massenänderungen und Umbenennungen (Objektnamen) betreffen auch Zähler im Baum.
     return event.operation === "bulk-update" ||
       event.operation === "create" ||
       event.operation === "delete"
-      ? event.entity === "field_device_lock"
-        ? [{ kind: "devices", tenantId }]
-        : [{ kind: "prefix", key: structureKey(tenantId) }]
-      : [{ kind: "devices", tenantId }];
+      ? [{ kind: "prefix", key: structureKey(tenantId) }, review]
+      : [{ kind: "devices", tenantId }, review];
   }
   if (REVIEW.has(event.entity)) {
-    return [{ kind: "devices", tenantId }];
+    return [review];
   }
   if (STRUCTURE.has(event.entity)) {
-    return [{ kind: "prefix", key: structureKey(tenantId) }];
+    // Status und Kopfdaten des Controllers stehen auch in der Prüfansicht.
+    return event.entity === "sps_controller"
+      ? [{ kind: "prefix", key: structureKey(tenantId) }, review]
+      : [{ kind: "prefix", key: structureKey(tenantId) }];
   }
   if (CATALOG.has(event.entity)) {
     return [{ kind: "prefix", key: catalogKey(tenantId) }];

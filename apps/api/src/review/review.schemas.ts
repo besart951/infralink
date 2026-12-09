@@ -95,6 +95,7 @@ export const reviewStateSchema = z.object({
   deviations: z.array(deviationSchema),
   canConfirm: z.boolean(),
   canComment: z.boolean(),
+  canReadHistory: z.boolean(),
   revisions: z.array(revisionSchema),
   openComments: z.int(),
 });

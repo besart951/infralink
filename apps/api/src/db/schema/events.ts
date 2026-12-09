@@ -77,6 +77,19 @@ export const auditLog = pgTable(
   },
   (t) => [
     index("audit_log_entity_ix").on(t.tenantId, t.entity, t.entityId, t.at),
+    // Historie (FA-704): entfernte Objekte eines Feldgeräts, Feldgeräte eines Controllers, Massenänderungen.
+    index("audit_log_object_device_ix")
+      .on(t.tenantId, sql`(${t.oldValues} ->> 'fieldDeviceId')`)
+      .where(sql`${t.entity} = 'bacnet_object'`),
+    index("audit_log_device_controller_ix")
+      .on(
+        t.tenantId,
+        sql`coalesce(${t.newValues} ->> 'controllerId', ${t.oldValues} ->> 'controllerId')`,
+      )
+      .where(sql`${t.entity} = 'field_device'`),
+    index("audit_log_scope_controller_ix")
+      .on(t.tenantId, sql`(${t.newValues} -> 'scope' ->> 'controllerId')`)
+      .where(sql`${t.entityId} is null`),
     pgPolicy("audit_log_read", {
       as: "permissive",
       for: "select",

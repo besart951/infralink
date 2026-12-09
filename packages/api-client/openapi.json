@@ -12327,6 +12327,9 @@
                     "canComment": {
                       "type": "boolean"
                     },
+                    "canReadHistory": {
+                      "type": "boolean"
+                    },
                     "revisions": {
                       "type": "array",
                       "items": {
@@ -12391,6 +12394,7 @@
                     "deviations",
                     "canConfirm",
                     "canComment",
+                    "canReadHistory",
                     "revisions",
                     "openComments"
                   ],

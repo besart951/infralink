@@ -70,8 +70,9 @@ export async function recordChange(tx: TenantTx, change: Change): Promise<void> 
     entityId: target.entityId,
     operation: change.operation,
     oldValues: change.oldValues,
+    // Der Geltungsbereich steht immer im Audit-Eintrag, damit die Historie eines Controllers ihn findet (FA-704).
     newValues:
-      change.newValues ?? (target.scope === undefined ? undefined : { scope: target.scope }),
+      target.scope === undefined ? change.newValues : { ...change.newValues, scope: target.scope },
   });
 }
 

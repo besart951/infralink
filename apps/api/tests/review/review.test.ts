@@ -29,6 +29,8 @@ let h: Harness;
 let owner: TestAgent;
 let planner: TestAgent;
 let contractor: TestAgent;
+let reader: TestAgent;
+let outsider: TestAgent;
 const ids = { controllerB: "", plant2111: "", project: "", device: "", valve32: "", cabinet: "" };
 
 async function publish(label: string, extended: boolean) {
@@ -130,6 +132,10 @@ beforeAll(async () => {
   owner = await h.signIn("mte@fzag.example");
   planner = await h.signIn("planer@planer.example");
   contractor = await h.signIn("unternehmer@bau.example");
+  const readerId = await h.member("planner", "leser@planer.example");
+  await h.member("planner", "fremd@andere.example");
+  reader = await h.signIn("leser@planer.example");
+  outsider = await h.signIn("fremd@andere.example");
   await publish("Master V2.2.3", false);
 
   const admin = h.database.admin;
@@ -192,6 +198,10 @@ beforeAll(async () => {
       [tenant, ids.project, user],
     );
   }
+  await admin.query(
+    "insert into project_member (tenant_id, project_id, user_id, access) values ($1, $2, $3, 'read-only')",
+    [tenant, ids.project, readerId],
+  );
 }, 180_000);
 
 afterAll(async () => {
@@ -281,6 +291,27 @@ describe("Prüfen, Freigeben, Abnehmen (M9)", () => {
       status: "review-phase-3",
       revision: null,
     });
+    // Zurückweisen und erneut einreichen (Pflichtenheft 2.4).
+    expect(actionResultSchema.parse((await act(owner, "reject-phase-3")).body).status).toBe(
+      "draft",
+    );
+    expect((await act(planner, "submit-phase-3")).status).toBe(200);
+  });
+
+  test("in Prüfung ist der Controller für alle gesperrt, auch Kopfdaten und Anlagen (Pflichtenheft 2.4)", async () => {
+    const plants = await h.call(planner, "put", `/controllers/${ids.controllerB}/plants`, {
+      plantIds: [ids.plant2111],
+    });
+    expect(plants.status).toBe(403);
+    expect(plants.body).toMatchObject({ code: "CONTROLLER_LOCKED" });
+    const current = await detail(devices.valve);
+    const edit = await h.call(
+      planner,
+      "put",
+      `/field-devices/${devices.valve}`,
+      saveBody(current, {}),
+    );
+    expect(edit.status).toBe(403);
   });
 
   test("nicht bestätigte Abweichungen sind sichtbar; nur die Bauherrschaft bestätigt (PR-18)", async () => {
@@ -314,6 +345,35 @@ describe("Prüfen, Freigeben, Abnehmen (M9)", () => {
       { items: [{ objectId: ao01, field: "stateText" }] },
     );
     expect(unknown.body).toMatchObject({ code: "UNKNOWN_DEVIATION" });
+  });
+
+  test("ohne Projektzugriff nichts sichtbar, Lesende kommentieren und schalten nicht (FA-104)", async () => {
+    for (const path of [
+      `/controllers/${ids.controllerB}/review`,
+      `/controllers/${ids.controllerB}/comments`,
+      `/controllers/${ids.controllerB}/revisions`,
+      `/controllers/${ids.controllerB}/history`,
+      `/bacnet-objects/${ao01}/history`,
+    ]) {
+      expect((await h.call(outsider, "get", path)).status).toBe(404);
+    }
+    expect(
+      (
+        await h.call(outsider, "post", `/controllers/${ids.controllerB}/comments`, {
+          text: "fremd",
+        })
+      ).status,
+    ).toBe(404);
+    const view = await state(reader);
+    expect(view).toMatchObject({ canComment: false, canConfirm: false, canReadHistory: false });
+    expect(view.actions).toEqual([]);
+    expect(
+      (await h.call(reader, "post", `/controllers/${ids.controllerB}/comments`, { text: "x" }))
+        .status,
+    ).toBe(403);
+    expect((await act(reader, "release-phase-3")).status).toBe(403);
+    // Das Audit-Log sieht die Bauherrschaft (Pflichtenheft 7.2).
+    expect((await h.call(planner, "get", `/bacnet-objects/${ao01}/history`)).status).toBe(403);
   });
 
   test("Prüfer kommentiert ein Objekt, Ersteller sieht es offen (FA-705)", async () => {
@@ -425,13 +485,13 @@ describe("Prüfen, Freigeben, Abnehmen (M9)", () => {
 
   test("vollständige Änderungshistorie pro Objekt, Feldgerät und Controller (FA-704)", async () => {
     const object = historySchema.parse(
-      (await h.call(planner, "get", `/bacnet-objects/${ao01}/history`)).body,
+      (await h.call(owner, "get", `/bacnet-objects/${ao01}/history`)).body,
     );
     expect(object.entries.map((entry) => entry.operation)).toEqual(["update", "create"]);
     expect(Object.keys(object.entries[0]?.newValues ?? {})).toEqual(["gmsVisible"]);
     expect(object.entries[0]?.actorName).not.toBeNull();
     const device = historySchema.parse(
-      (await h.call(planner, "get", `/field-devices/${devices.temp}/history`)).body,
+      (await h.call(owner, "get", `/field-devices/${devices.temp}/history`)).body,
     );
     expect(
       device.entries.some(
@@ -450,7 +510,13 @@ describe("Prüfen, Freigeben, Abnehmen (M9)", () => {
       "execution-phase-5",
       "released-phase-3",
       "review-phase-3",
+      "draft",
+      "review-phase-3",
     ]);
+    // Bestätigte Abweichungen sind nachvollziehbar (PR-18, FA-704).
+    expect(controller.entries.some((entry) => entry.entity === "deviation_confirmation")).toBe(
+      true,
+    );
     expect(
       controller.entries.filter((entry) => entry.entity === "controller_revision"),
     ).toHaveLength(2);
@@ -458,10 +524,45 @@ describe("Prüfen, Freigeben, Abnehmen (M9)", () => {
     expect(controller.entries.some((entry) => entry.entity === "field_device")).toBe(true);
   });
 
-  test("Revision öffnen nur durch die Bauherrschaft (Pflichtenheft 2.4)", async () => {
-    expect((await act(planner, "reopen-to-draft")).status).toBe(403);
-    expect(actionResultSchema.parse((await act(owner, "reopen-to-draft")).body).status).toBe(
-      "draft",
+  test("Revision öffnen nur durch die Bauherrschaft; Vergleich zeigt hinzugefügte und entfernte Objekte (Pflichtenheft 2.4, FA-703)", async () => {
+    expect((await act(planner, "reopen-to-execution")).status).toBe(403);
+    expect(actionResultSchema.parse((await act(owner, "reopen-to-execution")).body).status).toBe(
+      "execution-phase-5",
     );
+    const temp = await detail(devices.temp);
+    expect(
+      (
+        await h.call(
+          owner,
+          "delete",
+          `/field-devices/${devices.temp}?version=${temp.device.version}`,
+        )
+      ).status,
+    ).toBe(204);
+    const added = await h.call(
+      owner,
+      "post",
+      `/controllers/${ids.controllerB}/field-devices`,
+      body({ systemPart: "R01", position: 32 }),
+    );
+    expect(added.status).toBe(201);
+    const comparison = comparisonSchema.parse(
+      (await h.call(owner, "get", `/revisions/${revisions.b}/compare`)).body,
+    );
+    expect(comparison.added.map((object) => object.objectName)).toEqual([
+      "B015_228_2111_BAA_R01Vtl32_AO01",
+    ]);
+    expect(comparison.removed.map((object) => object.objectName)).toEqual([
+      "B015_228_2111_BAA_ZulTem01_AI01",
+    ]);
+    // Ein gelöschtes Feldgerät bleibt in der Historie des Controllers, mit Vorlage und Anzahl Objekte (FA-513, FA-704).
+    const history = historySchema.parse(
+      (await h.call(owner, "get", `/controllers/${ids.controllerB}/history`)).body,
+    );
+    expect(
+      history.entries.find(
+        (entry) => entry.entity === "field_device" && entry.operation === "delete",
+      )?.oldValues,
+    ).toMatchObject({ template: "AaaTemNN" });
   });
 });

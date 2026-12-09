@@ -1,13 +1,17 @@
 import { queryOptions } from "@tanstack/react-query";
 import { api, tenantHeader, unwrap } from "./client.ts";
-import { devicesKey } from "./device-queries.ts";
+
+/** Alle Prüfansichten eines Mandanten; Live-Ereignisse laden sie gezielt neu, nie bei Sperren (FA-707). */
+export function reviewsKey(tenantId: string) {
+  return ["tenant", tenantId, "review"] as const;
+}
 
 /**
- * Prüfen, Freigeben und Revisionen eines Controllers (Pflichtenheft 2.4, 4.7). Unter den Feldgeräten, damit eine
- * Änderung an Geräten oder Objekten Befunde und Abweichungen neu lädt.
+ * Prüfen, Freigeben und Revisionen eines Controllers (Pflichtenheft 2.4, 4.7). Eigener Schlüssel ausserhalb der
+ * Feldgeräte: der Stand prüft alle Objekte und soll nicht bei jeder Sperre neu laden (Review M9).
  */
 export function reviewKey(tenantId: string, controllerId: string) {
-  return [...devicesKey(tenantId, controllerId), "review"] as const;
+  return [...reviewsKey(tenantId), controllerId] as const;
 }
 
 async function fetchState(tenantId: string, controllerId: string) {

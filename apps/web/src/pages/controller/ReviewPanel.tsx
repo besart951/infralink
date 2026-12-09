@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, tenantHeader, unwrap } from "../../api/client.ts";
 import type { DeviceSummaryDto } from "../../api/device-queries.ts";
+import { deviceDetailQuery } from "../../api/device-queries.ts";
 import { problemOf } from "../../api/problem.ts";
 import type {
   CommentDto,
@@ -51,11 +52,13 @@ function failure(error: unknown): string {
  * (FA-705), Revisionen vergleichen und exportieren (FA-703), Änderungshistorie (FA-704).
  */
 export function ReviewPanel({
+  id,
   tenantId,
   controllerId,
   state,
   devices,
 }: {
+  readonly id: string;
   readonly tenantId: string;
   readonly controllerId: string;
   readonly state: ReviewStateDto;
@@ -70,10 +73,10 @@ export function ReviewPanel({
     ["deviations", `Abweichungen (${openDeviations} offen)`],
     ["comments", `Kommentare (${state.openComments} offen)`],
     ["revisions", `Revisionen (${state.revisions.length})`],
-    ["history", "Historie"],
+    ...(state.canReadHistory ? [["history", "Historie"] as const] : []),
   ];
   return (
-    <section className="app-review" aria-label="Prüfansicht">
+    <section id={id} className="app-review" aria-label="Prüfansicht">
       <div className="app-chips" role="group" aria-label="Bereich der Prüfansicht">
         {sections.map(([key, label]) => (
           <Chip key={key} active={section === key} onClick={() => setSection(key)}>
@@ -119,7 +122,7 @@ export function ReviewPanel({
       {section === "revisions" ? (
         <Revisions tenantId={tenantId} controllerId={controllerId} state={state} />
       ) : null}
-      {section === "history" ? (
+      {section === "history" && state.canReadHistory ? (
         <History
           tenantId={tenantId}
           controllerId={controllerId}
@@ -150,6 +153,8 @@ function Deviations({
   const [onlyOpen, setOnlyOpen] = useState(true);
   const rows = state.deviations.filter((entry) => !onlyOpen || !entry.confirmed);
   const open = state.deviations.filter((entry) => !entry.confirmed);
+  // Bestätigt wird nur, was angezeigt ist: jede Abweichung einzeln gesehen (PR-18).
+  const visibleOpen = rows.slice(0, ROW_LIMIT).filter((entry) => !entry.confirmed);
   const confirm = useMutation({
     mutationFn: async (items: ReadonlyArray<DeviationDto>) =>
       unwrap(
@@ -178,14 +183,16 @@ function Deviations({
             Alle ({state.deviations.length})
           </Chip>
         </div>
-        {state.canConfirm && open.length > 0 ? (
+        {state.canConfirm && visibleOpen.length > 0 ? (
           <Button
             variant="primary"
             size="sm"
             disabled={confirm.isPending}
-            onClick={() => confirm.mutate(open)}
+            onClick={() => confirm.mutate(visibleOpen)}
           >
-            Alle {open.length} offenen bestätigen
+            {visibleOpen.length === 1
+              ? "Angezeigte Abweichung bestätigen"
+              : `Angezeigte ${visibleOpen.length} bestätigen`}
           </Button>
         ) : null}
       </div>
@@ -220,19 +227,32 @@ function Deviations({
                       <Button
                         size="sm"
                         disabled={confirm.isPending}
+                        aria-label={`${fieldLabel(entry.field)} von ${entry.objectName} bestätigen`}
                         onClick={() => confirm.mutate([entry])}
                       >
                         Bestätigen
                       </Button>
                     ) : null}
                     {state.canComment ? (
-                      <Button size="sm" variant="ghost" onClick={() => onComment(entry)}>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-label={`${entry.objectName} kommentieren`}
+                        onClick={() => onComment(entry)}
+                      >
                         Kommentieren
                       </Button>
                     ) : null}
-                    <Button size="sm" variant="ghost" onClick={() => onHistory(entry)}>
-                      Historie
-                    </Button>
+                    {state.canReadHistory ? (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-label={`Historie von ${entry.objectName}`}
+                        onClick={() => onHistory(entry)}
+                      >
+                        Historie
+                      </Button>
+                    ) : null}
                   </div>
                 </td>
               </tr>
@@ -242,7 +262,8 @@ function Deviations({
       </div>
       {rows.length > ROW_LIMIT ? (
         <p className="app-review-note">
-          {ROW_LIMIT} von {rows.length} angezeigt. «Alle offenen bestätigen» umfasst alle.
+          {ROW_LIMIT} von {rows.length} angezeigt. Bestätigen Sie zuerst diese, dann erscheinen die
+          nächsten.
         </p>
       ) : null}
     </>
@@ -250,6 +271,7 @@ function Deviations({
 }
 
 const CONTROLLER_TARGET = "controller";
+const WHOLE_DEVICE = "device";
 
 function Comments({
   tenantId,
@@ -271,7 +293,12 @@ function Comments({
   const comments = useQuery(commentsQuery(tenantId, controllerId));
   const [onlyOpen, setOnlyOpen] = useState(true);
   const [device, setDevice] = useState(CONTROLLER_TARGET);
+  const [object, setObject] = useState(WHOLE_DEVICE);
   const [text, setText] = useState("");
+  const detail = useQuery({
+    ...deviceDetailQuery(tenantId, controllerId, device),
+    enabled: preset === undefined && device !== CONTROLLER_TARGET,
+  });
   const invalidate = () =>
     queryClient.invalidateQueries({ queryKey: reviewKey(tenantId, controllerId) });
   const add = useMutation({
@@ -281,7 +308,9 @@ function Comments({
           params: { path: { id: controllerId }, header: tenantHeader(tenantId) },
           body: {
             text: text.trim(),
-            bacnetObjectId: preset?.bacnetObjectId,
+            bacnetObjectId:
+              preset?.bacnetObjectId ??
+              (device === CONTROLLER_TARGET || object === WHOLE_DEVICE ? undefined : object),
             fieldDeviceId:
               preset === undefined && device !== CONTROLLER_TARGET ? device : preset?.fieldDeviceId,
           },
@@ -319,15 +348,34 @@ function Comments({
           }}
         >
           {preset === undefined ? (
-            <Field
-              label="Bezug"
-              value={device}
-              onChange={(event) => setDevice(event.target.value)}
-              options={[
-                { value: CONTROLLER_TARGET, label: "Controller" },
-                ...devices.map((entry) => ({ value: entry.id, label: entry.name })),
-              ]}
-            />
+            <>
+              <Field
+                label="Bezug"
+                value={device}
+                onChange={(event) => {
+                  setDevice(event.target.value);
+                  setObject(WHOLE_DEVICE);
+                }}
+                options={[
+                  { value: CONTROLLER_TARGET, label: "Controller" },
+                  ...devices.map((entry) => ({ value: entry.id, label: entry.name })),
+                ]}
+              />
+              {device === CONTROLLER_TARGET ? null : (
+                <Field
+                  label="Objekt"
+                  value={object}
+                  onChange={(event) => setObject(event.target.value)}
+                  options={[
+                    { value: WHOLE_DEVICE, label: "Ganzes Feldgerät" },
+                    ...(detail.data?.objects ?? []).map((entry) => ({
+                      value: entry.id,
+                      label: entry.objectName,
+                    })),
+                  ]}
+                />
+              )}
+            </>
           ) : (
             <p className="app-review-preset">
               Bezug: <span className="il-mono">{preset.label}</span>{" "}
@@ -413,7 +461,8 @@ async function downloadCsv(tenantId: string, revisionId: string): Promise<void> 
   link.href = url;
   link.download = file.fileName;
   link.click();
-  URL.revokeObjectURL(url);
+  // Sofortiges Freigeben kann den Download in manchen Browsern abbrechen.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 function Revisions({
@@ -625,6 +674,14 @@ function History({
           ]}
         />
       )}
+      {view.target.kind === "field-device" ? (
+        <DeviceObjectPicker
+          tenantId={tenantId}
+          controllerId={controllerId}
+          deviceId={view.target.id}
+          onSelect={onSelect}
+        />
+      ) : null}
       {history.isError ? (
         <LoadError error={history.error} onRetry={() => void history.refetch()} />
       ) : history.data === undefined ? (
@@ -661,5 +718,39 @@ function History({
         </>
       )}
     </>
+  );
+}
+
+/** Historie eines einzelnen Objekts des gewählten Feldgeräts (FA-704). */
+function DeviceObjectPicker({
+  tenantId,
+  controllerId,
+  deviceId,
+  onSelect,
+}: {
+  readonly tenantId: string;
+  readonly controllerId: string;
+  readonly deviceId: string;
+  readonly onSelect: (view: HistoryView | undefined) => void;
+}) {
+  const detail = useQuery(deviceDetailQuery(tenantId, controllerId, deviceId));
+  return (
+    <Field
+      label="Objekt"
+      value={WHOLE_DEVICE}
+      onChange={(event) => {
+        const object = detail.data?.objects.find((entry) => entry.id === event.target.value);
+        if (object !== undefined) {
+          onSelect({ target: { kind: "object", id: object.id }, label: object.objectName });
+        }
+      }}
+      options={[
+        { value: WHOLE_DEVICE, label: "Ganzes Feldgerät" },
+        ...(detail.data?.objects ?? []).map((entry) => ({
+          value: entry.id,
+          label: entry.objectName,
+        })),
+      ]}
+    />
   );
 }
