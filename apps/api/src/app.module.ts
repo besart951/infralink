@@ -14,6 +14,7 @@ import { DevicesModule } from "./devices/devices.module.ts";
 import { ImportsModule } from "./imports/imports.module.ts";
 import { RealtimeModule } from "./realtime/realtime.module.ts";
 import { ReviewModule } from "./review/review.module.ts";
+import { ExportsModule } from "./exports/exports.module.ts";
 import { StructureModule } from "./structure/structure.module.ts";
 import { TenancyModule } from "./tenancy/tenancy.module.ts";
 
@@ -46,6 +47,7 @@ export class AppModule implements OnApplicationShutdown {
         DevicesModule,
         RealtimeModule,
         ReviewModule,
+        ExportsModule,
       ],
     };
   }

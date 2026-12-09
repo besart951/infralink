@@ -55,6 +55,8 @@ export type RevisionSnapshot = {
   /** Ab Version 2: voller B5-Stand pro GA-Gerät für den Export (ADR 0005). */
   readonly schemaVersion?: 2;
   readonly b5?: ReadonlyArray<B5ControllerJson>;
+  /** Katalogversion für die Beilagen; veröffentlichte Versionen sind unveränderlich. */
+  readonly catalogVersionId?: string;
 };
 
 /** Objekt mit Feldgerätename, wie es die Datenbank für eine Revision liefert. */

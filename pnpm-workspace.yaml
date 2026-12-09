@@ -24,6 +24,7 @@ catalog:
   dependency-cruiser: 18.9.0
   drizzle-kit: 0.31.11
   drizzle-orm: 0.45.4
+  fflate: 0.8.4
   jsdom: ^31.0.1
   knip: 6.53.0
   nodemailer: 10.6.4

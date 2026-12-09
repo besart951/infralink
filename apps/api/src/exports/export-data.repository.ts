@@ -1,0 +1,140 @@
+import type { CatalogContent } from "@infralink/domain";
+import { Injectable } from "@nestjs/common";
+import { asc, eq } from "drizzle-orm";
+import type { TenantTx } from "../db/database.ts";
+import {
+  authUsers,
+  bacnetObjects,
+  buildingGroupIwsCodes,
+  buildingGroups,
+  catalogVersions,
+  comments,
+  companies,
+  controlCabinets,
+  controllerPlants,
+  controllerRevisions,
+  deviationConfirmations,
+  fieldDevices,
+  iwsCodes,
+  mstpDevices,
+  plants,
+  projectControlCabinets,
+  projectMembers,
+  projects,
+  rooms,
+  spsControllers,
+  tenantMembers,
+  tenants,
+} from "../db/schema/index.ts";
+
+type Row<T extends { $inferSelect: unknown }> = T["$inferSelect"];
+
+/** Inhalt des Mandanten-Exports (Schemaversion 1). */
+export type TenantData = {
+  readonly tenant: Row<typeof tenants> | undefined;
+  readonly companies: ReadonlyArray<Row<typeof companies>>;
+  readonly members: ReadonlyArray<{
+    readonly member: Row<typeof tenantMembers>;
+    readonly name: string;
+    readonly email: string;
+    readonly code: string | null;
+  }>;
+  readonly buildingGroups: ReadonlyArray<Row<typeof buildingGroups>>;
+  readonly iwsCodes: ReadonlyArray<Row<typeof iwsCodes>>;
+  readonly buildingGroupIwsCodes: ReadonlyArray<Row<typeof buildingGroupIwsCodes>>;
+  readonly controlCabinets: ReadonlyArray<Row<typeof controlCabinets>>;
+  readonly plants: ReadonlyArray<Row<typeof plants>>;
+  readonly rooms: ReadonlyArray<Row<typeof rooms>>;
+  readonly spsControllers: ReadonlyArray<Row<typeof spsControllers>>;
+  readonly controllerPlants: ReadonlyArray<Row<typeof controllerPlants>>;
+  readonly mstpDevices: ReadonlyArray<Row<typeof mstpDevices>>;
+  readonly fieldDevices: ReadonlyArray<Row<typeof fieldDevices>>;
+  readonly bacnetObjects: ReadonlyArray<Row<typeof bacnetObjects>>;
+  readonly projects: ReadonlyArray<Row<typeof projects>>;
+  readonly projectControlCabinets: ReadonlyArray<Row<typeof projectControlCabinets>>;
+  readonly projectMembers: ReadonlyArray<Row<typeof projectMembers>>;
+  readonly catalogVersions: ReadonlyArray<
+    Row<typeof catalogVersions> & { readonly content: CatalogContent }
+  >;
+  readonly controllerRevisions: ReadonlyArray<Row<typeof controllerRevisions>>;
+  readonly comments: ReadonlyArray<Row<typeof comments>>;
+  readonly deviationConfirmations: ReadonlyArray<Row<typeof deviationConfirmations>>;
+};
+
+const STEPS = 6;
+
+/**
+ * Vollständiger Datenexport eines Mandanten als JSON (Pflichtenheft 6.5, 7.5): alle Tabellen normalisiert mit
+ * ihren IDs, damit sich die Struktur Gebäudegruppe bis BACnet-Objekt ohne InfraLink wieder aufbauen lässt.
+ * RLS begrenzt jede Abfrage auf den Mandanten der Transaktion.
+ */
+@Injectable()
+export class ExportDataRepository {
+  async tenantData(
+    tx: TenantTx,
+    tenantId: string,
+    catalogContent: (versionId: string) => Promise<CatalogContent>,
+    step: (done: number, total: number) => Promise<void>,
+  ): Promise<TenantData> {
+    const [tenant] = await tx.select().from(tenants).where(eq(tenants.id, tenantId));
+    const companyRows = await tx.select().from(companies).orderBy(asc(companies.name));
+    const members = await tx
+      .select({
+        member: tenantMembers,
+        name: authUsers.name,
+        email: authUsers.email,
+        code: authUsers.code,
+      })
+      .from(tenantMembers)
+      .innerJoin(authUsers, eq(authUsers.id, tenantMembers.userId))
+      .orderBy(asc(authUsers.email));
+    await step(1, STEPS);
+    const structure = {
+      buildingGroups: await tx.select().from(buildingGroups).orderBy(asc(buildingGroups.number)),
+      iwsCodes: await tx.select().from(iwsCodes),
+      buildingGroupIwsCodes: await tx.select().from(buildingGroupIwsCodes),
+      controlCabinets: await tx.select().from(controlCabinets),
+      plants: await tx.select().from(plants).orderBy(asc(plants.code)),
+      rooms: await tx.select().from(rooms),
+      spsControllers: await tx.select().from(spsControllers),
+      controllerPlants: await tx.select().from(controllerPlants),
+      mstpDevices: await tx.select().from(mstpDevices),
+    };
+    await step(2, STEPS);
+    const fieldDeviceRows = await tx.select().from(fieldDevices);
+    const objectRows = await tx.select().from(bacnetObjects);
+    await step(3, STEPS);
+    const projectData = {
+      projects: await tx.select().from(projects),
+      projectControlCabinets: await tx.select().from(projectControlCabinets),
+      projectMembers: await tx.select().from(projectMembers),
+    };
+    await step(4, STEPS);
+    const versions = await tx
+      .select()
+      .from(catalogVersions)
+      .orderBy(asc(catalogVersions.createdAt));
+    const catalogs: Array<Row<typeof catalogVersions> & { readonly content: CatalogContent }> = [];
+    for (const version of versions) {
+      catalogs.push({ ...version, content: await catalogContent(version.id) });
+    }
+    await step(5, STEPS);
+    const review = {
+      controllerRevisions: await tx.select().from(controllerRevisions),
+      comments: await tx.select().from(comments),
+      deviationConfirmations: await tx.select().from(deviationConfirmations),
+    };
+    await step(6, STEPS);
+    return {
+      tenant,
+      companies: companyRows,
+      members,
+      ...structure,
+      fieldDevices: fieldDeviceRows,
+      bacnetObjects: objectRows,
+      ...projectData,
+      catalogVersions: catalogs,
+      ...review,
+    };
+  }
+}

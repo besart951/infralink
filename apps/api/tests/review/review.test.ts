@@ -484,7 +484,8 @@ describe("Prüfen, Freigeben, Abnehmen (M9)", () => {
     );
     expect(first.fileName).toBe("Rev. A Freigabe Phase 3.csv");
     expect(first.content).toBe(second.content);
-    expect(first.content).toContain("B015_228_2111_BAA_R01Vtl31_AO01;AO;1;");
+    // Spalten wie B5 (Pflichtenheft 6.5): GA-Gerät, Object Name, Description …
+    expect(first.content).toContain("\r\nBAA;B015_228_2111_BAA_R01Vtl31_AO01;Raum Ventil");
   });
 
   test("vollständige Änderungshistorie pro Objekt, Feldgerät und Controller (FA-704)", async () => {

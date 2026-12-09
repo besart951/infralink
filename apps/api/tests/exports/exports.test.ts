@@ -1,0 +1,339 @@
+import type TestAgent from "supertest/lib/agent.js";
+import readXlsxFile, { readSheet } from "read-excel-file/node";
+import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
+import { z } from "zod";
+import {
+  catalogImportReportSchema,
+  catalogVersionSchema,
+} from "../../src/catalog/catalog.schemas.ts";
+import { createdDeviceSchema } from "../../src/devices/field-device.schemas.ts";
+import { exportJobSchema } from "../../src/exports/exports.schemas.ts";
+import {
+  actionResultSchema,
+  csvExportSchema,
+  reviewStateSchema,
+} from "../../src/review/review.schemas.ts";
+import { insertId } from "../db/database.fixture.ts";
+import type { Harness, JsonBody } from "../support/harness.ts";
+import { startHarness } from "../support/harness.ts";
+import { master } from "../support/reference-master.ts";
+
+/**
+ * Exporte am Referenzprojekt 228 1111 00 (Pflichtenheft Kapitel 6, NFA-104, ADR 0005): B5-Excel als
+ * Hintergrundauftrag, CSV wie B5, Export einer Revision, Mandanten-JSON und das Kürzel in AV (FA-106).
+ */
+
+let h: Harness;
+let owner: TestAgent;
+let planner: TestAgent;
+let contractor: TestAgent;
+let outsider: TestAgent;
+const ids = { controllerB: "", plant2111: "", project: "", device: "", valve32: "", cabinet: "" };
+
+async function publish(label: string, extended: boolean) {
+  const report = catalogImportReportSchema.parse(
+    (await h.upload(owner, "/catalog-imports", await master(extended), label)).body,
+  );
+  const draft = report.version;
+  if (draft === null) {
+    throw new Error("kein Entwurf");
+  }
+  const published = await h.call(owner, "post", `/catalog-versions/${draft.id}/publish`, {
+    version: draft.version,
+  });
+  return catalogVersionSchema.parse(published.body);
+}
+
+function body(values: JsonBody): JsonBody {
+  return {
+    plantId: ids.plant2111,
+    systemPart: "R03",
+    apparatus: "Vtl",
+    templatePattern: "AaaVtlNN",
+    ...values,
+  };
+}
+
+beforeAll(async () => {
+  h = await startHarness();
+  await h.member("owner", "mte@fzag.example");
+  const plannerId = await h.member("planner", "planer@planer.example");
+  const contractorId = await h.member("contractor", "unternehmer@bau.example");
+  owner = await h.signIn("mte@fzag.example");
+  planner = await h.signIn("planer@planer.example");
+  contractor = await h.signIn("unternehmer@bau.example");
+  await h.member("planner", "fremd@andere.example");
+  outsider = await h.signIn("fremd@andere.example");
+  await publish("Master V2.2.3", false);
+
+  const admin = h.database.admin;
+  const tenant = h.tenant;
+  const iws = await insertId(
+    admin,
+    "insert into iws_code (tenant_id, letter, number) values ($1, 'B', 15)",
+    [tenant],
+  );
+  const group = await insertId(
+    admin,
+    "insert into building_group (tenant_id, number, name) values ($1, 228, 'Busgate Süd')",
+    [tenant],
+  );
+  await admin.query(
+    "insert into building_group_iws_code (tenant_id, building_group_id, iws_code_id) values ($1, $2, $3)",
+    [tenant, group, iws],
+  );
+  ids.cabinet = await insertId(
+    admin,
+    "insert into control_cabinet (tenant_id, building_group_id, first_plant, name, iws_code_id) values ($1, $2, 1111, 'Klimazentrale', $3)",
+    [tenant, group, iws],
+  );
+  ids.plant2111 = await insertId(
+    admin,
+    "insert into plant (tenant_id, building_group_id, control_cabinet_id, code, name) values ($1, $2, $3, 2111, 'Raumautomation')",
+    [tenant, group, ids.cabinet],
+  );
+  ids.controllerB = await insertId(
+    admin,
+    "insert into sps_controller (tenant_id, control_cabinet_id, letter, device_instance) values ($1, $2, 'B', 1501228)",
+    [tenant, ids.cabinet],
+  );
+  await admin.query(
+    "insert into controller_plant (tenant_id, controller_id, plant_id, control_cabinet_id) values ($1, $2, $3, $4)",
+    [tenant, ids.controllerB, ids.plant2111, ids.cabinet],
+  );
+  for (const [index, roomNumber] of [
+    [1, "1-125"],
+    [2, "1-130"],
+    [3, "1-146"],
+  ] as const) {
+    await admin.query(
+      "insert into room (tenant_id, plant_id, kind, index, room_number, name) values ($1, $2, 'R', $3, $4, 'Raum')",
+      [tenant, ids.plant2111, index, roomNumber],
+    );
+  }
+  ids.project = await insertId(
+    admin,
+    "insert into project (tenant_id, name, start_date, end_date) values ($1, 'Busgate', '2026-01-01', '2026-12-31')",
+    [tenant],
+  );
+  await admin.query(
+    "insert into project_control_cabinet (tenant_id, project_id, control_cabinet_id) values ($1, $2, $3)",
+    [tenant, ids.project, ids.cabinet],
+  );
+  for (const user of [plannerId, contractorId]) {
+    await admin.query(
+      "insert into project_member (tenant_id, project_id, user_id, access) values ($1, $2, $3, 'edit')",
+      [tenant, ids.project, user],
+    );
+  }
+}, 180_000);
+
+afterAll(async () => {
+  await h.stop();
+});
+
+type Job = z.infer<typeof exportJobSchema>;
+
+const tenantExport = z.object({
+  bacnetObjects: z.array(z.object({ objectName: z.string() })),
+  catalogVersions: z.array(z.object({ content: z.object({ templates: z.array(z.unknown()) }) })),
+});
+
+async function finished(agent: TestAgent, job: Job): Promise<Job> {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    const current = exportJobSchema.parse(
+      (await h.call(agent, "get", `/export-jobs/${job.id}`)).body,
+    );
+    if (current.status === "done" || current.status === "failed") {
+      return current;
+    }
+    await new Promise((resolve) => {
+      setTimeout(resolve, 100);
+    });
+  }
+  throw new Error("Exportauftrag nicht fertig");
+}
+
+async function download(
+  agent: TestAgent,
+  job: Job,
+): Promise<{ type: string; disposition: string; content: Buffer }> {
+  const response = await agent
+    .get(`/export-jobs/${job.id}/file`)
+    .set("X-Tenant-Id", h.tenant)
+    .buffer(true)
+    .parse((res, callback) => {
+      const chunks: Array<Buffer> = [];
+      res.on("data", (chunk: Buffer) => chunks.push(chunk));
+      res.on("end", () => callback(null, Buffer.concat(chunks)));
+    });
+  expect(response.status).toBe(200);
+  const content: unknown = response.body;
+  if (!Buffer.isBuffer(content)) {
+    throw new Error("keine Datei");
+  }
+  return {
+    type: String(response.headers["content-type"]),
+    disposition: String(response.headers["content-disposition"]),
+    content,
+  };
+}
+
+async function requestJob(agent: TestAgent, path: string, payload?: JsonBody): Promise<Job> {
+  const response = await h.call(agent, "post", path, payload);
+  expect(response.status).toBe(201);
+  return exportJobSchema.parse(response.body);
+}
+
+/** Zelle eines Blatts als Text (Zeile und Spalte wie in Excel). */
+function cellAt(
+  rows: ReadonlyArray<ReadonlyArray<unknown>>,
+  line: number,
+  letters: string,
+): string {
+  let index = 0;
+  for (const letter of letters) {
+    index = index * 26 + (letter.charCodeAt(0) - 64);
+  }
+  const value = rows[line - 1]?.[index - 1];
+  return value === null || value === undefined ? "" : String(value);
+}
+
+let valve = "";
+
+describe("Exporte (Pflichtenheft Kapitel 6)", () => {
+  test("B5-Export eines Schaltschranks als Hintergrundauftrag (Pflichtenheft 6.4, NFA-104, FA-106)", async () => {
+    // Kürzel am eigenen Konto (FA-106); ohne Kürzel gilt der Teil der E-Mail vor dem @.
+    const before = await h.call(planner, "get", "/me/account");
+    expect(before.body).toMatchObject({ code: null, effectiveCode: "planer" });
+    const account = await h.call(planner, "patch", "/me/account", { code: "SPAU0027" });
+    expect(account.body).toMatchObject({ code: "SPAU0027", effectiveCode: "SPAU0027" });
+    expect((await h.call(planner, "patch", "/me/account", { code: "a b" })).status).toBe(400);
+    const created = await h.call(
+      planner,
+      "post",
+      `/controllers/${ids.controllerB}/field-devices`,
+      body({ systemPart: "R03", position: 14 }),
+    );
+    expect(created.status).toBe(201);
+    valve = createdDeviceSchema.parse(created.body).id;
+    const started = Date.now();
+    const job = await finished(
+      planner,
+      await requestJob(planner, `/cabinets/${ids.cabinet}/exports`, { kind: "b5-xlsx" }),
+    );
+    expect(job).toMatchObject({ status: "done", progress: 100 });
+    expect(Date.now() - started).toBeLessThan(30_000);
+    expect(job.fileName).toMatch(/^E_228_1111_42_GA-Objektliste_\d{4}_\d{2}_\d{2}\.xlsx$/);
+    const file = await download(planner, job);
+    expect(file.type).toContain("spreadsheetml");
+    expect(file.disposition).toContain("E_228_1111_42_GA-Objektliste_");
+    const sheets = (await readXlsxFile(file.content)).map((sheet) => sheet.sheet);
+    expect(sheets).toEqual([
+      "Projekt Controller BAA",
+      "Definition AT Funktionen",
+      "Beilage B2 | Zustandtexte",
+      "Beilage B3 | Meldeklassen",
+      "Beilage B4 | Bezeichnung",
+    ]);
+    const rows = await readSheet(file.content, "Projekt Controller BAA");
+    expect(cellAt(rows, 2, "C")).toBe("BAA");
+    expect(cellAt(rows, 3, "C")).toBe("228_1111_00");
+    expect(cellAt(rows, 5, "C")).toBe("1501228");
+    expect(cellAt(rows, 17, "Q")).toBe("1111");
+    // Anlage 2111 ist nicht die aus dem Kopf und erhält einen eigenen Block.
+    const names = rows.map((row) => String(row[1] ?? ""));
+    const device = names.indexOf("B015_228_2111_BAA_R03Vtl14") + 1;
+    expect(device).toBeGreaterThan(19);
+    expect(cellAt(rows, device - 1, "Q")).toBe("2111");
+    expect(cellAt(rows, device, "C")).toBe("Raum Ventil  - R03 | Vtl");
+    expect(cellAt(rows, device + 1, "B")).toBe("B015_228_2111_BAA_R03Vtl14_AO01");
+    expect(cellAt(rows, device + 1, "X")).toBe("1");
+    expect(cellAt(rows, device + 1, "AV")).toBe("SPAU0027");
+    expect(cellAt(rows, 14, "X")).toBe("1");
+  });
+
+  test("nur der Ersteller sieht Auftrag und Datei; ohne Zugriff kein Export", async () => {
+    const job = await requestJob(planner, `/controllers/${ids.controllerB}/exports`, {
+      kind: "controller-csv",
+    });
+    expect((await h.call(contractor, "get", `/export-jobs/${job.id}`)).status).toBe(404);
+    expect((await h.call(contractor, "get", `/export-jobs/${job.id}/file`)).status).toBe(404);
+    expect(
+      (await h.call(outsider, "post", `/cabinets/${ids.cabinet}/exports`, { kind: "b5-xlsx" }))
+        .status,
+    ).toBe(404);
+    expect((await h.call(planner, "post", "/tenant/exports")).status).toBe(403);
+    const done = await finished(planner, job);
+    const file = await download(planner, done);
+    const text = file.content.toString("utf8");
+    expect(text.startsWith("\uFEFFGA-Gerät;BACnet Object Name;Description")).toBe(true);
+    expect(text).toContain("BAA;B015_228_2111_BAA_R03Vtl14_AO01;");
+    expect(done.fileName).toMatch(/^B015_228_1111_BAA_\d{4}_\d{2}_\d{2}\.csv$/);
+    const list = (await h.call(planner, "get", "/export-jobs")).body;
+    expect(Array.isArray(list) && list.length >= 2).toBe(true);
+  });
+
+  test("Export einer Revision ist reproduzierbar (Kapitel 6, FA-703)", async () => {
+    const view = reviewStateSchema.parse(
+      (await h.call(owner, "get", `/controllers/${ids.controllerB}/review`)).body,
+    );
+    await h.database.admin.query(
+      "update sps_controller set description = 'Klimazentrale', location = '1-125', ip_address = '010.001.002.003', subnet_mask = '255.255.255.0', gateway = '10.1.2.1' where id = $1",
+      [ids.controllerB],
+    );
+    await h.database.admin.query("update field_device set room_number = '1-146' where id = $1", [
+      valve,
+    ]);
+    const submitted = await h.call(planner, "post", `/controllers/${ids.controllerB}/actions`, {
+      action: "submit-phase-3",
+      version: view.controller.version,
+    });
+    expect(submitted.status).toBe(200);
+    const released = actionResultSchema.parse(
+      (
+        await h.call(owner, "post", `/controllers/${ids.controllerB}/actions`, {
+          action: "release-phase-3",
+          version: actionResultSchema.parse(submitted.body).version,
+        })
+      ).body,
+    );
+    const revision = released.revision?.id ?? "";
+    const first = await download(
+      owner,
+      await finished(
+        owner,
+        await requestJob(owner, `/revisions/${revision}/exports`, { kind: "b5-xlsx" }),
+      ),
+    );
+    const second = await download(
+      owner,
+      await finished(
+        owner,
+        await requestJob(owner, `/revisions/${revision}/exports`, { kind: "b5-xlsx" }),
+      ),
+    );
+    expect(Buffer.compare(first.content, second.content)).toBe(0);
+    const rows = await readSheet(first.content, "Projekt Controller BAA");
+    // IP-Adressen ohne führende Nullen (Pflichtenheft 6.4).
+    expect(cellAt(rows, 8, "C")).toBe("10.1.2.3");
+    const csv = await h.call(owner, "get", `/revisions/${revision}/export.csv`);
+    expect(csvExportSchema.parse(csv.body).content).toContain("B015_228_2111_BAA_R03Vtl14_AO01");
+  });
+
+  test("vollständiger Mandanten-Export als JSON nur für Mandanten-Admins (Pflichtenheft 7.5)", async () => {
+    await h.database.admin.query(
+      "update tenant_member set is_admin = true where user_id = (select id from auth_user where email = 'mte@fzag.example')",
+    );
+    const job = await finished(owner, await requestJob(owner, "/tenant/exports"));
+    expect(job.status).toBe("done");
+    const file = await download(owner, job);
+    const data: unknown = JSON.parse(file.content.toString("utf8"));
+    expect(data).toMatchObject({ schemaVersion: 1 });
+    const document = tenantExport.parse(data);
+    expect(document.bacnetObjects.map((entry) => entry.objectName)).toContain(
+      "B015_228_2111_BAA_R03Vtl14_AO01",
+    );
+    expect(document.catalogVersions.length).toBeGreaterThan(0);
+  });
+});

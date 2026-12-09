@@ -14,6 +14,12 @@ export type TenantMembership = {
 };
 
 /** Konten und Mitgliedschaften über Mandanten hinweg; nur mit der Benutzer-ID aus einer geprüften Sitzung. */
+export type AccountProfile = {
+  readonly name: string;
+  readonly email: string;
+  readonly code: string | null;
+};
+
 export class AccountRepository {
   /** Mandanten eines Kontos über die Funktion `user_tenants` (Migration 0003). */
   async tenantsOf(db: Database, userId: string): Promise<ReadonlyArray<TenantMembership>> {
@@ -31,6 +37,23 @@ export class AccountRepository {
       companyType: row.company_type,
       isAdmin: row.is_admin,
     }));
+  }
+
+  /** Eigenes Konto: Name, E-Mail und Kürzel (FA-106). */
+  async profile(db: Database, userId: string): Promise<AccountProfile | undefined> {
+    const [row] = await db
+      .select({ name: authUsers.name, email: authUsers.email, code: authUsers.code })
+      .from(authUsers)
+      .where(eq(authUsers.id, userId));
+    return row;
+  }
+
+  /** Kürzel setzen; leer heisst: Teil der E-Mail vor dem @ (FA-106). */
+  async setCode(db: Database, userId: string, code: string | null): Promise<void> {
+    await db
+      .update(authUsers)
+      .set({ code, updatedAt: sql`now()` })
+      .where(eq(authUsers.id, userId));
   }
 
   /** Gibt es ein (eingeladenes) Konto zu dieser Adresse? */

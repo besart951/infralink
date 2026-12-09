@@ -168,6 +168,16 @@ function b5Device(
   };
 }
 
+/** B5-Export eines Schaltschranks oder Controllers: Blätter pro GA-Gerät und Katalog für die Beilagen (ADR 0005). */
+export type CabinetExport = {
+  readonly buildingGroup: number;
+  readonly firstPlant: number;
+  readonly sheets: ReadonlyArray<B5Controller>;
+  readonly catalog: CatalogContent | undefined;
+  readonly catalogVersionId: string | undefined;
+};
+export type ControllerExport = CabinetExport;
+
 /** Controller mit Rolle des Kontos und Feldgerätenamen (M9). */
 export type ControllerAccess = {
   readonly controller: ControllerRow;
@@ -1640,12 +1650,55 @@ export class FieldDeviceService {
     tx: TenantTx,
     context: TenantContext,
     controllerId: string,
-  ): Promise<Result<ReadonlyArray<B5Controller>, FieldDeviceError>> {
+  ): Promise<Result<ControllerExport, FieldDeviceError>> {
     const scope = await this.scope(tx, context, controllerId);
     if (!scope.ok) {
       return scope;
     }
-    return ok(await this.b5Of(tx, scope.value));
+    const catalog = await this.catalogForCabinet(tx, scope.value.cabinet.id);
+    return ok({
+      buildingGroup: scope.value.buildingGroup,
+      firstPlant: scope.value.cabinet.firstPlant,
+      sheets: await this.b5Of(tx, scope.value),
+      catalog: catalog?.content,
+      catalogVersionId: catalog?.version.id,
+    });
+  }
+
+  /**
+   * B5-Export eines Schaltschranks (Pflichtenheft 6.4): alle Controller mit ihren GA-Geräten und die Katalogversion
+   * des Schranks für die Beilagen. Wer den Schrank nicht sehen darf, erhält NOT_FOUND.
+   */
+  async cabinetExport(
+    tx: TenantTx,
+    context: TenantContext,
+    cabinetId: string,
+  ): Promise<Result<CabinetExport, FieldDeviceError>> {
+    const cabinet = await this.cabinets.find(tx, cabinetId);
+    if (cabinet === undefined) {
+      return err(NOT_FOUND);
+    }
+    const assignments =
+      (await this.projects.assignmentsFor(tx, context.userId, [cabinet.id])).get(cabinet.id) ?? [];
+    if (cabinetRole(context.member, assignments) === undefined) {
+      return err(NOT_FOUND);
+    }
+    const group = await this.groups.find(tx, cabinet.buildingGroupId);
+    const sheets: Array<B5Controller> = [];
+    for (const controller of await this.controllers.listByCabinet(tx, cabinet.id)) {
+      const scope = await this.scope(tx, context, controller.id);
+      if (scope.ok) {
+        sheets.push(...(await this.b5Of(tx, scope.value)));
+      }
+    }
+    const catalog = await this.catalogForCabinet(tx, cabinet.id);
+    return ok({
+      buildingGroup: group?.number ?? 0,
+      firstPlant: cabinet.firstPlant,
+      sheets,
+      catalog: catalog?.content,
+      catalogVersionId: catalog?.version.id,
+    });
   }
 
   private async b5Of(tx: TenantTx, scope: ControllerScope): Promise<ReadonlyArray<B5Controller>> {

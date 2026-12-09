@@ -12,5 +12,6 @@ import { ReviewService } from "./review.service.ts";
   imports: [TenancyModule, DevicesModule],
   controllers: [ReviewController],
   providers: [ControllerRepository, FieldDeviceRepository, ReviewRepository, ReviewService],
+  exports: [ReviewRepository],
 })
 export class ReviewModule {}
