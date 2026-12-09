@@ -298,12 +298,52 @@ describe("B5-Import planen (Pflichtenheft 6.2, T-02)", () => {
 describe("Bezeichnung und Grösse aus der Datei (6.2, T-03)", () => {
   test("abweichende Bezeichnung bleibt am Gerät, gleiche gilt als B3", () => {
     const same = valve(14, true);
-    const own: B5ReadDevice = { ...valve(15, true), apparatusText: "Stellventil" };
+    const base = valve(15, true);
+    const own: B5ReadDevice = {
+      ...base,
+      apparatusText: "Stellventil",
+      objects: base.objects.map((entry) => ({
+        ...entry,
+        description: entry.description.replace("Ventil", "Stellventil"),
+      })),
+    };
     const plan = planB5Import([controllerWith([same, own])], catalog);
     expect(plan.devices.map((entry) => [entry.systemPartText, entry.apparatusText])).toEqual([
       [null, null],
       [null, "Stellventil"],
     ]);
+  });
+
+  test("Text der Description gilt vor J/K, damit Speichern die Description nicht ändert", () => {
+    const base = valve(16, true);
+    // J/K nennen «Ventil», die Description der Datei «Klappenventil».
+    const described: B5ReadDevice = {
+      ...base,
+      objects: base.objects.map((entry) => ({
+        ...entry,
+        description: entry.description.replace("Ventil", "Klappenventil"),
+      })),
+    };
+    const [entry] = planB5Import([controllerWith([described])], catalog).devices;
+    expect(entry?.apparatusText).toBe("Klappenventil");
+    expect(entry?.systemPartApparatusText).toBe("Raum Klappenventil");
+  });
+
+  test("passt der Text zu keinem Teil, meldet der Import den künftigen Text", () => {
+    const base = valve(17, true);
+    const odd: B5ReadDevice = {
+      ...base,
+      objects: base.objects.map((entry) => ({
+        ...entry,
+        description: entry.description.replace("Raum Ventil", "Zone Klappe"),
+      })),
+    };
+    const plan = planB5Import([controllerWith([odd])], catalog);
+    expect(plan.issues.map((issue) => issue.message)).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining("nach dem nächsten Speichern gilt «Raum Ventil»"),
+      ]),
+    );
   });
 
   test("Grösse eines Objekts wird Wert am Gerät, nie Teil der Vorlage", () => {

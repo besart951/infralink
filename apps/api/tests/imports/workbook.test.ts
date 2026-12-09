@@ -29,3 +29,11 @@ describe("Rundung der Excel-Zeit", () => {
     );
   });
 });
+
+describe("Mehrdeutige Stunde bei der Umstellung auf Winterzeit", () => {
+  test("30.10.2022 02:30 gibt es zweimal; die Datei sagt nicht welche, es gilt die Winterzeit", () => {
+    expect(fromSwissWallClock(new Date("2022-10-30T02:30:00Z")).toISOString()).toBe(
+      "2022-10-30T01:30:00.000Z",
+    );
+  });
+});

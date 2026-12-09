@@ -258,7 +258,12 @@ export function objectDeviations(
   if (object.origin === "custom") {
     // Ein eigenes Objekt gilt als Ganzes; jede spätere Änderung macht die Bestätigung ungültig.
     const snapshot = snapshotObject(id, fieldDevice, object);
-    const value = confirmationValue({ ...snapshot, fieldDevice: undefined });
+    // Ohne Grösse wie vor ihrer Einführung (9.12.2026): bestehende Bestätigungen bleiben gültig (PR-18).
+    const value = confirmationValue({
+      ...snapshot,
+      fieldDevice: undefined,
+      size: snapshot.size ?? undefined,
+    });
     return [
       {
         ...base,

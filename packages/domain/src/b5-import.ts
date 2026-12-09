@@ -216,6 +216,60 @@ type Names = {
   readonly gaDevice: string;
 };
 
+/** Bezeichnung eines importierten Geräts; `mismatch` nennt den Text, der nach dem Speichern gilt. */
+type MatchedDesignation = {
+  readonly systemPartText: string | null;
+  readonly apparatusText: string | null;
+  readonly mismatch: string | undefined;
+};
+
+/**
+ * Die Description-Texte der Datei gelten auch nach späterem Speichern (6.2, T-03). Ergeben Anlageteil und Apparat
+ * nicht den Text vor dem Text-Fix, wird der abweichende Teil aus diesem Text genommen; geht das nicht, meldet der
+ * Import, welcher Text nach dem nächsten Speichern gilt.
+ */
+function matchDesignation(
+  text: string,
+  values: {
+    readonly systemPartText: string | null;
+    readonly apparatusText: string | null;
+    readonly catalogSystemPart: string;
+    readonly catalogApparatus: string;
+  },
+): MatchedDesignation {
+  const part = values.systemPartText ?? values.catalogSystemPart;
+  const name = values.apparatusText ?? values.catalogApparatus;
+  const own = text.trim();
+  if (own === "" || own === `${part} ${name}`) {
+    return {
+      systemPartText: values.systemPartText,
+      apparatusText: values.apparatusText,
+      mismatch: undefined,
+    };
+  }
+  if (own.startsWith(`${part} `)) {
+    const rest = own.slice(part.length + 1);
+    return {
+      systemPartText: values.systemPartText,
+      apparatusText: rest === values.catalogApparatus ? null : rest,
+      mismatch: undefined,
+    };
+  }
+  if (own.endsWith(` ${name}`)) {
+    const start = own.slice(0, own.length - name.length - 1);
+    return {
+      systemPartText: start === values.catalogSystemPart ? null : start,
+      apparatusText: values.apparatusText,
+      mismatch: undefined,
+    };
+  }
+  return {
+    systemPartText: values.systemPartText,
+    apparatusText: values.apparatusText,
+    mismatch: `${part} ${name}`,
+  };
+}
+
 /** Bezeichnung aus der Datei, wenn sie von B3 abweicht; gleich oder leer heisst B3 (`null`). */
 function ownText(
   text: string,
@@ -443,6 +497,28 @@ export function planB5Import(
         );
         continue;
       }
+      const designation = matchDesignation(text, {
+        systemPartText: ownText(
+          device.systemPartText,
+          catalog.systemParts,
+          canonicalSystemPart(device.systemPart),
+        ),
+        apparatusText: ownText(device.apparatusText, catalog.apparatus, device.apparatus),
+        catalogSystemPart:
+          catalog.systemParts.find((entry) => entry.code === canonicalSystemPart(device.systemPart))
+            ?.name ?? device.systemPart,
+        catalogApparatus:
+          catalog.apparatus.find((entry) => entry.code === device.apparatus)?.name ??
+          (device.apparatusText || device.apparatus),
+      });
+      if (designation.mismatch !== undefined) {
+        issue(
+          controller.sheet,
+          device.row,
+          "warning",
+          `${device.name}: Description beginnt mit «${text}», Anlageteil und Apparat ergeben «${designation.mismatch}»; nach dem nächsten Speichern gilt «${designation.mismatch}»`,
+        );
+      }
       devices.push({
         device,
         sheet: controller.sheet,
@@ -452,12 +528,8 @@ export function planB5Import(
         systemPartApparatusText: text,
         objectValues,
         b4Known,
-        systemPartText: ownText(
-          device.systemPartText,
-          catalog.systemParts,
-          canonicalSystemPart(device.systemPart),
-        ),
-        apparatusText: ownText(device.apparatusText, catalog.apparatus, device.apparatus),
+        systemPartText: designation.systemPartText,
+        apparatusText: designation.apparatusText,
       });
     }
   }

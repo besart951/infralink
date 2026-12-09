@@ -128,6 +128,15 @@ describe("Abweichungen beim Prüfen (PR-18)", () => {
     expect(changed[0]?.confirmed).toBe(false);
   });
 
+  test("Bestätigung eines eigenen Objekts ohne Grösse bleibt wie vor ihrer Einführung (PR-18)", () => {
+    const custom = { ...base, origin: "custom" as const, overrides: [] };
+    const [plain] = objectDeviations("o3", "Vtl14", custom, []);
+    // Der gespeicherte Wert alter Bestätigungen kennt kein Feld «size».
+    expect(plain?.value).not.toContain('"size"');
+    const [sized] = objectDeviations("o3", "Vtl14", { ...custom, size: "KVS 50" }, []);
+    expect(sized?.value).toContain('"size":"KVS 50"');
+  });
+
   test("eigenes Objekt gilt als Ganzes; ohne Abweichung keine Einträge", () => {
     const custom = { ...base, origin: "custom" as const, overrides: [] };
     const [entry] = objectDeviations("o2", "Vtl14", custom, []);

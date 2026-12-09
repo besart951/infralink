@@ -155,6 +155,8 @@ function zurichOffset(instant: number): number {
 /**
  * Excel speichert die Wanduhrzeit ohne Zeitzone; die Bibliothek liefert sie als UTC. Die B5-Dateien entstehen in
  * Zürich, also ist es Zürcher Zeit: zurückrechnen auf den Zeitpunkt, wie es der Export umgekehrt tut (T-03).
+ * Die Stunde 02:00–02:59 am Tag der Umstellung auf Winterzeit gibt es zweimal; die Datei sagt nicht, welche
+ * gemeint ist. Sie gilt als Winterzeit.
  */
 export function fromSwissWallClock(wall: Date): Date {
   // Excel speichert Tage als Gleitkommazahl: 10:10 kommt als 10:09:59.999 an. Auf die Sekunde runden.
