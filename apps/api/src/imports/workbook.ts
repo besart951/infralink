@@ -66,6 +66,9 @@ export async function readWorkbookSheets(
     readonly data: ReadonlyArray<ReadonlyArray<string | number | boolean | Date | null>>;
   }>;
   try {
+    if (!safeToUnpack(file)) {
+      return err({ code: "NOT_A_WORKBOOK" });
+    }
     sheets = await readXlsxFile<string>(file, { parseNumber: (value) => value, trim: true });
   } catch {
     return err({ code: "NOT_A_WORKBOOK" });
@@ -82,4 +85,75 @@ export async function readWorkbookSheets(
     );
   }
   return ok(result);
+}
+
+/** Höchstens so viele Bytes entpackt: eine Objektliste mit 20'000 Objekten braucht weit weniger. */
+const MAX_UNPACKED = 400 * 1024 * 1024;
+
+/**
+ * Summe der entpackten Grössen laut zentralem Verzeichnis der ZIP-Datei, bevor sie entpackt wird (Schutz vor
+ * ZIP-Bomben). `undefined` bei unlesbarem Verzeichnis oder ZIP64, das eine Objektliste nie braucht.
+ */
+function unpackedSize(file: Buffer): number | undefined {
+  const end = file.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  if (end < 0 || end + 22 > file.length) {
+    return undefined;
+  }
+  const entries = file.readUInt16LE(end + 10);
+  let offset = file.readUInt32LE(end + 16);
+  let total = 0;
+  for (let index = 0; index < entries; index += 1) {
+    if (offset + 46 > file.length || file.readUInt32LE(offset) !== 0x02_01_4b_50) {
+      return undefined;
+    }
+    const size = file.readUInt32LE(offset + 24);
+    if (size === 0xff_ff_ff_ff) {
+      return undefined;
+    }
+    total += size;
+    offset +=
+      46 +
+      file.readUInt16LE(offset + 28) +
+      file.readUInt16LE(offset + 30) +
+      file.readUInt16LE(offset + 32);
+  }
+  return total;
+}
+
+function safeToUnpack(file: Buffer): boolean {
+  const size = unpackedSize(file);
+  return size !== undefined && size <= MAX_UNPACKED;
+}
+
+/** Zelle als Text; Datumszellen mit Uhrzeit als ISO-Text (z. B. AU im B5, ADR 0005). */
+function cellTextWithTime(value: string | number | boolean | Date | null): string {
+  return typeof value === "object" && value !== null ? value.toISOString() : cellText(value);
+}
+
+/** Alle Blätter, deren Name mit `prefix` beginnt, z. B. «Projekt Controller» einer B5-Datei (6.2). */
+export async function readSheetsStartingWith(
+  file: Buffer,
+  prefix: string,
+): Promise<
+  Result<
+    ReadonlyArray<{ readonly name: string; readonly rows: ReadonlyArray<ReadonlyArray<string>> }>,
+    WorkbookError
+  >
+> {
+  if (!safeToUnpack(file)) {
+    return err({ code: "NOT_A_WORKBOOK" });
+  }
+  try {
+    const sheets = await readXlsxFile<string>(file, { parseNumber: (value) => value, trim: true });
+    return ok(
+      sheets
+        .filter((sheet) => sheet.sheet.trim().startsWith(prefix))
+        .map((sheet) => ({
+          name: sheet.sheet.trim(),
+          rows: sheet.data.map((row) => row.map(cellTextWithTime)),
+        })),
+    );
+  } catch {
+    return err({ code: "NOT_A_WORKBOOK" });
+  }
 }

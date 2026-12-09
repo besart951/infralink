@@ -18,6 +18,7 @@ import { Button, Dialog, EmptyState, Field, PanelHeader, Tag } from "../design-s
 import { useNotify } from "../feedback/toaster.tsx";
 import { LoadError } from "../feedback/LoadError.tsx";
 import { TableScroll } from "../shell/TableScroll.tsx";
+import { B5ImportDialog } from "./imports/B5ImportDialog.tsx";
 import { ProjectTemplatesDialog } from "./project-templates/ProjectTemplatesDialog.tsx";
 
 const route = getRouteApi("/m/$tenantId/projekte");
@@ -55,6 +56,7 @@ export function ProjectsPage() {
   const [cabinetsFor, setCabinetsFor] = useState<Project>();
   const [closing, setClosing] = useState<Project>();
   const [templatesFor, setTemplatesFor] = useState<Project>();
+  const [importFor, setImportFor] = useState<Project>();
   const queryClient = useQueryClient();
   const notify = useNotify();
 
@@ -160,6 +162,16 @@ export function ProjectsPage() {
                     >
                       Projektvorlagen
                     </Button>
+                    {project.status === "open" ? (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-label={`B5-Import in «${project.name}»`}
+                        onClick={() => setImportFor(project)}
+                      >
+                        B5-Import
+                      </Button>
+                    ) : null}
                   </td>
                   {manage ? (
                     <td>
@@ -226,6 +238,13 @@ export function ProjectsPage() {
           tenantId={tenantId}
           project={dialog === "new" ? undefined : dialog}
           onClose={() => setDialog(undefined)}
+        />
+      )}
+      {importFor === undefined ? null : (
+        <B5ImportDialog
+          tenantId={tenantId}
+          project={importFor}
+          onClose={() => setImportFor(undefined)}
         />
       )}
       {templatesFor === undefined ? null : (

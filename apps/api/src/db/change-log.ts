@@ -39,6 +39,33 @@ function changedFields(change: Change): ReadonlyArray<string> {
   );
 }
 
+/** Transaktionen einer Massenänderung: Einzelereignisse unterdrückt, ausser für diese Arten. */
+const collapsed = new WeakMap<TenantTx, ReadonlySet<string>>();
+
+/**
+ * Massenänderung über viele Datensätze (z. B. B5-Import): Audit-Einträge bleiben pro Datensatz, Live-Ereignisse
+ * einzelner Datensätze entfallen; der Aufrufer schreibt am Ende ein `bulk-update` mit Geltungsbereich (AGENTS.md:
+ * ein Ereignis pro Massenänderung). `keep` nennt Arten, deren Ereignis trotzdem nötig ist, etwa `project`, weil es
+ * die Sichtbarkeit verbundener Konten neu bestimmt.
+ */
+export async function withCollapsedEvents<T>(
+  tx: TenantTx,
+  keep: ReadonlyArray<string>,
+  work: () => Promise<T>,
+): Promise<T> {
+  collapsed.set(tx, new Set(keep));
+  try {
+    return await work();
+  } finally {
+    collapsed.delete(tx);
+  }
+}
+
+function suppressed(tx: TenantTx, change: Change): boolean {
+  const keep = collapsed.get(tx);
+  return keep !== undefined && change.operation !== "bulk-update" && !keep.has(change.entity);
+}
+
 /**
  * Schreibt Live-Ereignis (Outbox) und Audit-Eintrag in dieselbe Transaktion wie die Änderung
  * (AGENTS.md Invarianten, FA-704, FA-707). Ein Update ohne geänderte Felder schreibt nichts.
@@ -52,17 +79,19 @@ export async function recordChange(tx: TenantTx, change: Change): Promise<void> 
     change.operation === "bulk-update"
       ? { entityId: undefined, version: undefined, scope: change.scope }
       : { entityId: change.entityId, version: change.version, scope: undefined };
-  await tx.insert(domainEvents).values({
-    tenantId: change.tenantId,
-    projectId: change.projectId,
-    visibility: change.visibility.kind,
-    visibilityId: "id" in change.visibility ? change.visibility.id : undefined,
-    actorId: change.actorId,
-    entity: change.entity,
-    operation: change.operation,
-    changedFields: [...fields],
-    ...target,
-  });
+  if (!suppressed(tx, change)) {
+    await tx.insert(domainEvents).values({
+      tenantId: change.tenantId,
+      projectId: change.projectId,
+      visibility: change.visibility.kind,
+      visibilityId: "id" in change.visibility ? change.visibility.id : undefined,
+      actorId: change.actorId,
+      entity: change.entity,
+      operation: change.operation,
+      changedFields: [...fields],
+      ...target,
+    });
+  }
   await tx.insert(auditLog).values({
     tenantId: change.tenantId,
     actorId: change.actorId,

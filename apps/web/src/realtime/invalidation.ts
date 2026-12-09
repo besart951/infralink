@@ -50,6 +50,14 @@ export function invalidationsFor(tenantId: string, event: LiveEvent): ReadonlyAr
       ? [{ kind: "prefix", key: structureKey(tenantId) }, review]
       : [{ kind: "devices", tenantId }, review];
   }
+  if (event.entity === "b5_import") {
+    // Ein Ereignis pro B5-Import: Struktur, Geräte, Projektvorlagen, Prüfansicht und B4-Anträge (6.2).
+    return [
+      { kind: "prefix", key: structureKey(tenantId) },
+      review,
+      { kind: "prefix", key: catalogKey(tenantId) },
+    ];
+  }
   if (REVIEW.has(event.entity)) {
     return [review];
   }
