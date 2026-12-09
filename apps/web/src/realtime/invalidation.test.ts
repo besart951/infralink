@@ -39,6 +39,26 @@ describe("Live-Ereignisse aktualisieren den Cache (FA-707)", () => {
     ]);
   });
 
+  test("Kommentare, Revisionen und Bestätigungen laden die Prüfansicht (M9)", () => {
+    for (const entity of ["comment", "controller_revision", "deviation_confirmation"]) {
+      expect(invalidationsFor(T, event(entity, "create"))).toEqual([
+        { kind: "devices", tenantId: T },
+      ]);
+    }
+    expect(
+      isDeviceQuery(T, [
+        "tenant",
+        T,
+        "structure",
+        "controller",
+        "c1",
+        "devices",
+        "review",
+        "state",
+      ]),
+    ).toBe(true);
+  });
+
   test("Geräteabfragen erkennen", () => {
     expect(
       isDeviceQuery(T, ["tenant", T, "structure", "controller", "c1", "devices", "list"]),

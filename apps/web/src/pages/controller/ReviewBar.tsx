@@ -1,0 +1,263 @@
+import type { ControllerAction } from "@infralink/domain";
+import { blockingFindings, suggestRevisionName } from "@infralink/domain";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { api, tenantHeader, unwrap } from "../../api/client.ts";
+import { problemOf } from "../../api/problem.ts";
+import type { FindingDto, ReviewStateDto } from "../../api/review-queries.ts";
+import { structureKey } from "../../api/structure-queries.ts";
+import { Button, Dialog, Field, MetaBar } from "../../design-system/index.ts";
+import { useNotify } from "../../feedback/toaster.tsx";
+import { actionInfo, checkOf, severityLabel, statusLabel, statusTone } from "./review-labels.ts";
+
+function failure(error: unknown): string {
+  return problemOf(error)?.message ?? "Keine Verbindung. Bitte erneut versuchen.";
+}
+
+/** Stabile Schlüssel auch für gleichlautende Befunde (PR-15 mit zwei offenen ???). */
+function findingRows(
+  findings: ReadonlyArray<FindingDto>,
+): ReadonlyArray<{ readonly key: string; readonly finding: FindingDto }> {
+  const seen = new Map<string, number>();
+  return findings.map((finding) => {
+    const base = `${finding.rule}|${finding.target.fieldDevice ?? ""}|${finding.target.objectName ?? ""}|${finding.message}`;
+    const count = seen.get(base) ?? 0;
+    seen.set(base, count + 1);
+    return { key: `${base}|${count}`, finding };
+  });
+}
+
+/** Befunde als Liste mit Regel, Ort und Hinweis (Prüfbericht, FA-702). */
+export function FindingList({ findings }: { readonly findings: ReadonlyArray<FindingDto> }) {
+  return (
+    <ul className="app-review-findings">
+      {findingRows(findings).map(({ key, finding }) => (
+        <li key={key}>
+          <span className="il-mono">{finding.rule}</span>{" "}
+          <span className="app-review-severity">{severityLabel(finding.severity)}</span>{" "}
+          {finding.message}
+          {finding.target.objectName === undefined &&
+          finding.target.fieldDevice === undefined ? null : (
+            <span className="il-mono app-review-target">
+              {finding.target.objectName ?? finding.target.fieldDevice}
+            </span>
+          )}
+          <span className="app-review-hint">{finding.hint}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * Status des Controllers und erlaubte Übergänge (Pflichtenheft 2.4, FA-701). Welche Knöpfe erscheinen, sagt der
+ * Server; er prüft jeden Übergang noch einmal.
+ */
+export function ReviewBar({
+  tenantId,
+  controllerId,
+  state,
+  panelOpen,
+  onTogglePanel,
+}: {
+  readonly tenantId: string;
+  readonly controllerId: string;
+  readonly state: ReviewStateDto;
+  readonly panelOpen: boolean;
+  readonly onTogglePanel: () => void;
+}) {
+  const [action, setAction] = useState<ControllerAction>();
+  const openDeviations = state.deviations.filter((entry) => !entry.confirmed).length;
+  return (
+    <div className="app-review-bar">
+      <MetaBar
+        items={[
+          {
+            label: "Status",
+            value: statusLabel(state.controller.status),
+            tone: statusTone(state.controller.status),
+          },
+          { label: "Revisionen", value: String(state.revisions.length) },
+          {
+            label: "Abweichungen offen",
+            value: String(openDeviations),
+            tone: openDeviations > 0 ? "accent" : undefined,
+          },
+          { label: "Kommentare offen", value: String(state.openComments) },
+        ]}
+      />
+      <div className="app-actions">
+        <Button variant="ghost" aria-expanded={panelOpen} onClick={onTogglePanel}>
+          {panelOpen ? "Prüfansicht schliessen" : "Prüfansicht"}
+        </Button>
+        {state.actions.map((entry) => {
+          const info = actionInfo(entry);
+          return (
+            <Button
+              key={entry}
+              variant={info.kind === "reject" ? "secondary" : "primary"}
+              onClick={() => setAction(entry)}
+            >
+              {info.label}
+            </Button>
+          );
+        })}
+      </div>
+      {action === undefined ? null : (
+        <ActionDialog
+          tenantId={tenantId}
+          controllerId={controllerId}
+          state={state}
+          action={action}
+          onClose={() => setAction(undefined)}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * Bestätigung eines Übergangs. Einreichen zeigt den Prüfbericht und geht nur ohne blockierende Fehler (FA-702);
+ * Freigabe und Abnahme fragen nach dem Namen der Revision (FA-703) und nennen offene Abweichungen (PR-18).
+ */
+function ActionDialog({
+  tenantId,
+  controllerId,
+  state,
+  action,
+  onClose,
+}: {
+  readonly tenantId: string;
+  readonly controllerId: string;
+  readonly state: ReviewStateDto;
+  readonly action: ControllerAction;
+  readonly onClose: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const notify = useNotify();
+  const info = actionInfo(action);
+  const suggestion = suggestRevisionName(
+    state.revisions.length,
+    action === "accept" ? "acceptance" : "release",
+  );
+  const [name, setName] = useState(suggestion);
+  const [rejected, setRejected] = useState<ReadonlyArray<FindingDto>>([]);
+  const check = checkOf(action);
+  const blocking =
+    rejected.length > 0
+      ? rejected
+      : check === undefined
+        ? []
+        : blockingFindings(state.findings, check);
+  const openDeviations = state.deviations.filter((entry) => !entry.confirmed).length;
+  const nameError = info.kind === "record" && name.trim() === "" ? "Namen eingeben." : undefined;
+  const run = useMutation({
+    mutationFn: async () =>
+      unwrap(
+        await api.POST("/controllers/{id}/actions", {
+          params: { path: { id: controllerId }, header: tenantHeader(tenantId) },
+          body: {
+            action,
+            version: state.controller.version,
+            revisionName: info.kind === "record" ? name.trim() : undefined,
+          },
+        }),
+      ),
+    onSuccess: async (result) => {
+      await queryClient.invalidateQueries({ queryKey: structureKey(tenantId) });
+      notify(
+        result.revision === null
+          ? `Status: ${statusLabel(result.status)}`
+          : `${result.revision.name} festgehalten`,
+        "ok",
+      );
+      onClose();
+    },
+    onError: (error: unknown) => {
+      const problem = problemOf(error);
+      if (problem?.code === "RULES") {
+        setRejected(problem.findings);
+      }
+    },
+  });
+  return (
+    <Dialog
+      open
+      wide={check !== undefined}
+      title={info.label}
+      onClose={onClose}
+      footer={
+        <>
+          <Button data-autofocus onClick={onClose}>
+            {blocking.length > 0 ? "Schliessen" : "Abbrechen"}
+          </Button>
+          {blocking.length > 0 ? null : (
+            <Button
+              variant="primary"
+              disabled={run.isPending || nameError !== undefined}
+              onClick={() => run.mutate()}
+            >
+              {info.label}
+            </Button>
+          )}
+        </>
+      }
+    >
+      {check === undefined ? null : blocking.length > 0 ? (
+        <>
+          <p role="alert">
+            Einreichen ist erst möglich, wenn diese {blocking.length} Fehler behoben sind (FA-702):
+          </p>
+          <FindingList findings={blocking} />
+        </>
+      ) : (
+        <p>
+          Keine blockierenden Prüffehler.{" "}
+          {state.findings.length > 0
+            ? `${state.findings.length} Hinweise und Warnungen bleiben sichtbar.`
+            : ""}
+        </p>
+      )}
+      {info.kind === "record" ? (
+        <>
+          <Field
+            label="Name der Revision"
+            value={name}
+            maxLength={120}
+            required
+            onChange={(event) => setName(event.target.value)}
+            hint="Der Stand aller Objekte wird unter diesem Namen festgehalten."
+            error={nameError}
+          />
+          {openDeviations > 0 ? (
+            <p className="app-review-warning">
+              {openDeviations} Abweichung{openDeviations === 1 ? " ist" : "en sind"} noch nicht
+              bestätigt (PR-18). Sie blockieren nicht, bleiben aber offen.
+            </p>
+          ) : null}
+          {state.openComments > 0 ? (
+            <p className="app-review-warning">
+              {state.openComments} Kommentar{state.openComments === 1 ? " ist" : "e sind"} noch
+              offen.
+            </p>
+          ) : null}
+        </>
+      ) : null}
+      {info.kind === "reject" ? (
+        <p>
+          Der Controller geht zurück zur Bearbeitung. Begründen Sie die Rückweisung als Kommentar.
+        </p>
+      ) : null}
+      {action === "reopen-to-draft" || action === "reopen-to-execution" ? (
+        <p>
+          Der gesperrte Stand wird wieder bearbeitbar. Die bisherigen Revisionen bleiben erhalten.
+        </p>
+      ) : null}
+      {run.isError && problemOf(run.error)?.code !== "RULES" ? (
+        <p className="il-field-error" role="alert">
+          {failure(run.error)}
+        </p>
+      ) : null}
+    </Dialog>
+  );
+}

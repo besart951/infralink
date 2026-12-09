@@ -660,3 +660,109 @@ body {
   align-items: center;
   gap: var(--space-1);
 }
+
+/* Prüfen, Freigeben, Revisionen (M9, Pflichtenheft 4.7) */
+.app-review-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.app-review {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+}
+
+.app-review-findings,
+.app-review-comments {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.app-review-findings > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+}
+
+.app-review-severity {
+  color: var(--ink-muted);
+  font-size: 11px;
+}
+
+.app-review-target {
+  color: var(--ink-muted);
+}
+
+.app-review-hint,
+.app-review-note {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--ink-faint);
+}
+
+.app-review-warning {
+  margin: 0;
+  color: var(--bad);
+}
+
+.app-review-form,
+.app-review-compare {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-2);
+}
+
+.app-review-form .il-field {
+  flex: 1 1 240px;
+}
+
+.app-review-preset,
+.app-review-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.app-review-comments > li {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+.app-review-comments > li[data-status="done"] {
+  color: var(--ink-muted);
+}
+
+.app-review-comments p {
+  margin: 0;
+}
+
+.app-review-comment-head,
+.app-review-comment-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  color: var(--ink-muted);
+}
+
+.app-review td {
+  min-inline-size: 12ch;
+}

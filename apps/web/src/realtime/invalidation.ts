@@ -21,6 +21,8 @@ const STRUCTURE = new Set([
   "project_member",
 ]);
 const DEVICES = new Set(["field_device", "bacnet_object", "field_device_lock"]);
+/** Prüfen und Revisionen hängen unter den Feldgeräten (`reviewKey`), M9. */
+const REVIEW = new Set(["comment", "controller_revision", "deviation_confirmation"]);
 const CATALOG = new Set([
   "catalog_version",
   "object_data_template",
@@ -43,6 +45,9 @@ export function invalidationsFor(tenantId: string, event: LiveEvent): ReadonlyAr
         ? [{ kind: "devices", tenantId }]
         : [{ kind: "prefix", key: structureKey(tenantId) }]
       : [{ kind: "devices", tenantId }];
+  }
+  if (REVIEW.has(event.entity)) {
+    return [{ kind: "devices", tenantId }];
   }
   if (STRUCTURE.has(event.entity)) {
     return [{ kind: "prefix", key: structureKey(tenantId) }];
