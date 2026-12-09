@@ -14,6 +14,7 @@ import {
   csvExportSchema,
   historySchema,
   reviewStateSchema,
+  revisionListSchema,
 } from "../../src/review/review.schemas.ts";
 import { insertId } from "../db/database.fixture.ts";
 import type { Harness, JsonBody } from "../support/harness.ts";
@@ -569,5 +570,42 @@ describe("Prüfen, Freigeben, Abnehmen (M9)", () => {
         (entry) => entry.entity === "field_device" && entry.operation === "delete",
       )?.oldValues,
     ).toMatchObject({ template: "AaaTemNN" });
+  });
+
+  test("nach Abnahme und Abschluss bleibt die Revision in der globalen Struktur, auch für ein neues Projekt (FA-303)", async () => {
+    const admin = h.database.admin;
+    const project = await admin.query<{ version: number }>(
+      "select version from project where id = $1",
+      [ids.project],
+    );
+    const closed = await h.call(owner, "post", `/projects/${ids.project}/close`, {
+      version: project.rows[0]?.version ?? 0,
+    });
+    expect(closed.status).toBe(200);
+    // Abgeschlossenes Projekt: der Planer sieht den Schrank nicht mehr (FA-302), der Bauherr schon.
+    expect((await h.call(planner, "get", `/controllers/${ids.controllerB}/revisions`)).status).toBe(
+      404,
+    );
+    const names = (agent: TestAgent) =>
+      h
+        .call(agent, "get", `/controllers/${ids.controllerB}/revisions`)
+        .then((response) => revisionListSchema.parse(response.body).map((entry) => entry.name));
+    expect(await names(owner)).toContain("Rev. B Abnahme Busgate");
+    // Ein Folgeprojekt mit demselben Schrank arbeitet auf dem abgenommenen Stand.
+    const next = await insertId(
+      admin,
+      "insert into project (tenant_id, name, start_date, end_date) values ($1, 'Busgate Umbau', '2027-01-01', '2027-12-31')",
+      [h.tenant],
+    );
+    await admin.query(
+      "insert into project_control_cabinet (tenant_id, project_id, control_cabinet_id) values ($1, $2, $3)",
+      [h.tenant, next, ids.cabinet],
+    );
+    await admin.query(
+      `insert into project_member (tenant_id, project_id, user_id, access)
+         select $1, $2, user_id, 'edit' from project_member where project_id = $3 and access = 'edit'`,
+      [h.tenant, next, ids.project],
+    );
+    expect(await names(planner)).toContain("Rev. B Abnahme Busgate");
   });
 });

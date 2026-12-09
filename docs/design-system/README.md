@@ -30,7 +30,7 @@ Alle Farben sind Tokens (`var(--name)`), nie Hex im Komponentencode.
 | Fachlich | `sps` (SPS im Pfad), `cabinet` (Schaltschrank-Icon), `role-u`/`role-u-soft` (Unternehmer) |
 | BACnet-Typen | `type-ai` … `type-mv`, `type-other` (CA, EE, LP, NC, SC, TL) |
 
-Alle Text- und Akzentfarben erreichen auf ihren Flächen mindestens 4.5:1 in beiden Themes: weisser Text auf `accent` 5.2:1, `ink-faint` mindestens 4.8:1. Gegenüber dem Prototyp sind dafür `accent` im dunklen Theme (#3b82f6 → #2563eb) und `ink-faint` (dunkel #71717a → #85858e, hell → #6a6a73) angepasst.
+Alle Text- und Akzentfarben erreichen auf ihren Flächen mindestens 4.5:1 in beiden Themes: weisser Text auf `accent` 5.2:1, `ink-faint` mindestens 4.8:1. Gegenüber dem Prototyp sind dafür `accent` im dunklen Theme (#3b82f6 → #2563eb) und `ink-faint` (dunkel #71717a → #85858e, hell → #6a6a73) angepasst. Die Objekttyp-Badges stehen auf ihrer eigenen Farbe zu 15 %; im hellen Theme sind dafür `type-ai`, `type-av`, `type-bi`, `type-bo`, `type-bv`, `type-mi` und `type-mo` dunkler (Stufe 800), damit sie auch auf Hover- und Auswahlflächen 4.5:1 erreichen (axe im Browser, 9.12.2026).
 
 ## Typografie
 
