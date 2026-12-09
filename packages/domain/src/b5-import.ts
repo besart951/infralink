@@ -1,0 +1,432 @@
+import { canonicalSystemPart, selectableApparatus } from "./b4.ts";
+import type { B5Issue, B5ReadController, B5ReadDevice, B5ReadObject } from "./b5.ts";
+import type { CatalogTemplate } from "./catalog-import.ts";
+import type { DeviceInput, ObjectValues } from "./field-device.ts";
+import { materializeDevice, templateCandidates } from "./field-device.ts";
+import type { B4Combination, IwsCode, TemplateObject } from "./model.ts";
+import { sameTemplateObjects } from "./project-template.ts";
+import { objectAddress } from "./template.ts";
+
+/**
+ * Plan für den Import bestehender B5-Dateien (Pflichtenheft 6.2, ADR 0007): Vorlage pro Feldgerät, Varianten als
+ * Projektvorlagen (FA-409 bis FA-411), Werte der Objekte als Abweichungen, Befunde für den Prüfbericht. Reine
+ * Fachlogik ohne Datenbank; den Abgleich mit InfraLink und das Schreiben macht der Server.
+ */
+
+/** Katalog des Projekts und vorhandene Projektvorlagen, gegen die geplant wird. */
+export type B5ImportCatalog = {
+  readonly templates: ReadonlyArray<CatalogTemplate>;
+  readonly combinations: ReadonlyArray<B4Combination>;
+  /** Projektvorlagen des Projekts; gleiche Objektmengen werden wiederverwendet (FA-410). */
+  readonly projectTemplates: ReadonlyArray<{
+    readonly id: string;
+    readonly pattern: string;
+    readonly variant: number;
+    readonly objects: ReadonlyArray<TemplateObject>;
+  }>;
+};
+
+/** Vorlage eines importierten Feldgeräts. */
+export type B5TemplateChoice =
+  | { readonly kind: "catalog"; readonly pattern: string }
+  | { readonly kind: "variant"; readonly key: string };
+
+export type B5PlannedDevice = {
+  readonly device: B5ReadDevice;
+  readonly sheet: string;
+  readonly gaDevice: string;
+  readonly template: B5TemplateChoice;
+  readonly enabledOptionals: ReadonlyArray<string>;
+  /** Text vor dem Text-Fix in der Description, wie in der Datei (z. B. «Aussen Temperatur»). */
+  readonly systemPartApparatusText: string;
+  /** Werte, die von der Vorlage abweichen, pro Adresse (PR-18). */
+  readonly objectValues: Readonly<Record<string, ObjectValues>>;
+  /** Anlageteil + Apparat sind in B4 für den Anlageart-Bereich bekannt (PR-06). */
+  readonly b4Known: boolean;
+};
+
+/** Projektvorlage, die der Import anlegt oder wiederverwendet (FA-409 bis FA-411). */
+export type B5PlannedVariant = {
+  readonly key: string;
+  readonly pattern: string;
+  /** Katalogvorlage als Basis; leer bei einem neuen Apparat (FA-411). */
+  readonly base: CatalogTemplate | undefined;
+  readonly title: string;
+  readonly systemPart: string;
+  readonly apparatus: string;
+  readonly position: string;
+  readonly category: string;
+  readonly objects: ReadonlyArray<TemplateObject>;
+  readonly devices: ReadonlyArray<string>;
+  /** Vorhandene Projektvorlage mit denselben Objekten. */
+  readonly existingId: string | undefined;
+  /** B4-Antrag für einen neuen Apparat: Anlage, Anlageteil (kanonisch), Apparat. */
+  readonly b4Request:
+    | { readonly plantCode: number; readonly systemPart: string; readonly apparatus: string }
+    | undefined;
+};
+
+export type B5ImportPlan = {
+  readonly devices: ReadonlyArray<B5PlannedDevice>;
+  readonly variants: ReadonlyArray<B5PlannedVariant>;
+  readonly issues: ReadonlyArray<B5Issue>;
+};
+
+const IWS = /^([A-Z])0*(\d{1,3})$/;
+
+type Mutable<T> = { -readonly [Key in keyof T]: T[Key] };
+
+/** Zwei Werte unterscheiden sich; leer und fehlend gelten als gleich. */
+function differs<T>(file: T | undefined, own: T | undefined): boolean {
+  return JSON.stringify(file ?? null) !== JSON.stringify(own ?? null);
+}
+
+/** IWS-Code aus dem B5-Kopf, z. B. «B015» oder «B15». */
+export function parseB5Iws(value: string): IwsCode | undefined {
+  const match = IWS.exec(value.trim());
+  const [, letter, number] = match ?? [];
+  return letter === undefined || number === undefined
+    ? undefined
+    : { letter, number: Number(number) };
+}
+
+/**
+ * Anlageteil- und Apparattext, wie ihn die Description der Objekte in der Datei verwendet: der Teil vor dem
+ * Text-Individuell und Text-Fix. Die Spalten N/O können davon abweichen (z. B. «Klappe (Multistate)»); massgebend ist die Description.
+ */
+export function deviceDescriptionText(device: B5ReadDevice): string {
+  const counts = new Map<string, number>();
+  for (const object of device.objects) {
+    const individual = object.textIndividual === "" ? device.textIndividual : object.textIndividual;
+    const suffixes = [` ${individual} ${object.textFix}`, ` ${object.textFix}`];
+    const suffix = suffixes.find(
+      (entry) => object.textFix !== "" && object.description.endsWith(entry),
+    );
+    if (suffix !== undefined) {
+      const prefix = object.description.slice(0, -suffix.length);
+      counts.set(prefix, (counts.get(prefix) ?? 0) + 1);
+    }
+  }
+  const [best] = [...counts.entries()].toSorted((left, right) => right[1] - left[1]);
+  return best?.[0] ?? `${device.systemPartText} ${device.apparatusText}`.trim();
+}
+
+/** Objekt der Datei als Vorlagenobjekt, z. B. für ein Objekt, das die Katalogvorlage nicht kennt. */
+export function templateObjectOf(object: B5ReadObject): TemplateObject {
+  const value: Mutable<TemplateObject> = {
+    type: object.type,
+    address: object.address,
+    textFix: object.textFix,
+    hwPoints: object.hwPoints,
+    gmsVisible: object.gmsVisible,
+    optional: false,
+    responsibility: object.responsibility,
+  };
+  if (object.stateText !== undefined) {
+    value.stateText = object.stateText;
+  }
+  if (object.notificationClass !== undefined) {
+    value.notificationClass = object.notificationClass;
+  }
+  if (object.alarmDefinition !== undefined) {
+    value.alarmDefinition = object.alarmDefinition;
+  }
+  if (object.refObject !== undefined) {
+    value.refObject = object.refObject;
+  }
+  if (object.unit !== undefined) {
+    value.unit = object.unit;
+  }
+  if (object.remark !== undefined) {
+    value.remark = object.remark;
+  }
+  return value;
+}
+
+function addressOf(object: { readonly type: TemplateObject["type"]; readonly address: number }) {
+  return objectAddress(object.type, object.address);
+}
+
+type TemplateFit = {
+  readonly template: CatalogTemplate;
+  /** Pflichtobjekte der Vorlage, die in der Datei fehlen. */
+  readonly removed: ReadonlyArray<string>;
+  /** Objekte der Datei, die die Vorlage nicht kennt. */
+  readonly added: ReadonlyArray<B5ReadObject>;
+  readonly enabledOptionals: ReadonlyArray<string>;
+};
+
+/** Passendste Katalogvorlage: die wenigsten fehlenden und zusätzlichen Objekte (6.2). */
+export function fitTemplate(
+  device: B5ReadDevice,
+  templates: ReadonlyArray<CatalogTemplate>,
+): TemplateFit | undefined {
+  const present = new Set(device.objects.map(addressOf));
+  let best: (TemplateFit & { readonly score: number }) | undefined;
+  for (const template of templateCandidates(templates, device.systemPart, device.apparatus)) {
+    const known = new Set(template.objects.map(addressOf));
+    const removed = template.objects
+      .filter((object) => !object.optional && !present.has(addressOf(object)))
+      .map(addressOf);
+    const added = device.objects.filter((object) => !known.has(addressOf(object)));
+    const enabledOptionals = template.objects
+      .filter((object) => object.optional && present.has(addressOf(object)))
+      .map(addressOf);
+    const score = removed.length + added.length;
+    if (best === undefined || score < best.score) {
+      best = { template, removed, added, enabledOptionals, score };
+    }
+  }
+  return best;
+}
+
+/** Objekte einer Variante: Katalogobjekte ohne die entfernten, dazu die zusätzlichen aus der Datei. */
+function variantObjects(fit: TemplateFit): ReadonlyArray<TemplateObject> {
+  const removed = new Set(fit.removed);
+  return [
+    ...fit.template.objects.filter((object) => !removed.has(addressOf(object))),
+    ...fit.added.map(templateObjectOf),
+  ];
+}
+
+function variantKey(pattern: string, objects: ReadonlyArray<TemplateObject>): string {
+  return `${pattern}|${objects.map(addressOf).toSorted().join(",")}`;
+}
+
+type Names = {
+  readonly iws: IwsCode;
+  readonly buildingGroup: number;
+  readonly gaDevice: string;
+};
+
+/**
+ * Werte der Datei, die von der Vorlage abweichen: das Gerät wird aus der Vorlage gebaut und Objekt für Objekt mit
+ * der Datei verglichen (FA-506, PR-18).
+ */
+export function importedObjectValues(
+  template: CatalogTemplate,
+  device: B5ReadDevice,
+  names: Names,
+  enabledOptionals: ReadonlyArray<string>,
+  text: string = deviceDescriptionText(device),
+): Readonly<Record<string, ObjectValues>> | undefined {
+  const input: Mutable<DeviceInput> = {
+    template,
+    name: {
+      ...names,
+      plant: device.plant,
+      systemPart: device.systemPart,
+      apparatus: device.apparatus,
+      position: device.position,
+    },
+    systemPartApparatusText: text,
+    enabledOptionals: new Set(enabledOptionals),
+    placeholderValues: {},
+    objectValues: {},
+    customObjects: [],
+  };
+  if (device.textIndividual !== "") {
+    input.textIndividual = device.textIndividual;
+  }
+  const built = materializeDevice(input);
+  if (!built.ok) {
+    return undefined;
+  }
+  const byAddress = new Map(built.value.objects.map((object) => [addressOf(object), object]));
+  const values: Record<string, ObjectValues> = {};
+  for (const object of device.objects) {
+    const address = addressOf(object);
+    const base = byAddress.get(address);
+    if (base === undefined) {
+      continue;
+    }
+    const change: Mutable<ObjectValues> = {};
+    if (differs(object.textFix, base.textFix)) {
+      change.textFix = object.textFix;
+    }
+    if (object.textIndividual !== "" && differs(object.textIndividual, base.textIndividual)) {
+      change.textIndividual = object.textIndividual;
+    } else if (
+      base.textIndividual !== undefined &&
+      base.textIndividual !== "" &&
+      object.description === `${text} ${object.textFix}`
+    ) {
+      // Die Description der Datei lässt den Text-Individuell des Geräts weg (z. B. «(Multistate)»).
+      change.textIndividual = "";
+    }
+    if (differs(object.stateText, base.stateText)) {
+      change.stateText = object.stateText ?? null;
+    }
+    if (differs(object.notificationClass, base.notificationClass)) {
+      change.notificationClass = object.notificationClass ?? null;
+    }
+    if (differs(object.alarmDefinition, base.alarmDefinition)) {
+      change.alarmDefinition = object.alarmDefinition ?? null;
+    }
+    if (object.gmsVisible !== base.gmsVisible) {
+      change.gmsVisible = object.gmsVisible;
+    }
+    if (differs(object.refObject, base.refObject)) {
+      change.refObject = object.refObject ?? null;
+    }
+    if (differs(object.hwPoints, base.hwPoints)) {
+      change.hwPoints = object.hwPoints;
+    }
+    if (differs(object.unit, base.unit)) {
+      change.unit = object.unit ?? null;
+    }
+    if (differs(object.remark, base.remark)) {
+      change.remark = object.remark ?? null;
+    }
+    if (object.bmk !== undefined) {
+      change.bmk = object.bmk;
+    }
+    if (object.responsibility !== base.responsibility) {
+      change.responsibility = object.responsibility;
+    }
+    if (Object.keys(change).length > 0) {
+      values[address] = change;
+    }
+  }
+  return values;
+}
+
+/**
+ * Plan für alle Blätter einer Datei: Vorlage, Variante oder neuer Apparat pro Feldgerät, abweichende Werte,
+ * B4-Befunde (PR-06). Gleiche Objektmengen teilen sich eine Variante (FA-410).
+ */
+export function planB5Import(
+  controllers: ReadonlyArray<B5ReadController>,
+  catalog: B5ImportCatalog,
+): B5ImportPlan {
+  const devices: Array<B5PlannedDevice> = [];
+  const variants = new Map<string, B5PlannedVariant & { devices: Array<string> }>();
+  const issues: Array<B5Issue> = [];
+  const issue = (sheet: string, row: number, severity: B5Issue["severity"], message: string) =>
+    issues.push({ sheet, row, severity, message });
+  for (const controller of controllers) {
+    const iws = parseB5Iws(controller.iws);
+    if (iws === undefined) {
+      issue(controller.sheet, 15, "error", `IWS-Code «${controller.iws}» ist ungültig (PR-02)`);
+      continue;
+    }
+    const names: Names = {
+      iws,
+      buildingGroup: controller.buildingGroup,
+      gaDevice: controller.gaDevice,
+    };
+    for (const device of controller.devices) {
+      const b4Known = selectableApparatus(
+        catalog.combinations,
+        device.plant,
+        device.systemPart,
+      ).includes(device.apparatus);
+      if (!b4Known) {
+        issue(
+          controller.sheet,
+          device.row,
+          "warning",
+          `${device.name}: ${device.systemPart} + ${device.apparatus} ist in B4 für Anlage ${device.plant} nicht bekannt (PR-06)`,
+        );
+      }
+      const fit = fitTemplate(device, catalog.templates);
+      let template: CatalogTemplate;
+      let choice: B5TemplateChoice;
+      let enabledOptionals: ReadonlyArray<string>;
+      if (fit !== undefined && fit.removed.length === 0 && fit.added.length === 0) {
+        template = fit.template;
+        choice = { kind: "catalog", pattern: fit.template.pattern };
+        enabledOptionals = fit.enabledOptionals;
+      } else {
+        // Variante einer Katalogvorlage oder neuer Apparat ohne Vorlage (FA-409, FA-411).
+        const pattern = fit?.template.pattern ?? `Aaa${device.apparatus}NN`;
+        const objects =
+          fit === undefined ? device.objects.map(templateObjectOf) : variantObjects(fit);
+        const key = variantKey(pattern, objects);
+        const existing = variants.get(key);
+        if (existing === undefined) {
+          const reuse = catalog.projectTemplates.find(
+            (entry) =>
+              entry.pattern === pattern &&
+              variantKey(entry.pattern, entry.objects) === key &&
+              sameTemplateObjects(
+                entry.objects.toSorted((a, b) => addressOf(a).localeCompare(addressOf(b))),
+                objects.toSorted((a, b) => addressOf(a).localeCompare(addressOf(b))),
+              ),
+          );
+          variants.set(key, {
+            key,
+            pattern,
+            base: fit?.template,
+            title: fit?.template.title ?? `${device.apparatusText || device.apparatus}`,
+            systemPart: fit?.template.systemPart ?? "Aaa",
+            apparatus: device.apparatus,
+            position: "NN",
+            category: fit?.template.category ?? device.apparatusText,
+            objects,
+            devices: [device.name],
+            existingId: reuse?.id,
+            b4Request:
+              fit === undefined
+                ? {
+                    plantCode: device.plant,
+                    systemPart: canonicalSystemPart(device.systemPart),
+                    apparatus: device.apparatus,
+                  }
+                : undefined,
+          });
+        } else {
+          existing.devices.push(device.name);
+        }
+        template = {
+          pattern,
+          title: fit?.template.title ?? device.apparatus,
+          version: 1,
+          objects,
+          category: "",
+          systemPart: fit?.template.systemPart ?? "Aaa",
+          apparatus: device.apparatus,
+          position: "NN",
+        };
+        choice = { kind: "variant", key };
+        enabledOptionals = objects
+          .filter(
+            (object) =>
+              object.optional &&
+              device.objects.some((entry) => addressOf(entry) === addressOf(object)),
+          )
+          .map(addressOf);
+        if (fit === undefined) {
+          issue(
+            controller.sheet,
+            device.row,
+            "warning",
+            `${device.name}: keine Vorlage für ${device.apparatus}; neue Projektvorlage mit B4-Antrag (FA-411)`,
+          );
+        }
+      }
+      const text = deviceDescriptionText(device);
+      const objectValues = importedObjectValues(template, device, names, enabledOptionals, text);
+      if (objectValues === undefined) {
+        issue(
+          controller.sheet,
+          device.row,
+          "error",
+          `${device.name}: Objektnamen lassen sich nicht bilden (PR-02)`,
+        );
+        continue;
+      }
+      devices.push({
+        device,
+        sheet: controller.sheet,
+        gaDevice: controller.gaDevice,
+        template: choice,
+        enabledOptionals,
+        systemPartApparatusText: text,
+        objectValues,
+        b4Known,
+      });
+    }
+  }
+  return { devices, variants: [...variants.values()], issues };
+}
