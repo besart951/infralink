@@ -41,3 +41,32 @@ Fremdschlüssel verweisen immer zusammen mit `tenant_id`, damit kein Mandant auf
 Migrationen laufen immer mit derselben Eigentümerrolle (`MIGRATION_DATABASE_URL`), sonst fehlen der Anwendung die
 Rechte auf neuen Tabellen. Nie `drizzle-kit push` verwenden: Rollen, Policies und Trigger stehen in eigenen
 SQL-Migrationen. Im Betrieb soll die Eigentümerrolle kein Superuser sein (Deployment, M11).
+
+## Produktion
+
+Infomaniak-VPS mit Docker Compose (ADR 0001 Abschnitt 4). Ein Befehl startet die ganze Umgebung:
+
+```sh
+cp .env.production.example .env.production   # Werte setzen; nie committen
+docker compose -f compose.prod.yaml --env-file .env.production up -d --build
+```
+
+| Dienst        | Aufgabe                                                                                                                 |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `db`          | PostgreSQL, nur im internen Netz                                                                                        |
+| `migrate`     | Migrationen mit der Eigentümerrolle, setzt die Passwörter von `infralink_app` und `infralink_maintenance`, endet danach |
+| `api`         | NestJS als `infralink_app` (ohne BYPASSRLS), Gesundheitsprüfung `/health`                                               |
+| `maintenance` | räumt täglich die Outbox der Live-Ereignisse auf (7 Tage)                                                               |
+| `web`         | Caddy: gebaute Web-App, Reverse Proxy zur API (inkl. WebSocket), TLS von Let's Encrypt                                  |
+
+- **Zwei Adressen derselben Website:** Web-App und API unter derselben registrierbaren Domain, z. B. `infralink.example.ch` und `api.infralink.example.ch`. Sonst sendet der Browser das Sitzungs-Cookie nicht an die API. Beide brauchen einen DNS-Eintrag auf den VPS; Ports 80 und 443 offen.
+- **Erster Mandant** (einmalig, danach lädt der Mandanten-Admin alle weiteren Personen in der Anwendung ein):
+
+  ```sh
+  docker compose -f compose.prod.yaml --env-file .env.production run --rm migrate \
+    node dist/tenant-cli.mjs --tenant "Flughafen Zürich AG" --company "FZAG MTE" \
+    --email vorname.name@zrh.ch --name "Vorname Name"
+  ```
+
+- **Update:** `git pull`, dann derselbe `up -d --build`; `migrate` läuft vor der API. Migrationen sind additiv; destruktive nur nach Freigabe (AGENTS.md).
+- Die API-Adresse steht im Bundle der Web-App: nach einem Wechsel von `API_DOMAIN` das Web-Image neu bauen.

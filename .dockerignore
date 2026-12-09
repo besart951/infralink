@@ -1,0 +1,14 @@
+# Nur Quellcode und Lockfile in den Build-Kontext (ADR 0001 Abschnitt 4).
+**/node_modules
+**/dist
+**/.scratch
+**/coverage
+.git
+.env
+.env.*
+!.env.example
+**/*.xlsx
+**/*.xlsm
+# Dokumentation bleibt draussen, ausser den Tokens und Komponenten des Design Systems, die die Web-App importiert.
+docs/*
+!docs/design-system

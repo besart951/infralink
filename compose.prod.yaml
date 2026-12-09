@@ -1,0 +1,105 @@
+# Produktion auf dem Infomaniak-VPS (ADR 0001 Abschnitt 4): ein Befehl startet die komplette Umgebung.
+#   cp .env.production.example .env.production   # Werte setzen; die Datei wird nie committet
+#   docker compose -f compose.prod.yaml --env-file .env.production up -d --build
+# Reihenfolge: Datenbank gesund → Migrationen (Eigentümerrolle) → API (Rolle infralink_app) und Wartung → Caddy.
+# Erster Mandant mit Mandanten-Admin (einmalig):
+#   docker compose -f compose.prod.yaml --env-file .env.production run --rm migrate \
+#     node dist/tenant-cli.mjs --tenant "…" --company "…" --email "…" --name "…"
+name: infralink
+
+services:
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: infralink
+      POSTGRES_USER: infralink
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD in .env.production setzen}
+    volumes:
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U infralink -d infralink"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    # Kein veröffentlichter Port: die Datenbank ist nur im internen Netz erreichbar.
+
+  migrate:
+    image: infralink-api:${INFRALINK_VERSION:-latest}
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    command: ["node", "dist/migrate-cli.mjs"]
+    environment:
+      MIGRATION_DATABASE_URL: postgres://infralink:${POSTGRES_PASSWORD}@db:5432/infralink
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?APP_DB_PASSWORD in .env.production setzen}
+      MAINTENANCE_DB_PASSWORD: ${MAINTENANCE_DB_PASSWORD:?MAINTENANCE_DB_PASSWORD in .env.production setzen}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    image: infralink-api:${INFRALINK_VERSION:-latest}
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://infralink_app:${APP_DB_PASSWORD}@db:5432/infralink
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?BETTER_AUTH_SECRET in .env.production setzen}
+      BETTER_AUTH_URL: https://${API_DOMAIN:?API_DOMAIN setzen}
+      WEB_ORIGIN: https://${APP_DOMAIN:?APP_DOMAIN setzen}
+      MICROSOFT_CLIENT_ID: ${MICROSOFT_CLIENT_ID:-}
+      MICROSOFT_CLIENT_SECRET: ${MICROSOFT_CLIENT_SECRET:-}
+      MICROSOFT_TENANT_ID: ${MICROSOFT_TENANT_ID:-}
+      MICROSOFT_ALLOWED_DOMAINS: ${MICROSOFT_ALLOWED_DOMAINS:-zrh.ch}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-InfraLink <noreply@infralink.ch>}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  # Wartung mit der Rolle infralink_maintenance: Outbox der Live-Ereignisse nach 7 Tagen aufräumen (ADR 0004).
+  maintenance:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      PGHOST: db
+      PGDATABASE: infralink
+      PGUSER: infralink_maintenance
+      PGPASSWORD: ${MAINTENANCE_DB_PASSWORD}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - "while true; do psql -v ON_ERROR_STOP=1 -qAt -c 'select prune_domain_events()'; sleep 86400; done"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    image: infralink-web:${INFRALINK_VERSION:-latest}
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        VITE_API_URL: https://${API_DOMAIN}
+    restart: unless-stopped
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN}
+      API_DOMAIN: ${API_DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL setzen (Kontakt für Let's Encrypt)}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  db-data:
+  caddy-data:
+  caddy-config:

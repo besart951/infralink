@@ -28,3 +28,26 @@ export async function runMigrations(
     await pool.end();
   }
 }
+
+/** Rollen, deren Passwort der Betrieb beim Start setzt (README: Datenbankrollen). */
+export type LoginRole = "infralink_app" | "infralink_maintenance";
+
+/**
+ * Passwort einer Rolle setzen und Anmeldung erlauben (Betrieb, ADR 0001 Abschnitt 4): so startet die Umgebung mit
+ * einem Befehl, ohne Schritt in psql. Das Passwort kommt nur aus der Umgebung.
+ */
+export async function setRolePassword(
+  connectionString: string,
+  role: LoginRole,
+  password: string,
+): Promise<void> {
+  const { pool } = connectDatabase(connectionString);
+  const client = await pool.connect();
+  try {
+    // ALTER ROLE nimmt keine Parameter; Rolle aus fester Liste, Passwort von pg maskiert.
+    await client.query(`alter role ${role} login password ${client.escapeLiteral(password)}`);
+  } finally {
+    client.release();
+    await pool.end();
+  }
+}
