@@ -65,8 +65,11 @@ type Difference = Report["devices"][number]["differences"][number];
 function versionsOf(report: Report): Choices["versions"] {
   return {
     devices: Object.fromEntries(
+      // Gesperrte oder unklare Geräte fehlen: sie bleiben unverändert, auch wenn die Sperre bis zur Übernahme endet.
       report.devices.flatMap((entry) =>
-        entry.version === null ? [] : [[entry.name, entry.version]],
+        entry.version === null || entry.lockedBy !== null || entry.note !== null
+          ? []
+          : [[entry.name, entry.version]],
       ),
     ),
     controllers: Object.fromEntries(
@@ -82,7 +85,9 @@ function selectableKeys(report: Report): ReadonlyArray<string> {
   return [
     ...report.controllers.flatMap((entry) => entry.differences),
     ...report.devices
-      .filter((entry) => entry.status === "different" && entry.lockedBy === null)
+      .filter(
+        (entry) => entry.status === "different" && entry.lockedBy === null && entry.note === null,
+      )
       .flatMap((entry) => entry.differences),
   ].flatMap((difference) => (difference.selectable ? [difference.key] : []));
 }
@@ -340,7 +345,7 @@ function B5Report({ report, merge }: { readonly report: Report; readonly merge: 
                   key={difference.key}
                   difference={difference}
                   merge={merge}
-                  locked={false}
+                  blocked={undefined}
                 />
               ))}
           </ul>
@@ -426,6 +431,7 @@ function B5Report({ report, merge }: { readonly report: Report; readonly merge: 
                   <td className="il-mono app-nowrap">{entry.template}</td>
                   <td>
                     <Tag>{STATUS_LABEL[entry.status]}</Tag>
+                    {entry.note === null ? null : <Flag kind="deviation">{entry.note}</Flag>}
                     {entry.lockedBy === null ? null : (
                       <Flag kind="deviation">wird bearbeitet von {entry.lockedBy}</Flag>
                     )}
@@ -439,12 +445,16 @@ function B5Report({ report, merge }: { readonly report: Report; readonly merge: 
                             : `${entry.differences.length} Felder`}
                         </summary>
                         <ul className="app-plain-list">
-                          {entry.differences.map((difference) => (
+                          {entry.differences.map((difference, index) => (
                             <DifferenceItem
-                              key={difference.key}
+                              key={`${difference.key}-${index}`}
                               difference={difference}
                               merge={merge}
-                              locked={entry.lockedBy !== null}
+                              blocked={
+                                entry.lockedBy === null
+                                  ? (entry.note ?? undefined)
+                                  : `wird bearbeitet von ${entry.lockedBy}`
+                              }
                             />
                           ))}
                         </ul>
@@ -542,8 +552,9 @@ function MergeChoice({ report, merge }: { readonly report: Report; readonly merg
         ))}
       </div>
       <p className="il-field-hint" aria-live="polite">
-        {fromFile} von {keys.length} Feldern aus der Datei. Einzelne Felder unten in den
-        Abweichungen umstellen. Gesperrte und seither geänderte Datensätze bleiben unverändert.
+        {fromFile} von {keys.length} Feldern aus der Datei. Die Grundwahl gilt für alle Felder, auch
+        für ausgeblendete; einzelne Felder unten umstellen. Ein Wechsel der Grundwahl setzt die
+        Einzelwahl zurück. Gesperrte, unklare und seither geänderte Datensätze bleiben unverändert.
       </p>
     </fieldset>
   );
@@ -553,27 +564,40 @@ function shown(value: string): string {
   return value === "" ? "leer" : `«${value}»`;
 }
 
-/** Eine Abweichung: wählbar mit Datei oder InfraLink, sonst nur angezeigt. */
+function notSelectable(difference: Difference, blocked: string | undefined): string {
+  if (blocked !== undefined) {
+    return `nicht abgeglichen: ${blocked}`;
+  }
+  switch (difference.field) {
+    case "object":
+      return "bleibt in InfraLink";
+    case "description":
+      return "folgt aus den Texten";
+    default:
+      return "in der Datei leer";
+  }
+}
+
+/** Eine Abweichung: wählbar mit Datei oder InfraLink, sonst nur angezeigt mit Grund. */
 function DifferenceItem({
   difference,
   merge,
-  locked,
+  blocked,
 }: {
   readonly difference: Difference;
   readonly merge: Merge;
-  readonly locked: boolean;
+  /** Gesperrtes oder unklares Gerät: keine Wahl, InfraLink bleibt. */
+  readonly blocked: string | undefined;
 }) {
   const name = useId();
   const [record = ""] = difference.key.split("|");
   const field = FIELD_LABEL.get(difference.field) ?? difference.field;
-  if (!difference.selectable) {
+  if (!difference.selectable || blocked !== undefined) {
     return (
       <li>
         <span className="il-mono">{record}</span> {field}: Datei {shown(difference.file)}, InfraLink{" "}
         {shown(difference.infralink)}{" "}
-        <span className="il-field-hint">
-          {difference.field === "object" ? "(bleibt in InfraLink)" : "(folgt aus den Texten)"}
-        </span>
+        <span className="il-field-hint">({notSelectable(difference, blocked)})</span>
       </li>
     );
   }
@@ -581,7 +605,7 @@ function DifferenceItem({
   const isObject = difference.field === "object";
   return (
     <li>
-      <fieldset className="app-choice" disabled={!merge.editable || locked}>
+      <fieldset className="app-choice" disabled={!merge.editable}>
         <legend>
           <span className="il-mono">{record}</span> {field}
         </legend>

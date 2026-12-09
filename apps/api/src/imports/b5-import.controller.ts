@@ -68,7 +68,7 @@ function choicesOf(body: unknown): B5Choices {
   }
   const result = b5ChoicesSchema.safeParse(parsed);
   if (!result.success) {
-    throw apiError(400, "CHOICES", "Die Wahl im Abgleich ist unvollständig.");
+    throw apiError(400, "CHOICES", "Die Wahl im Abgleich ist ungültig.");
   }
   return result.data;
 }
@@ -131,6 +131,7 @@ function toReport(report: B5ImportReport): B5ImportReportDto {
       ...entry,
       version: entry.version ?? null,
       lockedBy: entry.lockedBy ?? null,
+      note: entry.note ?? null,
       differences: [...entry.differences],
     })),
     variants: [...report.variants],

@@ -113,7 +113,7 @@ describe("Vorlage wählen (FA-501)", () => {
 
   test("Apparat ohne B3-Eintrag: Name aus der Projektvorlage, nicht der Code (FA-411)", () => {
     const apparatus = [{ code: "Vtl", name: "Ventil" }];
-    const ulh = { apparatus: "Ulh", title: "Umluftheizung" };
+    const ulh = { apparatus: "Ulh", apparatusName: "Umluftheizung" };
     expect(
       designationText(
         [{ code: "R01", name: "Raum" }],
@@ -122,9 +122,11 @@ describe("Vorlage wählen (FA-501)", () => {
         "Ulh",
       ),
     ).toBe("Raum Umluftheizung");
-    expect(withTemplateApparatus(apparatus, { apparatus: "Vtl", title: "Ventil gross" })).toBe(
-      apparatus,
-    );
+    expect(
+      withTemplateApparatus(apparatus, { apparatus: "Vtl", apparatusName: "Ventil gross" }),
+    ).toBe(apparatus);
+    // Katalogvorlagen und Varianten mit Basis haben keinen eigenen Apparatnamen: der Code bleibt.
+    expect(withTemplateApparatus(apparatus, { apparatus: "Ulh" })).toBe(apparatus);
   });
 });
 

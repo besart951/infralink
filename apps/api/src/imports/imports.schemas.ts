@@ -86,6 +86,7 @@ export const b5ImportReportSchema = z.object({
       template: z.string(),
       version: z.int().nullable(),
       lockedBy: z.string().nullable(),
+      note: z.string().nullable(),
       differences: z.array(differenceSchema),
     }),
   ),

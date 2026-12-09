@@ -6431,6 +6431,10 @@
                             "nullable": true,
                             "type": "string"
                           },
+                          "note": {
+                            "nullable": true,
+                            "type": "string"
+                          },
                           "differences": {
                             "type": "array",
                             "items": {
@@ -6470,6 +6474,7 @@
                           "template",
                           "version",
                           "lockedBy",
+                          "note",
                           "differences"
                         ],
                         "additionalProperties": false
@@ -6855,6 +6860,10 @@
                             "nullable": true,
                             "type": "string"
                           },
+                          "note": {
+                            "nullable": true,
+                            "type": "string"
+                          },
                           "differences": {
                             "type": "array",
                             "items": {
@@ -6894,6 +6903,7 @@
                           "template",
                           "version",
                           "lockedBy",
+                          "note",
                           "differences"
                         ],
                         "additionalProperties": false

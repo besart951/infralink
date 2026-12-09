@@ -670,6 +670,117 @@ describe("Abgleich vorhandener Daten (6.2, ADR 0007, zweiter Schritt)", () => {
     expect(again.controllers[0]?.differences).toEqual([]);
   });
 
+  test("Fehler im Savepoint: nur dieses Gerät bleibt, das andere wird abgeglichen (PR-14)", async () => {
+    const body = await workbook([
+      withObjects(changed(), (name, item) => {
+        if (name === valve.name && item.objectName.endsWith("_AO01")) {
+          return { ...item, notificationClass: 977 };
+        }
+        return name === heater.name && item.objectName.endsWith("_BI02")
+          ? { ...item, textFix: "Störung neu", description: "Raum Umluftheizung 1-146 Störung neu" }
+          : item;
+      }),
+    ]);
+    const before = await objectRow(`${prefix}_R03Vtl14_AO01`);
+    const report = await previewOf(body);
+    const applied = await applyChoices(owner, body, report, { default: "file", fields: {} });
+    expect(applied?.updated).toBe(1);
+    expect(applied?.skipped).toEqual([
+      { name: valve.name, reason: expect.stringContaining("PR-14") },
+    ]);
+    expect(await objectRow(`${prefix}_R03Vtl14_AO01`)).toEqual(before);
+    expect((await objectRow(`${prefix}_R03Ulh01_BI02`))?.text_fix).toBe("Störung neu");
+  });
+
+  test("Einzelwahl übersteuert die Grundwahl", async () => {
+    const body = await workbook([
+      withObjects(changed(), (name, item) =>
+        name === valve.name ? { ...item, unit: item.type === "AO" ? "K" : "mA" } : item,
+      ),
+    ]);
+    const report = await previewOf(body);
+    await applyChoices(owner, body, report, {
+      default: "file",
+      fields: { [`${prefix}_R03Vtl14_AO01|unit`]: "infralink" },
+    });
+    expect((await objectRow(`${prefix}_R03Vtl14_AO01`))?.unit).toBe("%");
+    expect((await objectRow(`${prefix}_R03Vtl14_AI01`))?.unit).toBe("mA");
+  });
+
+  test("freigegebener Controller: Kopfdaten und Geräte bleiben, mit Grund", async () => {
+    await h.database.admin.query(
+      "update sps_controller set status = 'released-phase-3' where letter = 'B'",
+    );
+    const file = withObjects(
+      { ...changed(), description: "Klimazentrale Busgate Süd West" },
+      (name, item) => (name === valve.name && item.type === "AO" ? { ...item, unit: "K" } : item),
+    );
+    const body = await workbook([file]);
+    const report = await previewOf(body);
+    const applied = await applyChoices(owner, body, report, { default: "file", fields: {} });
+    expect(applied?.skipped).toEqual(
+      expect.arrayContaining([
+        { name: "BAA", reason: expect.stringContaining("freigegeben") },
+        { name: valve.name, reason: expect.stringContaining("keine Berechtigung") },
+      ]),
+    );
+    expect((await objectRow(`${prefix}_R03Vtl14_AO01`))?.unit).toBe("%");
+    await h.database.admin.query("update sps_controller set status = 'draft' where letter = 'B'");
+  });
+
+  test("Planer in der Ausführung: keine Berechtigung, nichts geändert", async () => {
+    await h.database.admin.query(
+      "update sps_controller set status = 'execution-phase-5' where letter = 'B'",
+    );
+    const body = await workbook([
+      withObjects(changed(), (name, item) =>
+        name === valve.name && item.type === "AO" ? { ...item, unit: "K" } : item,
+      ),
+    ]);
+    const report = b5ImportReportSchema.parse(
+      (await h.upload(planner, `/projects/${project}/imports/b5/preview`, body)).body,
+    );
+    const applied = await applyChoices(planner, body, report, { default: "file", fields: {} });
+    expect(applied?.skipped).toEqual([
+      { name: valve.name, reason: expect.stringContaining("keine Berechtigung") },
+    ]);
+    expect((await objectRow(`${prefix}_R03Vtl14_AO01`))?.unit).toBe("%");
+    await h.database.admin.query("update sps_controller set status = 'draft' where letter = 'B'");
+  });
+
+  test("Objektname doppelt in der Datei: Gerät nicht wählbar, bleibt unverändert", async () => {
+    const file = changed();
+    const [plant] = file.plants;
+    if (plant === undefined) {
+      throw new Error("Anlage fehlt");
+    }
+    const duplicated: B5Controller = {
+      ...file,
+      plants: [
+        {
+          ...plant,
+          devices: plant.devices.map((entry) =>
+            entry.name === valve.name
+              ? {
+                  ...entry,
+                  objects: entry.objects.flatMap((item) =>
+                    item.objectName.endsWith("_AO01") ? [item, { ...item, unit: "X" }] : [item],
+                  ),
+                }
+              : entry,
+          ),
+        },
+      ],
+    };
+    const body = await workbook([duplicated]);
+    const report = await previewOf(body);
+    const entry = report.devices.find((item) => item.name === valve.name);
+    expect(entry?.note).toBe("Objektname doppelt in der Datei");
+    expect(entry?.differences.every((difference) => !difference.selectable)).toBe(true);
+    await applyChoices(owner, body, report, { default: "file", fields: {} });
+    expect((await objectRow(`${prefix}_R03Vtl14_AO01`))?.unit).toBe("%");
+  });
+
   test("ungültige Wahl: 400", async () => {
     const body = await workbook([changed()]);
     const report = await previewOf(body);
@@ -679,3 +790,46 @@ describe("Abgleich vorhandener Daten (6.2, ADR 0007, zweiter Schritt)", () => {
     expect(response.status).toBe(400);
   });
 });
+
+function withObjects(
+  file: B5Controller,
+  update: (device: string, item: B5Object) => B5Object,
+): B5Controller {
+  return {
+    ...file,
+    plants: file.plants.map((plant) => ({
+      ...plant,
+      devices: plant.devices.map((entry) => ({
+        ...entry,
+        objects: entry.objects.map((item) => update(entry.name, item)),
+      })),
+    })),
+  };
+}
+
+async function objectRow(name: string) {
+  const row = await h.database.admin.query<{
+    unit: string | null;
+    notification_class: number | null;
+    text_fix: string;
+    version: number;
+  }>(
+    `select o.unit, o.notification_class, o.text_fix, d.version from bacnet_object o
+       join field_device d on d.id = o.field_device_id where o.object_name = $1`,
+    [name],
+  );
+  return row.rows[0];
+}
+
+async function applyChoices(
+  agent: TestAgent,
+  body: Buffer,
+  report: ReturnType<typeof b5ImportReportSchema.parse>,
+  choices: { readonly default: "file" | "infralink"; readonly fields: Record<string, string> },
+) {
+  const response = await h
+    .upload(agent, `/projects/${project}/imports/b5?checksum=${report.checksum}`, body)
+    .field("choices", JSON.stringify({ ...choices, versions: versionsOf(report) }));
+  expect(response.status).toBe(200);
+  return b5ImportReportSchema.parse(response.body).applied;
+}

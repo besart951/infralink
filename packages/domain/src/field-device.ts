@@ -115,18 +115,19 @@ export function designationText(
 }
 
 /**
- * Apparate aus B3, ergänzt um den Apparat der Vorlage, falls B3 ihn (noch) nicht kennt: Ein neuer Apparat aus
- * dem B5-Import hat als Projektvorlage seinen Namen aus der Datei, bis der B4-Antrag entschieden ist (FA-411).
+ * Apparate aus B3, ergänzt um den Apparat einer Projektvorlage ohne Basis, falls B3 ihn noch nicht kennt: Ein
+ * neuer Apparat aus dem B5-Import heisst bis zum Entscheid über den B4-Antrag wie seine Projektvorlage (FA-411).
  */
 export function withTemplateApparatus(
   apparatus: ReadonlyArray<Designation>,
-  template: { readonly apparatus: string; readonly title: string } | undefined,
+  template: { readonly apparatus: string; readonly apparatusName?: string } | undefined,
 ): ReadonlyArray<Designation> {
+  const name = template?.apparatusName?.trim() ?? "";
   return template === undefined ||
-    template.title === "" ||
+    name === "" ||
     apparatus.some((entry) => entry.code === template.apparatus)
     ? apparatus
-    : [...apparatus, { code: template.apparatus, name: template.title }];
+    : [...apparatus, { code: template.apparatus, name }];
 }
 
 /** Bearbeitbare Werte eines Objekts; nicht genannte Felder kommen aus der Vorlage bzw. dem gespeicherten Stand. */

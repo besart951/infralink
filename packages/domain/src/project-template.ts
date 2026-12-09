@@ -49,7 +49,7 @@ export function nextProjectVariant(existing: Iterable<number>): number {
  * Die Version ist die Revision der Projektvorlage (ADR 0006).
  */
 export function asCatalogTemplate(template: ProjectTemplate): CatalogTemplate {
-  return {
+  const common = {
     pattern: template.pattern,
     title: template.title,
     version: template.revision,
@@ -59,6 +59,8 @@ export function asCatalogTemplate(template: ProjectTemplate): CatalogTemplate {
     apparatus: template.apparatus,
     position: template.position,
   };
+  // Ohne Basis ist der Apparat neu (FA-411): bis B3 ihn kennt, nennt ihn der Titel der Projektvorlage.
+  return template.baseVersion === undefined ? { ...common, apparatusName: template.title } : common;
 }
 
 /**

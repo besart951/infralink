@@ -36,6 +36,11 @@ export type CatalogTemplate = ObjectDataTemplate & {
   readonly apparatus: string;
   /** NN für frei wählbare Position, sonst fest, z. B. 01. */
   readonly position: string;
+  /**
+   * Name des Apparats, solange B3 ihn nicht kennt: nur bei einer Projektvorlage ohne Basis (neuer Apparat,
+   * FA-411), dort ihr Titel. Katalogvorlagen nennen ihren Apparat über B3.
+   */
+  readonly apparatusName?: string;
 };
 
 export type StateTextEntry = { readonly reference: number; readonly text: string };
