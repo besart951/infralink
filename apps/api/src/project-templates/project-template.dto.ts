@@ -33,8 +33,10 @@ export function toTemplate(view: ProjectTemplateView): z.infer<typeof projectTem
     baseVersion: view.baseVersion,
     status: view.status,
     confirmedAt: view.confirmedAt?.toISOString() ?? null,
+    confirmedRevision: view.confirmedRevision,
     b4RequestId: view.b4RequestId,
     deviceCount: view.deviceCount,
+    olderDeviceCount: view.olderDeviceCount,
     objects: [...view.objects],
     changes: toChanges(view.changes),
     latestBase:

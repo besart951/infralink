@@ -1,5 +1,5 @@
 import type { ProjectTemplate, Result, TemplateObject } from "@infralink/domain";
-import { err, objectAddress, ok } from "@infralink/domain";
+import { err, objectAddress, ok, sameTemplateObjects } from "@infralink/domain";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { recordChange } from "../db/change-log.ts";
@@ -52,6 +52,7 @@ function audit(row: ProjectTemplateRow): AuditValues {
     title: row.title,
     revision: row.revision,
     status: row.status,
+    confirmedRevision: row.confirmedRevision,
     baseVersion: row.baseVersion,
     objects: row.objects.map((object) => objectAddress(object.type, object.address)),
   };
@@ -147,14 +148,16 @@ export class ProjectTemplateRepository {
       readonly base?: { readonly catalogVersionId: string; readonly version: number };
     },
   ): Promise<Result<ProjectTemplateRow, WriteError>> {
-    const set: PgUpdateSetSource<typeof projectTemplates> = {
-      title: values.title,
-      objects: values.objects,
-      revision: sql`${projectTemplates.revision} + 1`,
-      status: "open",
-      confirmedBy: null,
-      confirmedAt: null,
-    };
+    const set: PgUpdateSetSource<typeof projectTemplates> = { title: values.title };
+    // Nur geänderte Objekte ergeben eine neue Revision; ein neuer Titel macht keine Geräte veraltet.
+    if (!sameTemplateObjects(values.objects, before.objects)) {
+      set.objects = values.objects;
+      set.revision = sql`${projectTemplates.revision} + 1`;
+      set.status = "open";
+      set.confirmedBy = null;
+      set.confirmedAt = null;
+      set.confirmedRevision = null;
+    }
     if (values.base !== undefined) {
       set.baseCatalogVersionId = values.base.catalogVersionId;
       set.baseVersion = values.base.version;
@@ -173,6 +176,7 @@ export class ProjectTemplateRepository {
       status: "confirmed",
       confirmedBy: actor.actorId ?? null,
       confirmedAt: sql`now()`,
+      confirmedRevision: before.revision,
     });
   }
 

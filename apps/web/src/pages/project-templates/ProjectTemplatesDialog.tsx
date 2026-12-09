@@ -2,8 +2,8 @@ import { BACNET_OBJECT_TYPES, RESPONSIBILITIES } from "@infralink/domain";
 import type { BacnetObjectType, Responsibility } from "@infralink/domain";
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { FormEvent } from "react";
-import { useState } from "react";
-import { currentCatalogQuery } from "../../api/catalog-queries.ts";
+import { useRef, useState } from "react";
+import { catalogVersionQuery, currentCatalogQuery } from "../../api/catalog-queries.ts";
 import { api, tenantHeader, unwrap } from "../../api/client.ts";
 import { problemOf } from "../../api/problem.ts";
 import { structureKey } from "../../api/structure-queries.ts";
@@ -106,7 +106,11 @@ export function ProjectTemplatesDialog({
   onClose,
 }: {
   readonly tenantId: string;
-  readonly project: { readonly id: string; readonly name: string };
+  readonly project: {
+    readonly id: string;
+    readonly name: string;
+    readonly catalogVersionId: string | null;
+  };
   readonly onClose: () => void;
 }) {
   const [mode, setMode] = useState<Mode>({ kind: "list" });
@@ -114,7 +118,14 @@ export function ProjectTemplatesDialog({
   const back = () => setMode({ kind: "list" });
   switch (mode.kind) {
     case "variant":
-      return <VariantDialog tenantId={tenantId} projectId={project.id} onClose={back} />;
+      return (
+        <VariantDialog
+          tenantId={tenantId}
+          projectId={project.id}
+          catalogVersionId={project.catalogVersionId}
+          onClose={back}
+        />
+      );
     case "new":
       return <NewApparatusDialog tenantId={tenantId} projectId={project.id} onClose={back} />;
     case "edit":
@@ -190,6 +201,7 @@ function TemplateTable({
 }) {
   const queryClient = useQueryClient();
   const notify = useNotify();
+  const [deleting, setDeleting] = useState<ProjectTemplateDto>();
   const act = useMutation({
     mutationFn: async ({
       template,
@@ -227,92 +239,125 @@ function TemplateTable({
     onError: (failure) => notify(message(failure), "bad"),
   });
   return (
-    <TableScroll label="Projektvorlagen">
-      <table className="il-table app-table">
-        <thead>
-          <tr>
-            <th scope="col">Vorlage</th>
-            <th scope="col">Titel</th>
-            <th scope="col">Basis</th>
-            <th scope="col">Unterschied zum Katalog</th>
-            <th scope="col">Geräte</th>
-            <th scope="col">Status</th>
-            <th scope="col">
-              <span className="il-visually-hidden">Aktionen</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {templates.map((template) => (
-            <tr key={template.id}>
-              <td className="il-mono app-nowrap">{template.label}</td>
-              <td>{template.title}</td>
-              <td>
-                {template.baseVersion === null ? (
-                  <Tag>neuer Apparat</Tag>
-                ) : (
-                  <>
-                    V{template.baseVersion}
-                    {template.latestBase === null ? null : (
-                      <>
-                        {" "}
-                        <Flag kind="deviation">
-                          Basis veraltet (V{template.latestBase.version})
-                        </Flag>
-                      </>
-                    )}
-                  </>
-                )}
-              </td>
-              <td title={changeDetails(template.changes)}>{changeSummary(template.changes)}</td>
-              <td>{template.deviceCount}</td>
-              <td>
-                <Tag>{template.status === "confirmed" ? "bestätigt" : "offen"}</Tag>
-              </td>
-              <td>
-                <div className="app-actions">
-                  {canEdit ? (
-                    <Button size="sm" variant="ghost" onClick={() => onEdit(template)}>
-                      Bearbeiten
-                    </Button>
-                  ) : null}
-                  {canConfirm && template.status === "open" ? (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      disabled={act.isPending}
-                      onClick={() => act.mutate({ template, action: "confirm" })}
-                    >
-                      Bestätigen
-                    </Button>
-                  ) : null}
-                  {canEdit && template.latestBase !== null ? (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      disabled={act.isPending}
-                      onClick={() => act.mutate({ template, action: "rebase" })}
-                    >
-                      Basis übernehmen
-                    </Button>
-                  ) : null}
-                  {canEdit && template.deviceCount === 0 ? (
-                    <IconButton
-                      icon="trash"
-                      size="sm"
-                      danger
-                      label={`${template.label} löschen`}
-                      disabled={act.isPending}
-                      onClick={() => act.mutate({ template, action: "delete" })}
-                    />
-                  ) : null}
-                </div>
-              </td>
+    <>
+      {deleting === undefined ? null : (
+        <Dialog
+          open
+          title={`${deleting.label} löschen?`}
+          onClose={() => setDeleting(undefined)}
+          footer={
+            <>
+              <Button onClick={() => setDeleting(undefined)}>Abbrechen</Button>
+              <Button
+                variant="danger"
+                disabled={act.isPending}
+                onClick={() => {
+                  act.mutate({ template: deleting, action: "delete" });
+                  setDeleting(undefined);
+                }}
+              >
+                Löschen
+              </Button>
+            </>
+          }
+        >
+          <p>Kein Feldgerät nutzt diese Variante. Sie wird mit allen Revisionen gelöscht.</p>
+        </Dialog>
+      )}
+      <TableScroll label="Projektvorlagen">
+        <table className="il-table app-table">
+          <thead>
+            <tr>
+              <th scope="col">Vorlage</th>
+              <th scope="col">Titel</th>
+              <th scope="col">Basis</th>
+              <th scope="col">Unterschied zum Katalog</th>
+              <th scope="col">Geräte</th>
+              <th scope="col">Status</th>
+              <th scope="col">
+                <span className="il-visually-hidden">Aktionen</span>
+              </th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </TableScroll>
+          </thead>
+          <tbody>
+            {templates.map((template) => (
+              <tr key={template.id}>
+                <td className="il-mono app-nowrap">{template.label}</td>
+                <td>{template.title}</td>
+                <td>
+                  {template.baseVersion === null ? (
+                    <Tag>neuer Apparat</Tag>
+                  ) : (
+                    <>
+                      V{template.baseVersion}
+                      {template.latestBase === null ? null : (
+                        <>
+                          {" "}
+                          <Flag kind="deviation">
+                            Basis veraltet (V{template.latestBase.version})
+                          </Flag>
+                        </>
+                      )}
+                    </>
+                  )}
+                </td>
+                <td>
+                  {changeSummary(template.changes)}
+                  {template.changes.length === 0 ? null : (
+                    <span className="app-row-issue il-field-hint">
+                      {changeDetails(template.changes)}
+                    </span>
+                  )}
+                </td>
+                <td>{template.deviceCount}</td>
+                <td>
+                  <Tag>{template.status === "confirmed" ? "bestätigt" : "offen"}</Tag>
+                </td>
+                <td>
+                  <div className="app-actions">
+                    {canEdit ? (
+                      <Button size="sm" variant="ghost" onClick={() => onEdit(template)}>
+                        Bearbeiten
+                      </Button>
+                    ) : null}
+                    {canConfirm && template.status === "open" ? (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={act.isPending}
+                        onClick={() => act.mutate({ template, action: "confirm" })}
+                      >
+                        Bestätigen
+                      </Button>
+                    ) : null}
+                    {canEdit && template.latestBase !== null ? (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={act.isPending}
+                        onClick={() => act.mutate({ template, action: "rebase" })}
+                      >
+                        Basis übernehmen
+                      </Button>
+                    ) : null}
+                    {canEdit && template.deviceCount === 0 ? (
+                      <IconButton
+                        icon="trash"
+                        size="sm"
+                        danger
+                        label={`${template.label} löschen`}
+                        disabled={act.isPending}
+                        onClick={() => setDeleting(template)}
+                      />
+                    ) : null}
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableScroll>
+    </>
   );
 }
 
@@ -320,15 +365,26 @@ function TemplateTable({
 function VariantDialog({
   tenantId,
   projectId,
+  catalogVersionId,
   onClose,
 }: {
   readonly tenantId: string;
   readonly projectId: string;
+  /** Gebundene Katalogversion des Projekts; ohne Bindung die neueste veröffentlichte. */
+  readonly catalogVersionId: string | null;
   readonly onClose: () => void;
 }) {
   const queryClient = useQueryClient();
   const notify = useNotify();
-  const catalog = useQuery(currentCatalogQuery(tenantId));
+  const current = useQuery({
+    ...currentCatalogQuery(tenantId),
+    enabled: catalogVersionId === null,
+  });
+  const bound = useQuery({
+    ...catalogVersionQuery(tenantId, catalogVersionId ?? ""),
+    enabled: catalogVersionId !== null,
+  });
+  const catalog = catalogVersionId === null ? current : bound;
   const [basePattern, setBasePattern] = useState("");
   const [error, setError] = useState<string>();
   const create = useMutation({
@@ -557,13 +613,16 @@ function EditDialog({
   const notify = useNotify();
   const [title, setTitle] = useState(template.title);
   const [objects, setObjects] = useState<ReadonlyArray<TemplateObject>>(template.objects);
+  // Stand beim Öffnen: ändert jemand anderes die Vorlage, meldet der Server den Konflikt (FA-708).
+  const [baseVersion] = useState(template.version);
+  const changedElsewhere = template.version !== baseVersion;
   const [error, setError] = useState<string>();
   const save = useMutation({
     mutationFn: async () =>
       unwrap(
         await api.PUT("/project-templates/{id}", {
           params: { path: { id: template.id }, header: tenantHeader(tenantId) },
-          body: { version: template.version, title: title.trim(), objects: [...objects] },
+          body: { version: baseVersion, title: title.trim(), objects: [...objects] },
         }),
       ),
     onSuccess: async (saved) => {
@@ -595,7 +654,9 @@ function EditDialog({
             type="submit"
             form="template-form"
             variant="primary"
-            disabled={title.trim() === "" || objects.length === 0 || save.isPending}
+            disabled={
+              title.trim() === "" || objects.length === 0 || changedElsewhere || save.isPending
+            }
           >
             Speichern
           </Button>
@@ -612,6 +673,12 @@ function EditDialog({
           value={title}
           onChange={(event) => setTitle(event.target.value)}
         />
+        {changedElsewhere ? (
+          <p className="il-field-error" role="alert">
+            Jemand hat diese Projektvorlage inzwischen geändert. Bitte schliessen und neu öffnen;
+            Ihre Änderungen hier lassen sich nicht mehr speichern.
+          </p>
+        ) : null}
         {template.status === "confirmed" ? (
           <p className="il-field-hint">
             Nach dem Speichern ist die Variante wieder offen und wird beim Prüfen neu bestätigt
@@ -632,6 +699,9 @@ function ObjectEditor({
   readonly objects: ReadonlyArray<TemplateObject>;
   readonly onChange: (objects: ReadonlyArray<TemplateObject>) => void;
 }) {
+  // Feste Schlüssel pro Zeile: Typ oder Adresse ändern darf die Zeile nicht neu aufbauen (Fokus, WCAG 2.1.1).
+  const [keys, setKeys] = useState<ReadonlyArray<number>>(() => objects.map((_, at) => at));
+  const nextKey = useRef(objects.length);
   const update = (index: number, patch: Partial<TemplateObject>) =>
     onChange(objects.map((object, at) => (at === index ? { ...object, ...patch } : object)));
   const nextAddress = (type: BacnetObjectType) =>
@@ -666,7 +736,7 @@ function ObjectEditor({
             {objects.map((object, index) => {
               const name = address(object);
               return (
-                <tr key={`${index}-${name}`}>
+                <tr key={keys[index] ?? `extra-${index}`}>
                   <td>
                     <select
                       className="il-select"
@@ -770,7 +840,10 @@ function ObjectEditor({
                       icon="trash"
                       size="sm"
                       label={`${name} entfernen`}
-                      onClick={() => onChange(objects.filter((_, at) => at !== index))}
+                      onClick={() => {
+                        setKeys(keys.filter((_, at) => at !== index));
+                        onChange(objects.filter((_, at) => at !== index));
+                      }}
                     />
                   </td>
                 </tr>
@@ -784,7 +857,11 @@ function ObjectEditor({
           type="button"
           size="sm"
           icon="plus"
-          onClick={() => onChange([...objects, { ...EMPTY_OBJECT, address: nextAddress("BI") }])}
+          onClick={() => {
+            setKeys([...keys, nextKey.current]);
+            nextKey.current += 1;
+            onChange([...objects, { ...EMPTY_OBJECT, address: nextAddress("BI") }]);
+          }}
         >
           Objekt
         </Button>

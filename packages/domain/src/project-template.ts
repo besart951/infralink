@@ -127,10 +127,34 @@ function key(object: TemplateObject): string {
   return objectAddress(object.type, object.address);
 }
 
+function canonical(object: TemplateObject): string {
+  const hwPoints = Object.fromEntries(
+    HW_POINTS.flatMap((point) => {
+      const count = object.hwPoints[point] ?? 0;
+      return count === 0 ? [] : [[point, count]];
+    }),
+  );
+  const entries = Object.entries({ ...object, hwPoints })
+    .filter(([, value]) => value !== undefined)
+    .toSorted(([left], [right]) => left.localeCompare(right));
+  return JSON.stringify(entries);
+}
+
 function sameObject(left: TemplateObject, right: TemplateObject): boolean {
+  return canonical(left) === canonical(right);
+}
+
+/** Gleiche Objekte, unabhängig von Schlüsselreihenfolge und leeren Angaben: dann braucht es keine neue Revision. */
+export function sameTemplateObjects(
+  left: ReadonlyArray<TemplateObject>,
+  right: ReadonlyArray<TemplateObject>,
+): boolean {
   return (
-    JSON.stringify(left, Object.keys(left).toSorted()) ===
-    JSON.stringify(right, Object.keys(right).toSorted())
+    left.length === right.length &&
+    left.every((object, index) => {
+      const other = right[index];
+      return other !== undefined && sameObject(object, other);
+    })
   );
 }
 

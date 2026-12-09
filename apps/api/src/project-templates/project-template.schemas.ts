@@ -57,8 +57,11 @@ export const projectTemplateSchema = z.object({
   baseVersion: z.int().nullable(),
   status: z.enum(PROJECT_TEMPLATE_STATUSES),
   confirmedAt: z.string().nullable(),
+  /** Bestätigte Revision (PR-18). */
+  confirmedRevision: z.int().nullable(),
   b4RequestId: z.uuid().nullable(),
   deviceCount: z.int(),
+  olderDeviceCount: z.int(),
   objects: z.array(templateObjectSchema),
   changes: z.array(changeSchema),
   latestBase: z.object({ version: z.int(), changes: z.array(changeSchema) }).nullable(),

@@ -10,6 +10,7 @@ import {
   projectTemplateChanges,
   projectTemplateLabel,
   rebaseProjectTemplate,
+  sameTemplateObjects,
 } from "../src/index.ts";
 
 /** Ausschnitt aus AaaVerNN (Referenzprojekt 228 1111 00): Betrieb, Störung, Sollwert, Istwert. */
@@ -148,4 +149,15 @@ test("Muster einer neuen Vorlage zerlegen (FA-411)", () => {
   });
   expect(parseTemplatePattern("R01Ulh01").ok).toBe(true);
   expect(parseTemplatePattern("Ulh").ok).toBe(false);
+});
+
+test("gleiche Objekte trotz anderer Schlüsselreihenfolge und HW 0 (ADR 0006)", () => {
+  const [first] = variant.objects;
+  if (first === undefined) {
+    throw new Error("keine Objekte");
+  }
+  const { responsibility, ...rest } = first;
+  const reordered = { ...rest, hwPoints: { ...first.hwPoints, DO: 0 }, responsibility };
+  expect(sameTemplateObjects([first], [reordered])).toBe(true);
+  expect(sameTemplateObjects([first], [{ ...first, textFix: "anders" }])).toBe(false);
 });

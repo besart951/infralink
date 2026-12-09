@@ -143,19 +143,6 @@ function snapshotOf(review: ControllerReview): RevisionSnapshot {
   };
 }
 
-/** Geräte pro Projektvorlage im Controller. */
-function templateUsage(
-  devices: ReadonlyArray<{ readonly row: { readonly projectTemplateId: string | null } }>,
-): ReadonlyMap<string, number> {
-  const counts = new Map<string, number>();
-  for (const { row } of devices) {
-    if (row.projectTemplateId !== null) {
-      counts.set(row.projectTemplateId, (counts.get(row.projectTemplateId) ?? 0) + 1);
-    }
-  }
-  return counts;
-}
-
 function deviationsOf(
   review: ControllerReview,
   confirmations: ReadonlyArray<DeviationConfirmation>,
@@ -218,7 +205,10 @@ export class ReviewService {
         canReadHistory: mayReadHistory(role),
         revisions: await this.reviews.revisions(tx, controllerId),
         openComments: await this.reviews.openCommentCount(tx, controllerId),
-        projectTemplates: await this.templates.viewsFor(tx, templateUsage(review.value.devices)),
+        projectTemplates: await this.templates.viewsFor(
+          tx,
+          review.value.devices.map((device) => device.row),
+        ),
         canConfirmTemplates: mayConfirmProjectTemplates(role),
       });
     });

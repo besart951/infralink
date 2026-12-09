@@ -372,10 +372,31 @@ export class FieldDeviceService {
     tx: TenantTx,
     device: Pick<FieldDeviceRow, "projectTemplateId" | "templatePattern" | "templateVersion">,
     catalog: Catalog | undefined,
+    /** Bei vielen Geräten, z. B. Massenänderungen: jede Revision nur einmal laden (NFA-102). */
+    cache?: Map<string, CatalogTemplate | undefined>,
   ): Promise<CatalogTemplate | undefined> {
     if (device.projectTemplateId === null) {
       return catalog?.content.templates.find((entry) => entry.pattern === device.templatePattern);
     }
+    const key = `${device.projectTemplateId}|${device.templateVersion}`;
+    if (cache?.has(key) === true) {
+      return cache.get(key);
+    }
+    const template = await this.projectTemplateRevision(
+      tx,
+      device.projectTemplateId,
+      device.templateVersion,
+    );
+    cache?.set(key, template);
+    return template;
+  }
+
+  private async projectTemplateRevision(
+    tx: TenantTx,
+    projectTemplateId: string,
+    templateVersion: number,
+  ): Promise<CatalogTemplate | undefined> {
+    const device = { projectTemplateId, templateVersion };
     const row = await this.projectTemplates.find(tx, device.projectTemplateId);
     const revision = await this.projectTemplates.revision(
       tx,
@@ -638,9 +659,22 @@ export class FieldDeviceService {
             }));
       const systemPart = selection.systemPart;
       const project = await this.projects.openProjectOf(tx, scope.value.cabinet.id);
-      const ownTemplates = (
-        project === undefined ? [] : await this.projectTemplates.listByProject(tx, project)
-      ).map((row) => ({
+      const ownRows =
+        project === undefined ? [] : await this.projectTemplates.listByProject(tx, project);
+      // Ein neuer Apparat bleibt nur wählbar, solange sein B4-Antrag offen ist oder angenommen wurde (FA-411).
+      const usable: Array<(typeof ownRows)[number]> = [];
+      for (const row of ownRows) {
+        const request =
+          row.b4RequestId === null ? undefined : await this.requests.find(tx, row.b4RequestId);
+        if (
+          row.baseVersion !== null ||
+          request?.status === "open" ||
+          request?.status === "approved"
+        ) {
+          usable.push(row);
+        }
+      }
+      const ownTemplates = usable.map((row) => ({
         id: row.id,
         label: projectTemplateLabel(row.pattern, row.variant),
         template: asCatalogTemplate(toProjectTemplate(row)),
@@ -653,7 +687,6 @@ export class FieldDeviceService {
                 templateCandidates([entry.template], systemPart, entry.template.apparatus).length >
                 0,
             );
-      // Ein neuer Apparat aus einer Projektvorlage ist wählbar, solange sein B4-Antrag läuft (FA-411).
       const apparatusCodes =
         plant === undefined || systemPart === undefined
           ? []
@@ -1520,6 +1553,7 @@ export class FieldDeviceService {
     scope: ControllerScope,
     deviceIds: ReadonlyArray<string>,
   ): Promise<void> {
+    const templateCache = new Map<string, CatalogTemplate | undefined>();
     const cache = new Map<string, Catalog>();
     for (const id of deviceIds) {
       const device = await this.devices.find(tx, id);
@@ -1529,7 +1563,9 @@ export class FieldDeviceService {
           ? undefined
           : await this.catalogById(tx, cache, device.catalogVersionId);
       const template =
-        device === undefined ? undefined : await this.deviceTemplate(tx, device, catalog);
+        device === undefined
+          ? undefined
+          : await this.deviceTemplate(tx, device, catalog, templateCache);
       if (
         device === undefined ||
         plant === undefined ||

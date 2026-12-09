@@ -68,6 +68,12 @@ function httpError(error: ProjectTemplateServiceError): never {
       );
     case "BASE_CURRENT":
       throw apiError(409, "BASE_CURRENT", "Die Basis ist bereits auf dem neuesten Stand.");
+    case "IN_CATALOG":
+      throw apiError(
+        409,
+        "IN_CATALOG",
+        `${error.pattern} gibt es im Katalog; bitte eine Variante davon ableiten.`,
+      );
     case "DUPLICATE":
       throw apiError(409, "DUPLICATE", "Diese Variante gibt es im Projekt bereits.");
     default:

@@ -412,6 +412,27 @@ export class CatalogService {
         }
         result.push({ ...row, changes });
       }
+      for (const row of await this.usage.outdatedFromProjectTemplates(
+        tx,
+        await this.cabinetScope(tx, context, projectId),
+      )) {
+        const id = row.projectTemplateId ?? "";
+        const key = `project|${id}|${row.templateVersion}|${row.latestVersion}`;
+        let changes = diffs.get(key);
+        if (changes === undefined) {
+          const before = await this.usage.projectTemplateRevision(tx, id, row.templateVersion);
+          const after = await this.usage.projectTemplateRevision(tx, id, row.latestVersion);
+          changes =
+            before === undefined || after === undefined
+              ? []
+              : diffTemplates(
+                  { ...before, version: row.templateVersion },
+                  { ...after, version: row.latestVersion },
+                );
+          diffs.set(key, changes);
+        }
+        result.push({ ...row, changes });
+      }
       return ok(result);
     });
   }

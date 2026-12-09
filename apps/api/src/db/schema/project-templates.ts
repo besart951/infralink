@@ -45,6 +45,8 @@ export const projectTemplates = pgTable(
       .default("open"),
     confirmedBy: uuid("confirmed_by"),
     confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+    /** Bestätigt wurde diese Revision (PR-18); Geräte auf älteren Revisionen zeigt die Prüfansicht. */
+    confirmedRevision: integer("confirmed_revision"),
     b4RequestId: uuid("b4_request_id"),
     createdBy: uuid("created_by"),
   },

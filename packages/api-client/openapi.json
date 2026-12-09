@@ -12661,6 +12661,12 @@
                             "nullable": true,
                             "type": "string"
                           },
+                          "confirmedRevision": {
+                            "nullable": true,
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
                           "b4RequestId": {
                             "nullable": true,
                             "type": "string",
@@ -12668,6 +12674,11 @@
                             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                           },
                           "deviceCount": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "olderDeviceCount": {
                             "type": "integer",
                             "minimum": -9007199254740991,
                             "maximum": 9007199254740991
@@ -12882,8 +12893,10 @@
                           "baseVersion",
                           "status",
                           "confirmedAt",
+                          "confirmedRevision",
                           "b4RequestId",
                           "deviceCount",
+                          "olderDeviceCount",
                           "objects",
                           "changes",
                           "latestBase"
@@ -15701,6 +15714,12 @@
                             "nullable": true,
                             "type": "string"
                           },
+                          "confirmedRevision": {
+                            "nullable": true,
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
                           "b4RequestId": {
                             "nullable": true,
                             "type": "string",
@@ -15708,6 +15727,11 @@
                             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                           },
                           "deviceCount": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "olderDeviceCount": {
                             "type": "integer",
                             "minimum": -9007199254740991,
                             "maximum": 9007199254740991
@@ -15922,8 +15946,10 @@
                           "baseVersion",
                           "status",
                           "confirmedAt",
+                          "confirmedRevision",
                           "b4RequestId",
                           "deviceCount",
+                          "olderDeviceCount",
                           "objects",
                           "changes",
                           "latestBase"
@@ -16369,6 +16395,12 @@
                       "nullable": true,
                       "type": "string"
                     },
+                    "confirmedRevision": {
+                      "nullable": true,
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
                     "b4RequestId": {
                       "nullable": true,
                       "type": "string",
@@ -16376,6 +16408,11 @@
                       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                     },
                     "deviceCount": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "olderDeviceCount": {
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
@@ -16590,8 +16627,10 @@
                     "baseVersion",
                     "status",
                     "confirmedAt",
+                    "confirmedRevision",
                     "b4RequestId",
                     "deviceCount",
+                    "olderDeviceCount",
                     "objects",
                     "changes",
                     "latestBase"
@@ -16705,6 +16744,12 @@
                       "nullable": true,
                       "type": "string"
                     },
+                    "confirmedRevision": {
+                      "nullable": true,
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
                     "b4RequestId": {
                       "nullable": true,
                       "type": "string",
@@ -16712,6 +16757,11 @@
                       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                     },
                     "deviceCount": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "olderDeviceCount": {
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
@@ -16926,8 +16976,10 @@
                     "baseVersion",
                     "status",
                     "confirmedAt",
+                    "confirmedRevision",
                     "b4RequestId",
                     "deviceCount",
+                    "olderDeviceCount",
                     "objects",
                     "changes",
                     "latestBase"
@@ -17184,6 +17236,12 @@
                       "nullable": true,
                       "type": "string"
                     },
+                    "confirmedRevision": {
+                      "nullable": true,
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
                     "b4RequestId": {
                       "nullable": true,
                       "type": "string",
@@ -17191,6 +17249,11 @@
                       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                     },
                     "deviceCount": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "olderDeviceCount": {
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
@@ -17405,8 +17468,10 @@
                     "baseVersion",
                     "status",
                     "confirmedAt",
+                    "confirmedRevision",
                     "b4RequestId",
                     "deviceCount",
+                    "olderDeviceCount",
                     "objects",
                     "changes",
                     "latestBase"
@@ -17585,6 +17650,12 @@
                       "nullable": true,
                       "type": "string"
                     },
+                    "confirmedRevision": {
+                      "nullable": true,
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
                     "b4RequestId": {
                       "nullable": true,
                       "type": "string",
@@ -17592,6 +17663,11 @@
                       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                     },
                     "deviceCount": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "olderDeviceCount": {
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
@@ -17806,8 +17882,10 @@
                     "baseVersion",
                     "status",
                     "confirmedAt",
+                    "confirmedRevision",
                     "b4RequestId",
                     "deviceCount",
+                    "olderDeviceCount",
                     "objects",
                     "changes",
                     "latestBase"
@@ -17943,6 +18021,12 @@
                       "nullable": true,
                       "type": "string"
                     },
+                    "confirmedRevision": {
+                      "nullable": true,
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
                     "b4RequestId": {
                       "nullable": true,
                       "type": "string",
@@ -17950,6 +18034,11 @@
                       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                     },
                     "deviceCount": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "olderDeviceCount": {
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
@@ -18164,8 +18253,10 @@
                     "baseVersion",
                     "status",
                     "confirmedAt",
+                    "confirmedRevision",
                     "b4RequestId",
                     "deviceCount",
+                    "olderDeviceCount",
                     "objects",
                     "changes",
                     "latestBase"

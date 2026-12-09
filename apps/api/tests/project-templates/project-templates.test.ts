@@ -199,6 +199,13 @@ describe("Projektvorlagen (FA-409 bis FA-413, ADR 0006)", () => {
       .object({ update: z.object({ latestVersion: z.int() }).nullable() })
       .parse((await h.call(planner, "get", `/field-devices/${device}`)).body);
     expect(detail.update?.latestVersion).toBe(3);
+    // Die Liste «veraltet» kennt die Revision der Projektvorlage (FA-405, FA-412).
+    const outdated = z
+      .array(z.object({ fieldDeviceId: z.uuid(), latestVersion: z.int() }))
+      .parse((await h.call(owner, "get", `/catalog/outdated?projectId=${ids.project}`)).body);
+    expect(outdated).toEqual([
+      expect.objectContaining({ fieldDeviceId: device, latestVersion: 3 }),
+    ]);
     const version = z
       .object({ device: z.object({ version: z.int() }) })
       .parse((await h.call(planner, "get", `/field-devices/${device}`)).body).device.version;
@@ -256,7 +263,9 @@ describe("Projektvorlagen (FA-409 bis FA-413, ADR 0006)", () => {
       (await h.call(owner, "post", `/project-templates/${variant.id}/confirm`, body)).body,
     );
     expect(confirmed.status).toBe("confirmed");
-    const reopened = projectTemplateSchema.parse(
+    expect(confirmed.confirmedRevision).toBe(3);
+    // Ein neuer Titel ändert weder Revision noch Bestätigung.
+    const renamed = projectTemplateSchema.parse(
       (
         await h.call(planner, "put", `/project-templates/${variant.id}`, {
           version: confirmed.version,
@@ -265,8 +274,28 @@ describe("Projektvorlagen (FA-409 bis FA-413, ADR 0006)", () => {
         })
       ).body,
     );
-    expect(reopened.status).toBe("open");
+    expect(renamed).toMatchObject({ revision: 3, status: "confirmed" });
+    const stale = await h.call(planner, "put", `/project-templates/${variant.id}`, {
+      version: confirmed.version,
+      title: "veraltet",
+      objects: confirmed.objects,
+    });
+    expect(stale.body).toMatchObject({ code: "VERSION_CONFLICT" });
+    const reopened = projectTemplateSchema.parse(
+      (
+        await h.call(planner, "put", `/project-templates/${variant.id}`, {
+          version: renamed.version,
+          title: renamed.title,
+          objects: renamed.objects.map((object) => ({ ...object, unit: "K" })),
+        })
+      ).body,
+    );
+    expect(reopened).toMatchObject({ status: "open", revision: 4, confirmedRevision: null });
     variant = reopened;
+    const again = reviewStateSchema.parse(
+      (await h.call(owner, "get", `/controllers/${ids.controllerB}/review`)).body,
+    );
+    expect(again.projectTemplates[0]).toMatchObject({ olderDeviceCount: 1, revision: 4 });
     const used = await h.call(
       owner,
       "delete",
@@ -286,6 +315,21 @@ describe("Projektvorlagen (FA-409 bis FA-413, ADR 0006)", () => {
     );
     expect(list.canEdit).toBe(false);
     expect((await h.call(outsider, "get", `/projects/${ids.project}/templates`)).status).toBe(404);
+    await h.database.admin.query("update project set status = 'closed' where id = $1", [ids.other]);
+    const closed = await h.call(owner, "post", `/projects/${ids.other}/templates`, {
+      kind: "variant",
+      basePattern: "AaaTemNN",
+    });
+    expect(closed.status).toBe(403);
+    const inCatalog = await h.call(owner, "post", `/projects/${ids.project}/templates`, {
+      kind: "new",
+      pattern: "AaaVtlNN",
+      title: "Ventil",
+      plantCode: 2111,
+      reason: "doppelt",
+      objects: variant.objects,
+    });
+    expect(inCatalog.body).toMatchObject({ code: "IN_CATALOG" });
   });
 
   test("neuer Apparat ohne Katalogvorlage mit B4-Antrag (FA-411)", async () => {
@@ -324,6 +368,12 @@ describe("Projektvorlagen (FA-409 bis FA-413, ADR 0006)", () => {
       position: 1,
     });
     expect(created.status).toBe(201);
+    const replacements = z
+      .array(z.object({ fieldDeviceId: z.uuid() }))
+      .parse((await h.call(owner, "get", `/catalog/replacements?projectId=${ids.project}`)).body);
+    expect(replacements.map((entry) => entry.fieldDeviceId)).not.toContain(
+      createdDeviceSchema.parse(created.body).id,
+    );
     expect(
       (
         await h.call(planner, "post", `/projects/${ids.project}/templates`, {

@@ -44,11 +44,14 @@ export type ProjectTemplateServiceError =
   | { readonly code: "OBJECTS"; readonly error: ObjectsError }
   | { readonly code: "IN_USE"; readonly devices: number }
   | { readonly code: "BASE_CURRENT" }
+  | { readonly code: "IN_CATALOG"; readonly pattern: string }
   | { readonly code: "DUPLICATE" };
 
 /** Projektvorlage mit dem, was Liste und Prüfung brauchen (FA-409 bis FA-413, PR-18). */
 export type ProjectTemplateView = ProjectTemplateRow & {
   readonly deviceCount: number;
+  /** Geräte auf einer älteren Revision: ihr Stand ist nicht der, den die Prüfung zeigt (PR-18, FA-405). */
+  readonly olderDeviceCount: number;
   /** Unterschiede zur Katalogvorlage (PR-18). */
   readonly changes: ReadonlyArray<TemplateChange>;
   /** Neuere Basis in der neuesten veröffentlichten Katalogversion (FA-413). */
@@ -195,6 +198,7 @@ export class ProjectTemplateService {
     return {
       ...row,
       deviceCount,
+      olderDeviceCount: 0,
       changes: projectTemplateChanges(base, toProjectTemplate(row)),
       latestBase:
         latest === undefined || base === undefined
@@ -209,12 +213,28 @@ export class ProjectTemplateService {
    */
   async viewsFor(
     tx: TenantTx,
-    deviceCounts: ReadonlyMap<string, number>,
+    devices: ReadonlyArray<{
+      readonly projectTemplateId: string | null;
+      readonly templateVersion: number;
+    }>,
   ): Promise<ReadonlyArray<ProjectTemplateView>> {
-    const rows = await this.templates.findMany(tx, [...deviceCounts.keys()]);
+    const used = devices.flatMap((device) =>
+      device.projectTemplateId === null
+        ? []
+        : [{ id: device.projectTemplateId, revision: device.templateVersion }],
+    );
+    const rows = await this.templates.findMany(
+      tx,
+      used.map((entry) => entry.id),
+    );
     const views: Array<ProjectTemplateView> = [];
     for (const row of rows.values()) {
-      views.push(await this.view(tx, row, deviceCounts.get(row.id) ?? 0));
+      const own = used.filter((entry) => entry.id === row.id);
+      const view = await this.view(tx, row, own.length);
+      views.push({
+        ...view,
+        olderDeviceCount: own.filter((entry) => entry.revision < row.revision).length,
+      });
     }
     return views.toSorted(
       (left, right) => left.pattern.localeCompare(right.pattern) || left.variant - right.variant,
@@ -317,6 +337,14 @@ export class ProjectTemplateService {
           const parts = parseTemplatePattern(input.pattern);
           if (!parts.ok) {
             return err(parts.error);
+          }
+          // Gibt es die Vorlage im Katalog, ist es kein neuer Apparat, sondern eine Variante (FA-409).
+          const catalogId = await this.catalogOf(tx, access.value.project);
+          if (
+            catalogId !== undefined &&
+            (await this.catalog.template(tx, catalogId, input.pattern)) !== undefined
+          ) {
+            return err({ code: "IN_CATALOG", pattern: input.pattern });
           }
           const checked = checkProjectTemplateObjects(input.objects);
           if (!checked.ok) {
@@ -426,7 +454,10 @@ export class ProjectTemplateService {
       if (!access.ok) {
         return access;
       }
-      if (!mayConfirmProjectTemplates(access.value.role)) {
+      if (
+        !mayConfirmProjectTemplates(access.value.role) ||
+        access.value.project.status !== "open"
+      ) {
         return err(FORBIDDEN);
       }
       const confirmed = await this.templates.confirm(tx, actorOf(context), row, version);
@@ -448,6 +479,10 @@ export class ProjectTemplateService {
         return err({ code: "IN_USE", devices: deviceCount });
       }
       const removed = await this.templates.remove(tx, actorOf(context), row, version);
+      if (!removed.ok && removed.error.code === "INVALID_REFERENCE") {
+        // Ein Gerät ist gleichzeitig entstanden: der Fremdschlüssel hält die Vorlage fest.
+        return err({ code: "IN_USE", devices: 1 });
+      }
       return removed.ok ? ok(undefined) : err(fromWrite(removed.error));
     });
   }

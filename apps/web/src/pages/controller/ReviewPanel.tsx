@@ -194,9 +194,20 @@ function ProjectTemplateDeviations({
                 <span className="il-mono">{template.label}</span> {template.title}
               </td>
               <td>{changeDetails(template.changes) || "wie Katalog"}</td>
-              <td>{template.deviceCount}</td>
               <td>
-                <Tag>{template.status === "confirmed" ? "bestätigt" : "offen"}</Tag>
+                {template.deviceCount}
+                {template.olderDeviceCount === 0 ? null : (
+                  <span className="app-row-issue il-field-hint">
+                    {template.olderDeviceCount} auf älterer Revision: Update übernehmen (FA-405)
+                  </span>
+                )}
+              </td>
+              <td>
+                <Tag>
+                  {template.status === "confirmed"
+                    ? `bestätigt (Rev. ${template.confirmedRevision ?? template.revision})`
+                    : `offen (Rev. ${template.revision})`}
+                </Tag>
               </td>
               {state.canConfirmTemplates ? (
                 <td>
