@@ -127,7 +127,8 @@ function key(object: TemplateObject): string {
   return objectAddress(object.type, object.address);
 }
 
-function canonical(object: TemplateObject): string {
+/** Inhalt eines Vorlagenobjekts als vergleichbarer Text: Schlüssel sortiert, leere HW-Punkte weggelassen. */
+export function templateObjectKey(object: TemplateObject): string {
   const hwPoints = Object.fromEntries(
     HW_POINTS.flatMap((point) => {
       const count = object.hwPoints[point] ?? 0;
@@ -141,7 +142,7 @@ function canonical(object: TemplateObject): string {
 }
 
 function sameObject(left: TemplateObject, right: TemplateObject): boolean {
-  return canonical(left) === canonical(right);
+  return templateObjectKey(left) === templateObjectKey(right);
 }
 
 /** Gleiche Objekte, unabhängig von Schlüsselreihenfolge und leeren Angaben: dann braucht es keine neue Revision. */

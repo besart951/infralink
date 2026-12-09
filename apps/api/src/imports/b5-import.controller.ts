@@ -49,7 +49,7 @@ function httpError(error: B5ImportFailure): never {
       throw apiError(
         403,
         "FORBIDDEN",
-        "Importieren darf, wer im Projekt Feldgeräte anlegen darf (Bauherr, Planer in Phase 3, Unternehmer in Phase 5).",
+        "Importieren darf, wer im Projekt Feldgeräte anlegen darf (Bauherr, Planer mit Bearbeitungsrecht in Phase 3).",
       );
     case "NOT_A_WORKBOOK":
       throw apiError(
@@ -73,6 +73,8 @@ function httpError(error: B5ImportFailure): never {
       );
     case "BLOCKED":
       throw apiError(409, "BLOCKED", error.reasons.join(" "));
+    case "APPLY_FAILED":
+      throw apiError(409, "APPLY_FAILED", `Nichts übernommen: ${error.reasons.join(" ")}`);
     default:
       return error satisfies never;
   }
@@ -140,6 +142,9 @@ export class B5ImportController {
     @Query("checksum") checksum: string,
     @UploadedFile(upload) file: UploadedWorkbook,
   ): Promise<B5ImportReportDto> {
+    if (typeof checksum !== "string" || !/^[0-9a-f]{64}$/.test(checksum)) {
+      throw apiError(400, "CHECKSUM", "Die Prüfsumme aus der Vorschau fehlt.");
+    }
     const result = await this.imports.run(context, id, file.buffer, { checksum });
     return result.ok ? toReport(result.value) : httpError(result.error);
   }

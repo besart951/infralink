@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import { useState } from "react";
 import { api, tenantHeader, unwrap } from "../../api/client.ts";
 import { problemOf } from "../../api/problem.ts";
+import { catalogKey } from "../../api/catalog-queries.ts";
 import { structureKey } from "../../api/structure-queries.ts";
 import { Button, Chip, Dialog, Field, Flag, MetaBar, Tag } from "../../design-system/index.ts";
 import { useNotify } from "../../feedback/toaster.tsx";
@@ -110,7 +111,10 @@ export function B5ImportDialog({
       setReport(result);
       setError(undefined);
       if (result.applied !== null) {
-        await queryClient.invalidateQueries({ queryKey: structureKey(tenantId) });
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: structureKey(tenantId) }),
+          queryClient.invalidateQueries({ queryKey: catalogKey(tenantId) }),
+        ]);
         notify(
           `B5 übernommen: ${result.applied.devices} Feldgeräte, ${result.applied.objects} Objekte`,
           "ok",
@@ -309,8 +313,9 @@ function B5Report({ report }: { readonly report: Report }) {
               </tr>
             </thead>
             <tbody>
-              {devices.slice(0, LIST_LIMIT).map((entry) => (
-                <tr key={entry.name}>
+              {devices.slice(0, LIST_LIMIT).map((entry, index) => (
+                // Die Datei kann einen Namen doppelt enthalten (PR-01).
+                <tr key={`${entry.name}-${index}`}>
                   <td className="il-mono">{entry.name}</td>
                   <td className="il-mono">{entry.gaDevice}</td>
                   <td className="il-mono app-nowrap">{entry.template}</td>
@@ -387,8 +392,8 @@ function B5Report({ report }: { readonly report: Report }) {
         <details open>
           <summary>Nicht übernommen ({report.applied.skipped.length})</summary>
           <ul className="app-plain-list">
-            {report.applied.skipped.map((entry) => (
-              <li key={entry.name}>
+            {report.applied.skipped.map((entry, index) => (
+              <li key={`${entry.name}-${index}`}>
                 <span className="il-mono">{entry.name}</span>: {entry.reason}
               </li>
             ))}

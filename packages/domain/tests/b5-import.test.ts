@@ -145,6 +145,28 @@ function controllerWith(devices: ReadonlyArray<B5ReadDevice>): B5ReadController 
   };
 }
 
+/** Umluftheizung ohne Vorlage mit einem BO01, dessen Text-Fix variiert. */
+function ulh(position: number, textFix: string): B5ReadDevice {
+  const name = `B015_228_2111_BAA_R03Ulh${String(position).padStart(2, "0")}`;
+  return {
+    ...valve(position, false),
+    name,
+    apparatus: "Ulh",
+    apparatusText: "Umluftheizung",
+    objects: [
+      object({
+        objectName: `${name}_BO01`,
+        description: `Raum Umluftheizung 1-146 ${textFix}`,
+        type: "BO",
+        address: 1,
+        textIndividual: "1-146",
+        textFix,
+        hwPoints: { DO: 1, DI: 1 },
+      }),
+    ],
+  };
+}
+
 describe("B5-Import planen (Pflichtenheft 6.2, T-02)", () => {
   test("IWS-Code aus dem Kopf", () => {
     expect(parseB5Iws("B015")).toEqual({ letter: "B", number: 15 });
@@ -230,6 +252,18 @@ describe("B5-Import planen (Pflichtenheft 6.2, T-02)", () => {
       expect.stringContaining("PR-06"),
       expect.stringContaining("FA-411"),
     ]);
+  });
+
+  test("gleiche Adressen, andere Werte am neuen Objekt: eigene Varianten (Review B5-Import)", () => {
+    const plan = planB5Import(
+      [controllerWith([ulh(1, "Freigabe"), ulh(2, "Betrieb"), ulh(3, "Freigabe")])],
+      catalog,
+    );
+    expect(plan.variants.map((variant) => [variant.objects[0]?.textFix, variant.devices])).toEqual([
+      ["Freigabe", ["B015_228_2111_BAA_R03Ulh01", "B015_228_2111_BAA_R03Ulh03"]],
+      ["Betrieb", ["B015_228_2111_BAA_R03Ulh02"]],
+    ]);
+    expect(plan.devices.map((entry) => entry.objectValues)).toEqual([{}, {}, {}]);
   });
 
   test("Description ohne Text-Individuell des Geräts, z. B. «(Multistate)»", () => {

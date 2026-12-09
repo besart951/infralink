@@ -166,7 +166,7 @@ export function ProjectsPage() {
                       <Button
                         size="sm"
                         variant="ghost"
-                        aria-label={`B5-Datei in «${project.name}» importieren`}
+                        aria-label={`B5-Import in «${project.name}»`}
                         onClick={() => setImportFor(project)}
                       >
                         B5-Import

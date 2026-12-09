@@ -4,7 +4,7 @@ import type { CatalogTemplate } from "./catalog-import.ts";
 import type { DeviceInput, ObjectValues } from "./field-device.ts";
 import { materializeDevice, templateCandidates } from "./field-device.ts";
 import type { B4Combination, IwsCode, TemplateObject } from "./model.ts";
-import { sameTemplateObjects } from "./project-template.ts";
+import { templateObjectKey } from "./project-template.ts";
 import { objectAddress } from "./template.ts";
 import type { HwPointCounts } from "./values.ts";
 import { HW_POINTS } from "./values.ts";
@@ -196,8 +196,12 @@ function variantObjects(fit: TemplateFit): ReadonlyArray<TemplateObject> {
   ];
 }
 
+/**
+ * Eine Variante pro Vorlage und Objektinhalt, nicht nur pro Objektadressen: Geräte mit gleichen Adressen, aber
+ * anderen Texten, Einheiten oder HW-Punkten bei zusätzlichen Objekten erhalten eigene Varianten (Review B5-Import).
+ */
 function variantKey(pattern: string, objects: ReadonlyArray<TemplateObject>): string {
-  return `${pattern}|${objects.map(addressOf).toSorted().join(",")}`;
+  return `${pattern}|${objects.map(templateObjectKey).toSorted().join("\n")}`;
 }
 
 type Names = {
@@ -354,12 +358,7 @@ export function planB5Import(
         if (existing === undefined) {
           const reuse = catalog.projectTemplates.find(
             (entry) =>
-              entry.pattern === pattern &&
-              variantKey(entry.pattern, entry.objects) === key &&
-              sameTemplateObjects(
-                entry.objects.toSorted((a, b) => addressOf(a).localeCompare(addressOf(b))),
-                objects.toSorted((a, b) => addressOf(a).localeCompare(addressOf(b))),
-              ),
+              entry.pattern === pattern && variantKey(entry.pattern, entry.objects) === key,
           );
           variants.set(key, {
             key,
