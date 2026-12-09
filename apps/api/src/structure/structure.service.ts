@@ -614,7 +614,7 @@ export class StructureService {
           } else {
             const next = suggestPlantCode(
               input.plantType ?? 0,
-              await this.plants.codesInGroup(tx, group.id),
+              await this.plants.codesForNumbering(tx, group.id),
             );
             if (!next.ok) {
               return err(numberingError(next.error));
@@ -963,7 +963,7 @@ export class StructureService {
       if (input.code === undefined) {
         const next = suggestPlantCode(
           input.plantType ?? 0,
-          await this.plants.codesInGroup(tx, group.id),
+          await this.plants.codesForNumbering(tx, group.id),
         );
         if (!next.ok) {
           return err(numberingError(next.error));

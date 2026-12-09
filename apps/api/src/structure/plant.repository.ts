@@ -47,6 +47,17 @@ export class PlantRepository {
     return rows.map((row) => row.code);
   }
 
+  /**
+   * Codes der Gebäudegruppe zum Vergeben einer neuen Nummer (FA-203). Sperrt die Nummernvergabe der Gruppe bis zum
+   * Ende der Transaktion, damit zwei gleichzeitige Anlagen nicht dieselbe nächste Nummer erhalten.
+   */
+  async codesForNumbering(tx: TenantTx, buildingGroupId: string): Promise<ReadonlyArray<number>> {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtext(${`plant-numbering:${buildingGroupId}`}))`,
+    );
+    return this.codesInGroup(tx, buildingGroupId);
+  }
+
   async find(tx: TenantTx, id: string): Promise<PlantRow | undefined> {
     const [row] = await tx.select().from(plants).where(eq(plants.id, id));
     return row;

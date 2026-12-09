@@ -761,4 +761,29 @@ describe("Nummern von Schrank und erster Anlage (FA-204, geklärt am 8.12.2026)"
     );
     expect(last.number).toBe("228 4411 00");
   });
+
+  test("automatische Nummer: gleichzeitig angelegte Anlagen erhalten verschiedene Nummern (FA-203, 9.12.2026)", async () => {
+    const created = cabinetSchema.parse(
+      (
+        await call(owner, "post", `/building-groups/${ids.group}/cabinets`, {
+          kind: "standard",
+          firstPlant: 7111,
+          name: "Elektro",
+        })
+      ).body,
+    );
+    const responses = await Promise.all(
+      [1, 2, 3].map(async (index) =>
+        call(owner, "post", `/cabinets/${created.id}/plants`, {
+          plantType: 71,
+          name: `Elektro ${index}`,
+        }),
+      ),
+    );
+    expect(responses.map((response) => response.status)).toEqual([201, 201, 201]);
+    const codes = responses
+      .map((response) => z.object({ code: z.int() }).parse(response.body).code)
+      .toSorted((a, b) => a - b);
+    expect(codes).toEqual([7112, 7113, 7114]);
+  });
 });
