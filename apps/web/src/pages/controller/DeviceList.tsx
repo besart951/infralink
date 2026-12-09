@@ -1,8 +1,8 @@
-import type { EditScope } from "@infralink/domain";
+import type { EditScope, LockHolder } from "@infralink/domain";
 import { BACNET_OBJECT_TYPES, isOneOf } from "@infralink/domain";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { DeviceDetailDto, DeviceSummaryDto, ObjectRowDto } from "../../api/device-queries.ts";
 import { deviceDetailQuery } from "../../api/device-queries.ts";
 import type { ObjectEditColumn, ObjectRow } from "../../design-system/index.ts";
@@ -15,6 +15,7 @@ import {
 } from "../../design-system/index.ts";
 import type { ListDraft } from "../../drafts/use-list-draft.ts";
 import { LoadError } from "../../feedback/LoadError.tsx";
+import { useDeviceLock } from "../../realtime/use-device-lock.ts";
 import type { DraftField, DraftRow } from "./device-draft.ts";
 import {
   addressOf,
@@ -48,6 +49,10 @@ export type DeviceActions = {
   readonly onAddObject: (detail: DeviceDetailDto) => void;
   readonly onKeepOwn: (deviceId: string, version: number) => void;
   readonly onDiscardDevice: (deviceId: string) => void;
+  /** Anzahl ungelöster Konflikte eines Geräts (FA-708); «Alle speichern» wartet, bis alle gelöst sind. */
+  readonly onConflicts: (deviceId: string, count: number) => void;
+  /** Gerät mit Fokus, für die Präsenz (Pflichtenheft 7.4). */
+  readonly onActive: (deviceId: string) => void;
 };
 
 type Props = {
@@ -58,6 +63,8 @@ type Props = {
   readonly draft: ListDraft<DraftField>;
   readonly issues: ReadonlyMap<string, DeviceIssue>;
   readonly actions: DeviceActions;
+  /** Eigenes Konto: eine Sperre von mir macht das Gerät nicht lesend. */
+  readonly userId: string | undefined;
 };
 
 /** Hinweise in der Zeile: Vorlagenstand, B4-Status, Abweichungen und offene Platzhalter (FA-405, FA-406, PR-18). */
@@ -70,11 +77,20 @@ function subtitle(device: DeviceSummaryDto): string {
   return parts.filter((part) => part !== undefined && part !== "").join(" · ");
 }
 
-function DeviceFlags({ device }: { readonly device: DeviceSummaryDto }) {
+function DeviceFlags({
+  device,
+  userId,
+}: {
+  readonly device: DeviceSummaryDto;
+  readonly userId: string | undefined;
+}) {
   const outdated =
     device.latestTemplateVersion !== null && device.latestTemplateVersion > device.templateVersion;
   return (
     <span className="il-td-flags app-device-flags">
+      {device.lockedBy !== null && device.lockedBy.userId !== userId ? (
+        <Flag kind="hw">{`wird bearbeitet von ${device.lockedBy.name}`}</Flag>
+      ) : null}
       {device.b4 === "pending" ? <Flag kind="alarm">wartet auf B4-Freigabe</Flag> : null}
       {device.b4 === "retiring" ? <Flag kind="alarm">Kombination läuft aus</Flag> : null}
       {device.b4 === "missing" ? <Flag kind="alarm">PR-06 nicht in B4</Flag> : null}
@@ -100,6 +116,7 @@ export function DeviceList({
   draft,
   issues,
   actions,
+  userId,
 }: Props) {
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   return (
@@ -133,8 +150,13 @@ export function DeviceList({
             }
             onDelete={canEdit.includes("structure") ? () => actions.onDelete(device) : undefined}
           >
-            <DeviceFlags device={device} />
+            <DeviceFlags device={device} userId={userId} />
             <DeviceBody
+              lockedBy={
+                device.lockedBy !== null && device.lockedBy.userId !== userId
+                  ? device.lockedBy
+                  : undefined
+              }
               tenantId={tenantId}
               controllerId={controllerId}
               device={device}
@@ -166,6 +188,7 @@ function DeviceBody({
   draft,
   issue,
   actions,
+  lockedBy,
 }: {
   readonly tenantId: string;
   readonly controllerId: string;
@@ -173,15 +196,27 @@ function DeviceBody({
   readonly draft: ListDraft<DraftField>;
   readonly issue: DeviceIssue | undefined;
   readonly actions: DeviceActions;
+  readonly lockedBy: LockHolder | undefined;
 }) {
   const detail = useQuery(deviceDetailQuery(tenantId, controllerId, device.id));
+  const lock = useDeviceLock(device.id);
+  const holder = lockedBy ?? lock.deniedBy;
+  const conflicts = detail.data === undefined ? [] : conflictsOf(detail.data, draft);
+  const conflictCount = conflicts.length;
+  const { onConflicts } = actions;
+  useEffect(() => {
+    onConflicts(device.id, conflictCount);
+  }, [onConflicts, device.id, conflictCount]);
+  useEffect(() => () => onConflicts(device.id, 0), [onConflicts, device.id]);
   if (detail.isError) {
     return <LoadError error={detail.error} onRetry={() => void detail.refetch()} />;
   }
-  const data = detail.data;
-  if (data === undefined) {
+  const loaded = detail.data;
+  if (loaded === undefined) {
     return <p className="il-td-meta app-device-loading">Objekte werden geladen …</p>;
   }
+  // Bearbeitet jemand anderes das Gerät, ist es hier nur lesend (FA-706); der Server prüft trotzdem.
+  const data = holder === undefined ? loaded : { ...loaded, canEdit: [] };
   const optionalAddresses = new Set(data.optionals.map((optional) => optional.address));
   const byKey = new Map<
     string,
@@ -256,6 +291,20 @@ function DeviceBody({
         onChange={(event) => actions.onEdit(data, key, entry.row, field, event.target.value)}
       />
     );
+    if (draft.isConflict(key, entry.row, field)) {
+      return (
+        <ConflictCell
+          label={`${columnLabel(column)} ${row.name}`}
+          mine={value}
+          theirs={entry.row[field]}
+          onKeepMine={() => {
+            draft.keepMine(key, entry.row, field);
+            actions.onKeepOwn(device.id, data.device.version);
+          }}
+          onTakeTheirs={() => draft.takeTheirs(key, field)}
+        />
+      );
+    }
     const templateField = field === "nc" ? "notificationClass" : field;
     const templateValue = data.templateValues[addressOf(entry.object)]?.[templateField];
     const hint =
@@ -289,7 +338,29 @@ function DeviceBody({
 
   const outdated = data.update;
   return (
-    <>
+    <div
+      className="app-device-body"
+      onFocus={(event) => {
+        actions.onActive(device.id);
+        if (holder === undefined) {
+          lock.handlers.onFocus(event);
+        }
+      }}
+      onBlur={holder === undefined ? lock.handlers.onBlur : undefined}
+      onInput={holder === undefined ? lock.handlers.onInput : undefined}
+      onKeyDown={holder === undefined ? lock.handlers.onKeyDown : undefined}
+      onPointerDown={holder === undefined ? lock.handlers.onPointerDown : undefined}
+    >
+      {holder === undefined ? null : (
+        <p className="il-field-hint" role="status">
+          {`Wird bearbeitet von ${holder.name}. Das Feldgerät ist bis dahin nur lesend.`}
+        </p>
+      )}
+      {conflictCount === 0 ? null : (
+        <p className="il-field-error app-row-issue" role="alert">
+          {`${conflictCount} ${conflictCount === 1 ? "Feld wurde" : "Felder wurden"} inzwischen von jemand anderem gespeichert. Bitte pro Feld wählen.`}
+        </p>
+      )}
       {issue?.kind === "conflict" ? (
         <p className="il-field-error app-row-issue" role="alert">
           Das Feldgerät wurde inzwischen geändert. Ihre Änderungen sind noch da.
@@ -357,7 +428,7 @@ function DeviceBody({
             : undefined
         }
       />
-    </>
+    </div>
   );
 }
 
@@ -463,6 +534,79 @@ function findingKeys<
     seen.set(base, count + 1);
     return { key: `${base}|${count}`, finding };
   });
+}
+
+/** Felder im Entwurf, die inzwischen jemand anderes gespeichert hat (FA-708, T-15). */
+function conflictsOf(detail: DeviceDetailDto, draft: ListDraft<DraftField>): ReadonlyArray<string> {
+  const id = detail.device.id;
+  const optionals = new Set(detail.optionals.map((optional) => optional.address));
+  const found: Array<string> = [];
+  for (const object of detail.objects) {
+    const key = objectKey(id, object.id);
+    const row = draftRowOf(object, optionals.has(addressOf(object)));
+    for (const field of ["textFix", "stateText", "nc", "active"] as const) {
+      if (draft.isConflict(key, row, field)) {
+        found.push(`${key}:${field}`);
+      }
+    }
+  }
+  const own = deviceRowOf(detail);
+  for (const field of ["textIndividual", "bmk"] as const) {
+    if (draft.isConflict(deviceKey(id), own, field)) {
+      found.push(`device:${field}`);
+    }
+  }
+  for (const [address, values] of Object.entries(detail.device.placeholderValues)) {
+    for (const field of ["alarmDefinition", "remark"] as const) {
+      if (
+        values[field] !== undefined &&
+        draft.isConflict(
+          placeholderKey(id, address, field),
+          placeholderRowOf(detail, address, field),
+          "placeholder",
+        )
+      ) {
+        found.push(`${address}:${field}`);
+      }
+    }
+  }
+  return found;
+}
+
+/** Konflikt in einer Zelle: mein Wert gegen den neu gespeicherten, beide sichtbar, die Wahl bleibt bei mir. */
+function ConflictCell({
+  label,
+  mine,
+  theirs,
+  onKeepMine,
+  onTakeTheirs,
+}: {
+  readonly label: string;
+  readonly mine: string;
+  readonly theirs: string;
+  readonly onKeepMine: () => void;
+  readonly onTakeTheirs: () => void;
+}) {
+  return (
+    <span className="app-conflict" role="group" aria-label={`Konflikt ${label}`}>
+      <span className="app-conflict-values">
+        <span>
+          <span className="il-meta-label">Meins:</span> {mine === "" ? "leer" : mine}
+        </span>
+        <span>
+          <span className="il-meta-label">Neu:</span> {theirs === "" ? "leer" : theirs}
+        </span>
+      </span>
+      <span className="app-row-actions">
+        <Button size="sm" onClick={onKeepMine}>
+          Meins behalten
+        </Button>
+        <Button size="sm" variant="ghost" onClick={onTakeTheirs}>
+          Neuen übernehmen
+        </Button>
+      </span>
+    </span>
+  );
 }
 
 function columnLabel(column: ObjectEditColumn): string {
