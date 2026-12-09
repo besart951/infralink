@@ -2,36 +2,45 @@
 #   cp .env.production.example .env.production   # Werte setzen; die Datei wird nie committet
 #   docker compose -f compose.prod.yaml --env-file .env.production up -d --build
 # Reihenfolge: Datenbank gesund → Migrationen (Eigentümerrolle) → API (Rolle infralink_app) und Wartung → Caddy.
+# Rollen: «postgres» (Superuser) nur für die Initialisierung, «infralink» Eigentümerin ohne Superuser-Rechte.
 # Erster Mandant mit Mandanten-Admin (einmalig):
 #   docker compose -f compose.prod.yaml --env-file .env.production run --rm migrate \
 #     node dist/tenant-cli.mjs --tenant "…" --company "…" --email "…" --name "…"
 name: infralink
 
+x-logging: &logging # Begrenzte Logs, damit die Platte des VPS nicht vollläuft.
+  driver: local
+
 services:
   db:
+    logging: *logging
     image: postgres:18
     restart: unless-stopped
     environment:
       POSTGRES_DB: infralink
-      POSTGRES_USER: infralink
+      POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD in .env.production setzen}
+      OWNER_DB_PASSWORD: ${OWNER_DB_PASSWORD:?OWNER_DB_PASSWORD in .env.production setzen}
     volumes:
       - db-data:/var/lib/postgresql
+      - ./deploy/postgres-init:/docker-entrypoint-initdb.d:ro
+    shm_size: 256mb
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U infralink -d infralink"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d infralink"]
       interval: 5s
       timeout: 3s
       retries: 20
     # Kein veröffentlichter Port: die Datenbank ist nur im internen Netz erreichbar.
 
   migrate:
+    logging: *logging
     image: infralink-api:${INFRALINK_VERSION:-latest}
     build:
       context: .
       dockerfile: apps/api/Dockerfile
     command: ["node", "dist/migrate-cli.mjs"]
     environment:
-      MIGRATION_DATABASE_URL: postgres://infralink:${POSTGRES_PASSWORD}@db:5432/infralink
+      MIGRATION_DATABASE_URL: postgres://infralink:${OWNER_DB_PASSWORD}@db:5432/infralink
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:?APP_DB_PASSWORD in .env.production setzen}
       MAINTENANCE_DB_PASSWORD: ${MAINTENANCE_DB_PASSWORD:?MAINTENANCE_DB_PASSWORD in .env.production setzen}
     depends_on:
@@ -40,6 +49,7 @@ services:
     restart: "no"
 
   api:
+    logging: *logging
     image: infralink-api:${INFRALINK_VERSION:-latest}
     restart: unless-stopped
     environment:
@@ -56,14 +66,19 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_FROM: ${SMTP_FROM:-InfraLink <noreply@infralink.ch>}
+      # Ohne SMTP startet die API in Produktion nicht; MAIL_LOG=1 nur für einen lokalen Test (Links im Log).
+      MAIL_LOG: ${MAIL_LOG:-}
     depends_on:
       migrate:
         condition: service_completed_successfully
 
   # Wartung mit der Rolle infralink_maintenance: Outbox der Live-Ereignisse nach 7 Tagen aufräumen (ADR 0004).
   maintenance:
+    logging: *logging
     image: postgres:18
     restart: unless-stopped
+    user: postgres
+    init: true
     environment:
       PGHOST: db
       PGDATABASE: infralink
@@ -71,12 +86,14 @@ services:
       PGPASSWORD: ${MAINTENANCE_DB_PASSWORD}
     entrypoint: ["/bin/sh", "-c"]
     command:
-      - "while true; do psql -v ON_ERROR_STOP=1 -qAt -c 'select prune_domain_events()'; sleep 86400; done"
+      # Scheitert der Lauf (z. B. Datenbank nach einem Neustart noch nicht bereit), in einer Minute erneut.
+      - "while true; do if psql -v ON_ERROR_STOP=1 -qAt -c 'select prune_domain_events()'; then sleep 86400; else sleep 60; fi; done"
     depends_on:
       migrate:
         condition: service_completed_successfully
 
   web:
+    logging: *logging
     image: infralink-web:${INFRALINK_VERSION:-latest}
     build:
       context: .

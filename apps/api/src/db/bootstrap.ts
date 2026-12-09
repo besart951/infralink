@@ -21,7 +21,9 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 /**
  * Ersten Mandanten im Betrieb anlegen (Pflichtenheft 2.1, ADR 0003): Mandant, Bauherrenfirma und die erste
  * Person als Mandanten-Admin. Alles Weitere (Firmen, Einladungen) macht dieser Admin in der Anwendung. Läuft mit
- * der Eigentümerrolle in einer Transaktion; ein Mandant mit demselben Namen wird nicht doppelt angelegt.
+ * der Eigentümerrolle in einer Transaktion; ein Mandant mit demselben Namen wird nicht doppelt angelegt, auch nicht
+ * bei zwei gleichzeitigen Aufrufen (Advisory Lock). Namensschema ist das der FZAG, des ersten Mandanten.
+ * Kein Live-Ereignis in der Outbox: beim Einrichten ist niemand angemeldet, der es empfangen könnte.
  */
 export async function createTenant(
   pool: pg.Pool,
@@ -44,6 +46,7 @@ export async function createTenant(
   const client = await pool.connect();
   try {
     await client.query("begin");
+    await client.query("select pg_advisory_xact_lock(hashtext('infralink.create_tenant'))");
     const existing = await client.query("select 1 from tenant where lower(name) = lower($1)", [
       values.tenant,
     ]);

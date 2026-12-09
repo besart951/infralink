@@ -40,7 +40,7 @@ Datenbankrollen:
 Fremdschlüssel verweisen immer zusammen mit `tenant_id`, damit kein Mandant auf Daten eines anderen zeigen kann.
 Migrationen laufen immer mit derselben Eigentümerrolle (`MIGRATION_DATABASE_URL`), sonst fehlen der Anwendung die
 Rechte auf neuen Tabellen. Nie `drizzle-kit push` verwenden: Rollen, Policies und Trigger stehen in eigenen
-SQL-Migrationen. Im Betrieb soll die Eigentümerrolle kein Superuser sein (Deployment, M11).
+SQL-Migrationen. In Produktion ist die Eigentümerrolle `infralink` kein Superuser (nur `CREATEROLE`, siehe unten).
 
 ## Produktion
 
@@ -53,7 +53,7 @@ docker compose -f compose.prod.yaml --env-file .env.production up -d --build
 
 | Dienst        | Aufgabe                                                                                                                 |
 | ------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `db`          | PostgreSQL, nur im internen Netz                                                                                        |
+| `db`          | PostgreSQL, nur im internen Netz; `deploy/postgres-init` legt beim ersten Start die Eigentümerrolle `infralink` an      |
 | `migrate`     | Migrationen mit der Eigentümerrolle, setzt die Passwörter von `infralink_app` und `infralink_maintenance`, endet danach |
 | `api`         | NestJS als `infralink_app` (ohne BYPASSRLS), Gesundheitsprüfung `/health`                                               |
 | `maintenance` | räumt täglich die Outbox der Live-Ereignisse auf (7 Tage)                                                               |
@@ -68,5 +68,8 @@ docker compose -f compose.prod.yaml --env-file .env.production up -d --build
     --email vorname.name@zrh.ch --name "Vorname Name"
   ```
 
+- **Passwörter** mit `openssl rand -hex 32` erzeugen: sie stehen in Verbindungs-URLs, wo `/`, `+`, `#` oder `?` stören.
+- **Rollen:** `postgres` (Superuser) dient nur der Initialisierung des leeren Volumes. Migrationen und `tenant-cli` laufen als `infralink`: Eigentümerin von Datenbank und Schema, `CREATEROLE` für die beiden Anwendungsrollen, sonst ohne besondere Rechte.
+- **SMTP ist Pflicht:** ohne `SMTP_HOST` startet die API in Produktion nicht, damit Anmeldelinks nie im Log stehen. `MAIL_LOG=1` nur für einen lokalen Test.
 - **Update:** `git pull`, dann derselbe `up -d --build`; `migrate` läuft vor der API. Migrationen sind additiv; destruktive nur nach Freigabe (AGENTS.md).
 - Die API-Adresse steht im Bundle der Web-App: nach einem Wechsel von `API_DOMAIN` das Web-Image neu bauen.
