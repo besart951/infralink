@@ -325,6 +325,13 @@ describe("Feldgeräte- und Phasenregeln", () => {
     expect(rules(checkControllerRules(input({ fieldDevices: [empty, empty] })))).toEqual(["PR-01"]);
   });
 
+  test("Controller mit Doublette ist in keiner Phase einreichbar (FA-702)", () => {
+    const empty = device({ objects: [] });
+    const findings = checkControllerRules(input({ fieldDevices: [empty, empty] }));
+    expect(rules(blockingFindings(findings, "submit-phase-3"))).toEqual(["PR-01"]);
+    expect(rules(blockingFindings(findings, "submit-phase-5"))).toContain("PR-01");
+  });
+
   test("PR-18: Abweichungen sind Warnungen", () => {
     const deviations = new Map([
       ["B015_228_3614_AAA_VrlPue01", [{ kind: "custom-object", address: "AV50" } as const]],

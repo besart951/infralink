@@ -24,18 +24,37 @@ describe("Live-Ereignisse aktualisieren den Cache (FA-707)", () => {
     expect(invalidationsFor(T, event("building_group"))).toEqual([
       { kind: "prefix", key: ["tenant", T, "structure"] },
     ]);
-    expect(invalidationsFor(T, event("field_device"))).toEqual([{ kind: "devices", tenantId: T }]);
+    expect(invalidationsFor(T, event("field_device"))).toEqual([
+      { kind: "devices", tenantId: T },
+      { kind: "prefix", key: ["tenant", T, "review"] },
+    ]);
     expect(invalidationsFor(T, event("field_device_lock", "create"))).toEqual([
       { kind: "devices", tenantId: T },
     ]);
     expect(invalidationsFor(T, event("bacnet_object", "bulk-update"))).toEqual([
       { kind: "prefix", key: ["tenant", T, "structure"] },
+      { kind: "prefix", key: ["tenant", T, "review"] },
     ]);
     expect(invalidationsFor(T, event("catalog_version"))).toEqual([
       { kind: "prefix", key: ["tenant", T, "catalog"] },
     ]);
     expect(invalidationsFor(T, event("unbekannt"))).toEqual([
       { kind: "prefix", key: ["tenant", T] },
+    ]);
+  });
+
+  test("Kommentare, Revisionen und Bestätigungen laden die Prüfansicht, Sperren nicht (M9)", () => {
+    for (const entity of ["comment", "controller_revision", "deviation_confirmation"]) {
+      expect(invalidationsFor(T, event(entity, "create"))).toEqual([
+        { kind: "prefix", key: ["tenant", T, "review"] },
+      ]);
+    }
+    expect(invalidationsFor(T, event("sps_controller"))).toContainEqual({
+      kind: "prefix",
+      key: ["tenant", T, "review"],
+    });
+    expect(invalidationsFor(T, event("field_device_lock", "delete"))).toEqual([
+      { kind: "devices", tenantId: T },
     ]);
   });
 

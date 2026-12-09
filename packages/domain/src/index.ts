@@ -18,3 +18,4 @@ export * from "./catalog-import.ts";
 export * from "./catalog-diff.ts";
 export * from "./field-device.ts";
 export * from "./realtime.ts";
+export * from "./revision.ts";

@@ -5,6 +5,7 @@ import { api, tenantHeader, unwrap } from "../api/client.ts";
 import type { DeviceDetailDto, DeviceSummaryDto } from "../api/device-queries.ts";
 import { deviceDetailQuery, deviceListQuery, objectPageQuery } from "../api/device-queries.ts";
 import { problemOf } from "../api/problem.ts";
+import { reviewStateQuery } from "../api/review-queries.ts";
 import { sessionQuery } from "../api/queries.ts";
 import { structureKey } from "../api/structure-queries.ts";
 import {
@@ -38,6 +39,8 @@ import { DeviceList } from "./controller/DeviceList.tsx";
 import { ObjectList } from "./controller/ObjectList.tsx";
 import { useController } from "./controller/use-controller.ts";
 import { PresenceLine } from "./controller/PresenceLine.tsx";
+import { ReviewBar } from "./controller/ReviewBar.tsx";
+import { ReviewPanel } from "./controller/ReviewPanel.tsx";
 import { usePresence } from "../realtime/RealtimeProvider.tsx";
 
 const controllerRoute = getRouteApi("/m/$tenantId/anlagen/$group/$cabinet/$controller");
@@ -84,6 +87,11 @@ export function ControllerView() {
     ...deviceListQuery(tenantId, controllerId ?? ""),
     enabled: controllerId !== undefined,
   });
+  const review = useQuery({
+    ...reviewStateQuery(tenantId, controllerId ?? ""),
+    enabled: controllerId !== undefined,
+  });
+  const [reviewOpen, setReviewOpen] = useState(false);
 
   // Neue URL von aussen (Zurück, Link): Suchfeld während des Renderns nachführen (React «adjusting state»).
   if (search.q !== seenQuery) {
@@ -372,6 +380,25 @@ export function ControllerView() {
           { label: gaDevice, kind: "sps" },
         ]}
       />
+      {controllerId === undefined || review.data === undefined ? null : (
+        <ReviewBar
+          tenantId={tenantId}
+          controllerId={controllerId}
+          state={review.data}
+          panelOpen={reviewOpen}
+          panelId="controller-review"
+          onTogglePanel={() => setReviewOpen((open) => !open)}
+        />
+      )}
+      {reviewOpen && controllerId !== undefined && review.data !== undefined ? (
+        <ReviewPanel
+          id="controller-review"
+          tenantId={tenantId}
+          controllerId={controllerId}
+          state={review.data}
+          devices={data?.devices ?? []}
+        />
+      ) : null}
       <PresenceLine entries={presence} userId={userId} devices={data?.devices ?? []} />
       {counters === undefined ? null : (
         <>

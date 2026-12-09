@@ -577,6 +577,8 @@ describe("Metatest: jede Tabelle ist mandantengetrennt", () => {
       ["audit_log", "S,I"],
       ["domain_event", "S,I"],
       ["outbox_state", "S"],
+      // Revisionen sind unveränderlich (FA-703).
+      ["controller_revision", "S,I"],
     ]);
     const wrong = rows.filter((row) => row.privileges !== (exceptions.get(row.table) ?? "S,I,U,D"));
     expect(wrong).toEqual([]);

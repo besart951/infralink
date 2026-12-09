@@ -463,12 +463,13 @@ describe("Umbenennen der Objektnamen (FA-201, FA-204)", () => {
     );
     // Jede Umbenennung erhöht die Version, damit offene Entwürfe den Konflikt sehen (FA-708).
     expect(versions.rows[0]?.version).toBe(3);
-    const audit = await admin.query<{ old_values: { objectNames: Array<string> } }>(
-      "select old_values from audit_log where entity = 'bacnet_object' and old_values ? 'objectNames' order by at",
+    // Alte und neue Namen pro Objekt in seiner Historie (FA-204, FA-704).
+    const audit = await admin.query<{ old_values: { objectName: string } }>(
+      "select old_values from audit_log where entity = 'bacnet_object' and operation = 'update' and old_values ? 'objectName' order by id",
     );
-    expect(audit.rows.map((row) => row.old_values.objectNames)).toEqual([
-      ["B015_228_2111_AAA_R03Vtl14_AO01"],
-      ["B015_228_2112_AAA_R03Vtl14_AO01"],
+    expect(audit.rows.map((row) => row.old_values.objectName)).toEqual([
+      "B015_228_2111_AAA_R03Vtl14_AO01",
+      "B015_228_2112_AAA_R03Vtl14_AO01",
     ]);
     const events = await admin.query<{ count: string }>(
       "select count(*) from domain_event where entity = 'bacnet_object' and operation = 'bulk-update'",

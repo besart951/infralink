@@ -70,8 +70,9 @@ export async function recordChange(tx: TenantTx, change: Change): Promise<void> 
     entityId: target.entityId,
     operation: change.operation,
     oldValues: change.oldValues,
+    // Der Geltungsbereich steht immer im Audit-Eintrag, damit die Historie eines Controllers ihn findet (FA-704).
     newValues:
-      change.newValues ?? (target.scope === undefined ? undefined : { scope: target.scope }),
+      target.scope === undefined ? change.newValues : { ...change.newValues, scope: target.scope },
   });
 }
 
@@ -201,19 +202,34 @@ export async function cursorAtSeq(tx: TenantTx, seq: number): Promise<EventCurso
   return row === undefined ? { txId: "0", seq } : cursorOf(row);
 }
 
+/** Ein Eintrag der Historie eines BACnet-Objekts (FA-704). */
+export type ObjectAudit = {
+  readonly objectId: string;
+  readonly operation: "create" | "update" | "delete";
+  readonly oldValues: AuditValues | undefined;
+  readonly newValues: AuditValues | undefined;
+};
+
 /**
- * Nur ein Audit-Eintrag, ohne Live-Ereignis: Einzelheiten einer Massenänderung, deren Ereignis `recordChange`
- * schon geschrieben hat (z. B. alte und neue Object Names in Blöcken, FA-204, FA-704).
+ * Audit-Einträge pro Objekt, ohne eigenes Live-Ereignis: Das Ereignis schreibt die umfassende Änderung (Gerät,
+ * Massenänderung, Umbenennung). So ist für jedes Objekt die vollständige Historie abrufbar (FA-704).
  */
-export async function recordAuditDetail(
+export async function recordObjectAudit(
   tx: TenantTx,
-  detail: {
-    readonly tenantId: string;
-    readonly actorId: string | undefined;
-    readonly entity: string;
-    readonly oldValues: AuditValues;
-    readonly newValues: AuditValues;
-  },
+  actor: { readonly tenantId: string; readonly actorId: string | undefined },
+  entries: ReadonlyArray<ObjectAudit>,
 ): Promise<void> {
-  await tx.insert(auditLog).values({ ...detail, entityId: undefined, operation: "bulk-update" });
+  for (let start = 0; start < entries.length; start += 500) {
+    await tx.insert(auditLog).values(
+      entries.slice(start, start + 500).map((entry) => ({
+        tenantId: actor.tenantId,
+        actorId: actor.actorId,
+        entity: "bacnet_object",
+        entityId: entry.objectId,
+        operation: entry.operation,
+        oldValues: entry.oldValues,
+        newValues: entry.newValues,
+      })),
+    );
+  }
 }

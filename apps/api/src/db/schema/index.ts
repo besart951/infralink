@@ -12,6 +12,7 @@ import { companies, projectMembers, tenantMembers } from "./members.ts";
 import { bacnetObjects, fieldDevices } from "./objects.ts";
 import { projectControlCabinets, projects } from "./projects.ts";
 import { fieldDeviceLocks, presence } from "./realtime.ts";
+import { comments, controllerRevisions, deviationConfirmations } from "./review.ts";
 import {
   buildingGroupIwsCodes,
   buildingGroups,
@@ -32,6 +33,7 @@ export * from "./events.ts";
 export * from "./objects.ts";
 export * from "./projects.ts";
 export * from "./realtime.ts";
+export * from "./review.ts";
 export * from "./structure.ts";
 export * from "./tenancy.ts";
 
@@ -68,4 +70,7 @@ export const schema = {
   projectMembers,
   fieldDeviceLocks,
   presence,
+  controllerRevisions,
+  deviationConfirmations,
+  comments,
 };
