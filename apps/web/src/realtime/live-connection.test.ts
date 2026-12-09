@@ -52,12 +52,13 @@ describe("Live-Verbindung (FA-707, ADR 0004)", () => {
     const statuses: Array<string> = [];
     connection.onStatus((status) => statuses.push(status));
     connection.start();
-    sockets[0]?.emitMessage({ type: "ready", seq: 10, userId: "u" });
+    sockets[0]?.emitMessage({ type: "ready", cursor: "900:10", userId: "u" });
     connection.send({ type: "view", controllerId: "c1", fieldDeviceId: null });
     sockets[0]?.emitMessage({
       type: "event",
       event: {
         seq: 12,
+        cursor: "901:12",
         entity: "plant",
         entityId: "p",
         operation: "update",
@@ -71,9 +72,9 @@ describe("Live-Verbindung (FA-707, ADR 0004)", () => {
     sockets[0]?.emitClose();
     expect(statuses).toEqual(["live", "offline"]);
     vi.advanceTimersByTime(1000);
-    sockets[1]?.emitMessage({ type: "ready", seq: 20, userId: "u" });
+    sockets[1]?.emitMessage({ type: "ready", cursor: "950:20", userId: "u" });
     expect(sockets[1]?.sent).toEqual([
-      JSON.stringify({ type: "resume", afterSeq: 12 }),
+      JSON.stringify({ type: "resume", after: "901:12" }),
       JSON.stringify({ type: "view", controllerId: "c1", fieldDeviceId: null }),
     ]);
     connection.stop();

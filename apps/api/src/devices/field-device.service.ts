@@ -302,6 +302,19 @@ export class FieldDeviceService {
     });
   }
 
+  /**
+   * Darf das Konto das Feldgerät überhaupt bearbeiten? Nur dann holt es die Sperre (FA-706): wer nur liest,
+   * blockiert niemanden (Review M8). Läuft in der Transaktion des Aufrufers.
+   */
+  async mayEdit(tx: TenantTx, context: TenantContext, fieldDeviceId: string): Promise<boolean> {
+    const device = await this.devices.find(tx, fieldDeviceId);
+    if (device === undefined) {
+      return false;
+    }
+    const scope = await this.scope(tx, context, device.controllerId);
+    return scope.ok && editableScopes(scope.value).length > 0;
+  }
+
   private allowed(scope: ControllerScope, edit: EditScope): boolean {
     return canEdit(scope.role, scope.controller.status, edit);
   }

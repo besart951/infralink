@@ -199,7 +199,11 @@ function DeviceBody({
   readonly lockedBy: LockHolder | undefined;
 }) {
   const detail = useQuery(deviceDetailQuery(tenantId, controllerId, device.id));
-  const lock = useDeviceLock(device.id);
+  const lock = useDeviceLock(device.id, {
+    enabled: (detail.data?.canEdit.length ?? 0) > 0,
+    keep: [...draft.changes.keys()].some((key) => key.startsWith(`${device.id}/`)),
+    serverHolderId: device.lockedBy?.userId,
+  });
   const holder = lockedBy ?? lock.deniedBy;
   const conflicts = detail.data === undefined ? [] : conflictsOf(detail.data, draft);
   const conflictCount = conflicts.length;
@@ -356,6 +360,19 @@ function DeviceBody({
           {`Wird bearbeitet von ${holder.name}. Das Feldgerät ist bis dahin nur lesend.`}
         </p>
       )}
+      {activeConflicts(data, draft).map(({ key, row, label }) => (
+        <ConflictCell
+          key={key}
+          label={label}
+          mine={draft.value(key, row, "active") === "true" ? "eingeschaltet" : "ausgeschaltet"}
+          theirs={row.active === "true" ? "eingeschaltet" : "ausgeschaltet"}
+          onKeepMine={() => {
+            draft.keepMine(key, row, "active");
+            actions.onKeepOwn(device.id, data.device.version);
+          }}
+          onTakeTheirs={() => draft.takeTheirs(key, "active")}
+        />
+      ))}
       {conflictCount === 0 ? null : (
         <p className="il-field-error app-row-issue" role="alert">
           {`${conflictCount} ${conflictCount === 1 ? "Feld wurde" : "Felder wurden"} inzwischen von jemand anderem gespeichert. Bitte pro Feld wählen.`}
@@ -459,19 +476,33 @@ function DeviceFields({
     ...detail.openPlaceholders.map((entry) => ({ address: entry.address, field: entry.field })),
     ...stored.filter((entry) => !open.has(`${entry.address}:${entry.field}`)),
   ];
+  const resolve = (entryKey: string, entryRow: DraftRow, field: DraftField, label: string) =>
+    draft.isConflict(entryKey, entryRow, field) ? (
+      <ConflictCell
+        label={label}
+        mine={draft.value(entryKey, entryRow, field)}
+        theirs={entryRow[field]}
+        onKeepMine={() => {
+          draft.keepMine(entryKey, entryRow, field);
+          actions.onKeepOwn(id, detail.device.version);
+        }}
+        onTakeTheirs={() => draft.takeTheirs(entryKey, field)}
+      />
+    ) : undefined;
   const text = (field: "textIndividual" | "bmk", label: string, editable: boolean) => (
     <label className="app-device-field">
       <span className="il-meta-label">{label}:</span>
-      {editable ? (
-        <InlineInput
-          value={draft.value(key, row, field)}
-          dirty={draft.isDirty(key, field)}
-          size={Math.max(draft.value(key, row, field).length, 10)}
-          onChange={(event) => actions.onEdit(detail, key, row, field, event.target.value)}
-        />
-      ) : (
-        <span className="il-meta-value">{row[field] === "" ? "–" : row[field]}</span>
-      )}
+      {resolve(key, row, field, label) ??
+        (editable ? (
+          <InlineInput
+            value={draft.value(key, row, field)}
+            dirty={draft.isDirty(key, field)}
+            size={Math.max(draft.value(key, row, field).length, 10)}
+            onChange={(event) => actions.onEdit(detail, key, row, field, event.target.value)}
+          />
+        ) : (
+          <span className="il-meta-value">{row[field] === "" ? "–" : row[field]}</span>
+        ))}
     </label>
   );
   return (
@@ -487,26 +518,27 @@ function DeviceFields({
             <span className="il-meta-label">
               {address} {field === "alarmDefinition" ? "Alarm" : "Bemerkung"} «???»:
             </span>
-            {execution ? (
-              <InlineInput
-                value={draft.value(entryKey, entryRow, "placeholder")}
-                dirty={draft.isDirty(entryKey, "placeholder")}
-                placeholder={
-                  pending === undefined
-                    ? undefined
-                    : `${pending.open} Wert${pending.open === 1 ? "" : "e"}`
-                }
-                title={pending?.text}
-                size={Math.max(draft.value(entryKey, entryRow, "placeholder").length, 10)}
-                onChange={(event) =>
-                  actions.onEdit(detail, entryKey, entryRow, "placeholder", event.target.value)
-                }
-              />
-            ) : (
-              <span className="il-meta-value">
-                {entryRow.placeholder === "" ? "offen" : entryRow.placeholder}
-              </span>
-            )}
+            {resolve(entryKey, entryRow, "placeholder", `${address} «???»`) ??
+              (execution ? (
+                <InlineInput
+                  value={draft.value(entryKey, entryRow, "placeholder")}
+                  dirty={draft.isDirty(entryKey, "placeholder")}
+                  placeholder={
+                    pending === undefined
+                      ? undefined
+                      : `${pending.open} Wert${pending.open === 1 ? "" : "e"}`
+                  }
+                  title={pending?.text}
+                  size={Math.max(draft.value(entryKey, entryRow, "placeholder").length, 10)}
+                  onChange={(event) =>
+                    actions.onEdit(detail, entryKey, entryRow, "placeholder", event.target.value)
+                  }
+                />
+              ) : (
+                <span className="il-meta-value">
+                  {entryRow.placeholder === "" ? "offen" : entryRow.placeholder}
+                </span>
+              ))}
           </label>
         );
       })}
@@ -571,6 +603,21 @@ function conflictsOf(detail: DeviceDetailDto, draft: ListDraft<DraftField>): Rea
     }
   }
   return found;
+}
+
+/** Konflikte am Schalter optionaler Objekte; die Tabelle zeigt nur den Schalter, die Wahl steht darüber. */
+function activeConflicts(
+  detail: DeviceDetailDto,
+  draft: ListDraft<DraftField>,
+): ReadonlyArray<{ readonly key: string; readonly row: DraftRow; readonly label: string }> {
+  const optionals = new Set(detail.optionals.map((optional) => optional.address));
+  return detail.objects.flatMap((object) => {
+    const key = objectKey(detail.device.id, object.id);
+    const row = draftRowOf(object, optionals.has(addressOf(object)));
+    return draft.isConflict(key, row, "active")
+      ? [{ key, row, label: `Option ${addressOf(object)}` }]
+      : [];
+  });
 }
 
 /** Konflikt in einer Zelle: mein Wert gegen den neu gespeicherten, beide sichtbar, die Wahl bleibt bei mir. */

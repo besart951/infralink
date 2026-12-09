@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { IncomingMessage } from "node:http";
+import type { IncomingHttpHeaders, IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import type { ClientMessage, LiveEvent, Member, ServerMessage, Viewer } from "@infralink/domain";
 import { canSeeEvent, COMPANY_TYPES, isOneOf } from "@infralink/domain";
@@ -14,11 +14,25 @@ import { z } from "zod";
 import type { RawData, WebSocket } from "ws";
 import { WebSocketServer } from "ws";
 import { AppSettings } from "../config/app-settings.ts";
-import { eventsSince, recordLiveEvent } from "../db/change-log.ts";
+import type { EventCursor } from "../db/change-log.ts";
+import {
+  cursorAfter,
+  cursorOf,
+  eventsSince,
+  formatCursor,
+  latestCursor,
+  parseCursor,
+  recordLiveEvent,
+} from "../db/change-log.ts";
 import { DatabaseClient } from "../db/database.client.ts";
 import type { TenantTx } from "../db/database.ts";
 import { inTenantTransaction } from "../db/tenant-transactions.ts";
-import { cabinetVisibility, visibilityOfFieldDevice } from "../db/visibility.ts";
+import {
+  cabinetVisibility,
+  visibilityOfController,
+  visibilityOfFieldDevice,
+} from "../db/visibility.ts";
+import { FieldDeviceService } from "../devices/field-device.service.ts";
 import { AccountRepository } from "../tenancy/account.repository.ts";
 import { LockRepository } from "./lock.repository.ts";
 import { parseClientMessage, toLiveEvent } from "./realtime.messages.ts";
@@ -32,7 +46,15 @@ const PAGE = 500;
 const MAX_RESUME = 2000;
 const SWEEP_MS = 15_000;
 const PING_MS = 30_000;
-const RETRY_MS = 200;
+/** Warten auf ältere offene Transaktionen: kurz beginnen, dann seltener fragen (ADR 0004). */
+const RETRY_MS = [100, 200, 500, 1000, 2000] as const;
+/** Grösste Nachricht vom Client; alle Nachrichten sind klein. */
+const MAX_PAYLOAD = 16 * 1024;
+/** Nachrichten pro Verbindung: Vorrat und Nachfüllen pro Sekunde. */
+const BUCKET_SIZE = 40;
+const BUCKET_RATE = 20;
+/** Sitzung alle 4 Durchläufe der Wartung (rund jede Minute) erneut prüfen. */
+const SESSION_CHECK_EVERY = 4;
 const RECONNECT_MS = 2000;
 /** Ereignisse, nach denen sich der Sichtbereich eines Kontos ändern kann. */
 const SCOPE_ENTITIES = new Set(["project", "project_member", "tenant_member", "company"]);
@@ -45,15 +67,22 @@ type Connection = {
   member: Member;
   viewer: Viewer;
   /** Letztes Ereignis, das diese Verbindung kennt (geliefert oder für sie unsichtbar). */
-  lastSeq: number;
+  cursor: EventCursor;
   controllerId: string | null;
   alive: boolean;
+  /** Cookies des Upgrades, um die Sitzung später erneut zu prüfen. */
+  readonly headers: IncomingHttpHeaders;
+  tokens: number;
+  refilledAt: number;
+  resumed: boolean;
+  ready: boolean;
 };
 
 type Authenticated = {
   readonly tenantId: string;
   readonly userId: string;
   readonly member: Member;
+  readonly headers: IncomingHttpHeaders;
 };
 
 type Rejection = { readonly status: 401 | 403 | 400; readonly text: string };
@@ -68,7 +97,7 @@ export class RealtimeHub implements OnApplicationBootstrap, BeforeApplicationShu
   private readonly logger = new Logger("Realtime");
   private readonly connections = new Map<string, Connection>();
   /** Bis wohin diese Instanz die Ereignisse eines Mandanten verteilt hat. */
-  private readonly cursors = new Map<string, number>();
+  private readonly cursors = new Map<string, EventCursor>();
   private readonly draining = new Map<string, Promise<void>>();
   private readonly redrain = new Set<string>();
   private server: WebSocketServer | undefined;
@@ -76,6 +105,7 @@ export class RealtimeHub implements OnApplicationBootstrap, BeforeApplicationShu
   private timers: Array<ReturnType<typeof setInterval>> = [];
   private retry: ReturnType<typeof setTimeout> | undefined;
   private stopped = false;
+  private sweeps = 0;
 
   constructor(
     private readonly adapterHost: HttpAdapterHost,
@@ -85,6 +115,7 @@ export class RealtimeHub implements OnApplicationBootstrap, BeforeApplicationShu
     private readonly accounts: AccountRepository,
     private readonly realtime: RealtimeRepository,
     private readonly locks: LockRepository,
+    private readonly devices: FieldDeviceService,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -92,7 +123,7 @@ export class RealtimeHub implements OnApplicationBootstrap, BeforeApplicationShu
     if (!isUpgradeEmitter(httpServer)) {
       return;
     }
-    this.server = new WebSocketServer({ noServer: true });
+    this.server = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD });
     httpServer.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) => {
       this.upgrade(request, socket, head);
     });
@@ -134,7 +165,12 @@ export class RealtimeHub implements OnApplicationBootstrap, BeforeApplicationShu
           socket.end(`HTTP/1.1 ${result.status} ${result.text}\r\nConnection: close\r\n\r\n`);
           return;
         }
-        server.handleUpgrade(request, socket, head, (ws) => void this.open(ws, result));
+        server.handleUpgrade(request, socket, head, (ws) => {
+          this.open(ws, result).catch((error: unknown) => {
+            this.logger.error("Live-Verbindung konnte nicht starten", error);
+            ws.terminate();
+          });
+        });
       },
       (error: unknown) => {
         this.logger.error("Anmeldung der Live-Verbindung fehlgeschlagen", error);
@@ -168,6 +204,7 @@ export class RealtimeHub implements OnApplicationBootstrap, BeforeApplicationShu
     return {
       tenantId,
       userId,
+      headers: request.headers,
       member: {
         userId,
         companyId: membership.companyId,
@@ -178,32 +215,53 @@ export class RealtimeHub implements OnApplicationBootstrap, BeforeApplicationShu
   }
 
   private async open(socket: WebSocket, who: Authenticated): Promise<void> {
-    const { viewer, latest } = await this.inTenant(who.tenantId, async (tx) => ({
-      viewer: await this.viewerOf(tx, who.member),
-      latest: await this.realtime.latestSeq(tx),
-    }));
-    if (!this.cursors.has(who.tenantId)) {
-      this.cursors.set(who.tenantId, latest);
-    }
     const connection: Connection = {
       id: randomUUID(),
       socket,
       tenantId: who.tenantId,
       userId: who.userId,
       member: who.member,
-      viewer,
-      lastSeq: this.cursors.get(who.tenantId) ?? latest,
+      viewer: {
+        member: who.member,
+        cabinetIds: new Set(),
+        buildingGroupIds: new Set(),
+        projectIds: new Set(),
+      },
+      cursor: { txId: "0", seq: 0 },
       controllerId: null,
       alive: true,
+      headers: who.headers,
+      tokens: BUCKET_SIZE,
+      refilledAt: Date.now(),
+      resumed: false,
+      ready: false,
     };
-    this.connections.set(connection.id, connection);
+    // Zuerst «close» registrieren: trennt der Client während des Ladens, bleibt nichts zurück.
+    socket.on("close", () => void this.close(connection));
+    socket.on("error", () => socket.terminate());
     socket.on("pong", () => {
       connection.alive = true;
     });
     socket.on("message", (data: RawData) => void this.receive(connection, data));
-    socket.on("close", () => void this.close(connection));
-    socket.on("error", () => socket.terminate());
-    this.send(connection, { type: "ready", seq: connection.lastSeq, userId: who.userId });
+    this.connections.set(connection.id, connection);
+    const { viewer, latest } = await this.inTenant(who.tenantId, async (tx) => ({
+      viewer: await this.viewerOf(tx, who.member),
+      latest: await latestCursor(tx),
+    }));
+    if (!this.connections.has(connection.id)) {
+      return;
+    }
+    if (!this.cursors.has(who.tenantId)) {
+      this.cursors.set(who.tenantId, latest);
+    }
+    connection.viewer = viewer;
+    connection.cursor = this.cursors.get(who.tenantId) ?? latest;
+    connection.ready = true;
+    this.send(connection, {
+      type: "ready",
+      cursor: formatCursor(connection.cursor),
+      userId: who.userId,
+    });
   }
 
   private async close(connection: Connection): Promise<void> {
@@ -227,6 +285,17 @@ export class RealtimeHub implements OnApplicationBootstrap, BeforeApplicationShu
   // ── Nachrichten vom Client ───────────────────────────────────────────────
 
   private async receive(connection: Connection, data: RawData): Promise<void> {
+    if (!this.takeToken(connection)) {
+      this.send(connection, {
+        type: "error",
+        code: "RATE_LIMIT",
+        message: "Zu viele Nachrichten.",
+      });
+      return;
+    }
+    if (!connection.ready) {
+      return;
+    }
     const message = parseClientMessage(rawText(data));
     if (message === undefined) {
       this.send(connection, { type: "error", code: "INVALID", message: "Unbekannte Nachricht." });
@@ -242,9 +311,17 @@ export class RealtimeHub implements OnApplicationBootstrap, BeforeApplicationShu
 
   private async handle(connection: Connection, message: ClientMessage): Promise<void> {
     switch (message.type) {
-      case "resume":
-        await this.resume(connection, message.afterSeq);
+      case "resume": {
+        const after = parseCursor(message.after);
+        // Höchstens ein Nachholen pro Verbindung (gleich nach dem Verbinden).
+        if (after === undefined || connection.resumed) {
+          this.send(connection, { type: "error", code: "INVALID", message: "Ungültiger Stand." });
+          return;
+        }
+        connection.resumed = true;
+        await this.resume(connection, after);
         return;
+      }
       case "view":
         await this.view(connection, message.controllerId, message.fieldDeviceId);
         return;
@@ -267,32 +344,32 @@ export class RealtimeHub implements OnApplicationBootstrap, BeforeApplicationShu
   }
 
   /** Verpasste Ereignisse nach einem Unterbruch (FA-707); bei zu grosser Lücke neu laden. */
-  private async resume(connection: Connection, afterSeq: number): Promise<void> {
-    const upTo = connection.lastSeq;
-    if (afterSeq >= upTo) {
+  private async resume(connection: Connection, after: EventCursor): Promise<void> {
+    const upTo = connection.cursor;
+    if (!cursorAfter(upTo, after)) {
       return;
     }
     const missed: Array<LiveEvent> = [];
-    let cursor = afterSeq;
+    let cursor = after;
     let reset = false;
     await this.inTenant(connection.tenantId, async (tx) => {
-      while (cursor < upTo) {
+      while (cursorAfter(upTo, cursor)) {
         const batch = await eventsSince(tx, cursor, PAGE);
         if (batch.resetRequired || missed.length >= MAX_RESUME) {
           reset = true;
           return;
         }
-        const relevant = batch.events.filter((row) => row.seq <= upTo);
+        const relevant = batch.events.filter((row) => !cursorAfter(cursorOf(row), upTo));
         missed.push(...relevant.map(toLiveEvent));
-        const last = batch.events.at(-1)?.seq;
+        const last = batch.events.at(-1);
         if (last === undefined || relevant.length < batch.events.length) {
           return;
         }
-        cursor = last;
+        cursor = cursorOf(last);
       }
     });
     if (reset) {
-      this.send(connection, { type: "reset", seq: upTo });
+      this.send(connection, { type: "reset", cursor: formatCursor(upTo) });
       return;
     }
     for (const event of missed) {
@@ -340,7 +417,9 @@ export class RealtimeHub implements OnApplicationBootstrap, BeforeApplicationShu
       const controllerId = await this.realtime.controllerOfDevice(tx, fieldDeviceId);
       if (
         controllerId === undefined ||
-        !(await this.canSeeController(tx, connection, controllerId))
+        !(await this.canSeeController(tx, connection, controllerId)) ||
+        // Nur wer bearbeiten darf, sperrt; Lesende blockieren niemanden (FA-706, Review M8).
+        !(await this.devices.mayEdit(tx, this.contextOf(connection), fieldDeviceId))
       ) {
         return undefined;
       }
@@ -349,9 +428,7 @@ export class RealtimeHub implements OnApplicationBootstrap, BeforeApplicationShu
         await recordLiveEvent(tx, {
           tenantId: connection.tenantId,
           actorId: connection.userId,
-          visibility: cabinetVisibility(
-            (await this.realtime.cabinetOfController(tx, controllerId)) ?? "",
-          ),
+          visibility: await visibilityOfController(tx, controllerId),
           entity: "field_device_lock",
           entityId: fieldDeviceId,
           operation: "create",
@@ -360,7 +437,15 @@ export class RealtimeHub implements OnApplicationBootstrap, BeforeApplicationShu
       return acquired;
     });
     if (result === undefined) {
-      this.send(connection, { type: "error", code: "FORBIDDEN", message: "Kein Zugriff." });
+      // Als abgelehnte Sperre melden, damit der Client nicht auf eine Antwort wartet.
+      this.send(connection, { type: "lock-result", fieldDeviceId, ok: false, holder: null });
+      return;
+    }
+    if (!this.connections.has(connection.id)) {
+      // Verbindung inzwischen zu: die eben geholte Sperre gleich wieder freigeben.
+      await this.inTenant(connection.tenantId, (tx) =>
+        this.releaseLocks(tx, connection, fieldDeviceId),
+      );
       return;
     }
     this.send(connection, {
@@ -449,7 +534,9 @@ export class RealtimeHub implements OnApplicationBootstrap, BeforeApplicationShu
     if (channel === EVENT_CHANNEL) {
       this.drain(tenantId);
     } else if (channel === PRESENCE_CHANNEL) {
-      void this.pushPresence(tenantId, data?.controllerIds ?? []);
+      this.pushPresence(tenantId, data?.controllerIds ?? []).catch((error: unknown) =>
+        this.logger.warn(`Präsenz verteilen fehlgeschlagen: ${String(error)}`),
+      );
     }
   }
 
@@ -472,14 +559,19 @@ export class RealtimeHub implements OnApplicationBootstrap, BeforeApplicationShu
 
   private async deliver(tenantId: string): Promise<void> {
     let pending = true;
+    let wait = 0;
     while (pending) {
-      const cursor = this.cursors.get(tenantId) ?? 0;
+      const cursor = this.cursors.get(tenantId) ?? { txId: "0", seq: 0 };
       const batch = await this.inTenant(tenantId, (tx) => eventsSince(tx, cursor, PAGE));
       if (batch.resetRequired) {
-        this.cursors.set(
-          tenantId,
-          await this.inTenant(tenantId, (tx) => this.realtime.latestSeq(tx)),
-        );
+        const latest = await this.inTenant(tenantId, (tx) => latestCursor(tx));
+        this.cursors.set(tenantId, latest);
+        for (const connection of this.connections.values()) {
+          if (connection.tenantId === tenantId && connection.ready) {
+            connection.cursor = latest;
+            this.send(connection, { type: "reset", cursor: formatCursor(latest) });
+          }
+        }
         return;
       }
       for (const row of batch.events) {
@@ -487,28 +579,34 @@ export class RealtimeHub implements OnApplicationBootstrap, BeforeApplicationShu
         if (SCOPE_ENTITIES.has(event.entity)) {
           await this.refreshViewers(tenantId);
         }
-        this.broadcast(tenantId, event);
-        this.cursors.set(tenantId, event.seq);
+        this.broadcast(tenantId, cursorOf(row), event);
+        this.cursors.set(tenantId, cursorOf(row));
       }
       if (batch.events.length === PAGE) {
         continue;
       }
       pending = batch.pending;
       if (pending) {
-        // Ältere Transaktionen laufen noch; gleich nochmals fragen statt auf das nächste NOTIFY zu warten.
+        // Ältere Transaktionen laufen noch (cluster-weit, ADR 0004): mit wachsendem Abstand nachfragen.
+        const delay = RETRY_MS[Math.min(wait, RETRY_MS.length - 1)] ?? 2000;
+        wait = batch.events.length > 0 ? 0 : wait + 1;
         await new Promise((resolve) => {
-          setTimeout(resolve, RETRY_MS);
+          setTimeout(resolve, delay);
         });
       }
     }
   }
 
-  private broadcast(tenantId: string, event: LiveEvent): void {
+  private broadcast(tenantId: string, cursor: EventCursor, event: LiveEvent): void {
     for (const connection of this.connections.values()) {
-      if (connection.tenantId !== tenantId || event.seq <= connection.lastSeq) {
+      if (
+        connection.tenantId !== tenantId ||
+        !connection.ready ||
+        !cursorAfter(cursor, connection.cursor)
+      ) {
         continue;
       }
-      connection.lastSeq = event.seq;
+      connection.cursor = cursor;
       if (canSeeEvent(connection.viewer, event.visibility)) {
         this.send(connection, { type: "event", event });
       }
@@ -517,23 +615,35 @@ export class RealtimeHub implements OnApplicationBootstrap, BeforeApplicationShu
 
   private async refreshViewers(tenantId: string): Promise<void> {
     const affected = [...this.connections.values()].filter((c) => c.tenantId === tenantId);
-    for (const connection of affected) {
-      const memberships = await this.accounts.tenantsOf(this.database.db, connection.userId);
-      const membership = memberships.find((entry) => entry.tenantId === tenantId);
-      if (membership === undefined || !isOneOf(COMPANY_TYPES, membership.companyType)) {
-        // Mitgliedschaft entzogen: Verbindung beenden.
-        connection.socket.close(4403, "Kein Zugriff mehr");
-        continue;
+    await Promise.all(affected.map(async (connection) => this.refreshViewer(connection)));
+  }
+
+  /** Sichtbereich neu bestimmen; ohne Mitgliedschaft schliessen, ohne Sicht auf den Controller Präsenz beenden. */
+  private async refreshViewer(connection: Connection): Promise<void> {
+    const memberships = await this.accounts.tenantsOf(this.database.db, connection.userId);
+    const membership = memberships.find((entry) => entry.tenantId === connection.tenantId);
+    if (membership === undefined || !isOneOf(COMPANY_TYPES, membership.companyType)) {
+      connection.socket.close(4403, "Kein Zugriff mehr");
+      return;
+    }
+    connection.member = {
+      userId: connection.userId,
+      companyId: membership.companyId,
+      companyType: membership.companyType,
+      isAdmin: membership.isAdmin,
+    };
+    const controllerId = connection.controllerId;
+    const lost = await this.inTenant(connection.tenantId, async (tx) => {
+      connection.viewer = await this.viewerOf(tx, connection.member);
+      if (controllerId === null || (await this.canSeeController(tx, connection, controllerId))) {
+        return false;
       }
-      connection.member = {
-        userId: connection.userId,
-        companyId: membership.companyId,
-        companyType: membership.companyType,
-        isAdmin: membership.isAdmin,
-      };
-      connection.viewer = await this.inTenant(tenantId, (tx) =>
-        this.viewerOf(tx, connection.member),
-      );
+      await this.realtime.removePresence(tx, connection.id);
+      return true;
+    });
+    if (lost && controllerId !== null) {
+      connection.controllerId = null;
+      await this.notifyPresence(connection.tenantId, [controllerId]);
     }
   }
 
@@ -575,6 +685,10 @@ export class RealtimeHub implements OnApplicationBootstrap, BeforeApplicationShu
 
   /** Abgelaufene Sperren und veraltete Präsenz der verbundenen Mandanten aufräumen (FA-706). */
   private async sweep(): Promise<void> {
+    this.sweeps += 1;
+    if (this.sweeps % SESSION_CHECK_EVERY === 0) {
+      await this.checkSessions();
+    }
     const tenants = new Set([...this.connections.values()].map((c) => c.tenantId));
     for (const tenantId of tenants) {
       try {
@@ -603,6 +717,24 @@ export class RealtimeHub implements OnApplicationBootstrap, BeforeApplicationShu
     }
   }
 
+  /** Abgemeldet oder Sitzung abgelaufen: Verbindung schliessen (Review M8). */
+  private async checkSessions(): Promise<void> {
+    await Promise.all(
+      [...this.connections.values()].map(async (connection) => {
+        try {
+          const session = await this.auth.api.getSession({
+            headers: fromNodeHeaders(connection.headers),
+          });
+          if (session?.user.id !== connection.userId) {
+            connection.socket.close(4401, "Sitzung beendet");
+          }
+        } catch (error: unknown) {
+          this.logger.warn(`Sitzung prüfen fehlgeschlagen: ${String(error)}`);
+        }
+      }),
+    );
+  }
+
   private ping(): void {
     for (const connection of this.connections.values()) {
       if (!connection.alive) {
@@ -628,6 +760,25 @@ export class RealtimeHub implements OnApplicationBootstrap, BeforeApplicationShu
   ): Promise<boolean> {
     const cabinetId = await this.realtime.cabinetOfController(tx, controllerId);
     return cabinetId !== undefined && canSeeEvent(connection.viewer, cabinetVisibility(cabinetId));
+  }
+
+  private contextOf(connection: Connection) {
+    return { tenantId: connection.tenantId, userId: connection.userId, member: connection.member };
+  }
+
+  /** Einfacher Token-Bucket gegen Nachrichtenfluten. */
+  private takeToken(connection: Connection): boolean {
+    const now = Date.now();
+    connection.tokens = Math.min(
+      BUCKET_SIZE,
+      connection.tokens + ((now - connection.refilledAt) / 1000) * BUCKET_RATE,
+    );
+    connection.refilledAt = now;
+    if (connection.tokens < 1) {
+      return false;
+    }
+    connection.tokens -= 1;
+    return true;
   }
 
   private lockKey(connection: Connection, fieldDeviceId: string) {

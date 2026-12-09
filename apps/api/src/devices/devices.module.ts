@@ -34,5 +34,6 @@ import { FieldDeviceService } from "./field-device.service.ts";
     ProjectRepository,
     RoomRepository,
   ],
+  exports: [FieldDeviceService],
 })
 export class DevicesModule {}

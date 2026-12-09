@@ -1,11 +1,12 @@
 import type { ClientMessage, LiveEvent } from "@infralink/domain";
 import { visibilityOf } from "@infralink/domain";
 import { z } from "zod";
+import { cursorOf, formatCursor } from "../db/change-log.ts";
 import type { domainEvents } from "../db/schema/index.ts";
 
 /** Eingehende Nachrichten prüft der Server wie jede API-Eingabe (ADR 0004). */
 const clientMessageSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("resume"), afterSeq: z.number().int().min(0) }),
+  z.object({ type: z.literal("resume"), after: z.string().max(48) }),
   z.object({
     type: z.literal("view"),
     controllerId: z.uuid().nullable(),
@@ -33,6 +34,7 @@ type DomainEventRow = typeof domainEvents.$inferSelect;
 export function toLiveEvent(row: DomainEventRow): LiveEvent {
   return {
     seq: row.seq,
+    cursor: formatCursor(cursorOf(row)),
     entity: row.entity,
     entityId: row.entityId,
     operation: row.operation,

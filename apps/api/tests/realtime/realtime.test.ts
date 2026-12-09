@@ -126,9 +126,11 @@ beforeAll(async () => {
   await h.member("owner", "mte@fzag.example");
   const plannerId = await h.member("planner", "planer@planer.example");
   await h.member("planner", "fremd@planer.example");
+  const readerId = await h.member("planner", "leser@planer.example");
   owner = await h.signIn("mte@fzag.example");
   planner = await h.signIn("planer@planer.example");
   await h.signIn("fremd@planer.example");
+  await h.signIn("leser@planer.example");
   const report = catalogImportReportSchema.parse(
     (await h.upload(owner, "/catalog-imports", await master(false), "Master V2.2.3")).body,
   );
@@ -194,6 +196,10 @@ beforeAll(async () => {
     "insert into project_member (tenant_id, project_id, user_id, access) values ($1, $2, $3, 'edit')",
     [tenant, ids.project, plannerId],
   );
+  await admin.query(
+    "insert into project_member (tenant_id, project_id, user_id, access) values ($1, $2, $3, 'read-only')",
+    [tenant, ids.project, readerId],
+  );
   const created = await h.call(owner, "post", `/controllers/${ids.controller}/field-devices`, {
     plantId: ids.plant,
     systemPart: "R03",
@@ -217,7 +223,7 @@ describe("Live-Verbindung (#66)", () => {
       connect("mte@fzag.example", WEB_ORIGIN, "00000000-0000-4000-8000-000000000000"),
     ).rejects.toThrow("HTTP 403");
     const client = await connect("mte@fzag.example");
-    expect((await client.waitFor(isReady)).seq).toBeGreaterThan(0);
+    expect((await client.waitFor(isReady)).cursor).toMatch(/^\d+:\d+$/);
     client.send({ type: "lock" });
     expect(await client.waitFor((m): m is ServerMessage => m.type === "error")).toMatchObject({
       code: "INVALID",
@@ -266,7 +272,7 @@ describe("Live-Updates nur an Berechtigte (T-14, FA-707)", () => {
 
   test("nach Unterbruch holt der Client verpasste Änderungen nach", async () => {
     const first = await connect("planer@planer.example");
-    const seen = (await first.waitFor(isReady)).seq;
+    const seen = (await first.waitFor(isReady)).cursor;
     await first.close();
     const west = await h.call(owner, "patch", `/building-groups/${ids.group}`, {
       name: "Busgate West",
@@ -276,13 +282,21 @@ describe("Live-Updates nur an Berechtigte (T-14, FA-707)", () => {
     expect(west.status).toBe(200);
     const again = await connect("planer@planer.example");
     await again.waitFor(isReady);
-    again.send({ type: "resume", afterSeq: seen });
+    again.send({ type: "resume", after: seen });
     const missed = await again.waitFor(eventFor("building_group", ids.group));
     expect(missed.event.changedFields).toContain("name");
-    again.send({ type: "resume", afterSeq: 0 });
-    // Alles seit Beginn: liegt vor dem Aufräumen der Outbox, also nachholbar statt Neuladen.
-    await again.waitFor(eventFor("catalog_version"));
+    // Nur ein Nachholen pro Verbindung (Schutz vor Last).
+    again.send({ type: "resume", after: "0:0" });
+    expect(await again.waitFor((m): m is ServerMessage => m.type === "error")).toMatchObject({
+      code: "INVALID",
+    });
     await again.close();
+    const fresh = await connect("planer@planer.example");
+    await fresh.waitFor(isReady);
+    // Alles seit Beginn: liegt vor dem Aufräumen der Outbox, also nachholbar statt Neuladen.
+    fresh.send({ type: "resume", after: "0:0" });
+    await fresh.waitFor(eventFor("catalog_version"));
+    await fresh.close();
   });
 });
 
@@ -341,6 +355,16 @@ describe("Sperre pro Feldgerät (T-13, FA-706)", () => {
     );
     expect(released.event.entityId).toBe(ids.device);
     await a.close();
+  });
+});
+
+describe("Sperre nur für Bearbeitende (Review M8)", () => {
+  test("wer nur liest, sperrt nicht und blockiert niemanden", async () => {
+    const reader = await connect("leser@planer.example");
+    await reader.waitFor(isReady);
+    reader.send({ type: "lock", fieldDeviceId: ids.device });
+    expect(await reader.waitFor(isLockResult)).toMatchObject({ ok: false, holder: null });
+    await reader.close();
   });
 });
 

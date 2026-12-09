@@ -1,11 +1,10 @@
 import type { PresenceEntry } from "@infralink/domain";
 import { Injectable } from "@nestjs/common";
-import { and, eq, gt, inArray, isNotNull, lte, max, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNotNull, lte, sql } from "drizzle-orm";
 import type { TenantTx } from "../db/database.ts";
 import {
   authUsers,
   controlCabinets,
-  domainEvents,
   fieldDevices,
   presence,
   projectControlCabinets,
@@ -50,15 +49,6 @@ export class RealtimeRepository {
       cabinetIds: new Set(cabinets.map((row) => row.id)),
       buildingGroupIds: new Set(cabinets.map((row) => row.groupId)),
     };
-  }
-
-  /** Neueste Nummer, ab der ein neuer Client ohne Lücke mitliest. */
-  async latestSeq(tx: TenantTx): Promise<number> {
-    const [row] = await tx
-      .select({ seq: max(domainEvents.seq) })
-      .from(domainEvents)
-      .where(sql`${domainEvents.txId} < pg_snapshot_xmin(pg_current_snapshot())`);
-    return row?.seq ?? 0;
   }
 
   /** Schaltschrank eines Controllers bzw. Feldgeräts, um Sperre und Präsenz gegen den Sichtbereich zu prüfen. */

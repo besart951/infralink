@@ -7,6 +7,7 @@ const T = "t1";
 function event(entity: string, operation = "update"): LiveEvent {
   return {
     seq: 1,
+    cursor: "1:1",
     entity,
     entityId: "e1",
     operation,

@@ -22,8 +22,19 @@ export type DeviceLock = {
  * und Klicken halten sie mit einem Heartbeat höchstens alle 30 s, Verlassen des Geräts gibt sie frei. Ohne
  * Live-Verbindung bleibt alles bedienbar; der Server prüft beim Speichern trotzdem.
  */
-export function useDeviceLock(fieldDeviceId: string): DeviceLock {
+export function useDeviceLock(
+  fieldDeviceId: string,
+  options: {
+    /** Nur wer bearbeiten darf, sperrt (Review M8). */
+    readonly enabled: boolean;
+    /** Offene Änderungen im Entwurf: Sperre beim Verlassen behalten, bis gespeichert oder verworfen (ADR 0004). */
+    readonly keep: boolean;
+    /** Sperre laut Server (Geräteliste); fällt sie weg, ist eine frühere Ablehnung erledigt. */
+    readonly serverHolderId: string | undefined;
+  },
+): DeviceLock {
   const connection = useLive();
+  const { enabled, keep, serverHolderId } = options;
   const held = useRef(false);
   const pending = useRef(false);
   const lastBeat = useRef(0);
@@ -39,6 +50,9 @@ export function useDeviceLock(fieldDeviceId: string): DeviceLock {
         held.current = message.ok;
         lastBeat.current = Date.now();
         setDeniedBy(message.ok ? undefined : (message.holder ?? undefined));
+      } else if (message.type === "error") {
+        // Keine Antwort auf die Sperre: nicht ewig warten, beim nächsten Fokus erneut versuchen.
+        pending.current = false;
       } else if (message.type === "ready") {
         // Nach dem Wiederverbinden ist die alte Sperre mit der Verbindung weg.
         held.current = false;
@@ -56,16 +70,35 @@ export function useDeviceLock(fieldDeviceId: string): DeviceLock {
     [connection, fieldDeviceId],
   );
 
+  // Hält niemand mehr die Sperre (oder jemand anderes), gilt die alte Ablehnung nicht mehr
+  // (React «adjusting state while rendering» statt Effekt).
+  const [seenHolder, setSeenHolder] = useState(serverHolderId);
+  if (seenHolder !== serverHolderId) {
+    setSeenHolder(serverHolderId);
+    if (deniedBy !== undefined && deniedBy.userId !== serverHolderId) {
+      setDeniedBy(undefined);
+    }
+  }
+
+  // Nach dem Speichern ohne weitere Änderungen: Sperre freigeben, wenn der Fokus nicht mehr im Gerät ist.
+  const focused = useRef(false);
+  useEffect(() => {
+    if (!keep && !focused.current && held.current) {
+      held.current = false;
+      connection?.send({ type: "unlock", fieldDeviceId });
+    }
+  }, [keep, connection, fieldDeviceId]);
+
   const acquire = useCallback(() => {
-    if (connection === undefined || held.current || pending.current) {
+    if (!enabled || connection === undefined || held.current || pending.current) {
       return;
     }
     pending.current = true;
     connection.send({ type: "lock", fieldDeviceId });
-  }, [connection, fieldDeviceId]);
+  }, [enabled, connection, fieldDeviceId]);
 
   const activity = useCallback(() => {
-    if (connection === undefined) {
+    if (!enabled || connection === undefined) {
       return;
     }
     if (!held.current) {
@@ -76,7 +109,7 @@ export function useDeviceLock(fieldDeviceId: string): DeviceLock {
       lastBeat.current = Date.now();
       connection.send({ type: "heartbeat", fieldDeviceId });
     }
-  }, [acquire, connection, fieldDeviceId]);
+  }, [enabled, acquire, connection, fieldDeviceId]);
 
   const onBlur = useCallback(
     (event: FocusEvent<HTMLElement>) => {
@@ -84,17 +117,23 @@ export function useDeviceLock(fieldDeviceId: string): DeviceLock {
       if (event.currentTarget.contains(event.relatedTarget)) {
         return;
       }
-      if (held.current) {
+      focused.current = false;
+      if (held.current && !keep) {
         held.current = false;
         connection?.send({ type: "unlock", fieldDeviceId });
       }
     },
-    [connection, fieldDeviceId],
+    [keep, connection, fieldDeviceId],
   );
+
+  const onFocus = useCallback(() => {
+    focused.current = true;
+    acquire();
+  }, [acquire]);
 
   return {
     handlers: {
-      onFocus: acquire,
+      onFocus,
       onBlur,
       onInput: activity,
       onKeyDown: activity,

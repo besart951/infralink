@@ -31,7 +31,14 @@ export function RealtimeProvider({
   const queryClient = useQueryClient();
   const [connection] = useState(() => new LiveConnection(realtimeUrl(API_URL, tenantId)));
   useEffect(() => {
+    let first = true;
     const stop = connection.onMessage((message: ServerMessage) => {
+      // Erste Verbindung: was zwischen dem Laden der Seite und «ready» geändert wurde, neu laden (Review M8).
+      if (message.type === "ready" && first) {
+        first = false;
+        void queryClient.invalidateQueries({ queryKey: ["tenant", tenantId] });
+        return;
+      }
       if (message.type === "reset") {
         void queryClient.invalidateQueries({ queryKey: ["tenant", tenantId] });
         return;

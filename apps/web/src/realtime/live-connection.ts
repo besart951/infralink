@@ -26,7 +26,8 @@ const OPEN = 1;
  */
 export class LiveConnection {
   private socket: LiveSocket | undefined;
-  private lastSeq: number | undefined;
+  /** Stand des zuletzt erhaltenen Ereignisses («Transaktion:Nummer», ADR 0004). */
+  private lastCursor: string | undefined;
   private attempt = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private closed = false;
@@ -105,11 +106,11 @@ export class LiveConnection {
     switch (message.type) {
       case "ready": {
         this.attempt = 0;
-        const previous = this.lastSeq;
-        this.lastSeq = message.seq;
+        const previous = this.lastCursor;
+        this.lastCursor = message.cursor;
         this.setStatus("live");
-        if (previous !== undefined && previous < message.seq) {
-          this.socket?.send(JSON.stringify({ type: "resume", afterSeq: previous }));
+        if (previous !== undefined && previous !== message.cursor) {
+          this.socket?.send(JSON.stringify({ type: "resume", after: previous }));
         }
         if (this.view !== undefined) {
           this.socket?.send(JSON.stringify(this.view));
@@ -117,10 +118,10 @@ export class LiveConnection {
         break;
       }
       case "event":
-        this.lastSeq = Math.max(this.lastSeq ?? 0, message.event.seq);
+        this.lastCursor = message.event.cursor;
         break;
       case "reset":
-        this.lastSeq = message.seq;
+        this.lastCursor = message.cursor;
         break;
       case "lock-result":
       case "presence":

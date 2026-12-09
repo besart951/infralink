@@ -48,7 +48,9 @@ export class LockRepository {
         target: [fieldDeviceLocks.tenantId, fieldDeviceLocks.fieldDeviceId],
         set: {
           userId: key.userId,
-          connectionId: key.connectionId,
+          // Zweiter Tab desselben Kontos: die Verbindung des ersten behält die Sperre, damit ein Verlassen im
+          // zweiten Tab sie nicht wegnimmt (Review M8).
+          connectionId: sql`case when ${fieldDeviceLocks.userId} = ${key.userId} and ${fieldDeviceLocks.expiresAt} > now() then ${fieldDeviceLocks.connectionId} else ${key.connectionId} end`,
           acquiredAt: sql`now()`,
           expiresAt: sql`now() + ${TTL}`,
         },

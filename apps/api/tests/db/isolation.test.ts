@@ -1,7 +1,7 @@
 import { FZAG_NAMING_SCHEME } from "@infralink/domain";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
-import { eventsSince } from "../../src/db/change-log.ts";
+import { cursorAtSeq, eventsSince, START_CURSOR } from "../../src/db/change-log.ts";
 import { inTenantTransaction } from "../../src/db/tenant-transactions.ts";
 import { BuildingGroupRepository } from "../../src/structure/building-group.repository.ts";
 import type { StructureIds, TestDatabase } from "./database.fixture.ts";
@@ -244,7 +244,9 @@ describe("Outbox nachholen ohne Lücken (FA-707)", () => {
     const { rows } = await database.admin.query<{ seq: string }>(
       "select coalesce(max(seq), 0) as seq from domain_event",
     );
-    const start = Number(rows[0]?.seq ?? 0);
+    const start = await inTenantTransaction(database.app.db, database.tenantA, (tx) =>
+      cursorAtSeq(tx, Number(rows[0]?.seq ?? 0)),
+    );
 
     const slow = await database.app.pool.connect();
     try {
@@ -270,6 +272,46 @@ describe("Outbox nachholen ohne Lücken (FA-707)", () => {
     expect(afterCommit.pending).toBe(false);
   });
 
+  test("spät committete Transaktion mit kleinerer Nummer geht nicht verloren (Review M8)", async () => {
+    const insertEvent = (client: pg.ClientBase, entity: string) =>
+      client.query(
+        "insert into domain_event (tenant_id, entity, operation) values ($1, $2, 'update')",
+        [database.tenantA, entity],
+      );
+    const { rows } = await database.admin.query<{ seq: string }>(
+      "select coalesce(max(seq), 0) as seq from domain_event",
+    );
+    const start = await inTenantTransaction(database.app.db, database.tenantA, (tx) =>
+      cursorAtSeq(tx, Number(rows[0]?.seq ?? 0)),
+    );
+    const early = await database.app.pool.connect();
+    const late = await database.app.pool.connect();
+    try {
+      // B bekommt zuerst eine Transaktions-ID, A danach; A schreibt zuerst (kleinere Nummer), B committet zuerst.
+      await early.query("begin");
+      await early.query("select set_config('app.tenant_id', $1, true)", [database.tenantA]);
+      await early.query("select pg_current_xact_id()");
+      await late.query("begin");
+      await late.query("select set_config('app.tenant_id', $1, true)", [database.tenantA]);
+      await insertEvent(late, "a-klein");
+      await insertEvent(early, "b-gross");
+      await early.query("commit");
+      const first = await inTenantTransaction(database.app.db, database.tenantA, (tx) =>
+        eventsSince(tx, start),
+      );
+      expect(first.events.map((event) => event.entity)).toEqual(["b-gross"]);
+      const last = first.events.at(-1);
+      await late.query("commit");
+      const second = await inTenantTransaction(database.app.db, database.tenantA, (tx) =>
+        eventsSince(tx, last === undefined ? start : { txId: last.txId, seq: last.seq }),
+      );
+      expect(second.events.map((event) => event.entity)).toEqual(["a-klein"]);
+    } finally {
+      early.release();
+      late.release();
+    }
+  });
+
   test("nach dem Aufräumen der Outbox verlangt ein zu alter Stand ein Neuladen", async () => {
     await database.admin.query("update domain_event set created_at = now() - interval '8 days'");
     const { rows } = await database.maintenance.query<{ deleted: string }>(
@@ -277,7 +319,7 @@ describe("Outbox nachholen ohne Lücken (FA-707)", () => {
     );
     expect(Number(rows[0]?.deleted)).toBeGreaterThan(0);
     const batch = await inTenantTransaction(database.app.db, database.tenantA, (tx) =>
-      eventsSince(tx, 0),
+      eventsSince(tx, START_CURSOR),
     );
     expect(batch.resetRequired).toBe(true);
     const direct = await failure(database.maintenance.query("delete from domain_event"));

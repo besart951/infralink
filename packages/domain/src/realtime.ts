@@ -18,7 +18,7 @@ export type VisibilityKind = (typeof VISIBILITY_KINDS)[number];
 export type Visibility =
   /** Alle Mitglieder des Mandanten, z. B. Kataloge und IWS-Codes. */
   | { readonly kind: "tenant" }
-  /** Nur Mandanten-Admins, z. B. Firmen und Mitglieder. */
+  /** Nur Mandanten-Admins (Admins des Bauherrn), z. B. Firmen und Mitglieder. */
   | { readonly kind: "admins" }
   /** Wer mindestens einen Schaltschrank der Gebäudegruppe sieht. */
   | { readonly kind: "building-group"; readonly id: string }
@@ -42,7 +42,8 @@ export function canSeeEvent(viewer: Viewer, visibility: Visibility): boolean {
     case "tenant":
       return true;
     case "admins":
-      return viewer.member.isAdmin;
+      // Mandanten-Admins sind Admins des Bauherrn (ADR 0003), nicht Admins einer Planer- oder Unternehmerfirma.
+      return owner && viewer.member.isAdmin;
     case "building-group":
       return owner || viewer.buildingGroupIds.has(visibility.id);
     case "cabinet":
@@ -84,6 +85,8 @@ export type LockHolder = {
 /** Live-Ereignis, wie es der Client erhält (Outbox-Zeile ohne Mandant und Transaktions-ID). */
 export type LiveEvent = {
   readonly seq: number;
+  /** Stand in der Outbox («Transaktion:Nummer»); damit holt der Client nach einem Unterbruch nach. */
+  readonly cursor: string;
   readonly entity: string;
   readonly entityId: string | null;
   readonly operation: string;
@@ -104,8 +107,8 @@ export type PresenceEntry = {
 
 /** Nachrichten vom Client. */
 export type ClientMessage =
-  /** Verpasste Ereignisse seit `afterSeq` nachholen (FA-707). */
-  | { readonly type: "resume"; readonly afterSeq: number }
+  /** Verpasste Ereignisse nach dem Stand `after` nachholen (FA-707). */
+  | { readonly type: "resume"; readonly after: string }
   /** Was der Tab gerade zeigt: Grundlage für die Präsenz. */
   | {
       readonly type: "view";
@@ -118,11 +121,11 @@ export type ClientMessage =
 
 /** Nachrichten vom Server. */
 export type ServerMessage =
-  /** Verbunden; `seq` ist das neueste Ereignis, ab dem der Client mitliest. */
-  | { readonly type: "ready"; readonly seq: number; readonly userId: string }
+  /** Verbunden; `cursor` ist der Stand, ab dem der Client mitliest. */
+  | { readonly type: "ready"; readonly cursor: string; readonly userId: string }
   | { readonly type: "event"; readonly event: LiveEvent }
   /** Lücke zu gross oder älter als die Outbox (7 Tage): Ansicht neu laden. */
-  | { readonly type: "reset"; readonly seq: number }
+  | { readonly type: "reset"; readonly cursor: string }
   /** Antwort auf «lock»; ohne Erfolg mit der Person, die das Gerät bearbeitet. */
   | {
       readonly type: "lock-result";

@@ -1,5 +1,5 @@
 import type { Visibility } from "@infralink/domain";
-import { and, asc, gt, not, sql } from "drizzle-orm";
+import { and, asc, desc, eq, not, sql } from "drizzle-orm";
 import type { TenantTx } from "./database.ts";
 import type { AuditValues } from "./schema/audit-values.ts";
 import { auditLog, domainEvents } from "./schema/index.ts";
@@ -104,47 +104,101 @@ export async function recordLiveEvent(
 
 type DomainEventRow = typeof domainEvents.$inferSelect;
 
+/**
+ * Stand in der Outbox: Transaktions-ID und Nummer. Geliefert wird in dieser Reihenfolge, nicht nach `seq` allein:
+ * eine noch laufende Transaktion mit höherer ID kann eine kleinere Nummer haben (Review M8). Jede Transaktion, die
+ * später sichtbar wird, hat eine ID ab `pg_snapshot_xmin` und liegt damit hinter allem bereits Gelieferten.
+ */
+export type EventCursor = { readonly txId: string; readonly seq: number };
+
+export const START_CURSOR: EventCursor = { txId: "0", seq: 0 };
+
+export function formatCursor(cursor: EventCursor): string {
+  return `${cursor.txId}:${cursor.seq}`;
+}
+
+export function parseCursor(text: string): EventCursor | undefined {
+  const match = /^(\d{1,20}):(\d{1,18})$/.exec(text);
+  return match?.[1] === undefined || match[2] === undefined
+    ? undefined
+    : { txId: match[1], seq: Number(match[2]) };
+}
+
+/** `a` liegt nach `b`. */
+export function cursorAfter(a: EventCursor, b: EventCursor): boolean {
+  const ta = BigInt(a.txId);
+  const tb = BigInt(b.txId);
+  return ta === tb ? a.seq > b.seq : ta > tb;
+}
+
+export function cursorOf(row: { readonly txId: string; readonly seq: number }): EventCursor {
+  return { txId: row.txId, seq: row.seq };
+}
+
 export type EventBatch = {
   readonly events: ReadonlyArray<DomainEventRow>;
   /** Es gibt neuere Ereignisse, die noch nicht lückenlos lieferbar sind: später erneut fragen. */
   readonly pending: boolean;
-  /** `afterSeq` liegt vor der Aufräumung der Outbox (7 Tage): der Client muss neu laden statt nachholen. */
+  /** Der Stand liegt vor der Aufräumung der Outbox (7 Tage): der Client muss neu laden statt nachholen. */
   readonly resetRequired: boolean;
 };
 
 const deliverable = sql`${domainEvents.txId} < pg_snapshot_xmin(pg_current_snapshot())`;
 
 /**
- * Ereignisse nach `afterSeq` zum Nachholen nach einem Verbindungsabbruch (FA-707). `seq` wird beim Einfügen
- * vergeben, sichtbar wird ein Ereignis erst beim Commit; eine noch offene Transaktion kann also später eine
- * kleinere Nummer sichtbar machen. Geliefert werden deshalb nur Ereignisse aus Transaktionen, die älter sind
- * als die älteste noch laufende. Weil diese Grenze für den ganzen Cluster gilt, meldet `pending`, dass der
- * Aufrufer nachfragen muss, auch wenn kein weiteres NOTIFY kommt.
+ * Ereignisse nach `after` zum Verteilen und Nachholen (FA-707). Geliefert werden nur Ereignisse aus
+ * Transaktionen, die älter sind als die älteste noch laufende, in der Reihenfolge (Transaktion, Nummer). Weil
+ * diese Grenze für den ganzen Cluster gilt, meldet `pending`, dass der Aufrufer nachfragen muss, auch wenn kein
+ * weiteres NOTIFY kommt.
  */
 export async function eventsSince(
   tx: TenantTx,
-  afterSeq: number,
+  after: EventCursor,
   limit = 500,
 ): Promise<EventBatch> {
   const [state] = await tx
     .execute<{ pruned_through: string }>(sql`select pruned_through from outbox_state`)
     .then((result) => result.rows);
-  if (afterSeq < Number(state?.pruned_through ?? 0)) {
+  if (after.seq < Number(state?.pruned_through ?? 0)) {
     return { events: [], pending: false, resetRequired: true };
   }
   const events = await tx
     .select()
     .from(domainEvents)
-    .where(and(gt(domainEvents.seq, afterSeq), deliverable))
-    .orderBy(asc(domainEvents.seq))
+    .where(
+      and(
+        sql`(${domainEvents.txId}, ${domainEvents.seq}) > (${after.txId}::xid8, ${after.seq}::bigint)`,
+        deliverable,
+      ),
+    )
+    .orderBy(asc(domainEvents.txId), asc(domainEvents.seq))
     .limit(limit);
-  const lastSeq = events.at(-1)?.seq ?? afterSeq;
   const [waiting] = await tx
     .select({ seq: domainEvents.seq })
     .from(domainEvents)
-    .where(and(gt(domainEvents.seq, lastSeq), not(deliverable)))
+    .where(not(deliverable))
     .limit(1);
   return { events, pending: waiting !== undefined, resetRequired: false };
+}
+
+/** Neuester lieferbarer Stand, ab dem ein neuer Client ohne Lücke mitliest. */
+export async function latestCursor(tx: TenantTx): Promise<EventCursor> {
+  const [row] = await tx
+    .select({ txId: domainEvents.txId, seq: domainEvents.seq })
+    .from(domainEvents)
+    .where(deliverable)
+    .orderBy(desc(domainEvents.txId), desc(domainEvents.seq))
+    .limit(1);
+  return row === undefined ? START_CURSOR : cursorOf(row);
+}
+
+/** Stand eines bekannten Ereignisses; für Tests und Aufrufer, die nur die Nummer kennen. */
+export async function cursorAtSeq(tx: TenantTx, seq: number): Promise<EventCursor> {
+  const [row] = await tx
+    .select({ txId: domainEvents.txId, seq: domainEvents.seq })
+    .from(domainEvents)
+    .where(eq(domainEvents.seq, seq));
+  return row === undefined ? { txId: "0", seq } : cursorOf(row);
 }
 
 /**

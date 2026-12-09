@@ -27,7 +27,11 @@ describe("Live-Ereignisse nur an Berechtigte (T-14, Pflichtenheft 7.4)", () => {
     const owner = viewer({ companyType: "owner" });
     expect(canSeeEvent(owner, { kind: "cabinet", id: "k9" })).toBe(true);
     expect(canSeeEvent(owner, { kind: "admins" })).toBe(false);
-    expect(canSeeEvent(viewer({ isAdmin: true }), { kind: "admins" })).toBe(true);
+    expect(canSeeEvent(viewer({ companyType: "owner", isAdmin: true }), { kind: "admins" })).toBe(
+      true,
+    );
+    // Admin einer Planerfirma ist kein Mandanten-Admin (ADR 0003).
+    expect(canSeeEvent(viewer({ isAdmin: true }), { kind: "admins" })).toBe(false);
   });
 
   test("gespeicherte Sichtbarkeit: unbekannt oder ohne ID nur für Admins", () => {
