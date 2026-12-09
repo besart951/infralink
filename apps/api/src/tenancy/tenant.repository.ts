@@ -36,6 +36,7 @@ export class TenantRepository {
       return err({ code: "VERSION_CONFLICT" });
     }
     await recordChange(tx, {
+      visibility: { kind: "admins" },
       tenantId: tenant.id,
       actorId,
       entity: "tenant",

@@ -15,57 +15,13 @@ import {
 } from "../../src/devices/field-device.schemas.ts";
 import { insertId } from "../db/database.fixture.ts";
 import type { Harness, JsonBody } from "../support/harness.ts";
-import { masterWorkbook, row, startHarness } from "../support/harness.ts";
+import { startHarness } from "../support/harness.ts";
+import { master } from "../support/reference-master.ts";
 
 /**
  * Feldgeräte am Referenzprojekt 228 1111 00 (Pflichtenheft 4.5, 4.6, T-04): Controller B steuert Anlage 2111 mit
  * den Räumen R01–R03; Vorlagen AaaVtlNN und AaaTemNN aus einer nachgebauten Mastervorlage.
  */
-
-const VALVE = { H: "P", J: "Anlageteil", K: "Ventil", N: "Aaa", O: "Vtl", P: "NN" };
-const TEMP = { H: "P", J: "Anlageteil", K: "Temperatur", N: "Aaa", O: "Tem", P: "NN" };
-
-function definition(extended: boolean): Array<Array<string>> {
-  return [
-    row({ ...VALVE }),
-    row({ ...VALVE, S: "Stellsignal", AL: "AO01", AQ: "1", AT: "%" }),
-    ...(extended ? [row({ ...VALVE, S: "Endlage", D: "Aus; Ein", AL: "BI01", AR: "1" })] : []),
-    row({ ...VALVE, R: "(Optional Rueckmeldung)" }),
-    row({ ...VALVE, H: "U", S: "Rueckmeldung", AL: "AI01", AS: "1", AT: "%" }),
-    row({ ...TEMP }),
-    row({
-      ...TEMP,
-      S: "Istwert",
-      D: "Ausgeloest; Normal",
-      E: "98",
-      AN: "Alarm = High_Limit = ???",
-      AL: "AI01",
-      AS: "1",
-      AT: "°C",
-    }),
-  ];
-}
-
-function master(extended: boolean): Promise<Buffer> {
-  return masterWorkbook({
-    definition: definition(extended),
-    systemParts: [
-      ["Aaa", "Anlageteil"],
-      ["RNN", "Raum"],
-      ["Zul", "Zuluft"],
-    ],
-    apparatus: [
-      ["Vtl", "Ventil"],
-      ["Tem", "Temperatur"],
-      ["Sol", "Solarmodul"],
-    ],
-    hierarchy: [
-      row({ B: "2111-2299", D: "Raumautomation" }),
-      row({ B: "2111", C: "RNN", F: "Vtl" }),
-      row({ B: "2111", C: "Zul", F: "Tem" }),
-    ],
-  });
-}
 
 let h: Harness;
 let owner: TestAgent;

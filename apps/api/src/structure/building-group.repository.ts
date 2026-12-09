@@ -1,3 +1,4 @@
+import { buildingGroupVisibility } from "../db/visibility.ts";
 import type { Result } from "@infralink/domain";
 import { err, ok } from "@infralink/domain";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
@@ -47,6 +48,7 @@ export class BuildingGroupRepository {
         return err({ code: "DUPLICATE", constraint: "building_group_number_uq" });
       }
       await recordChange(tx, {
+        visibility: buildingGroupVisibility(row.id),
         ...actor,
         entity: "building_group",
         entityId: row.id,
@@ -91,6 +93,7 @@ export class BuildingGroupRepository {
       return err({ code: "VERSION_CONFLICT", id, expected: expectedVersion });
     }
     await recordChange(tx, {
+      visibility: buildingGroupVisibility(id),
       ...actor,
       entity: "building_group",
       entityId: id,
@@ -164,6 +167,7 @@ export class BuildingGroupIwsRepository {
       return err({ code: "VERSION_CONFLICT" });
     }
     await recordChange(tx, {
+      visibility: buildingGroupVisibility(id),
       ...actor,
       entity: "building_group",
       entityId: id,
@@ -218,6 +222,7 @@ export class BuildingGroupIwsRepository {
       return written;
     }
     await recordChange(tx, {
+      visibility: buildingGroupVisibility(group.id),
       ...actor,
       entity: "building_group",
       entityId: group.id,

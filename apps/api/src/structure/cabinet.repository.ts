@@ -1,3 +1,4 @@
+import { cabinetVisibility } from "../db/visibility.ts";
 import type { NumberStatus, Result } from "@infralink/domain";
 import { err, ok } from "@infralink/domain";
 import { and, asc, eq, sql } from "drizzle-orm";
@@ -74,6 +75,7 @@ export class CabinetRepository {
       return err({ code: "NOT_FOUND" });
     }
     await recordChange(tx, {
+      visibility: cabinetVisibility(row.id),
       ...actor,
       entity: "control_cabinet",
       entityId: row.id,
@@ -116,6 +118,7 @@ export class CabinetRepository {
       return err({ code: "VERSION_CONFLICT" });
     }
     await recordChange(tx, {
+      visibility: cabinetVisibility(row.id),
       ...actor,
       entity: "control_cabinet",
       entityId: row.id,

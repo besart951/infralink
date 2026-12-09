@@ -144,6 +144,12 @@ function httpError(error: FieldDeviceError): never {
         "UP_TO_DATE",
         "Das Feldgerät verwendet bereits die neueste Vorlagenversion.",
       );
+    case "LOCKED":
+      throw apiError(
+        423,
+        "LOCKED",
+        `Das Feldgerät wird bearbeitet von ${error.holder.name === "" ? "einer anderen Person" : error.holder.name}.`,
+      );
     default:
       return error satisfies never;
   }
@@ -429,6 +435,7 @@ export class FieldDeviceController {
         hwObjectCount: device.hwObjectCount,
         openPlaceholders: device.openPlaceholders,
         b4: device.b4,
+        lockedBy: device.lockedBy ?? null,
         version: device.version,
       })),
       counters: result.counters,

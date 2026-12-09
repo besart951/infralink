@@ -1,3 +1,5 @@
+import type { Visibility } from "@infralink/domain";
+import { cabinetVisibility, visibilityOfPlant } from "../db/visibility.ts";
 import type { NameChange, NamingScheme } from "@infralink/domain";
 import { FZAG_NAMING_SCHEME, NAME_SEGMENTS, renameObjectName } from "@infralink/domain";
 import type { Result } from "@infralink/domain";
@@ -78,7 +80,8 @@ export class ObjectNameRepository {
       .innerJoin(spsControllers, eq(spsControllers.id, bacnetObjects.controllerId))
       .innerJoin(controlCabinets, eq(controlCabinets.id, spsControllers.controlCabinetId))
       .where(eq(controlCabinets.iwsCodeId, iwsCodeId));
-    return this.apply(tx, actor, objects, change, { iwsCodeId });
+    // Ein IWS-Code kann in mehreren Gebäudegruppen vorkommen: alle im Mandanten laden neu.
+    return this.apply(tx, actor, objects, change, { iwsCodeId }, { kind: "tenant" });
   }
 
   /** Objekte unter den Controllern eines Schaltschranks, wenn sein IWS-Code wechselt. */
@@ -93,7 +96,14 @@ export class ObjectNameRepository {
       .from(bacnetObjects)
       .innerJoin(spsControllers, eq(spsControllers.id, bacnetObjects.controllerId))
       .where(eq(spsControllers.controlCabinetId, cabinetId));
-    return this.apply(tx, actor, objects, change, { controlCabinetId: cabinetId });
+    return this.apply(
+      tx,
+      actor,
+      objects,
+      change,
+      { controlCabinetId: cabinetId },
+      cabinetVisibility(cabinetId),
+    );
   }
 
   /** Objekte der Feldgeräte einer Anlage. */
@@ -108,7 +118,14 @@ export class ObjectNameRepository {
       .from(bacnetObjects)
       .innerJoin(fieldDevices, eq(fieldDevices.id, bacnetObjects.fieldDeviceId))
       .where(eq(fieldDevices.plantId, plantId));
-    return this.apply(tx, actor, objects, change, { plantId });
+    return this.apply(
+      tx,
+      actor,
+      objects,
+      change,
+      { plantId },
+      await visibilityOfPlant(tx, plantId),
+    );
   }
 
   private async apply(
@@ -117,6 +134,7 @@ export class ObjectNameRepository {
     objects: ReadonlyArray<{ readonly id: string; readonly name: string }>,
     change: NameChange,
     scope: Readonly<Record<string, string>>,
+    visibility: Visibility,
   ): Promise<Result<RenameOutcome, WriteError>> {
     if (objects.length === 0) {
       return ok({ renamed: 0, skipped: [] });
@@ -152,6 +170,7 @@ export class ObjectNameRepository {
     if (renames.length > 0) {
       await recordChange(tx, {
         ...actor,
+        visibility,
         entity: "bacnet_object",
         operation: "bulk-update",
         scope: { ...scope, renamed: String(renames.length) },

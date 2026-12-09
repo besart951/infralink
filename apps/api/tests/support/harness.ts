@@ -15,7 +15,7 @@ import { insertId, startTestDatabase } from "../db/database.fixture.ts";
 
 /** Gemeinsamer Aufbau der Integrationstests: echtes PostgreSQL, App mit Magic-Link-Anmeldung. */
 
-const WEB_ORIGIN = "http://localhost:5173";
+export const WEB_ORIGIN = "http://localhost:5173";
 const AUTH_URL = "http://localhost:3000";
 
 class RecordingMailer implements Mailer {
@@ -53,6 +53,10 @@ export type Harness = {
   readonly tenant: string;
   member(type: "owner" | "planner" | "contractor", email: string): Promise<string>;
   signIn(email: string): Promise<TestAgent>;
+  /** Sitzungs-Cookie eines angemeldeten Kontos, z. B. für die WebSocket-Verbindung. */
+  cookieOf(email: string): string;
+  /** Adresse des laufenden Servers für WebSocket-Tests. */
+  readonly baseUrl: string;
   call(
     agent: TestAgent,
     verb: "get" | "post" | "put" | "patch" | "delete",
@@ -84,7 +88,19 @@ export async function startHarness(): Promise<Harness> {
   configureApp(app);
   configureCors(app, WEB_ORIGIN);
   await app.init();
+  await app.listen(0, "127.0.0.1");
+  const address = app.getHttpServer().address();
+  const port = typeof address === "object" && address !== null ? address.port : 0;
+  const cookies = new Map<string, string>();
   return {
+    baseUrl: `127.0.0.1:${port}`,
+    cookieOf(email) {
+      const cookie = cookies.get(email);
+      if (cookie === undefined) {
+        throw new Error(`${email} ist nicht angemeldet`);
+      }
+      return cookie;
+    },
     database,
     app,
     tenant,
@@ -114,7 +130,12 @@ export async function startHarness(): Promise<Harness> {
       await new Promise((resolve) => {
         setTimeout(resolve, 20);
       });
-      expect((await agent.get(mailer.lastLinkTo(email))).status).toBe(302);
+      const verified = await agent.get(mailer.lastLinkTo(email));
+      expect(verified.status).toBe(302);
+      const setCookie: unknown = verified.headers["set-cookie"];
+      if (Array.isArray(setCookie)) {
+        cookies.set(email, setCookie.map((entry) => String(entry).split(";")[0] ?? "").join("; "));
+      }
       return agent;
     },
     call(agent, verb, path, body) {

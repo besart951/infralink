@@ -1,3 +1,4 @@
+import { cabinetVisibility, visibilityOfPlant } from "../db/visibility.ts";
 import type { NumberStatus, Result, RoomKind } from "@infralink/domain";
 import { err, ok } from "@infralink/domain";
 import { and, asc, eq, sql } from "drizzle-orm";
@@ -88,6 +89,7 @@ export class PlantRepository {
       return err({ code: "NOT_FOUND" });
     }
     await recordChange(tx, {
+      visibility: cabinetVisibility(row.controlCabinetId),
       ...actor,
       entity: "plant",
       entityId: row.id,
@@ -128,6 +130,7 @@ export class PlantRepository {
       return err({ code: "VERSION_CONFLICT" });
     }
     await recordChange(tx, {
+      visibility: cabinetVisibility(row.controlCabinetId),
       ...actor,
       entity: "plant",
       entityId: row.id,
@@ -180,6 +183,7 @@ export class RoomRepository {
       return err({ code: "NOT_FOUND" });
     }
     await recordChange(tx, {
+      visibility: await visibilityOfPlant(tx, row.plantId),
       ...actor,
       entity: "room",
       entityId: row.id,
@@ -210,6 +214,7 @@ export class RoomRepository {
       return err({ code: "VERSION_CONFLICT" });
     }
     await recordChange(tx, {
+      visibility: await visibilityOfPlant(tx, row.plantId),
       ...actor,
       entity: "room",
       entityId: row.id,

@@ -583,6 +583,7 @@ export class CatalogService {
           return err(fromWrite(rebased.error));
         }
         await recordChange(tx, {
+          visibility: { kind: "tenant" },
           ...actor,
           entity: "catalog_version",
           entityId: draft.id,

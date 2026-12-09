@@ -38,6 +38,10 @@ export const domainEvents = pgTable(
       .notNull()
       .references(() => tenants.id),
     projectId: uuid("project_id"),
+    /** Wer das Ereignis erhält (ADR 0004): tenant, admins, building-group, cabinet oder project mit ID. */
+    visibility: varchar("visibility", { length: 16 }).notNull().default("admins"),
+    visibilityId: uuid("visibility_id"),
+    actorId: uuid("actor_id"),
     entity: varchar("entity", { length: 32 }).notNull(),
     entityId: uuid("entity_id"),
     operation: varchar("operation", { length: 16 }).notNull(),

@@ -1,3 +1,4 @@
+import type { Visibility } from "@infralink/domain";
 import { and, asc, gt, not, sql } from "drizzle-orm";
 import type { TenantTx } from "./database.ts";
 import type { AuditValues } from "./schema/audit-values.ts";
@@ -10,6 +11,8 @@ type ChangeBase = {
   readonly tenantId: string;
   readonly actorId: string | undefined;
   readonly projectId?: string;
+  /** Wer das Live-Ereignis erhält (ADR 0004, T-14). */
+  readonly visibility: Visibility;
   readonly entity: string;
   readonly oldValues: AuditValues | undefined;
   readonly newValues: AuditValues | undefined;
@@ -52,6 +55,9 @@ export async function recordChange(tx: TenantTx, change: Change): Promise<void> 
   await tx.insert(domainEvents).values({
     tenantId: change.tenantId,
     projectId: change.projectId,
+    visibility: change.visibility.kind,
+    visibilityId: "id" in change.visibility ? change.visibility.id : undefined,
+    actorId: change.actorId,
     entity: change.entity,
     operation: change.operation,
     changedFields: [...fields],
@@ -66,6 +72,33 @@ export async function recordChange(tx: TenantTx, change: Change): Promise<void> 
     oldValues: change.oldValues,
     newValues:
       change.newValues ?? (target.scope === undefined ? undefined : { scope: target.scope }),
+  });
+}
+
+/**
+ * Nur ein Live-Ereignis ohne Audit-Eintrag, für flüchtige Zustände wie die Sperre eines Feldgeräts (FA-706):
+ * andere sollen sie sofort sehen, ins Änderungsprotokoll gehören sie nicht.
+ */
+export async function recordLiveEvent(
+  tx: TenantTx,
+  event: {
+    readonly tenantId: string;
+    readonly actorId: string | undefined;
+    readonly visibility: Visibility;
+    readonly entity: string;
+    readonly entityId: string;
+    readonly operation: "create" | "update" | "delete";
+  },
+): Promise<void> {
+  await tx.insert(domainEvents).values({
+    tenantId: event.tenantId,
+    actorId: event.actorId,
+    visibility: event.visibility.kind,
+    visibilityId: "id" in event.visibility ? event.visibility.id : undefined,
+    entity: event.entity,
+    entityId: event.entityId,
+    operation: event.operation,
+    changedFields: [],
   });
 }
 

@@ -42,6 +42,7 @@ export class CompanyRepository {
         return err({ code: "DUPLICATE" });
       }
       await recordChange(tx, {
+        visibility: { kind: "admins" },
         ...actor,
         entity: "company",
         entityId: row.id,
@@ -88,6 +89,7 @@ export class CompanyRepository {
         return err({ code: "VERSION_CONFLICT" });
       }
       await recordChange(tx, {
+        visibility: { kind: "admins" },
         ...actor,
         entity: "company",
         entityId: id,
