@@ -17,12 +17,16 @@ import { visibilityOfController } from "../db/visibility.ts";
 
 export type RevisionRow = typeof controllerRevisions.$inferSelect;
 /** Revision ohne Objektstand, für Listen; der Stand kann mehrere MB gross sein (NFA-102). */
-export type RevisionSummary = Omit<RevisionRow, "snapshot"> & { readonly objectCount: number };
+export type RevisionSummary = Omit<RevisionRow, "snapshot"> & {
+  readonly objectCount: number;
+  /** B5-Export nur aus Ständen mit B5-Blättern (Snapshot v2, ADR 0005). */
+  readonly b5Exportable: boolean;
+};
 
 /** Revision als Zusammenfassung, z. B. direkt nach dem Festhalten. */
 export function summaryOf(row: RevisionRow): RevisionSummary {
   const { snapshot, ...rest } = row;
-  return { ...rest, objectCount: snapshot.objects.length };
+  return { ...rest, objectCount: snapshot.objects.length, b5Exportable: snapshot.b5 !== undefined };
 }
 export type CommentRow = typeof comments.$inferSelect;
 
@@ -68,6 +72,7 @@ export class ReviewRepository {
         status: controllerRevisions.status,
         createdBy: controllerRevisions.createdBy,
         objectCount: sql<number>`jsonb_array_length(${controllerRevisions.snapshot} -> 'objects')`,
+        b5Exportable: sql<boolean>`${controllerRevisions.snapshot} ? 'b5'`,
       })
       .from(controllerRevisions)
       .where(eq(controllerRevisions.controllerId, controllerId))

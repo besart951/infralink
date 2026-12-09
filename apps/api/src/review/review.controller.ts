@@ -96,6 +96,7 @@ function toRevision(row: RevisionSummary): Dto<typeof revisionListSchema>[number
     status: row.status,
     createdAt: row.createdAt.toISOString(),
     objectCount: row.objectCount,
+    b5Exportable: row.b5Exportable,
   };
 }
 

@@ -23,6 +23,7 @@ import {
   Tag,
   Toggle,
 } from "../design-system/index.ts";
+import { ExportButton } from "../exports/ExportButton.tsx";
 import { useNotify } from "../feedback/toaster.tsx";
 import { LoadError } from "../feedback/LoadError.tsx";
 import { TableScroll } from "../shell/TableScroll.tsx";
@@ -114,6 +115,18 @@ export function CabinetPage() {
         }
         actions={
           <div className="app-actions">
+            <ExportButton
+              tenantId={tenantId}
+              label="B5 exportieren"
+              request={async () =>
+                unwrap(
+                  await api.POST("/cabinets/{id}/exports", {
+                    params: { path: { id: detail.id }, header: tenantHeader(tenantId) },
+                    body: { kind: "b5-xlsx" },
+                  }),
+                )
+              }
+            />
             {detail.canEdit ? <Button onClick={() => setEditOpen(true)}>Bearbeiten</Button> : null}
             {detail.canEdit &&
             detail.suffix === 0 &&

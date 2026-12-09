@@ -14,6 +14,7 @@ import type { SQL } from "drizzle-orm";
 import { and, asc, count, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import type { ObjectAudit } from "../db/change-log.ts";
 import { recordChange, recordObjectAudit } from "../db/change-log.ts";
+import { changeStamp } from "../db/change-stamp.ts";
 import type { TenantTx } from "../db/database.ts";
 import type { WriteError } from "../db/guarded.ts";
 import { guarded } from "../db/guarded.ts";
@@ -185,6 +186,37 @@ function bulkSet(change: BulkField) {
   }
 }
 
+/** Spalte der Sammeländerung; nur Zeilen mit anderem Wert erhalten einen neuen Änderungsstempel (FA-106). */
+function bulkColumn(change: BulkField) {
+  switch (change.field) {
+    case "gmsVisible":
+      return bacnetObjects.gmsVisible;
+    case "responsibility":
+      return bacnetObjects.responsibility;
+    case "notificationClass":
+      return bacnetObjects.notificationClass;
+    case "bmk":
+      return bacnetObjects.bmk;
+    case "remark":
+      return bacnetObjects.remark;
+    case "unit":
+      return bacnetObjects.unit;
+    case "stateText":
+      return bacnetObjects.stateText;
+    default:
+      return change satisfies never;
+  }
+}
+
+function bulkStamp(change: BulkField, actorId: string | undefined) {
+  const stamp = changeStamp(actorId);
+  const differs = sql`${bulkColumn(change)} is distinct from ${change.value}`;
+  return {
+    changedAt: sql`case when ${differs} then ${stamp.changedAt} else ${bacnetObjects.changedAt} end`,
+    changedByCode: sql`case when ${differs} then ${stamp.changedByCode} else ${bacnetObjects.changedByCode} end`,
+  };
+}
+
 /**
  * Feldgeräte und ihre materialisierten BACnet-Objekte (FA-501 bis FA-514). Objekte werden beim Speichern pro
  * Adresse abgeglichen: gleiche Adresse behält ihre ID (Live-Ereignisse und Konflikte, FA-707), neue kommen dazu,
@@ -271,6 +303,7 @@ export class FieldDeviceRepository {
           tenantId: actor.tenantId,
           ...values,
           enabledOptionals: [...values.enabledOptionals],
+          ...changeStamp(actor.actorId),
         })
         .returning();
       if (device === undefined) {
@@ -286,6 +319,7 @@ export class FieldDeviceRepository {
               fieldDeviceId: device.id,
               controllerId: values.controllerId,
               ...columns(object),
+              ...changeStamp(actor.actorId),
             })),
           )
           .returning({ id: bacnetObjects.id, objectName: bacnetObjects.objectName });
@@ -335,6 +369,7 @@ export class FieldDeviceRepository {
           enabledOptionals: [...values.enabledOptionals],
           version: sql`${fieldDevices.version} + 1`,
           updatedAt: sql`now()`,
+          ...changeStamp(actor.actorId),
         })
         .where(and(eq(fieldDevices.id, before.id), eq(fieldDevices.version, expectedVersion)))
         .returning();
@@ -362,13 +397,18 @@ export class FieldDeviceRepository {
       for (const object of objects) {
         const row = byKey.get(key(object));
         if (row !== undefined) {
-          audit.push(...updateAudit(row.id, toBacnetObject(row), object));
+          const changes = updateAudit(row.id, toBacnetObject(row), object);
+          const stamp = changeStamp(actor.actorId);
+          audit.push(...changes);
           await savepoint
             .update(bacnetObjects)
             .set({
               ...columns(object),
               version: sql`${bacnetObjects.version} + 1`,
               updatedAt: sql`now()`,
+              // AU/AV nur, wenn sich am Objekt etwas geändert hat (FA-106).
+              changedAt: changes.length > 0 ? stamp.changedAt : bacnetObjects.changedAt,
+              changedByCode: changes.length > 0 ? stamp.changedByCode : bacnetObjects.changedByCode,
             })
             .where(eq(bacnetObjects.id, row.id));
         }
@@ -383,6 +423,7 @@ export class FieldDeviceRepository {
               fieldDeviceId: before.id,
               controllerId: values.controllerId,
               ...columns(object),
+              ...changeStamp(actor.actorId),
             })),
           )
           .returning({ id: bacnetObjects.id, objectName: bacnetObjects.objectName });
@@ -571,6 +612,7 @@ export class FieldDeviceRepository {
           ...bulkSet(change),
           version: sql`${bacnetObjects.version} + 1`,
           updatedAt: sql`now()`,
+          ...bulkStamp(change, actor.actorId),
         })
         .where(
           and(eq(bacnetObjects.controllerId, controllerId), inArray(bacnetObjects.id, [...chunk])),

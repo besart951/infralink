@@ -17,12 +17,14 @@ import type { UserSession } from "@thallesp/nestjs-better-auth";
 import { z } from "zod";
 import { apiError } from "../http/api-error.ts";
 import { TenantHeader, ZodResponse } from "../http/openapi.ts";
+import type { AccountProfile } from "./account.repository.ts";
 import type { CompanyRow } from "./company.repository.ts";
 import type { MemberView } from "./member.repository.ts";
 import type { TenantRow } from "./tenant.repository.ts";
 import type { TenancyError } from "./tenancy.service.ts";
 import { TenancyService } from "./tenancy.service.ts";
 import {
+  accountSchema,
   companySchema,
   createCompanySchema,
   inviteSchema,
@@ -32,9 +34,11 @@ import {
   renameTenantSchema,
   tenantSchema,
   tenantSettingsSchema,
+  updateAccountSchema,
   updateMemberSchema,
 } from "./tenancy.schemas.ts";
 import type {
+  UpdateAccount,
   CreateCompany,
   Invite,
   ProjectAccessBody,
@@ -104,6 +108,35 @@ export class AccountController {
     const memberships = await this.tenancy.tenantsOf(session.user.id);
     return memberships.map((entry) => tenantSchema.parse(entry));
   }
+
+  /** Eigenes Konto mit Kürzel (FA-106). */
+  @Get("account")
+  @ZodResponse(200, accountSchema)
+  async account(@Session() session: UserSession): Promise<z.infer<typeof accountSchema>> {
+    return toAccount(await this.tenancy.account(session.user.id));
+  }
+
+  /** Kürzel für Spalte AV setzen; leer = Teil der E-Mail vor dem @ (FA-106). */
+  @Patch("account")
+  @ZodResponse(200, accountSchema)
+  async updateAccount(
+    @Session() session: UserSession,
+    @Body({ schema: updateAccountSchema }) body: UpdateAccount,
+  ): Promise<z.infer<typeof accountSchema>> {
+    return toAccount(
+      await this.tenancy.setAccountCode(session.user.id, body.code === "" ? null : body.code),
+    );
+  }
+}
+
+function toAccount(profile: AccountProfile | undefined): z.infer<typeof accountSchema> {
+  if (profile === undefined) {
+    throw apiError(404, "NOT_FOUND", "Konto nicht gefunden.");
+  }
+  return {
+    ...profile,
+    effectiveCode: profile.code ?? profile.email.split("@")[0] ?? profile.email,
+  };
 }
 
 @ApiTags("Firmen und Mitarbeitende")

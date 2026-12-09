@@ -1,3 +1,5 @@
+import type { B5ControllerJson } from "./b5.ts";
+import { csvCell } from "./csv.ts";
 import type { OverridableField } from "./deviation.ts";
 import type { BacnetObject } from "./model.ts";
 import type { HwPointCounts } from "./values.ts";
@@ -50,6 +52,11 @@ export type SnapshotObject = {
 
 export type RevisionSnapshot = {
   readonly objects: ReadonlyArray<SnapshotObject>;
+  /** Ab Version 2: voller B5-Stand pro GA-Gerät für den Export (ADR 0005). */
+  readonly schemaVersion?: 2;
+  readonly b5?: ReadonlyArray<B5ControllerJson>;
+  /** Katalogversion für die Beilagen; veröffentlichte Versionen sind unveränderlich. */
+  readonly catalogVersionId?: string;
 };
 
 /** Objekt mit Feldgerätename, wie es die Datenbank für eine Revision liefert. */
@@ -290,20 +297,6 @@ const CSV_HEADER = [
   "Instanznummer",
   "Zuständigkeit",
 ] as const;
-
-/** Feld für CSV mit Semikolon; Formeln werden entschärft, damit Excel nichts ausführt. */
-function csvCell(value: string | number | boolean | null): string {
-  if (value === null) {
-    return "";
-  }
-  if (typeof value !== "string") {
-    return typeof value === "boolean" ? (value ? "ja" : "nein") : String(value);
-  }
-  // Alles, was Excel als Formel lesen könnte, ausser reinen Zahlen wie «-5» (OWASP CSV Injection).
-  const formula = /^[=+\-@\t\r]/.test(value) && !/^[-+]?\d+([.,]\d+)?$/.test(value);
-  const safe = formula ? `'${value}` : value;
-  return /[";\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
-}
 
 /**
  * Flache Objektliste einer Revision als CSV (Pflichtenheft 6.5): Semikolon, UTF-8, sortiert nach Object Name,

@@ -55,3 +55,21 @@ export const tenantSettingsSchema = z.object({ id: z.uuid(), name: z.string(), v
 
 export const renameTenantSchema = z.strictObject({ name, version: z.int().positive() });
 export type RenameTenant = z.infer<typeof renameTenantSchema>;
+
+/** Eigenes Konto mit Kürzel für Spalte AV im B5-Export (FA-106). */
+export const accountSchema = z.object({
+  name: z.string(),
+  email: z.string(),
+  code: z.string().nullable(),
+  /** Kürzel, das im Export erscheint: eigenes oder Teil der E-Mail vor dem @. */
+  effectiveCode: z.string(),
+});
+
+export const updateAccountSchema = z.strictObject({
+  code: z
+    .string()
+    .trim()
+    .max(32)
+    .regex(/^[A-Za-z0-9._-]*$/, "Nur Buchstaben, Ziffern, Punkt, Bindestrich und Unterstrich"),
+});
+export type UpdateAccount = z.infer<typeof updateAccountSchema>;

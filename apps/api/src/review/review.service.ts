@@ -10,6 +10,9 @@ import type {
 } from "@infralink/domain";
 import {
   applyControllerAction,
+  b5Csv,
+  b5FromJson,
+  b5ToJson,
   availableActions,
   blockingFindings,
   compareSnapshots,
@@ -255,12 +258,22 @@ export class ReviewService {
       let revision: RevisionSummary | undefined;
       if (kind !== undefined) {
         const number = await this.reviews.nextRevisionNumber(tx, controllerId);
+        const model = await this.devices.exportModel(tx, context, controllerId);
+        if (!model.ok) {
+          return err(fromDevices(model.error));
+        }
         const created = await this.reviews.createRevision(tx, this.actor(context), {
           controllerId,
           number,
           name: revisionName ?? suggestRevisionName(number, kind),
           status: next.value,
-          snapshot: snapshotOf(review.value),
+          // Version 2: voller B5-Stand samt Katalogversion, damit der Export der Revision reproduzierbar ist.
+          snapshot: {
+            ...snapshotOf(review.value),
+            schemaVersion: 2,
+            b5: model.value.sheets.map(b5ToJson),
+            catalogVersionId: model.value.catalogVersionId,
+          },
         });
         revision = summaryOf(created);
       }
@@ -376,7 +389,11 @@ export class ReviewService {
       if (!revision.ok) {
         return revision;
       }
-      return ok({ name: revision.value.name, csv: revisionCsv(revision.value.snapshot) });
+      const { snapshot } = revision.value;
+      // Ab Snapshot Version 2 wie B5 (Pflichtenheft 6.5), ältere Revisionen mit den Revisionsfeldern.
+      const csv =
+        snapshot.b5 === undefined ? revisionCsv(snapshot) : b5Csv(snapshot.b5.map(b5FromJson));
+      return ok({ name: revision.value.name, csv });
     });
   }
 

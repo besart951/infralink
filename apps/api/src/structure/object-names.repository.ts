@@ -6,6 +6,7 @@ import type { Result } from "@infralink/domain";
 import { ok } from "@infralink/domain";
 import { eq, sql } from "drizzle-orm";
 import { recordChange, recordObjectAudit } from "../db/change-log.ts";
+import { changeStamp } from "../db/change-stamp.ts";
 import type { WriteError } from "../db/guarded.ts";
 import { guarded } from "../db/guarded.ts";
 import type { TenantTx } from "../db/database.ts";
@@ -150,6 +151,7 @@ export class ObjectNameRepository {
         renames.push({ id: object.id, from: object.name, to: next.value });
       }
     }
+    const stamp = changeStamp(actor.actorId);
     for (const chunk of chunks(renames)) {
       // Ein UPDATE pro Block statt pro Objekt; die Version steigt, damit offene Entwürfe den Konflikt sehen (FA-708).
       const values = sql.join(
@@ -159,7 +161,8 @@ export class ObjectNameRepository {
       const written = await guarded(tx, (savepoint) =>
         savepoint.execute(sql`
           update bacnet_object as target
-             set object_name = renamed.name, version = target.version + 1, updated_at = now()
+             set object_name = renamed.name, version = target.version + 1, updated_at = now(),
+                 changed_at = ${stamp.changedAt}, changed_by_code = ${stamp.changedByCode}
             from (values ${values}) as renamed(id, name)
            where target.id = renamed.id`),
       );

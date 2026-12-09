@@ -18,6 +18,24 @@ export function inTenantTransaction<T>(
   });
 }
 
+/**
+ * Lesende Transaktion mit festem Stand (`REPEATABLE READ, READ ONLY`), z. B. für Exporte: alle Abfragen sehen
+ * denselben Zeitpunkt, auch wenn andere währenddessen schreiben (ADR 0005).
+ */
+export function inTenantSnapshot<T>(
+  db: Database,
+  tenantId: string,
+  work: (tx: TenantTx) => Promise<T>,
+): Promise<T> {
+  return db.transaction(
+    async (tx) => {
+      await tx.execute(sql`select set_config('app.tenant_id', ${tenantId}, true)`);
+      return work(tx);
+    },
+    { isolationLevel: "repeatable read", accessMode: "read only" },
+  );
+}
+
 /** Interne Markierung: ein erwartbarer Fehler soll die Transaktion zurückrollen. */
 const ROLLBACK = new Error("Transaktion wegen eines erwartbaren Fehlers zurückgerollt");
 

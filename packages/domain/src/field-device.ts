@@ -86,6 +86,20 @@ export function templateCandidates<T extends PatternTemplate>(
 
 type Designation = { readonly code: string; readonly name: string };
 
+/**
+ * Bezeichnung eines Kürzels aus B4, z. B. Vtl = «Ventil». Räume und Zonen stehen in B4 als R01 oder RNN
+ * (Pflichtenheft 5); ohne Eintrag bleibt das Kürzel.
+ */
+export function designationName(list: ReadonlyArray<Designation>, code: string): string {
+  const generic = isRoomOrZone(code) ? `${code.charAt(0)}NN` : code;
+  return (
+    list.find((entry) => entry.code === code)?.name ??
+    list.find((entry) => entry.code === canonicalSystemPart(code))?.name ??
+    list.find((entry) => entry.code === generic)?.name ??
+    code
+  );
+}
+
 /** Text Anlageteil + Apparat aus B4 «Bezeichnung», z. B. R03 + Vtl = «Raum Ventil» (Description, Kapitel 3.4). */
 export function designationText(
   systemParts: ReadonlyArray<Designation>,

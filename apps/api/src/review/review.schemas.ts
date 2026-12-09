@@ -82,6 +82,7 @@ const revisionSchema = z.object({
   status: z.enum(CONTROLLER_STATUSES),
   createdAt: z.iso.datetime(),
   objectCount: z.int(),
+  b5Exportable: z.boolean(),
 });
 
 export const reviewStateSchema = z.object({

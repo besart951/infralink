@@ -225,6 +225,7 @@ Priorität: **M** = Muss (MVP), **S** = Soll (nach MVP), **K** = Kann. Jede Anfo
 | FA-103 | Anmeldung per Microsoft Entra ID und per E-Mail/Magic Link | M | Ein FZAG-Konto meldet sich per SSO an, ein externer Planer per Magic Link |
 | FA-104 | Benutzer Projekten mit einer Rolle zuweisen | M | Rechte wirken nur im zugewiesenen Projekt und gemäss Phase (Kapitel 2.3, 2.4) |
 | FA-105 | Admin-Rollen erben die Rechte der Mitarbeitenden ihrer Firma | M | Ein Planer-Admin kann alles, was ein Planer darf, plus Benutzerverwaltung |
+| FA-106 | Kürzel pro Konto (z. B. Windows-Benutzername wie SPAU0027) für die Spalte AV im B5-Export; ohne Kürzel gilt der Teil der E-Mail-Adresse vor dem @ (geklärt am 9.12.2026) | S | Ändert Anna mit Kürzel «AMU» ein Objekt, steht im Export AU = Datum der Änderung, AV = AMU |
 
 ### 4.2 Stammdaten und Struktur
 
@@ -399,7 +400,7 @@ Eine Datei pro Schaltschrank, ein Blatt pro SPS-Controller (bzw. MS/TP-Gerät), 
 | AL, AM, AN, AO | Adresse, Ref.Obj., Alarm/Definition, Zustandstext-Referenz |
 | AP–AS | HW-Punkte DO, AO, DI, AI |
 | AT | Bemerkung |
-| AU, AV | Letzte Änderung, Kürzel der ändernden Person |
+| AU, AV | Letzte Änderung, Kürzel der ändernden Person (FA-106); beim B5-Import übernommen, bis das Objekt in InfraLink geändert wird |
 | AW–BG | Feldgeräte-Spezifikation (nur auf der Feldgerätezeile) |
 
 Zeile 14 enthält die Zähler pro Objekttyp und HW-Punkt. IP-Adressen werden ohne führende Nullen ausgegeben. Export ist für den aktuellen Stand und für jede Revision möglich.

@@ -1,3 +1,4 @@
+import type { AccountProfile } from "./account.repository.ts";
 import type { CompanyType, ProjectAccess, Result } from "@infralink/domain";
 import {
   canAssignToProject,
@@ -81,6 +82,15 @@ export class TenancyService {
     work: (tx: TenantTx) => Promise<Result<T, TenancyError>>,
   ): Promise<Result<T, TenancyError>> {
     return inTenantResult(this.database.db, context.tenantId, work);
+  }
+
+  account(userId: string): Promise<AccountProfile | undefined> {
+    return this.accounts.profile(this.database.db, userId);
+  }
+
+  async setAccountCode(userId: string, code: string | null): Promise<AccountProfile | undefined> {
+    await this.accounts.setCode(this.database.db, userId, code);
+    return this.accounts.profile(this.database.db, userId);
   }
 
   tenantsOf(userId: string): Promise<ReadonlyArray<TenantMembership>> {

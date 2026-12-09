@@ -19,6 +19,7 @@ import {
 } from "../../api/review-queries.ts";
 import { Button, Chip, EmptyState, Field, Flag } from "../../design-system/index.ts";
 import { LoadError } from "../../feedback/LoadError.tsx";
+import { ExportButton } from "../../exports/ExportButton.tsx";
 import { useNotify } from "../../feedback/toaster.tsx";
 import {
   dateTimeText,
@@ -515,17 +516,36 @@ function Revisions({
                 <td>{dateTimeText(revision.createdAt)}</td>
                 <td>{revision.objectCount}</td>
                 <td>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() =>
-                      void downloadCsv(tenantId, revision.id).catch((error: unknown) =>
-                        notify(failure(error), "bad"),
-                      )
-                    }
-                  >
-                    CSV
-                  </Button>
+                  <div className="app-actions">
+                    {revision.b5Exportable ? (
+                      <ExportButton
+                        tenantId={tenantId}
+                        label="B5"
+                        accessibleName={`B5 ${revision.name}`}
+                        variant="ghost"
+                        request={async () =>
+                          unwrap(
+                            await api.POST("/revisions/{id}/exports", {
+                              params: { path: { id: revision.id }, header: tenantHeader(tenantId) },
+                              body: { kind: "b5-xlsx" },
+                            }),
+                          )
+                        }
+                      />
+                    ) : null}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`CSV ${revision.name}`}
+                      onClick={() =>
+                        void downloadCsv(tenantId, revision.id).catch((error: unknown) =>
+                          notify(failure(error), "bad"),
+                        )
+                      }
+                    >
+                      CSV
+                    </Button>
+                  </div>
                 </td>
               </tr>
             ))}

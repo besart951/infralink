@@ -5,6 +5,7 @@ import { sessionQuery, tenantsQuery } from "../api/queries.ts";
 import { authClient } from "../auth/auth-client.ts";
 import { Flag, Icon, IconButton } from "../design-system/index.ts";
 import { ColorSchemeSetting } from "../theme/ColorSchemeSetting.tsx";
+import { AccountCodeSetting } from "./AccountCodeSetting.tsx";
 import { CatalogPanel } from "./CatalogPanel.tsx";
 import { Drawer } from "./Drawer.tsx";
 import { Explorer } from "./Explorer.tsx";
@@ -158,6 +159,7 @@ export function AppShell() {
                   </Link>
                 </li>
               </ul>
+              <AccountCodeSetting />
               <ColorSchemeSetting />
               <button type="button" className="il-btn il-btn-ghost" onClick={() => void signOut()}>
                 Abmelden

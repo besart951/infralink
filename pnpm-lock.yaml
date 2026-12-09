@@ -66,6 +66,9 @@ catalogs:
     drizzle-orm:
       specifier: 0.45.4
       version: 0.45.4
+    fflate:
+      specifier: 0.8.4
+      version: 0.8.4
     jsdom:
       specifier: ^31.0.1
       version: 31.0.1
@@ -154,6 +157,9 @@ importers:
       drizzle-orm:
         specifier: 'catalog:'
         version: 0.45.4(@types/pg@8.23.1)(kysely@0.29.9)(pg@8.23.1)
+      fflate:
+        specifier: 'catalog:'
+        version: 0.8.4
       nodemailer:
         specifier: 'catalog:'
         version: 10.6.4
@@ -169,6 +175,9 @@ importers:
       rxjs:
         specifier: ^7.8.2
         version: 7.8.2
+      write-excel-file:
+        specifier: 'catalog:'
+        version: 4.1.1
       ws:
         specifier: 'catalog:'
         version: 8.23.1
@@ -212,9 +221,6 @@ importers:
       vite-plus:
         specifier: 'catalog:'
         version: 1.9.0(@types/node@26.6.11)(@vitest/ui@5.1.2(vitest@5.1.2))(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.0.1(@noble/hashes@2.5.0))(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1)
-      write-excel-file:
-        specifier: 'catalog:'
-        version: 4.1.1
 
   apps/web:
     dependencies:

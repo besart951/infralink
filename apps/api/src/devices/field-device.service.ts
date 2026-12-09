@@ -1,4 +1,6 @@
 import type {
+  B5Controller,
+  B5Device,
   BacnetObject,
   CatalogContent,
   CatalogTemplate,
@@ -48,6 +50,8 @@ import {
   suggestPosition,
   templateCandidates,
   valuesOf,
+  resolveTextIndividual,
+  designationName,
 } from "@infralink/domain";
 import { Injectable } from "@nestjs/common";
 import { B4RequestRepository } from "../catalog/catalog-usage.repository.ts";
@@ -107,6 +111,72 @@ function actorOf(context: TenantContext): Actor {
 function fromWrite(error: WriteError): FieldDeviceError {
   return error.code === "FA-304" ? { code: "CHECK_FAILED", constraint: "FA-304" } : error;
 }
+
+/** Feldgerät als B5-Zeilen (Pflichtenheft 6.4): Texte aus B4, Zustandstext-Referenz aus B2. */
+function b5Device(
+  row: FieldDeviceRow,
+  names: ReadonlyMap<string, string>,
+  byDevice: ReadonlyMap<string, ReadonlyArray<BacnetObjectRow>>,
+  content: CatalogContent | undefined,
+  references: ReadonlyMap<string, number>,
+): B5Device {
+  const systemPartText = designationName(content?.systemParts ?? [], row.systemPart);
+  const apparatusText = designationName(content?.apparatus ?? [], row.apparatus);
+  const textIndividual = row.textIndividual ?? "";
+  return {
+    name: names.get(row.id) ?? row.id,
+    systemPart: row.systemPart,
+    apparatus: row.apparatus,
+    systemPartText,
+    apparatusText,
+    position: row.position,
+    textIndividual,
+    responsibility: row.responsibility,
+    bmk: row.bmk ?? undefined,
+    specification: row.specification,
+    changedAt: row.changedAt ?? undefined,
+    changedBy: row.changedByCode ?? undefined,
+    objects: (byDevice.get(row.id) ?? [])
+      .toSorted((left, right) =>
+        left.objectName < right.objectName ? -1 : left.objectName > right.objectName ? 1 : 0,
+      )
+      .map((object) => {
+        const value = toBacnetObject(object);
+        return {
+          objectName: value.objectName,
+          description: value.description,
+          type: value.type,
+          address: value.address,
+          textIndividual: resolveTextIndividual(textIndividual, value.textIndividual),
+          textFix: value.textFix,
+          stateText: value.stateText,
+          stateTextReference:
+            value.stateText === undefined ? undefined : references.get(value.stateText),
+          notificationClass: value.notificationClass,
+          bmk: value.bmk,
+          gmsVisible: value.gmsVisible,
+          responsibility: value.responsibility,
+          refObject: value.refObject,
+          alarmDefinition: value.alarmDefinition,
+          hwPoints: value.hwPoints,
+          unit: value.unit,
+          remark: value.remark,
+          changedAt: object.changedAt ?? undefined,
+          changedBy: object.changedByCode ?? undefined,
+        };
+      }),
+  };
+}
+
+/** B5-Export eines Schaltschranks oder Controllers: Blätter pro GA-Gerät und Katalog für die Beilagen (ADR 0005). */
+export type CabinetExport = {
+  readonly buildingGroup: number;
+  readonly firstPlant: number;
+  readonly sheets: ReadonlyArray<B5Controller>;
+  readonly catalog: CatalogContent | undefined;
+  readonly catalogVersionId: string | undefined;
+};
+export type ControllerExport = CabinetExport;
 
 /** Controller mit Rolle des Kontos und Feldgerätenamen (M9). */
 export type ControllerAccess = {
@@ -1569,6 +1639,164 @@ export class FieldDeviceService {
       );
     }
     return { findings: withoutRepeatedHeader(findings), names, rows, objects };
+  }
+
+  /**
+   * B5-Modell eines Controllers (Pflichtenheft 6.4, ADR 0005): ein Blatt pro GA-Gerät (Controller und MS/TP-Geräte),
+   * Anlagen in der Reihenfolge ihrer Nummer, Texte aus der Katalogversion des Schranks. Läuft in der Transaktion des
+   * Aufrufers, z. B. eines Exportauftrags oder einer Freigabe.
+   */
+  async exportModel(
+    tx: TenantTx,
+    context: TenantContext,
+    controllerId: string,
+  ): Promise<Result<ControllerExport, FieldDeviceError>> {
+    const scope = await this.scope(tx, context, controllerId);
+    if (!scope.ok) {
+      return scope;
+    }
+    const catalog = await this.catalogForCabinet(tx, scope.value.cabinet.id);
+    return ok({
+      buildingGroup: scope.value.buildingGroup,
+      firstPlant: scope.value.cabinet.firstPlant,
+      sheets: await this.b5Of(tx, scope.value, catalog?.content),
+      catalog: catalog?.content,
+      catalogVersionId: catalog?.version.id,
+    });
+  }
+
+  /** Darf das Konto den Schaltschrank sehen? Leichte Prüfung ohne Daten, z. B. vor einem Exportauftrag. */
+  async cabinetAccess(
+    tx: TenantTx,
+    context: TenantContext,
+    cabinetId: string,
+  ): Promise<Result<undefined, FieldDeviceError>> {
+    const cabinet = await this.cabinets.find(tx, cabinetId);
+    if (cabinet === undefined) {
+      return err(NOT_FOUND);
+    }
+    const assignments =
+      (await this.projects.assignmentsFor(tx, context.userId, [cabinet.id])).get(cabinet.id) ?? [];
+    return cabinetRole(context.member, assignments) === undefined ? err(NOT_FOUND) : ok(undefined);
+  }
+
+  /**
+   * B5-Export eines Schaltschranks (Pflichtenheft 6.4): alle Controller mit ihren GA-Geräten und die Katalogversion
+   * des Schranks für die Beilagen. Wer den Schrank nicht sehen darf, erhält NOT_FOUND.
+   */
+  async cabinetExport(
+    tx: TenantTx,
+    context: TenantContext,
+    cabinetId: string,
+  ): Promise<Result<CabinetExport, FieldDeviceError>> {
+    const cabinet = await this.cabinets.find(tx, cabinetId);
+    if (cabinet === undefined) {
+      return err(NOT_FOUND);
+    }
+    const assignments =
+      (await this.projects.assignmentsFor(tx, context.userId, [cabinet.id])).get(cabinet.id) ?? [];
+    if (cabinetRole(context.member, assignments) === undefined) {
+      return err(NOT_FOUND);
+    }
+    const group = await this.groups.find(tx, cabinet.buildingGroupId);
+    // Katalog einmal pro Schrank, nicht pro Controller.
+    const catalog = await this.catalogForCabinet(tx, cabinet.id);
+    const sheets: Array<B5Controller> = [];
+    for (const controller of await this.controllers.listByCabinet(tx, cabinet.id)) {
+      const scope = await this.scope(tx, context, controller.id);
+      if (scope.ok) {
+        sheets.push(...(await this.b5Of(tx, scope.value, catalog?.content)));
+      }
+    }
+    return ok({
+      buildingGroup: group?.number ?? 0,
+      firstPlant: cabinet.firstPlant,
+      sheets,
+      catalog: catalog?.content,
+      catalogVersionId: catalog?.version.id,
+    });
+  }
+
+  private async b5Of(
+    tx: TenantTx,
+    scope: ControllerScope,
+    content: CatalogContent | undefined,
+  ): Promise<ReadonlyArray<B5Controller>> {
+    const { rows, names, gaCache } = await this.deviceNames(tx, scope);
+    const objects = await this.devices.objectsOfController(tx, scope.controller.id);
+    const references = new Map(
+      (content?.stateTexts ?? []).map((entry) => [entry.text, entry.reference]),
+    );
+    const byDevice = new Map<string, Array<BacnetObjectRow>>();
+    for (const object of objects) {
+      const list = byDevice.get(object.fieldDeviceId);
+      if (list === undefined) {
+        byDevice.set(object.fieldDeviceId, [object]);
+      } else {
+        list.push(object);
+      }
+    }
+    const iws =
+      scope.iws === undefined
+        ? "????"
+        : `${scope.iws.letter}${String(scope.iws.number).padStart(3, "0")}`;
+    const separator = scope.scheme.separator;
+    const cabinetNumber = formatCabinetNumber({
+      buildingGroup: scope.buildingGroup,
+      firstPlant: scope.cabinet.firstPlant,
+      suffix: scope.cabinet.suffix,
+    }).replaceAll(" ", "_");
+    // Ein Blatt pro Controller und MS/TP-Gerät, auch ohne Feldgeräte (Pflichtenheft 6.4).
+    const mstpSheets = (await this.mstp.listByControllers(tx, [scope.controller.id])).flatMap(
+      (mstp) => {
+        const ga = formatGaDevice(scope.controller.letter, mstp.letter, mstp.deviceTypeLetter);
+        return ga.ok ? [ga.value] : [];
+      },
+    );
+    const gaDevices = [
+      ...new Set([`${scope.controller.letter}AA`, ...mstpSheets, ...gaCache.values()]),
+    ].toSorted();
+    return gaDevices.map((ga) => {
+      const deviceRows = rows.filter(
+        (row) => (gaCache.get(row.mstpDeviceId) ?? `${scope.controller.letter}AA`) === ga,
+      );
+      const plants = [...scope.plants]
+        .toSorted((left, right) => left.code - right.code)
+        .flatMap((plant) => {
+          const devices = deviceRows.filter((row) => row.plantId === plant.id);
+          return devices.length === 0 && plant.code !== scope.cabinet.firstPlant
+            ? []
+            : [
+                {
+                  code: plant.code,
+                  name: plant.name,
+                  devices: devices.map((row) =>
+                    b5Device(row, names, byDevice, content, references),
+                  ),
+                },
+              ];
+        });
+      return {
+        gaDevice: ga,
+        cabinetNumber,
+        deviceName: [
+          iws,
+          String(scope.buildingGroup).padStart(3, "0"),
+          String(scope.cabinet.firstPlant),
+          ga,
+        ].join(separator),
+        deviceInstance: scope.controller.deviceInstance ?? undefined,
+        description: scope.controller.description ?? "",
+        location: scope.controller.location ?? "",
+        ipAddress: scope.controller.ipAddress ?? "",
+        subnetMask: scope.controller.subnetMask ?? "",
+        gateway: scope.controller.gateway ?? "",
+        iws,
+        buildingGroup: scope.buildingGroup,
+        firstPlant: scope.cabinet.firstPlant,
+        plants,
+      };
+    });
   }
 
   /**
