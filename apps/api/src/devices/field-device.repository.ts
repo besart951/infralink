@@ -39,6 +39,8 @@ export type FieldDeviceValues = {
   readonly catalogVersionId: string;
   readonly templatePattern: string;
   readonly templateVersion: number;
+  /** Projektvorlage statt Katalogvorlage (ADR 0006); `templateVersion` ist dann ihre Revision. */
+  readonly projectTemplateId: string | null;
   readonly enabledOptionals: ReadonlyArray<string>;
   readonly placeholderValues: Readonly<Record<string, PlaceholderValues>>;
   readonly specification: FieldDeviceSpecification;

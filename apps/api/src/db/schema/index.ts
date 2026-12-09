@@ -10,6 +10,7 @@ import {
 import { auditLog, domainEvents } from "./events.ts";
 import { companies, projectMembers, tenantMembers } from "./members.ts";
 import { bacnetObjects, fieldDevices } from "./objects.ts";
+import { projectTemplateRevisions, projectTemplates } from "./project-templates.ts";
 import { projectControlCabinets, projects } from "./projects.ts";
 import { fieldDeviceLocks, presence } from "./realtime.ts";
 import { comments, controllerRevisions, deviationConfirmations } from "./review.ts";
@@ -32,6 +33,7 @@ export * from "./members.ts";
 export * from "./events.ts";
 export * from "./objects.ts";
 export * from "./projects.ts";
+export * from "./project-templates.ts";
 export * from "./realtime.ts";
 export * from "./review.ts";
 export * from "./structure.ts";
@@ -59,6 +61,8 @@ export const schema = {
   b4Combinations,
   projects,
   projectControlCabinets,
+  projectTemplates,
+  projectTemplateRevisions,
   domainEvents,
   auditLog,
   authUsers,

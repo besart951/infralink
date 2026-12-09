@@ -19,6 +19,7 @@ import {
   err,
   mayComment,
   mayConfirmDeviations,
+  mayConfirmProjectTemplates,
   mayReadHistory,
   objectDeviations,
   ok,
@@ -27,6 +28,8 @@ import {
   suggestRevisionName,
 } from "@infralink/domain";
 import { Injectable } from "@nestjs/common";
+import { ProjectTemplateService } from "../project-templates/project-template.service.ts";
+import type { ProjectTemplateView } from "../project-templates/project-template.service.ts";
 import { DatabaseClient } from "../db/database.client.ts";
 import type { TenantTx } from "../db/database.ts";
 import { inTenantResult } from "../db/tenant-transactions.ts";
@@ -71,6 +74,9 @@ export type ReviewState = {
   readonly canReadHistory: boolean;
   readonly revisions: ReadonlyArray<RevisionSummary>;
   readonly openComments: number;
+  /** Projektvorlagen der Geräte mit ihren Unterschieden zur Katalogvorlage; einmal zu bestätigen (PR-18). */
+  readonly projectTemplates: ReadonlyArray<ProjectTemplateView>;
+  readonly canConfirmTemplates: boolean;
 };
 
 export type ActionResult = {
@@ -137,6 +143,19 @@ function snapshotOf(review: ControllerReview): RevisionSnapshot {
   };
 }
 
+/** Geräte pro Projektvorlage im Controller. */
+function templateUsage(
+  devices: ReadonlyArray<{ readonly row: { readonly projectTemplateId: string | null } }>,
+): ReadonlyMap<string, number> {
+  const counts = new Map<string, number>();
+  for (const { row } of devices) {
+    if (row.projectTemplateId !== null) {
+      counts.set(row.projectTemplateId, (counts.get(row.projectTemplateId) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+
 function deviationsOf(
   review: ControllerReview,
   confirmations: ReadonlyArray<DeviationConfirmation>,
@@ -160,6 +179,7 @@ export class ReviewService {
     private readonly deviceRows: FieldDeviceRepository,
     private readonly controllers: ControllerRepository,
     private readonly reviews: ReviewRepository,
+    private readonly templates: ProjectTemplateService,
   ) {}
 
   private run<T>(
@@ -198,6 +218,8 @@ export class ReviewService {
         canReadHistory: mayReadHistory(role),
         revisions: await this.reviews.revisions(tx, controllerId),
         openComments: await this.reviews.openCommentCount(tx, controllerId),
+        projectTemplates: await this.templates.viewsFor(tx, templateUsage(review.value.devices)),
+        canConfirmTemplates: mayConfirmProjectTemplates(role),
       });
     });
   }

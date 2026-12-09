@@ -1,0 +1,361 @@
+import type TestAgent from "supertest/lib/agent.js";
+import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
+import { z } from "zod";
+import {
+  catalogImportReportSchema,
+  catalogVersionSchema,
+} from "../../src/catalog/catalog.schemas.ts";
+import { createdDeviceSchema } from "../../src/devices/field-device.schemas.ts";
+import {
+  projectTemplateListSchema,
+  projectTemplateSchema,
+} from "../../src/project-templates/project-template.schemas.ts";
+import { reviewStateSchema } from "../../src/review/review.schemas.ts";
+import { insertId } from "../db/database.fixture.ts";
+import type { Harness, JsonBody } from "../support/harness.ts";
+import { startHarness } from "../support/harness.ts";
+import { master } from "../support/reference-master.ts";
+
+/**
+ * Projektvorlagen am Referenzprojekt 228 1111 00 (FA-409 bis FA-413, PR-18, T-16, ADR 0006): Variante von AaaVtlNN
+ * ohne AI01, Geräte daraus, Update nach Änderung, Bestätigung, neuer Apparat mit B4-Antrag, neuere Basis.
+ */
+
+let h: Harness;
+let owner: TestAgent;
+let planner: TestAgent;
+let contractor: TestAgent;
+let outsider: TestAgent;
+const ids = { controllerB: "", plant2111: "", project: "", other: "", cabinet: "" };
+
+async function publish(label: string, extended: boolean) {
+  const report = catalogImportReportSchema.parse(
+    (await h.upload(owner, "/catalog-imports", await master(extended), label)).body,
+  );
+  const draft = report.version;
+  if (draft === null) {
+    throw new Error("kein Entwurf");
+  }
+  const published = await h.call(owner, "post", `/catalog-versions/${draft.id}/publish`, {
+    version: draft.version,
+  });
+  return catalogVersionSchema.parse(published.body);
+}
+
+beforeAll(async () => {
+  h = await startHarness();
+  await h.member("owner", "mte@fzag.example");
+  const plannerId = await h.member("planner", "planer@planer.example");
+  const contractorId = await h.member("contractor", "unternehmer@bau.example");
+  owner = await h.signIn("mte@fzag.example");
+  planner = await h.signIn("planer@planer.example");
+  contractor = await h.signIn("unternehmer@bau.example");
+  await h.member("planner", "fremd@andere.example");
+  outsider = await h.signIn("fremd@andere.example");
+  await publish("Master V2.2.3", false);
+
+  const admin = h.database.admin;
+  const tenant = h.tenant;
+  const iws = await insertId(
+    admin,
+    "insert into iws_code (tenant_id, letter, number) values ($1, 'B', 15)",
+    [tenant],
+  );
+  const group = await insertId(
+    admin,
+    "insert into building_group (tenant_id, number, name) values ($1, 228, 'Busgate Süd')",
+    [tenant],
+  );
+  await admin.query(
+    "insert into building_group_iws_code (tenant_id, building_group_id, iws_code_id) values ($1, $2, $3)",
+    [tenant, group, iws],
+  );
+  ids.cabinet = await insertId(
+    admin,
+    "insert into control_cabinet (tenant_id, building_group_id, first_plant, name, iws_code_id) values ($1, $2, 1111, 'Klimazentrale', $3)",
+    [tenant, group, iws],
+  );
+  ids.plant2111 = await insertId(
+    admin,
+    "insert into plant (tenant_id, building_group_id, control_cabinet_id, code, name) values ($1, $2, $3, 2111, 'Raumautomation')",
+    [tenant, group, ids.cabinet],
+  );
+  ids.controllerB = await insertId(
+    admin,
+    "insert into sps_controller (tenant_id, control_cabinet_id, letter, device_instance) values ($1, $2, 'B', 1501228)",
+    [tenant, ids.cabinet],
+  );
+  await admin.query(
+    "insert into controller_plant (tenant_id, controller_id, plant_id, control_cabinet_id) values ($1, $2, $3, $4)",
+    [tenant, ids.controllerB, ids.plant2111, ids.cabinet],
+  );
+  for (const [index, roomNumber] of [
+    [1, "1-125"],
+    [2, "1-130"],
+    [3, "1-146"],
+  ] as const) {
+    await admin.query(
+      "insert into room (tenant_id, plant_id, kind, index, room_number, name) values ($1, $2, 'R', $3, $4, 'Raum')",
+      [tenant, ids.plant2111, index, roomNumber],
+    );
+  }
+  ids.project = await insertId(
+    admin,
+    "insert into project (tenant_id, name, start_date, end_date) values ($1, 'Busgate', '2026-01-01', '2026-12-31')",
+    [tenant],
+  );
+  await admin.query(
+    "insert into project_control_cabinet (tenant_id, project_id, control_cabinet_id) values ($1, $2, $3)",
+    [tenant, ids.project, ids.cabinet],
+  );
+  ids.other = await insertId(
+    admin,
+    "insert into project (tenant_id, name, start_date, end_date) values ($1, 'Anderes', '2026-01-01', '2026-12-31')",
+    [tenant],
+  );
+  for (const user of [plannerId, contractorId]) {
+    await admin.query(
+      "insert into project_member (tenant_id, project_id, user_id, access) values ($1, $2, $3, 'edit')",
+      [tenant, ids.project, user],
+    );
+  }
+}, 180_000);
+
+afterAll(async () => {
+  await h.stop();
+});
+
+type Template = z.infer<typeof projectTemplateSchema>;
+
+async function createTemplate(agent: TestAgent, payload: JsonBody): Promise<Template> {
+  const response = await h.call(agent, "post", `/projects/${ids.project}/templates`, payload);
+  expect(response.status).toBe(201);
+  return projectTemplateSchema.parse(response.body);
+}
+
+let variant: Template;
+let device = "";
+
+describe("Projektvorlagen (FA-409 bis FA-413, ADR 0006)", () => {
+  test("Variante ableiten und anpassen; nur im eigenen Projekt (FA-409, FA-410, FA-412)", async () => {
+    const derived = await createTemplate(planner, { kind: "variant", basePattern: "AaaVtlNN" });
+    expect(derived).toMatchObject({
+      pattern: "AaaVtlNN",
+      variant: 2,
+      label: "AaaVtlNN · Variante 2",
+      status: "open",
+      revision: 1,
+      changes: [],
+    });
+    const second = await createTemplate(planner, { kind: "variant", basePattern: "AaaVtlNN" });
+    expect(second.variant).toBe(3);
+    expect(
+      (await h.call(planner, "delete", `/project-templates/${second.id}?version=${second.version}`))
+        .status,
+    ).toBe(204);
+    const updated = await h.call(planner, "put", `/project-templates/${derived.id}`, {
+      version: derived.version,
+      title: "Ventil ohne Rückmeldung",
+      objects: derived.objects.filter((object) => object.type !== "AI"),
+    });
+    expect(updated.status).toBe(200);
+    variant = projectTemplateSchema.parse(updated.body);
+    expect(variant).toMatchObject({ revision: 2, changes: [{ kind: "removed", address: "AI01" }] });
+    // Der Katalog bleibt, ein anderes Projekt sieht nichts (FA-412).
+    const catalog = await h.database.admin.query<{ objects: Array<unknown> }>(
+      "select objects from object_data_template where pattern = 'AaaVtlNN'",
+    );
+    expect(catalog.rows[0]?.objects).toHaveLength(2);
+    const other = projectTemplateListSchema.parse(
+      (await h.call(owner, "get", `/projects/${ids.other}/templates`)).body,
+    );
+    expect(other.templates).toHaveLength(0);
+  });
+
+  test("Gerät aus der Variante: ohne AI01, Änderung macht es veraltet (T-16, FA-405)", async () => {
+    const created = await h.call(planner, "post", `/controllers/${ids.controllerB}/field-devices`, {
+      plantId: ids.plant2111,
+      systemPart: "R03",
+      apparatus: "Vtl",
+      templatePattern: "AaaVtlNN",
+      projectTemplateId: variant.id,
+      position: 14,
+      enabledOptionals: ["AI01"],
+    });
+    expect(created.status).toBe(201);
+    device = createdDeviceSchema.parse(created.body).id;
+    const objects = await h.database.admin.query<{ object_name: string }>(
+      "select object_name from bacnet_object where field_device_id = $1 order by object_name",
+      [device],
+    );
+    expect(objects.rows.map((row) => row.object_name)).toEqual(["B015_228_2111_BAA_R03Vtl14_AO01"]);
+    const changed = await h.call(planner, "put", `/project-templates/${variant.id}`, {
+      version: variant.version,
+      title: variant.title,
+      objects: variant.objects.map((object) => ({ ...object, textFix: "Stellsignal Ventil" })),
+    });
+    variant = projectTemplateSchema.parse(changed.body);
+    const detail = z
+      .object({ update: z.object({ latestVersion: z.int() }).nullable() })
+      .parse((await h.call(planner, "get", `/field-devices/${device}`)).body);
+    expect(detail.update?.latestVersion).toBe(3);
+    const version = z
+      .object({ device: z.object({ version: z.int() }) })
+      .parse((await h.call(planner, "get", `/field-devices/${device}`)).body).device.version;
+    const applied = await h.call(planner, "post", `/field-devices/${device}/template-update`, {
+      version,
+    });
+    expect(applied.status).toBe(200);
+    const after = await h.database.admin.query<{ text_fix: string; template_version: number }>(
+      "select o.text_fix, d.template_version from bacnet_object o join field_device d on d.id = o.field_device_id where d.id = $1",
+      [device],
+    );
+    expect(after.rows).toEqual([{ text_fix: "Stellsignal Ventil", template_version: 3 }]);
+    // Eine Variante eines anderen Projekts ist nicht wählbar.
+    const foreign = await h.call(owner, "post", `/projects/${ids.other}/templates`, {
+      kind: "variant",
+      basePattern: "AaaVtlNN",
+    });
+    const foreignId = projectTemplateSchema.parse(foreign.body).id;
+    const rejected = await h.call(
+      planner,
+      "post",
+      `/controllers/${ids.controllerB}/field-devices`,
+      {
+        plantId: ids.plant2111,
+        systemPart: "R03",
+        apparatus: "Vtl",
+        templatePattern: "AaaVtlNN",
+        projectTemplateId: foreignId,
+        position: 15,
+      },
+    );
+    expect(rejected.body).toMatchObject({ code: "TEMPLATE_MISMATCH" });
+  });
+
+  test("Prüfansicht zeigt die Variante einmal; nur MTE bestätigt, Änderung öffnet wieder (PR-18)", async () => {
+    const state = reviewStateSchema.parse(
+      (await h.call(owner, "get", `/controllers/${ids.controllerB}/review`)).body,
+    );
+    expect(state.projectTemplates).toHaveLength(1);
+    expect(state.projectTemplates[0]).toMatchObject({
+      label: "AaaVtlNN · Variante 2",
+      status: "open",
+      deviceCount: 1,
+      changes: [
+        { kind: "changed", address: "AO01", fields: ["textFix"] },
+        { kind: "removed", address: "AI01" },
+      ],
+    });
+    expect(state.canConfirmTemplates).toBe(true);
+    const body = { version: variant.version };
+    expect(
+      (await h.call(planner, "post", `/project-templates/${variant.id}/confirm`, body)).status,
+    ).toBe(403);
+    const confirmed = projectTemplateSchema.parse(
+      (await h.call(owner, "post", `/project-templates/${variant.id}/confirm`, body)).body,
+    );
+    expect(confirmed.status).toBe("confirmed");
+    const reopened = projectTemplateSchema.parse(
+      (
+        await h.call(planner, "put", `/project-templates/${variant.id}`, {
+          version: confirmed.version,
+          title: "Ventil Variante",
+          objects: confirmed.objects,
+        })
+      ).body,
+    );
+    expect(reopened.status).toBe("open");
+    variant = reopened;
+    const used = await h.call(
+      owner,
+      "delete",
+      `/project-templates/${variant.id}?version=${variant.version}`,
+    );
+    expect(used.body).toMatchObject({ code: "IN_USE" });
+  });
+
+  test("Rechte nach Phase: Unternehmer nicht in Phase 3, Lesezugriff nie (FA-412)", async () => {
+    const denied = await h.call(contractor, "post", `/projects/${ids.project}/templates`, {
+      kind: "variant",
+      basePattern: "AaaTemNN",
+    });
+    expect(denied.status).toBe(403);
+    const list = projectTemplateListSchema.parse(
+      (await h.call(contractor, "get", `/projects/${ids.project}/templates`)).body,
+    );
+    expect(list.canEdit).toBe(false);
+    expect((await h.call(outsider, "get", `/projects/${ids.project}/templates`)).status).toBe(404);
+  });
+
+  test("neuer Apparat ohne Katalogvorlage mit B4-Antrag (FA-411)", async () => {
+    const ulh = await createTemplate(planner, {
+      kind: "new",
+      pattern: "AaaUlhNN",
+      title: "Umluftheizung",
+      category: "Heizung",
+      plantCode: 2111,
+      b4SystemPart: "R01",
+      reason: "Apparat aus ETH-BACnet-Code, fehlt in B4",
+      objects: [
+        {
+          type: "BI",
+          address: 1,
+          textFix: "Betrieb",
+          hwPoints: { DI: 1 },
+          gmsVisible: true,
+          optional: false,
+          responsibility: "P",
+        },
+      ],
+    });
+    expect(ulh).toMatchObject({ baseVersion: null, changes: [{ kind: "added", address: "BI01" }] });
+    const request = await h.database.admin.query<{ status: string; apparatus: string }>(
+      "select status, apparatus from b4_request where id = $1",
+      [ulh.b4RequestId],
+    );
+    expect(request.rows).toEqual([{ status: "open", apparatus: "Ulh" }]);
+    const created = await h.call(planner, "post", `/controllers/${ids.controllerB}/field-devices`, {
+      plantId: ids.plant2111,
+      systemPart: "R03",
+      apparatus: "Ulh",
+      templatePattern: "AaaUlhNN",
+      projectTemplateId: ulh.id,
+      position: 1,
+    });
+    expect(created.status).toBe(201);
+    expect(
+      (
+        await h.call(planner, "post", `/projects/${ids.project}/templates`, {
+          kind: "new",
+          pattern: "aaaUlhNN",
+          title: "x",
+          plantCode: 2111,
+          reason: "x",
+          objects: ulh.objects,
+        })
+      ).body,
+    ).toMatchObject({ code: "PATTERN" });
+  });
+
+  test("neuere Basis wird angezeigt und nur bewusst übernommen (FA-413)", async () => {
+    await publish("Master V2.2.4", true);
+    const shown = projectTemplateSchema.parse(
+      (await h.call(planner, "get", `/project-templates/${variant.id}`)).body,
+    );
+    expect(shown.latestBase).toMatchObject({ changes: [{ kind: "added", address: "BI01" }] });
+    expect(shown.objects.map((object) => object.type)).toEqual(["AO"]);
+    const rebased = projectTemplateSchema.parse(
+      (
+        await h.call(planner, "post", `/project-templates/${variant.id}/rebase`, {
+          version: shown.version,
+        })
+      ).body,
+    );
+    // AO01 bleibt wie im Projekt geändert, AI01 bleibt entfernt, BI01 kommt aus der Basis.
+    expect(
+      rebased.objects.map((object) => `${object.type}${object.address} ${object.textFix}`),
+    ).toEqual(["AO1 Stellsignal Ventil", "BI1 Endlage"]);
+    expect(rebased.latestBase).toBeNull();
+  });
+});

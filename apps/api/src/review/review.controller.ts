@@ -13,6 +13,7 @@ import {
 import { ApiCookieAuth, ApiQuery, ApiTags } from "@nestjs/swagger";
 import type { z } from "zod";
 import type { AuditValues } from "../db/schema/audit-values.ts";
+import { toTemplate } from "../project-templates/project-template.dto.ts";
 import { apiError } from "../http/api-error.ts";
 import { TenantHeader, ZodResponse } from "../http/openapi.ts";
 import type { TenantContext } from "../tenancy/tenant-context.ts";
@@ -205,6 +206,8 @@ export class ReviewController {
       canReadHistory: state.canReadHistory,
       revisions: state.revisions.map(toRevision),
       openComments: state.openComments,
+      projectTemplates: state.projectTemplates.map(toTemplate),
+      canConfirmTemplates: state.canConfirmTemplates,
     };
   }
 

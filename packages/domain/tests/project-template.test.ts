@@ -1,0 +1,151 @@
+import { describe, expect, test } from "vite-plus/test";
+import type { ProjectTemplate, TemplateObject } from "../src/index.ts";
+import {
+  asCatalogTemplate,
+  checkProjectTemplateObjects,
+  mayConfirmProjectTemplates,
+  mayEditProjectTemplates,
+  nextProjectVariant,
+  parseTemplatePattern,
+  projectTemplateChanges,
+  projectTemplateLabel,
+  rebaseProjectTemplate,
+} from "../src/index.ts";
+
+/** Ausschnitt aus AaaVerNN (Referenzprojekt 228 1111 00): Betrieb, Störung, Sollwert, Istwert. */
+function object(type: TemplateObject["type"], address: number, textFix: string): TemplateObject {
+  return {
+    type,
+    address,
+    textFix,
+    hwPoints: {},
+    gmsVisible: true,
+    optional: false,
+    responsibility: "P",
+  };
+}
+
+const catalog = {
+  pattern: "AaaVerNN",
+  title: "Verdichter",
+  version: 3,
+  objects: [
+    object("BI", 1, "Betrieb"),
+    object("BI", 2, "Störung"),
+    object("AV", 1, "Sollwert"),
+    object("AI", 1, "Istwert"),
+  ],
+};
+
+const variant: ProjectTemplate = {
+  pattern: "AaaVerNN",
+  variant: 2,
+  title: "Verdichter ohne Sollwert",
+  category: "Verdichter",
+  systemPart: "Aaa",
+  apparatus: "Ver",
+  position: "NN",
+  revision: 1,
+  baseVersion: 3,
+  objects: catalog.objects.filter((entry) => entry.type !== "AV" && entry.type !== "AI"),
+};
+
+describe("Projektvorlagen (FA-409 bis FA-413)", () => {
+  test("Variante ohne AV01 und AI01 zeigt die entfernten Objekte (FA-409, PR-18)", () => {
+    expect(projectTemplateChanges(catalog, variant)).toEqual([
+      { kind: "removed", address: "AV01" },
+      { kind: "removed", address: "AI01" },
+    ]);
+  });
+
+  test("ohne Basis sind alle Objekte hinzugefügt (FA-411)", () => {
+    const ulh: ProjectTemplate = { ...variant, pattern: "AaaUlhNN", baseVersion: undefined };
+    expect(projectTemplateChanges(undefined, ulh).map((change) => change.kind)).toEqual([
+      "added",
+      "added",
+    ]);
+  });
+
+  test("Varianten zählen ab 2 und werden mit Muster angezeigt (FA-410)", () => {
+    expect(nextProjectVariant([])).toBe(2);
+    expect(nextProjectVariant([2, 4])).toBe(5);
+    expect(projectTemplateLabel("AaaVerNN", 2)).toBe("AaaVerNN · Variante 2");
+  });
+
+  test("als Katalogvorlage mit der Revision als Version (ADR 0006)", () => {
+    expect(asCatalogTemplate({ ...variant, revision: 4 })).toMatchObject({
+      pattern: "AaaVerNN",
+      version: 4,
+      apparatus: "Ver",
+    });
+  });
+
+  test("Objekte: eindeutig, Adressbereich, HW-Punkte als Anzahl", () => {
+    expect(checkProjectTemplateObjects(variant.objects).ok).toBe(true);
+    expect(checkProjectTemplateObjects([])).toEqual({ ok: false, error: { code: "EMPTY" } });
+    expect(checkProjectTemplateObjects([object("BI", 1, "a"), object("BI", 1, "b")])).toMatchObject(
+      { ok: false, error: { code: "DUPLICATE_ADDRESS", address: "BI01" } },
+    );
+    expect(checkProjectTemplateObjects([object("AI", 100, "a")])).toMatchObject({
+      ok: false,
+      error: { code: "ADDRESS_RANGE" },
+    });
+    expect(checkProjectTemplateObjects([object("NC", 7, "Meldeklasse")]).ok).toBe(true);
+    expect(
+      checkProjectTemplateObjects([{ ...object("BO", 1, "a"), hwPoints: { DO: -1 } }]),
+    ).toMatchObject({ ok: false, error: { code: "HW_POINTS" } });
+  });
+});
+
+describe("Rechte an Projektvorlagen (FA-412, ADR 0006)", () => {
+  test("nach Projektphase, nur in offenen Projekten", () => {
+    expect(mayEditProjectTemplates("planner", "phase-3", "open")).toBe(true);
+    expect(mayEditProjectTemplates("planner", "phase-5", "open")).toBe(false);
+    expect(mayEditProjectTemplates("contractor", "phase-5", "open")).toBe(true);
+    expect(mayEditProjectTemplates("contractor", "phase-3", "open")).toBe(false);
+    expect(mayEditProjectTemplates("owner", "phase-5", "open")).toBe(true);
+    expect(mayEditProjectTemplates("owner", "phase-3", "closed")).toBe(false);
+    expect(mayEditProjectTemplates("read-only", "phase-3", "open")).toBe(false);
+  });
+
+  test("bestätigen nur Bauherr/MTE (PR-18)", () => {
+    expect(mayConfirmProjectTemplates("owner")).toBe(true);
+    expect(mayConfirmProjectTemplates("tenant-admin")).toBe(true);
+    expect(mayConfirmProjectTemplates("planner-admin")).toBe(false);
+  });
+});
+
+describe("neuere Basis übernehmen (FA-413)", () => {
+  test("Basisänderungen gelten, Projektänderungen bleiben", () => {
+    const next = {
+      ...catalog,
+      version: 4,
+      objects: [
+        object("BI", 1, "Betrieb Verdichter"),
+        object("BI", 2, "Störung"),
+        object("AV", 1, "Sollwert"),
+        object("AI", 1, "Istwert"),
+        object("BO", 1, "Freigabe"),
+      ],
+    };
+    const own = [
+      object("BI", 1, "Betrieb"),
+      object("BI", 2, "Sammelstörung"),
+      object("MI", 1, "Stufe"),
+    ];
+    const rebased = rebaseProjectTemplate(catalog, next, own);
+    expect(
+      rebased.objects.map((entry) => `${entry.type}${entry.address} ${entry.textFix}`),
+    ).toEqual(["BI1 Betrieb Verdichter", "BI2 Sammelstörung", "BO1 Freigabe", "MI1 Stufe"]);
+    expect(rebased.kept).toEqual([]);
+  });
+});
+
+test("Muster einer neuen Vorlage zerlegen (FA-411)", () => {
+  expect(parseTemplatePattern("AaaUlhNN")).toEqual({
+    ok: true,
+    value: { systemPart: "Aaa", apparatus: "Ulh", position: "NN" },
+  });
+  expect(parseTemplatePattern("R01Ulh01").ok).toBe(true);
+  expect(parseTemplatePattern("Ulh").ok).toBe(false);
+});

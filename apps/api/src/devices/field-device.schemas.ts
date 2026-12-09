@@ -63,6 +63,8 @@ export const createDeviceBody = z.strictObject({
   systemPart: code3,
   apparatus: code3,
   templatePattern: z.string().min(3).max(16),
+  /** Variante aus den Projektvorlagen des Projekts (FA-410). */
+  projectTemplateId: z.uuid().nullable().default(null),
   position: z.int().min(1).max(99).optional(),
   textIndividual: nullableText(120).default(null),
   roomNumber: nullableText(40).default(null),
@@ -190,6 +192,8 @@ const deviceSummarySchema = z.object({
   responsibility: z.enum(RESPONSIBILITIES),
   templatePattern: z.string(),
   templateVersion: z.int(),
+  /** Projektvorlage (ADR 0006); `templateVersion` ist dann ihre Revision. */
+  projectTemplateId: z.uuid().nullable(),
   latestTemplateVersion: z.int().nullable(),
   objectCount: z.int(),
   deviationCount: z.int(),
