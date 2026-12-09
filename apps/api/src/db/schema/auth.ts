@@ -1,4 +1,4 @@
-import { boolean, index, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { varchar, boolean, index, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
 /**
  * Tabellen von Better Auth (ADR 0001 Abschnitt 3, ADR 0003). Sie sind mandantenübergreifend: ein Konto
@@ -11,6 +11,8 @@ export const authUsers = pgTable("auth_user", {
   email: text("email").notNull().unique("auth_user_email_uq"),
   emailVerified: boolean("email_verified").notNull().default(false),
   image: text("image"),
+  /** Kürzel für Spalte AV im B5-Export, z. B. Windows-Benutzername (FA-106). */
+  code: varchar("code", { length: 32 }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });

@@ -18,6 +18,7 @@ import {
   pgTable,
   smallint,
   text,
+  timestamp,
   unique,
   uuid,
   varchar,
@@ -60,6 +61,9 @@ export const fieldDevices = pgTable(
       .notNull()
       .default({}),
     specification: jsonb("specification").$type<FieldDeviceSpecification>().notNull().default({}),
+    /** Letzte Änderung für Spalten AU/AV im B5-Export; beim Import aus der Datei (FA-106). */
+    changedAt: timestamp("changed_at", { withTimezone: true }),
+    changedByCode: varchar("changed_by_code", { length: 32 }),
   },
   (t) => [
     unique("field_device_tenant_key").on(t.tenantId, t.id),
@@ -157,6 +161,9 @@ export const bacnetObjects = pgTable(
       .$type<Array<OverridableField>>()
       .notNull()
       .default(sql`'{}'::text[]`),
+    /** Letzte Änderung für Spalten AU/AV im B5-Export; beim Import aus der Datei (FA-106). */
+    changedAt: timestamp("changed_at", { withTimezone: true }),
+    changedByCode: varchar("changed_by_code", { length: 32 }),
   },
   (t) => [
     unique("bacnet_object_tenant_key").on(t.tenantId, t.id),

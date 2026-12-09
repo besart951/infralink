@@ -1,4 +1,6 @@
 import type {
+  B5Controller,
+  B5Device,
   BacnetObject,
   CatalogContent,
   CatalogTemplate,
@@ -48,6 +50,8 @@ import {
   suggestPosition,
   templateCandidates,
   valuesOf,
+  resolveTextIndividual,
+  designationName,
 } from "@infralink/domain";
 import { Injectable } from "@nestjs/common";
 import { B4RequestRepository } from "../catalog/catalog-usage.repository.ts";
@@ -106,6 +110,62 @@ function actorOf(context: TenantContext): Actor {
 
 function fromWrite(error: WriteError): FieldDeviceError {
   return error.code === "FA-304" ? { code: "CHECK_FAILED", constraint: "FA-304" } : error;
+}
+
+/** Feldgerät als B5-Zeilen (Pflichtenheft 6.4): Texte aus B4, Zustandstext-Referenz aus B2. */
+function b5Device(
+  row: FieldDeviceRow,
+  names: ReadonlyMap<string, string>,
+  byDevice: ReadonlyMap<string, ReadonlyArray<BacnetObjectRow>>,
+  content: CatalogContent | undefined,
+  references: ReadonlyMap<string, number>,
+): B5Device {
+  const systemPartText = designationName(content?.systemParts ?? [], row.systemPart);
+  const apparatusText = designationName(content?.apparatus ?? [], row.apparatus);
+  const textIndividual = row.textIndividual ?? "";
+  return {
+    name: names.get(row.id) ?? row.id,
+    systemPart: row.systemPart,
+    apparatus: row.apparatus,
+    systemPartText,
+    apparatusText,
+    position: row.position,
+    textIndividual,
+    responsibility: row.responsibility,
+    bmk: row.bmk ?? undefined,
+    specification: row.specification,
+    changedAt: row.changedAt ?? undefined,
+    changedBy: row.changedByCode ?? undefined,
+    objects: (byDevice.get(row.id) ?? [])
+      .toSorted((left, right) =>
+        left.objectName < right.objectName ? -1 : left.objectName > right.objectName ? 1 : 0,
+      )
+      .map((object) => {
+        const value = toBacnetObject(object);
+        return {
+          objectName: value.objectName,
+          description: value.description,
+          type: value.type,
+          address: value.address,
+          textIndividual: resolveTextIndividual(textIndividual, value.textIndividual),
+          textFix: value.textFix,
+          stateText: value.stateText,
+          stateTextReference:
+            value.stateText === undefined ? undefined : references.get(value.stateText),
+          notificationClass: value.notificationClass,
+          bmk: value.bmk,
+          gmsVisible: value.gmsVisible,
+          responsibility: value.responsibility,
+          refObject: value.refObject,
+          alarmDefinition: value.alarmDefinition,
+          hwPoints: value.hwPoints,
+          unit: value.unit,
+          remark: value.remark,
+          changedAt: object.changedAt ?? undefined,
+          changedBy: object.changedByCode ?? undefined,
+        };
+      }),
+  };
 }
 
 /** Controller mit Rolle des Kontos und Feldgerätenamen (M9). */
@@ -1569,6 +1629,96 @@ export class FieldDeviceService {
       );
     }
     return { findings: withoutRepeatedHeader(findings), names, rows, objects };
+  }
+
+  /**
+   * B5-Modell eines Controllers (Pflichtenheft 6.4, ADR 0005): ein Blatt pro GA-Gerät (Controller und MS/TP-Geräte),
+   * Anlagen in der Reihenfolge ihrer Nummer, Texte aus der Katalogversion des Schranks. Läuft in der Transaktion des
+   * Aufrufers, z. B. eines Exportauftrags oder einer Freigabe.
+   */
+  async exportModel(
+    tx: TenantTx,
+    context: TenantContext,
+    controllerId: string,
+  ): Promise<Result<ReadonlyArray<B5Controller>, FieldDeviceError>> {
+    const scope = await this.scope(tx, context, controllerId);
+    if (!scope.ok) {
+      return scope;
+    }
+    return ok(await this.b5Of(tx, scope.value));
+  }
+
+  private async b5Of(tx: TenantTx, scope: ControllerScope): Promise<ReadonlyArray<B5Controller>> {
+    const { rows, names, gaCache } = await this.deviceNames(tx, scope);
+    const objects = await this.devices.objectsOfController(tx, scope.controller.id);
+    const catalog = await this.catalogForCabinet(tx, scope.cabinet.id);
+    const content = catalog?.content;
+    const references = new Map(
+      (content?.stateTexts ?? []).map((entry) => [entry.text, entry.reference]),
+    );
+    const byDevice = new Map<string, Array<BacnetObjectRow>>();
+    for (const object of objects) {
+      const list = byDevice.get(object.fieldDeviceId);
+      if (list === undefined) {
+        byDevice.set(object.fieldDeviceId, [object]);
+      } else {
+        list.push(object);
+      }
+    }
+    const iws =
+      scope.iws === undefined
+        ? "????"
+        : `${scope.iws.letter}${String(scope.iws.number).padStart(3, "0")}`;
+    const separator = scope.scheme.separator;
+    const cabinetNumber = formatCabinetNumber({
+      buildingGroup: scope.buildingGroup,
+      firstPlant: scope.cabinet.firstPlant,
+      suffix: scope.cabinet.suffix,
+    }).replaceAll(" ", "_");
+    const gaDevices = [
+      ...new Set([`${scope.controller.letter}AA`, ...gaCache.values()]),
+    ].toSorted();
+    return gaDevices.map((ga) => {
+      const deviceRows = rows.filter(
+        (row) => (gaCache.get(row.mstpDeviceId) ?? `${scope.controller.letter}AA`) === ga,
+      );
+      const plants = [...scope.plants]
+        .toSorted((left, right) => left.code - right.code)
+        .flatMap((plant) => {
+          const devices = deviceRows.filter((row) => row.plantId === plant.id);
+          return devices.length === 0 && plant.code !== scope.cabinet.firstPlant
+            ? []
+            : [
+                {
+                  code: plant.code,
+                  name: plant.name,
+                  devices: devices.map((row) =>
+                    b5Device(row, names, byDevice, content, references),
+                  ),
+                },
+              ];
+        });
+      return {
+        gaDevice: ga,
+        cabinetNumber,
+        deviceName: [
+          iws,
+          String(scope.buildingGroup).padStart(3, "0"),
+          String(scope.cabinet.firstPlant),
+          ga,
+        ].join(separator),
+        deviceInstance: scope.controller.deviceInstance ?? undefined,
+        description: scope.controller.description ?? "",
+        location: scope.controller.location ?? "",
+        ipAddress: scope.controller.ipAddress ?? "",
+        subnetMask: scope.controller.subnetMask ?? "",
+        gateway: scope.controller.gateway ?? "",
+        iws,
+        buildingGroup: scope.buildingGroup,
+        firstPlant: scope.cabinet.firstPlant,
+        plants,
+      };
+    });
   }
 
   /**
