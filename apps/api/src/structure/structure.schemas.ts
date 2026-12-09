@@ -165,6 +165,8 @@ export const createPlantBody = z
     plantType: plantType.optional(),
     name: singleLine(40),
     roomNumber: optionalText.default(null),
+    /** Schaltschrank-Nr. übernimmt die Anlage, wenn sie tiefer ist als die erste (FA-204; die Oberfläche fragt). */
+    withCabinet: z.boolean().default(false),
   })
   .refine((body) => body.code !== undefined || body.plantType !== undefined, {
     message: "Anlagenummer oder Anlageart angeben",
@@ -180,7 +182,7 @@ export const updatePlantBody = z.strictObject({
 export type UpdatePlantBody = z.infer<typeof updatePlantBody>;
 export const renumberPlantBody = z.strictObject({
   code: plantCode,
-  /** Schaltschrank-Nr. mitführen, wenn dies die erste Anlage ist (die Oberfläche fragt nach). */
+  /** Schaltschrank-Nr. mitführen, wenn dies die erste Anlage ist oder die neue Nummer tiefer ist (FA-204; die Oberfläche fragt). */
   withCabinet: z.boolean().default(false),
   version,
 });

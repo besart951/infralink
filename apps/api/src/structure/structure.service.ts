@@ -15,6 +15,7 @@ import {
   canViewCabinet,
   err,
   formatCabinetNumber,
+  lowerThanFirstPlant,
   formatGaDevice,
   formatRoomCode,
   isValidDeviceInstance,
@@ -944,6 +945,8 @@ export class StructureService {
       readonly plantType?: number;
       readonly name: string;
       readonly roomNumber: string | null;
+      /** Schaltschrank-Nr. übernimmt die Anlage, wenn sie tiefer ist als die erste (FA-204). */
+      readonly withCabinet?: boolean;
     },
   ): Promise<Result<PlantRow, StructureError>> {
     return this.write(context, async (tx) => {
@@ -986,7 +989,25 @@ export class StructureService {
         remark: null,
         numberStatus: "provisional",
       });
-      return created.ok ? created : err(fromWrite(created.error));
+      if (!created.ok) {
+        return err(fromWrite(created.error));
+      }
+      if (input.withCabinet !== true || !lowerThanFirstPlant(cabinet, code)) {
+        return created;
+      }
+      if (!this.numberChangeAllowed(context, cabinet.numberStatus)) {
+        return err({ code: "CONFIRMED" });
+      }
+      const renumbered = await this.cabinets.update(
+        tx,
+        actorOf(context),
+        cabinet,
+        cabinet.version,
+        {
+          firstPlant: code,
+        },
+      );
+      return renumbered.ok ? created : err(fromWrite(renumbered.error));
     });
   }
 
@@ -1067,11 +1088,12 @@ export class StructureService {
       if (!changed.ok) {
         return changed;
       }
+      // Die erste Anlage nimmt die Schrank-Nr. mit; eine tiefere Nummer darf sie übernehmen (FA-204, 9.12.2026).
       const follows =
         withCabinet &&
         cabinet.suffix === 0 &&
-        cabinet.firstPlant === plant.code &&
-        plant.code !== code;
+        plant.code !== code &&
+        (cabinet.firstPlant === plant.code || lowerThanFirstPlant(cabinet, code));
       if (!follows) {
         return ok({ ...changed.value, cabinetRenumbered: false });
       }

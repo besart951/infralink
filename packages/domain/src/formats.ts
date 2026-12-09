@@ -60,6 +60,31 @@ export function checkPlantInCabinet(
     : err({ code: "SPECIAL_NUMBER", reason: "media-plant" });
 }
 
+/**
+ * Erhält eine Anlage im Schrank eine tiefere Nummer als die erste Anlage, fragt InfraLink, ob die Schaltschrank-Nr.
+ * sie übernimmt (FA-204, geklärt am 9.12.2026). Medienschränke und der Schrank ohne Elektroschema behalten ihre Nr.
+ */
+export function lowerThanFirstPlant(
+  cabinet: { readonly firstPlant: number; readonly suffix: number },
+  plantCode: number,
+): boolean {
+  return (
+    cabinet.suffix === 0 &&
+    cabinet.firstPlant !== NO_SCHEMA_CABINET &&
+    cabinet.firstPlant !== MEDIA_PLANT_CODE &&
+    plantCode < cabinet.firstPlant
+  );
+}
+
+/** Teil der Schaltschrank-Nr. im Dateinamen: `1111`, beim Medienschrank `6500.01` (Pflichtenheft 6.4). */
+export function cabinetFileNumber(cabinet: {
+  readonly firstPlant: number;
+  readonly suffix: number;
+}): string {
+  const plant = String(cabinet.firstPlant).padStart(4, "0");
+  return cabinet.suffix === 0 ? plant : `${plant}.${String(cabinet.suffix).padStart(2, "0")}`;
+}
+
 export type CabinetNumber = {
   readonly buildingGroup: number;
   readonly firstPlant: number;

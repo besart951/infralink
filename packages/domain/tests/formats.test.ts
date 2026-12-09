@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vite-plus/test";
 import {
+  cabinetFileNumber,
   formatCabinetNumber,
+  lowerThanFirstPlant,
   normalizeIpv4,
   normalizeNetwork,
   parseCabinetNumber,
@@ -159,5 +161,25 @@ describe("Medienschränke nur Anlageart 6500", () => {
   test(".00 und Anlagen mit führender 0 sind ungültig", () => {
     expect(parseCabinetNumber("228 6500.00").ok).toBe(false);
     expect(parseCabinetNumber("228 0111 00").ok).toBe(false);
+  });
+});
+
+describe("Schaltschrank-Nr. und tiefere Anlage (FA-204, geklärt am 9.12.2026)", () => {
+  test("tiefere Anlage im normalen Schrank löst die Frage aus", () => {
+    expect(lowerThanFirstPlant({ firstPlant: 1112, suffix: 0 }, 1111)).toBe(true);
+    expect(lowerThanFirstPlant({ firstPlant: 1111, suffix: 0 }, 2111)).toBe(false);
+    expect(lowerThanFirstPlant({ firstPlant: 1111, suffix: 0 }, 1111)).toBe(false);
+  });
+
+  test("Medienschrank und Schrank ohne Elektroschema behalten ihre Nr.", () => {
+    expect(lowerThanFirstPlant({ firstPlant: 6500, suffix: 1 }, 1111)).toBe(false);
+    expect(lowerThanFirstPlant({ firstPlant: 0, suffix: 0 }, 1111)).toBe(false);
+  });
+
+  test("Nummer im Dateinamen mit Zusatz beim Medienschrank", () => {
+    expect(cabinetFileNumber({ firstPlant: 1111, suffix: 0 })).toBe("1111");
+    expect(cabinetFileNumber({ firstPlant: 6500, suffix: 1 })).toBe("6500.01");
+    // So steht die Nr. im B5-Kopf (C3) und im Snapshot einer Revision.
+    expect(parseCabinetNumber("228_6500.01")).toMatchObject({ ok: true, value: { suffix: 1 } });
   });
 });

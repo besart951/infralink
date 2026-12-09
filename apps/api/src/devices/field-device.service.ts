@@ -172,6 +172,8 @@ function b5Device(
 export type CabinetExport = {
   readonly buildingGroup: number;
   readonly firstPlant: number;
+  /** 0, beim Medienschrank 1–99 (Dateiname, Pflichtenheft 6.4). */
+  readonly suffix: number;
   readonly sheets: ReadonlyArray<B5Controller>;
   readonly catalog: CatalogContent | undefined;
   readonly catalogVersionId: string | undefined;
@@ -1659,6 +1661,7 @@ export class FieldDeviceService {
     return ok({
       buildingGroup: scope.value.buildingGroup,
       firstPlant: scope.value.cabinet.firstPlant,
+      suffix: scope.value.cabinet.suffix,
       sheets: await this.b5Of(tx, scope.value, catalog?.content),
       catalog: catalog?.content,
       catalogVersionId: catalog?.version.id,
@@ -1711,6 +1714,7 @@ export class FieldDeviceService {
     return ok({
       buildingGroup: group?.number ?? 0,
       firstPlant: cabinet.firstPlant,
+      suffix: cabinet.suffix,
       sheets,
       catalog: catalog?.content,
       catalogVersionId: catalog?.version.id,

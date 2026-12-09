@@ -2,6 +2,7 @@ import type { B5Controller, CatalogContent, Result } from "@infralink/domain";
 import {
   b5ControllerRows,
   b5Csv,
+  parseCabinetNumber,
   b5FileName,
   b5FromJson,
   b5SheetName,
@@ -317,6 +318,7 @@ export class ExportsService {
       return ok({
         buildingGroup: sheets[0]?.buildingGroup ?? 0,
         firstPlant: sheets[0]?.firstPlant ?? 0,
+        suffix: suffixOf(sheets[0]?.cabinetNumber ?? ""),
         sheets,
         catalog:
           catalogVersionId === undefined
@@ -340,6 +342,7 @@ export class ExportsService {
 type ExportSource = {
   readonly buildingGroup: number;
   readonly firstPlant: number;
+  readonly suffix: number;
   readonly sheets: ReadonlyArray<B5Controller>;
   readonly catalog: CatalogContent | undefined;
   readonly day: string;
@@ -349,6 +352,12 @@ type ExportSource = {
 type ExportData =
   | { readonly kind: "b5-xlsx" | "controller-csv"; readonly source: ExportSource }
   | { readonly kind: "tenant-json"; readonly data: TenantData; readonly exportedAt: Date };
+
+/** Zusatz eines Medienschranks aus der Schaltschrank-Nr. im Snapshot, z. B. «228_6500.01» → 1. */
+function suffixOf(cabinetNumber: string): number {
+  const parsed = parseCabinetNumber(cabinetNumber);
+  return parsed.ok ? parsed.value.suffix : 0;
+}
 
 /** Datei aus den gelesenen Daten, ausserhalb jeder Transaktion. */
 async function render(data: ExportData): Promise<ExportFile> {
@@ -365,12 +374,7 @@ async function render(data: ExportData): Promise<ExportFile> {
         controller: false,
       }));
       return {
-        fileName: b5FileName(
-          data.source.buildingGroup,
-          data.source.firstPlant,
-          data.source.day,
-          "xlsx",
-        ),
+        fileName: b5FileName(data.source, data.source.day, "xlsx"),
         contentType: XLSX,
         content: await writeWorkbook([...controllerSheets, ...supplements]),
       };
