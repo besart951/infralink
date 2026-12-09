@@ -1,5 +1,7 @@
 import type {
   B5Issue,
+  CustomObjectValues,
+  ObjectValues,
   B5ImportPlan,
   B5PlannedDevice,
   B5PlannedVariant,
@@ -11,6 +13,8 @@ import type {
   Role,
 } from "@infralink/domain";
 import {
+  b5CustomObject,
+  b5FileValue,
   cabinetRole,
   canEdit,
   canEditMasterData,
@@ -18,8 +22,10 @@ import {
   canManageProjects,
   checkPlantInCabinet,
   err,
+  isB5MergeField,
   isValidDeviceInstance,
   normalizeIpv4,
+  objectAddress,
   formatRoomCode,
   hwPointsText,
   isRoomOrZone,
@@ -37,12 +43,14 @@ import { createHash } from "node:crypto";
 import { B4RequestRepository } from "../catalog/catalog-usage.repository.ts";
 import { CatalogRepository } from "../catalog/catalog.repository.ts";
 import { DatabaseClient } from "../db/database.client.ts";
-import { recordChange, withCollapsedEvents } from "../db/change-log.ts";
+import { inSavepoint, recordChange, withCollapsedEvents } from "../db/change-log.ts";
 import type { TenantTx } from "../db/database.ts";
 import { inTenantResult } from "../db/tenant-transactions.ts";
 import { toBacnetObject } from "../devices/field-device.repository.ts";
 import type { ImportedStamp } from "../devices/field-device.repository.ts";
 import { FieldDeviceService } from "../devices/field-device.service.ts";
+import { LockRepository } from "../realtime/lock.repository.ts";
+import { StructureService } from "../structure/structure.service.ts";
 import type { FieldDeviceError } from "../devices/field-device.service.ts";
 import { ProjectTemplateRepository } from "../project-templates/project-template.repository.ts";
 import type { Actor } from "../structure/actor.ts";
@@ -85,6 +93,24 @@ type FieldDifference = {
   readonly field: string;
   readonly file: string;
   readonly infralink: string;
+  /** Wählbar im Abgleich; die Description folgt aus den Texten, Objekte nur in InfraLink bleiben (6.2). */
+  readonly selectable: boolean;
+};
+
+/** Wahl im Abgleich: Grundwahl, Einzelwahlen pro Schlüssel und die Versionen zur Zeit der Vorschau (ADR 0007). */
+export type B5Choices = {
+  readonly default: "file" | "infralink";
+  readonly fields: Readonly<Record<string, "file" | "infralink">>;
+  readonly versions: {
+    readonly devices: Readonly<Record<string, number>>;
+    readonly controllers: Readonly<Record<string, number>>;
+  };
+};
+
+export const KEEP_INFRALINK: B5Choices = {
+  default: "infralink",
+  fields: {},
+  versions: { devices: {}, controllers: {} },
 };
 
 type DeviceStatus = "new" | "same" | "different" | "only-infralink";
@@ -95,6 +121,8 @@ type DeviceReport = {
   readonly status: DeviceStatus;
   readonly template: string;
   readonly version: number | undefined;
+  /** Name der Person, die das Gerät gerade bearbeitet (FA-706); dann wird es nicht abgeglichen. */
+  readonly lockedBy: string | undefined;
   readonly differences: ReadonlyArray<FieldDifference>;
 };
 
@@ -119,6 +147,7 @@ export type B5ImportReport = {
   readonly controllers: ReadonlyArray<{
     readonly gaDevice: string;
     readonly exists: boolean;
+    readonly version: number | undefined;
     readonly differences: ReadonlyArray<FieldDifference>;
   }>;
   readonly devices: ReadonlyArray<DeviceReport>;
@@ -140,6 +169,8 @@ export type B5ImportReport = {
         readonly objects: number;
         readonly variants: number;
         readonly structure: number;
+        /** Vorhandene Feldgeräte und Controller mit Werten aus der Datei (Abgleich). */
+        readonly updated: number;
         readonly skipped: ReadonlyArray<{ readonly name: string; readonly reason: string }>;
       }
     | undefined;
@@ -201,7 +232,15 @@ function objectDifferences(file: B5ReadObject, own: BacnetObject): ReadonlyArray
     const right = field === "hwPoints" ? hwPointsText(own.hwPoints) : text(own[field]);
     return left === right
       ? []
-      : [{ key: `${file.objectName}|${field}`, field, file: left, infralink: right }];
+      : [
+          {
+            key: `${file.objectName}|${field}`,
+            field,
+            file: left,
+            infralink: right,
+            selectable: isB5MergeField(field),
+          },
+        ];
   });
 }
 
@@ -210,6 +249,28 @@ function stampOf(
   changedBy: string | undefined,
 ): ImportedStamp | undefined {
   return changedAt === undefined || changedBy === undefined ? undefined : { changedAt, changedBy };
+}
+
+type Skipped = { readonly name: string; readonly reason: string };
+type MergeOutcome = { readonly updated: number; readonly skipped: ReadonlyArray<Skipped> };
+
+function choiceOf(choices: B5Choices, key: string): "file" | "infralink" {
+  return choices.fields[key] ?? choices.default;
+}
+
+function mergeFailure(error: FieldDeviceError): string {
+  switch (error.code) {
+    case "LOCKED":
+      return `wird bearbeitet von ${error.holder.name} (FA-706)`;
+    case "VERSION_CONFLICT":
+      return "seit der Vorschau geändert";
+    case "FORBIDDEN":
+      return `keine Berechtigung für ${error.scope ?? "diesen Bereich"}`;
+    case "RULES":
+      return `Prüfregeln: ${error.findings.map((finding) => finding.rule).join(", ")}`;
+    default:
+      return error.code;
+  }
 }
 
 function failed(reason: string): Result<never, B5ImportFailure> {
@@ -274,13 +335,15 @@ export class B5ImportService {
     private readonly templates: ProjectTemplateRepository,
     private readonly requests: B4RequestRepository,
     private readonly devices: FieldDeviceService,
+    private readonly structureService: StructureService,
+    private readonly locks: LockRepository,
   ) {}
 
   async run(
     context: TenantContext,
     projectId: string,
     file: Buffer,
-    apply: { readonly checksum: string } | undefined,
+    apply: { readonly checksum: string; readonly choices: B5Choices } | undefined,
   ): Promise<Result<B5ImportReport, B5ImportFailure>> {
     const sheets = await readSheetsStartingWith(file, CONTROLLER_SHEET);
     if (!sheets.ok) {
@@ -315,7 +378,7 @@ export class B5ImportService {
         if (analysis.value.report.blockers.length > 0) {
           return err({ code: "BLOCKED", reasons: analysis.value.report.blockers });
         }
-        const applied = await this.apply(tx, context, analysis.value);
+        const applied = await this.apply(tx, context, analysis.value, apply.choices);
         return applied.ok ? ok({ ...analysis.value.report, applied: applied.value }) : applied;
       },
     );
@@ -560,11 +623,20 @@ export class B5ImportService {
             ).flatMap(([field, file, infralink]) =>
               file === infralink
                 ? []
-                : [{ key: `${controller.gaDevice}|${field}`, field, file, infralink }],
+                : [
+                    {
+                      key: `${controller.gaDevice}|${field}`,
+                      field,
+                      file,
+                      infralink,
+                      selectable: true,
+                    },
+                  ],
             );
       controllerReports.push({
         gaDevice: controller.gaDevice,
         exists: own !== undefined,
+        version: own?.version,
         differences,
       });
     }
@@ -587,6 +659,14 @@ export class B5ImportService {
 
     // Feldgeräte: neu, gleich, abweichend, nur in InfraLink.
     const variantLabels = new Map(plan.variants.map((variant) => [variant.key, variant]));
+    const holders = await this.locks.holdersOf(
+      tx,
+      existing.devices.map((device) => device.id),
+    );
+    const lockedBy = (id: string): string | undefined => {
+      const holder = holders.get(id);
+      return holder === undefined || holder.userId === context.userId ? undefined : holder.name;
+    };
     const byName = new Map(existing.devices.map((device) => [device.name, device]));
     const seen = new Set<string>();
     const deviceReports: Array<DeviceReport> = plan.devices.map((entry) => {
@@ -603,6 +683,7 @@ export class B5ImportService {
           status: "new",
           template,
           version: undefined,
+          lockedBy: undefined,
           differences: [],
         };
       }
@@ -618,6 +699,7 @@ export class B5ImportService {
             field: "object",
             file: object.objectName,
             infralink: "",
+            selectable: true,
           });
         } else {
           differences.push(...objectDifferences(object, match));
@@ -631,6 +713,7 @@ export class B5ImportService {
             field: "object",
             file: "",
             infralink: object.objectName,
+            selectable: false,
           });
         }
       }
@@ -640,6 +723,7 @@ export class B5ImportService {
         status: differences.length === 0 ? "same" : "different",
         template,
         version: own.version,
+        lockedBy: lockedBy(own.id),
         differences,
       };
     });
@@ -651,6 +735,7 @@ export class B5ImportService {
           status: "only-infralink",
           template: "",
           version: device.version,
+          lockedBy: undefined,
           differences: [],
         });
       }
@@ -695,9 +780,10 @@ export class B5ImportService {
     tx: TenantTx,
     context: TenantContext,
     analysis: Analysis,
+    choices: B5Choices,
   ): Promise<Result<NonNullable<B5ImportReport["applied"]>, B5ImportFailure>> {
     const result = await withCollapsedEvents(tx, ["project"], () =>
-      this.applyRecords(tx, context, analysis),
+      this.applyRecords(tx, context, analysis, choices),
     );
     if (!result.ok) {
       return result;
@@ -725,6 +811,7 @@ export class B5ImportService {
     tx: TenantTx,
     context: TenantContext,
     analysis: Analysis,
+    choices: B5Choices,
   ): Promise<
     Result<
       { readonly cabinetId: string; readonly applied: NonNullable<B5ImportReport["applied"]> },
@@ -848,6 +935,9 @@ export class B5ImportService {
       controllerRows.set(letter, created.value);
       structureCount += 1;
     }
+    // Abgleich der Kopfdaten vorhandener Controller, bevor Anlagen verknüpft werden (Version wie in der Vorschau).
+    const controllerMerge = await this.mergeControllers(tx, context, analysis, choices);
+    skipped.push(...controllerMerge.skipped);
     const mstpIds = new Map<string, string>();
     for (const controller of controllers) {
       const row = controllerRows.get(controller.gaDevice.charAt(0));
@@ -877,11 +967,6 @@ export class B5ImportService {
     // Neue Feldgeräte: nur sie verknüpfen Anlagen und legen Räume an (ADR 0007, erster Schritt).
     const known = new Set(existing.devices.map((device) => device.name));
     const fresh = plan.devices.filter((entry) => !known.has(entry.device.name));
-    for (const entry of plan.devices) {
-      if (known.has(entry.device.name)) {
-        skipped.push({ name: entry.device.name, reason: "vorhanden; Abgleich folgt" });
-      }
-    }
     // Controller steuern die Anlagen ihrer Geräte.
     for (const row of controllerRows.values()) {
       const used = fresh
@@ -994,6 +1079,8 @@ export class B5ImportService {
         skipped.push({ name: entry.device.name, reason: created.error.reason });
       }
     }
+    const deviceMerge = await this.mergeDevices(tx, context, analysis, choices);
+    skipped.push(...deviceMerge.skipped);
     return ok({
       cabinetId: cabinet.id,
       applied: {
@@ -1001,9 +1088,139 @@ export class B5ImportService {
         objects: objectCount,
         variants: variantCount,
         structure: structureCount,
+        updated: controllerMerge.updated + deviceMerge.updated,
         skipped,
       },
     });
+  }
+
+  /** Gewählte Kopfdaten aus der Datei in vorhandene Controller übernehmen (6.2, ADR 0007). */
+  private async mergeControllers(
+    tx: TenantTx,
+    context: TenantContext,
+    analysis: Analysis,
+    choices: B5Choices,
+  ): Promise<MergeOutcome> {
+    const skipped: Array<Skipped> = [];
+    let updated = 0;
+    for (const report of analysis.report.controllers) {
+      const chosen = report.differences.filter(
+        (difference) => difference.selectable && choiceOf(choices, difference.key) === "file",
+      );
+      const own = analysis.existing.controllers.find(
+        (row) => row.letter === report.gaDevice.charAt(0),
+      );
+      const file = analysis.controllers.find((entry) => entry.gaDevice === report.gaDevice);
+      if (chosen.length === 0 || own === undefined || file === undefined) {
+        continue;
+      }
+      if (choices.versions.controllers[report.gaDevice] !== own.version) {
+        skipped.push({ name: report.gaDevice, reason: "seit der Vorschau geändert" });
+        continue;
+      }
+      const fields = new Set(chosen.map((difference) => difference.field));
+      const pick = (field: string, fromFile: string, current: string): string =>
+        fields.has(field) ? fromFile : current;
+      const merged = await inSavepoint(tx, (savepoint) =>
+        this.structureService.updateControllerIn(savepoint, context, own.id, own.version, {
+          description: pick("description", file.description, own.description),
+          location: pick("location", file.location, own.location),
+          ipAddress: pick("ipAddress", withoutLeadingZeros(file.ipAddress), own.ipAddress),
+          subnetMask: pick("subnetMask", withoutLeadingZeros(file.subnetMask), own.subnetMask),
+          gateway: pick("gateway", withoutLeadingZeros(file.gateway), own.gateway),
+          vlan: own.vlan,
+          deviceInstance:
+            fields.has("deviceInstance") && file.deviceInstance !== undefined
+              ? file.deviceInstance
+              : own.deviceInstance,
+        }),
+      );
+      if (merged.ok) {
+        updated += 1;
+      } else {
+        skipped.push({ name: report.gaDevice, reason: `Kopfdaten: ${merged.error.code}` });
+      }
+    }
+    return { updated, skipped };
+  }
+
+  /**
+   * Gewählte Felder aus der Datei in vorhandene Feldgeräte übernehmen (6.2, ADR 0007). Gesperrte, seit der
+   * Vorschau geänderte oder unzulässige Geräte bleiben unverändert und stehen unter «Nicht übernommen».
+   */
+  private async mergeDevices(
+    tx: TenantTx,
+    context: TenantContext,
+    analysis: Analysis,
+    choices: B5Choices,
+  ): Promise<MergeOutcome> {
+    const skipped: Array<Skipped> = [];
+    let updated = 0;
+    const owns = new Map(analysis.existing.devices.map((device) => [device.name, device]));
+    const done = new Set<string>();
+    for (const [index, report] of analysis.report.devices.entries()) {
+      const chosen = report.differences.filter(
+        (difference) => difference.selectable && choiceOf(choices, difference.key) === "file",
+      );
+      const own = owns.get(report.name);
+      const entry = analysis.plan.devices[index];
+      if (
+        report.status !== "different" ||
+        chosen.length === 0 ||
+        own === undefined ||
+        entry?.device.name !== report.name
+      ) {
+        continue;
+      }
+      if (done.has(report.name)) {
+        skipped.push({ name: report.name, reason: "doppelt in der Datei (PR-01)" });
+        continue;
+      }
+      done.add(report.name);
+      if (report.lockedBy !== undefined) {
+        skipped.push({
+          name: report.name,
+          reason: `wird bearbeitet von ${report.lockedBy} (FA-706)`,
+        });
+        continue;
+      }
+      const version = choices.versions.devices[report.name];
+      if (version !== own.version) {
+        skipped.push({ name: report.name, reason: "seit der Vorschau geändert" });
+        continue;
+      }
+      const fileObjects = new Map(
+        entry.device.objects.map((object) => [object.objectName, object]),
+      );
+      const textIndividual = own.textIndividual ?? "";
+      const values: Record<string, ObjectValues> = {};
+      const added: Array<CustomObjectValues> = [];
+      for (const difference of chosen) {
+        const [objectName = ""] = difference.key.split("|");
+        const object = fileObjects.get(objectName);
+        if (object === undefined) {
+          continue;
+        }
+        if (difference.field === "object") {
+          added.push(b5CustomObject(object, textIndividual));
+        } else if (isB5MergeField(difference.field)) {
+          const address = objectAddress(object.type, object.address);
+          values[address] = {
+            ...values[address],
+            ...b5FileValue(object, difference.field, textIndividual),
+          };
+        }
+      }
+      const merged = await inSavepoint(tx, (savepoint) =>
+        this.devices.importMerge(savepoint, context, own.id, version, values, added),
+      );
+      if (merged.ok) {
+        updated += 1;
+      } else {
+        skipped.push({ name: report.name, reason: mergeFailure(merged.error) });
+      }
+    }
+    return { updated, skipped };
   }
 
   private async createVariant(

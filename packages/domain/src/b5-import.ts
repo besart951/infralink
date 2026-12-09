@@ -1,7 +1,7 @@
 import { canonicalSystemPart, selectableApparatus } from "./b4.ts";
-import type { B5Issue, B5ReadController, B5ReadDevice, B5ReadObject } from "./b5.ts";
+import type { B5Issue, B5Object, B5ReadController, B5ReadDevice, B5ReadObject } from "./b5.ts";
 import type { CatalogTemplate } from "./catalog-import.ts";
-import type { DeviceInput, ObjectValues } from "./field-device.ts";
+import type { CustomObjectValues, DeviceInput, ObjectValues } from "./field-device.ts";
 import { materializeDevice, templateCandidates } from "./field-device.ts";
 import type { B4Combination, IwsCode, TemplateObject } from "./model.ts";
 import { templateObjectKey } from "./project-template.ts";
@@ -435,4 +435,80 @@ export function planB5Import(
     }
   }
   return { devices, variants: [...variants.values()], issues };
+}
+
+// ── Abgleich vorhandener Feldgeräte (Pflichtenheft 6.2, ADR 0007, zweiter Schritt) ─────────────
+
+/**
+ * Objektfelder, bei denen man zwischen Datei und InfraLink wählt. Die Description entsteht aus Anlageteil,
+ * Apparat und Texten; sie ist nicht wählbar, sondern folgt aus den gewählten Texten.
+ */
+export const B5_MERGE_FIELDS = [
+  "textFix",
+  "textIndividual",
+  "stateText",
+  "notificationClass",
+  "alarmDefinition",
+  "gmsVisible",
+  "refObject",
+  "hwPoints",
+  "unit",
+  "remark",
+  "bmk",
+  "responsibility",
+] as const;
+export type B5MergeField = (typeof B5_MERGE_FIELDS)[number];
+
+export function isB5MergeField(field: string): field is B5MergeField {
+  return B5_MERGE_FIELDS.some((entry) => entry === field);
+}
+
+/** Wert eines Felds aus der Datei als Objektwert; Text-Individuell wie das Gerät heisst `null` (FA-505). */
+export function b5FileValue(
+  object: B5Object,
+  field: B5MergeField,
+  deviceTextIndividual: string,
+): ObjectValues {
+  switch (field) {
+    case "textFix":
+      return { textFix: object.textFix };
+    case "textIndividual":
+      return {
+        textIndividual:
+          object.textIndividual === deviceTextIndividual ? null : object.textIndividual,
+      };
+    case "stateText":
+      return { stateText: object.stateText ?? null };
+    case "notificationClass":
+      return { notificationClass: object.notificationClass ?? null };
+    case "alarmDefinition":
+      return { alarmDefinition: object.alarmDefinition ?? null };
+    case "gmsVisible":
+      return { gmsVisible: object.gmsVisible };
+    case "refObject":
+      return { refObject: object.refObject ?? null };
+    case "hwPoints":
+      return { hwPoints: object.hwPoints };
+    case "unit":
+      return { unit: object.unit ?? null };
+    case "remark":
+      return { remark: object.remark ?? null };
+    case "bmk":
+      return { bmk: object.bmk ?? null };
+    case "responsibility":
+      return { responsibility: object.responsibility };
+    default: {
+      const unknown: never = field;
+      return unknown;
+    }
+  }
+}
+
+/** Objekt, das nur die Datei hat, als eigenes Objekt des Geräts (FA-507). */
+export function b5CustomObject(object: B5Object, deviceTextIndividual: string): CustomObjectValues {
+  const values: ObjectValues = {};
+  for (const field of B5_MERGE_FIELDS) {
+    Object.assign(values, b5FileValue(object, field, deviceTextIndividual));
+  }
+  return { ...values, type: object.type, address: object.address };
 }

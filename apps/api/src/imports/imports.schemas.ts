@@ -35,6 +35,19 @@ const differenceSchema = z.object({
   field: z.string(),
   file: z.string(),
   infralink: z.string(),
+  selectable: z.boolean(),
+});
+
+const side = z.enum(["file", "infralink"]);
+
+/** Wahl im Abgleich (ADR 0007): Grundwahl, Einzelwahlen pro Schlüssel, Versionen aus der Vorschau. */
+export const b5ChoicesSchema = z.object({
+  default: side,
+  fields: z.record(z.string().max(200), side),
+  versions: z.object({
+    devices: z.record(z.string().max(200), z.int().nonnegative()),
+    controllers: z.record(z.string().max(10), z.int().nonnegative()),
+  }),
 });
 
 /** Prüfbericht des B5-Imports mit Abgleich (Pflichtenheft 6.2, ADR 0007). */
@@ -58,7 +71,12 @@ export const b5ImportReportSchema = z.object({
     }),
   ),
   controllers: z.array(
-    z.object({ gaDevice: z.string(), exists: z.boolean(), differences: z.array(differenceSchema) }),
+    z.object({
+      gaDevice: z.string(),
+      exists: z.boolean(),
+      version: z.int().nullable(),
+      differences: z.array(differenceSchema),
+    }),
   ),
   devices: z.array(
     z.object({
@@ -67,6 +85,7 @@ export const b5ImportReportSchema = z.object({
       status: z.enum(["new", "same", "different", "only-infralink"]),
       template: z.string(),
       version: z.int().nullable(),
+      lockedBy: z.string().nullable(),
       differences: z.array(differenceSchema),
     }),
   ),
@@ -96,6 +115,7 @@ export const b5ImportReportSchema = z.object({
       objects: z.int(),
       variants: z.int(),
       structure: z.int(),
+      updated: z.int(),
       skipped: z.array(z.object({ name: z.string(), reason: z.string() })),
     })
     .nullable(),

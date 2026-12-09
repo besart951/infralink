@@ -1,4 +1,5 @@
-import type { Visibility } from "@infralink/domain";
+import type { Result, Visibility } from "@infralink/domain";
+import { err } from "@infralink/domain";
 import { and, asc, desc, eq, not, sql } from "drizzle-orm";
 import type { TenantTx } from "./database.ts";
 import type { AuditValues } from "./schema/audit-values.ts";
@@ -58,6 +59,39 @@ export async function withCollapsedEvents<T>(
     return await work();
   } finally {
     collapsed.delete(tx);
+  }
+}
+
+const SAVEPOINT_ROLLBACK = new Error("Savepoint wegen eines erwartbaren Fehlers zurückgerollt");
+
+/**
+ * Schritt in einem Savepoint: liefert er einen Fehler, rollt nur dieser Schritt zurück, die Transaktion läuft
+ * weiter (z. B. ein Feldgerät im Abgleich, das seit der Vorschau geändert wurde). Eine Massenänderung gilt auch
+ * im Savepoint.
+ */
+export async function inSavepoint<T, E>(
+  tx: TenantTx,
+  work: (savepoint: TenantTx) => Promise<Result<T, E>>,
+): Promise<Result<T, E>> {
+  let failure: { readonly error: E } | undefined;
+  try {
+    return await tx.transaction(async (savepoint) => {
+      const keep = collapsed.get(tx);
+      if (keep !== undefined) {
+        collapsed.set(savepoint, keep);
+      }
+      const result = await work(savepoint);
+      if (!result.ok) {
+        failure = { error: result.error };
+        throw SAVEPOINT_ROLLBACK;
+      }
+      return result;
+    });
+  } catch (error: unknown) {
+    if (failure !== undefined && error === SAVEPOINT_ROLLBACK) {
+      return err(failure.error);
+    }
+    throw error;
   }
 }
 

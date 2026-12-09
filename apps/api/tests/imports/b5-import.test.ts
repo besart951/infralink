@@ -22,6 +22,7 @@ let h: Harness;
 let owner: TestAgent;
 let planner: TestAgent;
 let contractor: TestAgent;
+let plannerUser = "";
 let project = "";
 
 const CHANGED = new Date("2023-06-15T08:42:59.000Z");
@@ -249,6 +250,7 @@ beforeAll(async () => {
   h = await startHarness();
   await h.member("owner", "mte@fzag.example");
   const plannerId = await h.member("planner", "planer@planer.example");
+  plannerUser = plannerId;
   const contractorId = await h.member("contractor", "monteur@unternehmer.example");
   owner = await h.signIn("mte@fzag.example");
   planner = await h.signIn("planer@planer.example");
@@ -398,7 +400,9 @@ describe("B5-Import (6.2, T-02, ADR 0007)", () => {
         differences: [],
       })),
     );
-    expect(report.controllers).toEqual([{ gaDevice: "BAA", exists: true, differences: [] }]);
+    expect(report.controllers).toEqual([
+      { gaDevice: "BAA", exists: true, version: expect.any(Number), differences: [] },
+    ]);
     expect(report.variants.every((variant) => variant.exists)).toBe(true);
   });
 
@@ -477,5 +481,201 @@ describe("B5-Import (6.2, T-02, ADR 0007)", () => {
     expect(report.blockers).toEqual(
       expect.arrayContaining([expect.stringContaining("Stammdaten")]),
     );
+  });
+});
+
+/** Datei mit geänderten Werten: Einheit AO01, Kopf-Description und ein zusätzliches Objekt BI02 an der Umluftheizung. */
+function changed(): B5Controller {
+  const [plant] = controller.plants;
+  if (plant === undefined) {
+    throw new Error("Anlage fehlt");
+  }
+  const devices = plant.devices.map((entry) => {
+    if (entry.name === valve.name) {
+      return {
+        ...entry,
+        objects: entry.objects.map((item) =>
+          item.objectName.endsWith("_AO01") ? { ...item, unit: "%" } : item,
+        ),
+      };
+    }
+    if (entry.name === heater.name) {
+      return {
+        ...entry,
+        objects: [
+          ...entry.objects,
+          object({
+            objectName: `${prefix}_R03Ulh01_BI02`,
+            description: "Raum Umluftheizung 1-146 Störung",
+            type: "BI",
+            address: 2,
+            textIndividual: "1-146",
+            textFix: "Störung",
+            hwPoints: { DI: 1 },
+          }),
+        ],
+      };
+    }
+    return entry;
+  });
+  return {
+    ...controller,
+    description: "Klimazentrale Busgate Süd Ost",
+    plants: [{ ...plant, devices }],
+  };
+}
+
+async function previewOf(body: Buffer) {
+  return b5ImportReportSchema.parse(
+    (await h.upload(owner, `/projects/${project}/imports/b5/preview`, body)).body,
+  );
+}
+
+function versionsOf(report: ReturnType<typeof b5ImportReportSchema.parse>) {
+  return {
+    devices: Object.fromEntries(
+      report.devices.flatMap((entry) =>
+        entry.version === null ? [] : [[entry.name, entry.version]],
+      ),
+    ),
+    controllers: Object.fromEntries(
+      report.controllers.flatMap((entry) =>
+        entry.version === null ? [] : [[entry.gaDevice, entry.version]],
+      ),
+    ),
+  };
+}
+
+async function unitOfValve(): Promise<string | null> {
+  const row = await h.database.admin.query<{ unit: string | null }>(
+    "select unit from bacnet_object where object_name = $1",
+    [`${prefix}_R03Vtl14_AO01`],
+  );
+  return row.rows[0]?.unit ?? null;
+}
+
+describe("Abgleich vorhandener Daten (6.2, ADR 0007, zweiter Schritt)", () => {
+  const unitKey = `${prefix}_R03Vtl14_AO01|unit`;
+  const extraKey = `${prefix}_R03Ulh01_BI02|object`;
+
+  test("Vorschau zeigt wählbare Abweichungen; Description ist nicht wählbar", async () => {
+    const report = await previewOf(await workbook([changed()]));
+    const valveReport = report.devices.find((entry) => entry.name === valve.name);
+    expect(valveReport?.status).toBe("different");
+    expect(valveReport?.differences).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ key: unitKey, file: "%", infralink: "V", selectable: true }),
+      ]),
+    );
+    expect(report.controllers[0]?.differences).toEqual([
+      expect.objectContaining({ field: "description", selectable: true }),
+    ]);
+    const heaterReport = report.devices.find((entry) => entry.name === heater.name);
+    expect(heaterReport?.differences).toEqual([
+      expect.objectContaining({ key: extraKey, selectable: true }),
+    ]);
+  });
+
+  test("Grundwahl InfraLink: nichts ändert sich", async () => {
+    const body = await workbook([changed()]);
+    const report = await previewOf(body);
+    const response = await h
+      .upload(owner, `/projects/${project}/imports/b5?checksum=${report.checksum}`, body)
+      .field(
+        "choices",
+        JSON.stringify({ default: "infralink", fields: {}, versions: versionsOf(report) }),
+      );
+    expect(b5ImportReportSchema.parse(response.body).applied).toMatchObject({ updated: 0 });
+    expect(await unitOfValve()).toBe("V");
+  });
+
+  test("seit der Vorschau geändert: nicht übernommen", async () => {
+    const body = await workbook([changed()]);
+    const report = await previewOf(body);
+    const versions = versionsOf(report);
+    const response = await h
+      .upload(owner, `/projects/${project}/imports/b5?checksum=${report.checksum}`, body)
+      .field(
+        "choices",
+        JSON.stringify({
+          default: "infralink",
+          fields: { [unitKey]: "file" },
+          versions: { ...versions, devices: { ...versions.devices, [valve.name]: 999 } },
+        }),
+      );
+    expect(b5ImportReportSchema.parse(response.body).applied?.skipped).toEqual([
+      { name: valve.name, reason: "seit der Vorschau geändert" },
+    ]);
+    expect(await unitOfValve()).toBe("V");
+  });
+
+  test("gesperrtes Feldgerät: in der Vorschau markiert, nicht übernommen (FA-706)", async () => {
+    await h.database.admin.query(
+      `insert into field_device_lock (tenant_id, field_device_id, user_id, connection_id, expires_at)
+         select tenant_id, field_device_id, $1, 'test', now() + interval '2 minutes'
+           from bacnet_object where object_name = $2`,
+      [plannerUser, `${prefix}_R03Vtl14_AO01`],
+    );
+    const body = await workbook([changed()]);
+    const report = await previewOf(body);
+    expect(report.devices.find((entry) => entry.name === valve.name)?.lockedBy).not.toBeNull();
+    const response = await h
+      .upload(owner, `/projects/${project}/imports/b5?checksum=${report.checksum}`, body)
+      .field(
+        "choices",
+        JSON.stringify({
+          default: "infralink",
+          fields: { [unitKey]: "file" },
+          versions: versionsOf(report),
+        }),
+      );
+    expect(b5ImportReportSchema.parse(response.body).applied?.skipped).toEqual([
+      { name: valve.name, reason: expect.stringContaining("FA-706") },
+    ]);
+    expect(await unitOfValve()).toBe("V");
+    await h.database.admin.query("delete from field_device_lock");
+  });
+
+  test("Grundwahl Datei: Einheit, Kopfdaten und zusätzliches Objekt übernommen, ein Ereignis", async () => {
+    const body = await workbook([changed()]);
+    const report = await previewOf(body);
+    const before = await h.database.admin.query<{ seq: string }>(
+      "select coalesce(max(seq), 0) as seq from domain_event",
+    );
+    const response = await h
+      .upload(owner, `/projects/${project}/imports/b5?checksum=${report.checksum}`, body)
+      .field(
+        "choices",
+        JSON.stringify({ default: "file", fields: {}, versions: versionsOf(report) }),
+      );
+    const applied = b5ImportReportSchema.parse(response.body).applied;
+    expect(applied).toMatchObject({ updated: 3, skipped: [] });
+    expect(await unitOfValve()).toBe("%");
+    const controllerRow = await h.database.admin.query<{ description: string }>(
+      "select description from sps_controller where letter = 'B'",
+    );
+    expect(controllerRow.rows[0]?.description).toBe("Klimazentrale Busgate Süd Ost");
+    const extra = await h.database.admin.query<{ origin: string }>(
+      "select origin from bacnet_object where object_name = $1",
+      [`${prefix}_R03Ulh01_BI02`],
+    );
+    expect(extra.rows).toEqual([{ origin: "custom" }]);
+    const events = await h.database.admin.query<{ entity: string }>(
+      "select entity from domain_event where seq > $1 order by seq",
+      [before.rows[0]?.seq ?? "0"],
+    );
+    expect(events.rows).toEqual([{ entity: "b5_import" }]);
+    const again = await previewOf(body);
+    expect(again.devices.filter((entry) => entry.status === "different")).toEqual([]);
+    expect(again.controllers[0]?.differences).toEqual([]);
+  });
+
+  test("ungültige Wahl: 400", async () => {
+    const body = await workbook([changed()]);
+    const report = await previewOf(body);
+    const response = await h
+      .upload(owner, `/projects/${project}/imports/b5?checksum=${report.checksum}`, body)
+      .field("choices", JSON.stringify({ default: "beides" }));
+    expect(response.status).toBe(400);
   });
 });

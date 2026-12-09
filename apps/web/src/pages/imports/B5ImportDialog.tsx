@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { FormEvent } from "react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { api, tenantHeader, unwrap } from "../../api/client.ts";
 import { problemOf } from "../../api/problem.ts";
 import { catalogKey } from "../../api/catalog-queries.ts";
@@ -12,16 +12,36 @@ import { TableScroll } from "../../shell/TableScroll.tsx";
 /** Lange Listen im Bericht kürzen; die Zusammenfassung zählt immer alles. */
 const LIST_LIMIT = 300;
 
-async function send(tenantId: string, projectId: string, file: File, checksum: string | undefined) {
+type Side = "file" | "infralink";
+
+/** Wahl im Abgleich, wie sie die Übernahme erwartet (ADR 0007). */
+type Choices = {
+  readonly default: Side;
+  readonly fields: Readonly<Record<string, Side>>;
+  readonly versions: {
+    readonly devices: Readonly<Record<string, number>>;
+    readonly controllers: Readonly<Record<string, number>>;
+  };
+};
+
+async function send(
+  tenantId: string,
+  projectId: string,
+  file: File,
+  apply: { readonly checksum: string; readonly choices: Choices } | undefined,
+) {
   const form = new FormData();
   form.append("file", file);
+  if (apply !== undefined) {
+    form.append("choices", JSON.stringify(apply.choices));
+  }
   // Multipart: der Client sendet das FormData unverändert, der Browser setzt die Grenze im Content-Type.
   const common = {
     body: { file: "" },
     bodySerializer: () => form,
   };
   return unwrap(
-    checksum === undefined
+    apply === undefined
       ? await api.POST("/projects/{id}/imports/b5/preview", {
           ...common,
           params: { path: { id: projectId }, header: tenantHeader(tenantId) },
@@ -30,7 +50,7 @@ async function send(tenantId: string, projectId: string, file: File, checksum: s
           ...common,
           params: {
             path: { id: projectId },
-            query: { checksum },
+            query: { checksum: apply.checksum },
             header: tenantHeader(tenantId),
           },
         }),
@@ -39,6 +59,33 @@ async function send(tenantId: string, projectId: string, file: File, checksum: s
 
 type Report = Awaited<ReturnType<typeof send>>;
 type DeviceStatus = Report["devices"][number]["status"];
+type Difference = Report["devices"][number]["differences"][number];
+
+/** Datensätze mit Version aus der Vorschau: die Übernahme meldet, was sich seither geändert hat. */
+function versionsOf(report: Report): Choices["versions"] {
+  return {
+    devices: Object.fromEntries(
+      report.devices.flatMap((entry) =>
+        entry.version === null ? [] : [[entry.name, entry.version]],
+      ),
+    ),
+    controllers: Object.fromEntries(
+      report.controllers.flatMap((entry) =>
+        entry.version === null ? [] : [[entry.gaDevice, entry.version]],
+      ),
+    ),
+  };
+}
+
+/** Wählbare Abweichungen; gesperrte Geräte gleicht der Import nicht ab (FA-706). */
+function selectableKeys(report: Report): ReadonlyArray<string> {
+  return [
+    ...report.controllers.flatMap((entry) => entry.differences),
+    ...report.devices
+      .filter((entry) => entry.status === "different" && entry.lockedBy === null)
+      .flatMap((entry) => entry.differences),
+  ].flatMap((difference) => (difference.selectable ? [difference.key] : []));
+}
 
 const STATUS_LABEL: Record<DeviceStatus, string> = {
   new: "neu",
@@ -81,8 +128,8 @@ const FIELD_LABEL: ReadonlyMap<string, string> = new Map([
 
 /**
  * B5-Import für ein Projekt (Pflichtenheft 6.2, ADR 0007): Datei wählen, Prüfbericht mit Abgleich ansehen, dann
- * übernehmen. Übernommen wird dieselbe Datei wie in der Vorschau (Prüfsumme); vorhandene Feldgeräte zeigt der
- * Bericht mit ihren Abweichungen und lässt sie unverändert.
+ * übernehmen. Übernommen wird dieselbe Datei wie in der Vorschau (Prüfsumme). Bei Abweichungen gilt gesammelt
+ * oder pro Feld die Datei oder InfraLink (Pflichtenheft 6.2).
  */
 export function B5ImportDialog({
   tenantId,
@@ -98,25 +145,29 @@ export function B5ImportDialog({
   const [file, setFile] = useState<File>();
   const [report, setReport] = useState<Report>();
   const [error, setError] = useState<string>();
+  const [side, setSide] = useState<Side>("infralink");
+  const [fields, setFields] = useState<Readonly<Record<string, Side>>>({});
 
   const run = useMutation({
     mutationFn: async ({
       selected,
-      checksum,
+      apply,
     }: {
       readonly selected: File;
-      readonly checksum?: string;
-    }) => send(tenantId, project.id, selected, checksum),
+      readonly apply?: { readonly checksum: string; readonly choices: Choices };
+    }) => send(tenantId, project.id, selected, apply),
     onSuccess: async (result) => {
       setReport(result);
       setError(undefined);
-      if (result.applied !== null) {
+      if (result.applied === null) {
+        setFields({});
+      } else {
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: structureKey(tenantId) }),
           queryClient.invalidateQueries({ queryKey: catalogKey(tenantId) }),
         ]);
         notify(
-          `B5 übernommen: ${result.applied.devices} Feldgeräte, ${result.applied.objects} Objekte`,
+          `B5 übernommen: ${result.applied.devices} Feldgeräte neu, ${result.applied.updated} abgeglichen`,
           "ok",
         );
       }
@@ -147,7 +198,15 @@ export function B5ImportDialog({
             <Button
               variant="primary"
               disabled={run.isPending}
-              onClick={() => run.mutate({ selected: file, checksum: report.checksum })}
+              onClick={() =>
+                run.mutate({
+                  selected: file,
+                  apply: {
+                    checksum: report.checksum,
+                    choices: { default: side, fields, versions: versionsOf(report) },
+                  },
+                })
+              }
             >
               Übernehmen
             </Button>
@@ -176,7 +235,21 @@ export function B5ImportDialog({
         </div>
         {run.isPending ? <progress aria-label="Datei wird verarbeitet" /> : null}
       </form>
-      {report === undefined ? null : <B5Report report={report} />}
+      {report === undefined ? null : (
+        <B5Report
+          report={report}
+          merge={{
+            side,
+            fields,
+            editable: applicable,
+            onSide: (next) => {
+              setSide(next);
+              setFields({});
+            },
+            onField: (key, next) => setFields((current) => ({ ...current, [key]: next })),
+          }}
+        />
+      )}
     </Dialog>
   );
 }
@@ -185,7 +258,15 @@ function count<T>(items: ReadonlyArray<T>, test: (item: T) => boolean): number {
   return items.filter(test).length;
 }
 
-function B5Report({ report }: { readonly report: Report }) {
+type Merge = {
+  readonly side: Side;
+  readonly fields: Readonly<Record<string, Side>>;
+  readonly editable: boolean;
+  readonly onSide: (side: Side) => void;
+  readonly onField: (key: string, side: Side) => void;
+};
+
+function B5Report({ report, merge }: { readonly report: Report; readonly merge: Merge }) {
   const [filter, setFilter] = useState<DeviceStatus | "all">("all");
   const devices =
     filter === "all" ? report.devices : report.devices.filter((entry) => entry.status === filter);
@@ -235,11 +316,35 @@ function B5Report({ report }: { readonly report: Report }) {
         <p role="status">
           {report.applied.devices} Feldgeräte, {report.applied.objects} Objekte,{" "}
           {report.applied.variants} Varianten und {report.applied.structure} Strukturelemente
-          angelegt.
+          angelegt, {report.applied.updated} vorhandene Datensätze abgeglichen.
           {report.applied.skipped.length === 0
             ? ""
             : ` ${report.applied.skipped.length} nicht übernommen (siehe unten).`}
         </p>
+      )}
+
+      <MergeChoice report={report} merge={merge} />
+
+      {report.controllers.every((entry) => entry.differences.length === 0) ? null : (
+        <details open>
+          <summary>
+            Controller ({count(report.controllers, (entry) => entry.differences.length > 0)}{" "}
+            abweichend)
+          </summary>
+          <ul className="app-plain-list">
+            {report.controllers
+              .filter((entry) => entry.differences.length > 0)
+              .flatMap((entry) => entry.differences)
+              .map((difference) => (
+                <DifferenceItem
+                  key={difference.key}
+                  difference={difference}
+                  merge={merge}
+                  locked={false}
+                />
+              ))}
+          </ul>
+        </details>
       )}
 
       <details>
@@ -321,18 +426,26 @@ function B5Report({ report }: { readonly report: Report }) {
                   <td className="il-mono app-nowrap">{entry.template}</td>
                   <td>
                     <Tag>{STATUS_LABEL[entry.status]}</Tag>
+                    {entry.lockedBy === null ? null : (
+                      <Flag kind="deviation">wird bearbeitet von {entry.lockedBy}</Flag>
+                    )}
                   </td>
                   <td>
                     {entry.differences.length === 0 ? null : (
                       <details>
-                        <summary>{entry.differences.length} Felder</summary>
+                        <summary>
+                          {entry.differences.length === 1
+                            ? "1 Feld"
+                            : `${entry.differences.length} Felder`}
+                        </summary>
                         <ul className="app-plain-list">
                           {entry.differences.map((difference) => (
-                            <li key={difference.key}>
-                              <span className="il-mono">{difference.key.split("|")[0]}</span>{" "}
-                              {FIELD_LABEL.get(difference.field) ?? difference.field}: Datei «
-                              {difference.file}», InfraLink «{difference.infralink}»
-                            </li>
+                            <DifferenceItem
+                              key={difference.key}
+                              difference={difference}
+                              merge={merge}
+                              locked={entry.lockedBy !== null}
+                            />
                           ))}
                         </ul>
                       </details>
@@ -346,12 +459,6 @@ function B5Report({ report }: { readonly report: Report }) {
         {devices.length > LIST_LIMIT ? (
           <p className="il-field-hint">
             {devices.length - LIST_LIMIT} weitere; die Zusammenfassung zählt alle.
-          </p>
-        ) : null}
-        {count(report.devices, (entry) => entry.status === "different") > 0 ? (
-          <p className="il-field-hint">
-            Abweichende Feldgeräte bleiben in diesem Schritt unverändert; die Wahl pro Feld folgt
-            (ADR 0007).
           </p>
         ) : null}
       </details>
@@ -401,5 +508,102 @@ function B5Report({ report }: { readonly report: Report }) {
         </details>
       )}
     </section>
+  );
+}
+
+/** Grundwahl für alle Abweichungen; einzelne Felder lassen sich darunter umstellen (6.2, ADR 0007). */
+function MergeChoice({ report, merge }: { readonly report: Report; readonly merge: Merge }) {
+  const name = useId();
+  const keys = selectableKeys(report);
+  if (keys.length === 0) {
+    return null;
+  }
+  const fromFile = count(keys, (key) => (merge.fields[key] ?? merge.side) === "file");
+  return (
+    <fieldset className="app-merge" disabled={!merge.editable}>
+      <legend>Bei Abweichungen gilt</legend>
+      <div className="app-merge-options">
+        {(
+          [
+            ["infralink", "InfraLink behalten"],
+            ["file", "Datei übernehmen"],
+          ] as const
+        ).map(([value, label]) => (
+          <label key={value} className="app-merge-option">
+            <input
+              type="radio"
+              name={name}
+              value={value}
+              checked={merge.side === value}
+              onChange={() => merge.onSide(value)}
+            />
+            {label}
+          </label>
+        ))}
+      </div>
+      <p className="il-field-hint" aria-live="polite">
+        {fromFile} von {keys.length} Feldern aus der Datei. Einzelne Felder unten in den
+        Abweichungen umstellen. Gesperrte und seither geänderte Datensätze bleiben unverändert.
+      </p>
+    </fieldset>
+  );
+}
+
+function shown(value: string): string {
+  return value === "" ? "leer" : `«${value}»`;
+}
+
+/** Eine Abweichung: wählbar mit Datei oder InfraLink, sonst nur angezeigt. */
+function DifferenceItem({
+  difference,
+  merge,
+  locked,
+}: {
+  readonly difference: Difference;
+  readonly merge: Merge;
+  readonly locked: boolean;
+}) {
+  const name = useId();
+  const [record = ""] = difference.key.split("|");
+  const field = FIELD_LABEL.get(difference.field) ?? difference.field;
+  if (!difference.selectable) {
+    return (
+      <li>
+        <span className="il-mono">{record}</span> {field}: Datei {shown(difference.file)}, InfraLink{" "}
+        {shown(difference.infralink)}{" "}
+        <span className="il-field-hint">
+          {difference.field === "object" ? "(bleibt in InfraLink)" : "(folgt aus den Texten)"}
+        </span>
+      </li>
+    );
+  }
+  const chosen = merge.fields[difference.key] ?? merge.side;
+  const isObject = difference.field === "object";
+  return (
+    <li>
+      <fieldset className="app-choice" disabled={!merge.editable || locked}>
+        <legend>
+          <span className="il-mono">{record}</span> {field}
+        </legend>
+        <label className="app-merge-option">
+          <input
+            type="radio"
+            name={name}
+            checked={chosen === "file"}
+            onChange={() => merge.onField(difference.key, "file")}
+          />
+          Datei {isObject ? "(Objekt hinzufügen)" : shown(difference.file)}
+        </label>
+        <label className="app-merge-option">
+          <input
+            type="radio"
+            name={name}
+            checked={chosen === "infralink"}
+            onChange={() => merge.onField(difference.key, "infralink")}
+          />
+          InfraLink {isObject ? "(ohne Objekt)" : shown(difference.infralink)}
+        </label>
+      </fieldset>
+    </li>
   );
 }

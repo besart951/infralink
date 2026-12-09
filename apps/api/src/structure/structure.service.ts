@@ -1325,34 +1325,45 @@ export class StructureService {
     version: number,
     input: ControllerInput & { readonly deviceInstance: number },
   ): Promise<Result<ControllerSaved, StructureError>> {
-    return this.write(context, async (tx) => {
-      const found = await this.controllerContext(tx, context, controllerId);
-      if (!found.ok) {
-        return found;
-      }
-      const { controller, cabinet } = found.value;
-      const header = normalizeHeader(input);
-      if (!header.ok) {
-        return header;
-      }
-      const instance = await this.instanceFor(
-        tx,
-        cabinet,
-        controller.letter,
-        input.deviceInstance,
-        controller.id,
-      );
-      if (!instance.ok) {
-        return instance;
-      }
-      const updated = await this.controllers.update(tx, actorOf(context), controller, version, {
-        ...header.value.header,
-        deviceInstance: instance.value,
-      });
-      return updated.ok
-        ? ok({ controller: updated.value, gatewayOutsideSubnet: header.value.gatewayOutsideSubnet })
-        : err(fromWrite(updated.error));
+    return this.write(context, (tx) =>
+      this.updateControllerIn(tx, context, controllerId, version, input),
+    );
+  }
+
+  /** Kopfdaten in einer laufenden Transaktion ändern, z. B. im Abgleich des B5-Imports (ADR 0007). */
+  async updateControllerIn(
+    tx: TenantTx,
+    context: TenantContext,
+    controllerId: string,
+    version: number,
+    input: ControllerInput & { readonly deviceInstance: number },
+  ): Promise<Result<ControllerSaved, StructureError>> {
+    const found = await this.controllerContext(tx, context, controllerId);
+    if (!found.ok) {
+      return found;
+    }
+    const { controller, cabinet } = found.value;
+    const header = normalizeHeader(input);
+    if (!header.ok) {
+      return header;
+    }
+    const instance = await this.instanceFor(
+      tx,
+      cabinet,
+      controller.letter,
+      input.deviceInstance,
+      controller.id,
+    );
+    if (!instance.ok) {
+      return instance;
+    }
+    const updated = await this.controllers.update(tx, actorOf(context), controller, version, {
+      ...header.value.header,
+      deviceInstance: instance.value,
     });
+    return updated.ok
+      ? ok({ controller: updated.value, gatewayOutsideSubnet: header.value.gatewayOutsideSubnet })
+      : err(fromWrite(updated.error));
   }
 
   /** Gesteuerte Anlagen setzen; nur Anlagen des eigenen Schaltschranks (FA-208). */

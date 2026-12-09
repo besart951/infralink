@@ -114,6 +114,21 @@ export function designationText(
   return `${partName} ${apparatusName}`;
 }
 
+/**
+ * Apparate aus B3, ergänzt um den Apparat der Vorlage, falls B3 ihn (noch) nicht kennt: Ein neuer Apparat aus
+ * dem B5-Import hat als Projektvorlage seinen Namen aus der Datei, bis der B4-Antrag entschieden ist (FA-411).
+ */
+export function withTemplateApparatus(
+  apparatus: ReadonlyArray<Designation>,
+  template: { readonly apparatus: string; readonly title: string } | undefined,
+): ReadonlyArray<Designation> {
+  return template === undefined ||
+    template.title === "" ||
+    apparatus.some((entry) => entry.code === template.apparatus)
+    ? apparatus
+    : [...apparatus, { code: template.apparatus, name: template.title }];
+}
+
 /** Bearbeitbare Werte eines Objekts; nicht genannte Felder kommen aus der Vorlage bzw. dem gespeicherten Stand. */
 export type ObjectValues = {
   readonly textFix?: string;

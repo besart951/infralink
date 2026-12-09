@@ -1,4 +1,5 @@
 import {
+  Body,
   Controller,
   HttpCode,
   MaxFileSizeValidator,
@@ -19,7 +20,9 @@ import type { TenantContext } from "../tenancy/tenant-context.ts";
 import { CurrentTenant, TenantGuard } from "../tenancy/tenant-context.ts";
 import { B5ImportService } from "./b5-import.service.ts";
 import type { B5ImportFailure, B5ImportReport } from "./b5-import.service.ts";
-import { b5ImportReportSchema } from "./imports.schemas.ts";
+import { KEEP_INFRALINK } from "./b5-import.service.ts";
+import type { B5Choices } from "./b5-import.service.ts";
+import { b5ChoicesSchema, b5ImportReportSchema } from "./imports.schemas.ts";
 import type { B5ImportReportDto } from "./imports.schemas.ts";
 
 type UploadedWorkbook = { readonly buffer: Buffer };
@@ -34,6 +37,41 @@ const fileBody = {
     properties: { file: { type: "string" as const, format: "binary" } },
   },
 };
+
+/** Übernahme: Datei und die Wahl im Abgleich als JSON-Feld `choices` (ADR 0007). */
+const applyBody = {
+  schema: {
+    type: "object" as const,
+    required: ["file"],
+    properties: {
+      file: { type: "string" as const, format: "binary" },
+      choices: {
+        type: "string" as const,
+        description:
+          "JSON: { default: file|infralink, fields: { Schlüssel: file|infralink }, versions: { devices, controllers } }",
+      },
+    },
+  },
+};
+
+function choicesOf(body: unknown): B5Choices {
+  const raw =
+    typeof body === "object" && body !== null && "choices" in body ? body.choices : undefined;
+  if (raw === undefined || raw === "") {
+    return KEEP_INFRALINK;
+  }
+  let parsed: unknown;
+  try {
+    parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+  } catch {
+    throw apiError(400, "CHOICES", "Die Wahl im Abgleich ist kein gültiges JSON.");
+  }
+  const result = b5ChoicesSchema.safeParse(parsed);
+  if (!result.success) {
+    throw apiError(400, "CHOICES", "Die Wahl im Abgleich ist unvollständig.");
+  }
+  return result.data;
+}
 
 const upload = new ParseFilePipe({
   validators: [new MaxFileSizeValidator({ maxSize: MAX_UPLOAD })],
@@ -86,11 +124,13 @@ function toReport(report: B5ImportReport): B5ImportReportDto {
     structure: [...report.structure],
     controllers: report.controllers.map((entry) => ({
       ...entry,
+      version: entry.version ?? null,
       differences: [...entry.differences],
     })),
     devices: report.devices.map((entry) => ({
       ...entry,
       version: entry.version ?? null,
+      lockedBy: entry.lockedBy ?? null,
       differences: [...entry.differences],
     })),
     variants: [...report.variants],
@@ -132,7 +172,7 @@ export class B5ImportController {
   @Post()
   @HttpCode(200)
   @ApiConsumes("multipart/form-data")
-  @ApiBody(fileBody)
+  @ApiBody(applyBody)
   @ApiQuery({ name: "checksum", required: true })
   @UseInterceptors(FileInterceptor("file", { limits: { fileSize: MAX_UPLOAD } }))
   @ZodResponse(200, b5ImportReportSchema)
@@ -141,11 +181,15 @@ export class B5ImportController {
     @Param("id", ParseUUIDPipe) id: string,
     @Query("checksum") checksum: string,
     @UploadedFile(upload) file: UploadedWorkbook,
+    @Body() body: unknown,
   ): Promise<B5ImportReportDto> {
     if (typeof checksum !== "string" || !/^[0-9a-f]{64}$/.test(checksum)) {
       throw apiError(400, "CHECKSUM", "Die Prüfsumme aus der Vorschau fehlt.");
     }
-    const result = await this.imports.run(context, id, file.buffer, { checksum });
+    const result = await this.imports.run(context, id, file.buffer, {
+      checksum,
+      choices: choicesOf(body),
+    });
     return result.ok ? toReport(result.value) : httpError(result.error);
   }
 }

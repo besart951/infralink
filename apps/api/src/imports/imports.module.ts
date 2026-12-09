@@ -15,6 +15,7 @@ import { ProjectRepository } from "../structure/project.repository.ts";
 import { B5ImportController } from "./b5-import.controller.ts";
 import { B5ImportRepository } from "./b5-import.repository.ts";
 import { B5ImportService } from "./b5-import.service.ts";
+import { LockRepository } from "../realtime/lock.repository.ts";
 import { StructureModule } from "../structure/structure.module.ts";
 import { TenancyModule } from "../tenancy/tenancy.module.ts";
 import { ImportsController } from "./imports.controller.ts";
@@ -37,6 +38,7 @@ import { PlantDatabaseService } from "./plant-database.service.ts";
     CatalogRepository,
     ControllerRepository,
     IwsCodeRepository,
+    LockRepository,
     MstpRepository,
     PlantRepository,
     ProjectRepository,

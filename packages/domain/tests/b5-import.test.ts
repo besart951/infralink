@@ -6,7 +6,14 @@ import type {
   B5ReadObject,
   CatalogTemplate,
 } from "../src/index.ts";
-import { deviceDescriptionText, parseB5Iws, planB5Import } from "../src/index.ts";
+import {
+  b5CustomObject,
+  b5FileValue,
+  deviceDescriptionText,
+  isB5MergeField,
+  parseB5Iws,
+  planB5Import,
+} from "../src/index.ts";
 
 /** Ausschnitt aus dem Referenzprojekt 228 1111 00, Controller BAA (Pflichtenheft Kapitel 8). */
 function object(
@@ -282,6 +289,42 @@ describe("B5-Import planen (Pflichtenheft 6.2, T-02)", () => {
     expect(plan.devices[0]?.objectValues).toEqual({
       AO01: { textIndividual: "" },
       AI01: { textIndividual: "" },
+    });
+  });
+});
+
+describe("Abgleich vorhandener Feldgeräte (6.2, ADR 0007)", () => {
+  const file = object({
+    objectName: "B015_228_2111_BAA_R03Vtl14_AO01",
+    type: "AO",
+    address: 1,
+    textIndividual: "1-146",
+    textFix: "Stellsignal",
+    hwPoints: { AO: 1 },
+    unit: "V",
+  });
+
+  test("wählbar sind Objektfelder, nicht die Description", () => {
+    expect(isB5MergeField("unit")).toBe(true);
+    expect(isB5MergeField("description")).toBe(false);
+    expect(isB5MergeField("object")).toBe(false);
+  });
+
+  test("Wert aus der Datei; Text-Individuell wie das Gerät wird null (FA-505)", () => {
+    expect(b5FileValue(file, "unit", "1-146")).toEqual({ unit: "V" });
+    expect(b5FileValue(file, "remark", "1-146")).toEqual({ remark: null });
+    expect(b5FileValue(file, "textIndividual", "1-146")).toEqual({ textIndividual: null });
+    expect(b5FileValue(file, "textIndividual", "1-147")).toEqual({ textIndividual: "1-146" });
+  });
+
+  test("Objekt nur in der Datei wird eigenes Objekt (FA-507)", () => {
+    expect(b5CustomObject(file, "1-146")).toMatchObject({
+      type: "AO",
+      address: 1,
+      textFix: "Stellsignal",
+      unit: "V",
+      hwPoints: { AO: 1 },
+      textIndividual: null,
     });
   });
 });
