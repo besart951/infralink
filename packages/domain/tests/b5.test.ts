@@ -147,7 +147,7 @@ function text(value: B5Row[number]): string {
   if (value === null) {
     return "";
   }
-  return typeof value === "string" || typeof value === "number"
+  return typeof value === "string" || typeof value === "number" || typeof value === "boolean"
     ? String(value)
     : value.toISOString();
 }
@@ -410,7 +410,18 @@ describe("CSV-Zellen wie B5 (Pflichtenheft 6.5)", () => {
       .find((entry) => entry.startsWith("BAA;B015_228_2111_BAA_R03Vtl14_AO01;"));
     const cells = line?.split(";") ?? [];
     expect(line).toContain(';"-; -; -; -; -; -; -; -; -; -; -; -; -; -; -; -";');
-    expect(cells.filter((entry) => entry === "-")).toHaveLength(14);
+    // 14 Typspalten, dazu NC, Ref. Nr. und die drei HW-Punkte ohne Wert wie in der Vorlage (T-03).
+    expect(cells.filter((entry) => entry === "-")).toHaveLength(19);
     expect(line).not.toContain("'-");
+  });
+});
+
+describe("Objektzeile wie die Mastervorlage (T-03)", () => {
+  test("leere NC, Ref. Nr. und HW-Punkte als «-», Spalte L mit Anlageteil und Apparat", () => {
+    const line = b5Csv([controller])
+      .split("\r\n")
+      .find((entry) => entry.startsWith("BAA;B015_228_2111_BAA_R03Vtl14_AO01;"));
+    expect(line).toContain(";R03Vtl;");
+    expect(line).not.toContain(";0;");
   });
 });

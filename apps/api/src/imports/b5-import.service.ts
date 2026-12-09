@@ -251,7 +251,7 @@ function stampOf(
   changedAt: Date | undefined,
   changedBy: string | undefined,
 ): ImportedStamp | undefined {
-  return changedAt === undefined || changedBy === undefined ? undefined : { changedAt, changedBy };
+  return changedAt === undefined ? undefined : { changedAt, changedBy: changedBy ?? null };
 }
 
 type Skipped = { readonly name: string; readonly reason: string };

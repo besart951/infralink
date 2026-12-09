@@ -123,6 +123,7 @@ function fromWrite(error: WriteError): FieldDeviceError {
 /** Feldgerät als B5-Zeilen (Pflichtenheft 6.4): Texte aus B4, Zustandstext-Referenz aus B2. */
 function b5Device(
   row: FieldDeviceRow,
+  plantCode: number,
   names: ReadonlyMap<string, string>,
   byDevice: ReadonlyMap<string, ReadonlyArray<BacnetObjectRow>>,
   content: CatalogContent | undefined,
@@ -144,6 +145,12 @@ function b5Device(
     specification: row.specification,
     changedAt: row.changedAt ?? undefined,
     changedBy: row.changedByCode ?? undefined,
+    b4Known:
+      content === undefined
+        ? undefined
+        : selectableApparatus(content.combinations, plantCode, row.systemPart).includes(
+            row.apparatus,
+          ),
     objects: (byDevice.get(row.id) ?? [])
       .toSorted((left, right) =>
         left.objectName < right.objectName ? -1 : left.objectName > right.objectName ? 1 : 0,
@@ -2058,7 +2065,7 @@ export class FieldDeviceService {
                   code: plant.code,
                   name: plant.name,
                   devices: devices.map((row) =>
-                    b5Device(row, names, byDevice, content, references),
+                    b5Device(row, plant.code, names, byDevice, content, references),
                   ),
                 },
               ];

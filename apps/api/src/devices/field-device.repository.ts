@@ -220,7 +220,8 @@ function bulkStamp(change: BulkField, actorId: string | undefined) {
 }
 
 /** Letzte Änderung aus der Datei. */
-export type ImportedStamp = { readonly changedAt: Date; readonly changedBy: string };
+/** AU und AV aus der Datei; ein leeres AV bleibt leer, statt das Kürzel der importierenden Person zu tragen (T-03). */
+export type ImportedStamp = { readonly changedAt: Date; readonly changedBy: string | null };
 
 export type ImportedStamps = {
   readonly device: ImportedStamp | undefined;
@@ -308,10 +309,18 @@ export class FieldDeviceRepository {
     /** Letzte Änderung aus einer importierten Datei (AU/AV, ADR 0005); sonst Zeitpunkt und Kürzel des Kontos. */
     imported?: ImportedStamps,
   ): Promise<Result<FieldDeviceRow, WriteError>> {
-    const stampOf = (stamp: ImportedStamp | undefined) =>
-      stamp === undefined
-        ? changeStamp(actor.actorId)
-        : { changedAt: stamp.changedAt, changedByCode: stamp.changedBy.slice(0, 32) };
+    // Beim Import gilt AU/AV der Datei, auch leer (Pflichtenheft 6.4, T-03); sonst Zeitpunkt und Kürzel des Kontos.
+    const stampOf = (stamp: ImportedStamp | undefined) => {
+      if (imported === undefined) {
+        return changeStamp(actor.actorId);
+      }
+      return stamp === undefined
+        ? { changedAt: null, changedByCode: null }
+        : {
+            changedAt: stamp.changedAt,
+            changedByCode: stamp.changedBy === null ? null : stamp.changedBy.slice(0, 32),
+          };
+    };
     const inserted = await guarded(tx, async (savepoint) => {
       const [device] = await savepoint
         .insert(fieldDevices)

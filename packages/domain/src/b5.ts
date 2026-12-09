@@ -12,8 +12,8 @@ import { addressWidth, BACNET_OBJECT_TYPES, isOneOf } from "./values.ts";
  * Zeile 14, Daten ab Zeile 19, Spalten B–BG. Dieselben Spalten dienen dem Export und dem Import (ADR 0005).
  */
 
-/** Zellwert eines B5-Blatts; `null` ist leer. */
-export type B5Cell = string | number | Date | null;
+/** Zellwert eines B5-Blatts; `null` ist leer. Wahr/Falsch für die Prüfspalte M (Abgleich Hierarchie B4). */
+export type B5Cell = string | number | boolean | Date | null;
 export type B5Row = ReadonlyArray<B5Cell>;
 
 /** Spaltenbuchstaben → Index ab 0 (A = 0). */
@@ -113,6 +113,11 @@ export type B5Device = {
   readonly specification: FieldDeviceSpecification;
   readonly changedAt: Date | undefined;
   readonly changedBy: string | undefined;
+  /**
+   * Kombination Anlageteil + Apparat in B4 der Katalogversion bekannt (PR-06); steht in Spalte M jeder
+   * Objektzeile wie die Prüfformel der Vorlage. Fehlt der Katalog, bleibt M leer.
+   */
+  readonly b4Known?: boolean;
   readonly objects: ReadonlyArray<B5Object>;
 };
 
@@ -335,18 +340,24 @@ function remarkCell(object: B5Object): string | undefined {
   return parts.length === 0 ? undefined : parts.join(" ");
 }
 
+/** Leerer Wert in Objektzeilen wie in der Mastervorlage (NC, Ref. Nr., HW-Punkte). */
+const EMPTY = "-";
+
 function objectRow(device: B5Device, object: B5Object): B5Row {
   const builder = row()
     .set("B", object.objectName)
     .set("C", object.description)
     .set("D", object.stateText ?? NO_STATE_TEXT)
-    .set("E", object.notificationClass)
+    // Leere Angaben stehen in der Vorlage als «-» (T-03: Import und Export ergeben dieselben Werte).
+    .set("E", object.notificationClass ?? EMPTY)
     .set("F", object.bmk)
     .set("G", object.gmsVisible ? undefined : "Nein")
     .set("H", object.responsibility)
     .set("I", 1)
     .set("J", device.systemPartText)
     .set("K", device.apparatusText)
+    .set("L", `${device.systemPart}${device.apparatus}`)
+    .set("M", device.b4Known)
     .set("N", device.systemPart)
     .set("O", device.apparatus)
     .set("P", position(device.position))
@@ -357,7 +368,7 @@ function objectRow(device: B5Device, object: B5Object): B5Row {
     .set("AL", objectAddress(object.type, object.address))
     .set("AM", object.refObject)
     .set("AN", object.alarmDefinition)
-    .set("AO", object.stateTextReference)
+    .set("AO", object.stateTextReference ?? EMPTY)
     .set("AT", remarkCell(object))
     .set("AU", object.changedAt)
     .set("AV", object.changedBy);
@@ -365,7 +376,8 @@ function objectRow(device: B5Device, object: B5Object): B5Row {
     builder.set(letters, object.type === type ? 1 : "-");
   }
   for (const [point, letters] of HW_COLUMNS) {
-    builder.set(letters, object.hwPoints[point]);
+    const count = object.hwPoints[point] ?? 0;
+    builder.set(letters, count === 0 ? EMPTY : count);
   }
   return builder.build();
 }
@@ -438,6 +450,9 @@ function csvValue(value: B5Cell): string {
   }
   if (typeof value === "string" || typeof value === "number") {
     return csvCell(value);
+  }
+  if (typeof value === "boolean") {
+    return value ? "TRUE" : "FALSE";
   }
   return value.toISOString();
 }

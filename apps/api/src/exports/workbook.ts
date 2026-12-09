@@ -6,6 +6,7 @@ type Cell =
   | null
   | string
   | number
+  | { readonly type: BooleanConstructor; readonly value: boolean }
   | { readonly type: DateConstructor; readonly value: Date; readonly format: string };
 
 const ZURICH = new Intl.DateTimeFormat("en-CA", {
@@ -40,6 +41,9 @@ function swissWallClock(date: Date): Date {
 function cellOf(value: B5Row[number]): Cell {
   if (value === null || typeof value === "string" || typeof value === "number") {
     return value;
+  }
+  if (typeof value === "boolean") {
+    return { type: Boolean, value };
   }
   return { type: Date, value: swissWallClock(value), format: "dd.mm.yyyy hh:mm" };
 }
