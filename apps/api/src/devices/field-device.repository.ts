@@ -219,6 +219,14 @@ function bulkStamp(change: BulkField, actorId: string | undefined) {
   };
 }
 
+/** Letzte Änderung aus der Datei. */
+export type ImportedStamp = { readonly changedAt: Date; readonly changedBy: string };
+
+export type ImportedStamps = {
+  readonly device: ImportedStamp | undefined;
+  readonly objects: ReadonlyMap<string, ImportedStamp>;
+};
+
 /**
  * Feldgeräte und ihre materialisierten BACnet-Objekte (FA-501 bis FA-514). Objekte werden beim Speichern pro
  * Adresse abgeglichen: gleiche Adresse behält ihre ID (Live-Ereignisse und Konflikte, FA-707), neue kommen dazu,
@@ -297,7 +305,13 @@ export class FieldDeviceRepository {
     actor: Actor,
     values: FieldDeviceValues,
     objects: ReadonlyArray<MaterializedObject>,
+    /** Letzte Änderung aus einer importierten Datei (AU/AV, ADR 0005); sonst Zeitpunkt und Kürzel des Kontos. */
+    imported?: ImportedStamps,
   ): Promise<Result<FieldDeviceRow, WriteError>> {
+    const stampOf = (stamp: ImportedStamp | undefined) =>
+      stamp === undefined
+        ? changeStamp(actor.actorId)
+        : { changedAt: stamp.changedAt, changedByCode: stamp.changedBy.slice(0, 32) };
     const inserted = await guarded(tx, async (savepoint) => {
       const [device] = await savepoint
         .insert(fieldDevices)
@@ -305,7 +319,7 @@ export class FieldDeviceRepository {
           tenantId: actor.tenantId,
           ...values,
           enabledOptionals: [...values.enabledOptionals],
-          ...changeStamp(actor.actorId),
+          ...stampOf(imported?.device),
         })
         .returning();
       if (device === undefined) {
@@ -321,7 +335,7 @@ export class FieldDeviceRepository {
               fieldDeviceId: device.id,
               controllerId: values.controllerId,
               ...columns(object),
-              ...changeStamp(actor.actorId),
+              ...stampOf(imported?.objects.get(object.objectName)),
             })),
           )
           .returning({ id: bacnetObjects.id, objectName: bacnetObjects.objectName });

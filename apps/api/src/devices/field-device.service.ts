@@ -81,6 +81,7 @@ import type { PlantRow } from "../structure/plant.repository.ts";
 import { ProjectRepository } from "../structure/project.repository.ts";
 import type { TenantContext } from "../tenancy/tenant-context.ts";
 import type {
+  ImportedStamps,
   BacnetObjectRow,
   BulkField,
   FieldDeviceRow,
@@ -229,6 +230,15 @@ type ScopeLock = "read" | "write";
 
 /** Stand der B4-Kombination eines Geräts für die Anzeige (PR-06, PR-07, FA-406). */
 export type B4State = "ok" | "retiring" | "pending" | "missing";
+
+/** Werte aus einer B5-Datei beim Import (6.2, ADR 0007). */
+export type DeviceImport = {
+  readonly systemPartApparatusText: string;
+  readonly objectValues: Readonly<Record<string, ObjectValues>>;
+  readonly responsibility: Responsibility;
+  readonly specification: FieldDeviceSpecification;
+  readonly stamps: ImportedStamps;
+};
 
 /** Eingaben zum Anlegen oder Vorschauen (FA-501 bis FA-503). */
 export type CreateInput = {
@@ -738,6 +748,8 @@ export class FieldDeviceService {
     controllerId: string,
     input: CreateInput,
     lock: ScopeLock,
+    /** B5-Import: Description-Text und Werte aus der Datei, unbekannte B4-Kombination markiert (6.2). */
+    importing?: DeviceImport,
   ): Promise<
     Result<
       {
@@ -794,7 +806,7 @@ export class FieldDeviceService {
       input.apparatus,
     );
     // Neue Geräte nur mit aktiver Kombination oder offenem B4-Antrag (FA-404, FA-406).
-    if (b4 === "missing" || b4 === "retiring") {
+    if ((b4 === "missing" || b4 === "retiring") && importing === undefined) {
       return err({ code: "PR-06", retiring: b4 === "retiring" });
     }
     let position = input.position;
@@ -812,16 +824,18 @@ export class FieldDeviceService {
       {
         template,
         name: this.nameParts(scope.value, gaDevice, plant.code, { ...input, position }),
-        systemPartApparatusText: designationText(
-          catalog.content.systemParts,
-          catalog.content.apparatus,
-          input.systemPart,
-          input.apparatus,
-        ),
+        systemPartApparatusText:
+          importing?.systemPartApparatusText ??
+          designationText(
+            catalog.content.systemParts,
+            catalog.content.apparatus,
+            input.systemPart,
+            input.apparatus,
+          ),
         textIndividual: input.textIndividual ?? undefined,
         enabledOptionals: new Set(input.enabledOptionals),
         placeholderValues: input.placeholderValues,
-        objectValues: {},
+        objectValues: importing?.objectValues ?? {},
         customObjects: [],
       },
       scope.value.scheme,
@@ -846,16 +860,46 @@ export class FieldDeviceService {
         roomNumber,
         textIndividual: input.textIndividual,
         bmk: input.bmk,
-        responsibility: template.objects[0]?.responsibility ?? "P",
+        responsibility: importing?.responsibility ?? template.objects[0]?.responsibility ?? "P",
         catalogVersionId: catalog.version.id,
         templatePattern: template.pattern,
         templateVersion: template.version,
         projectTemplateId,
         enabledOptionals: input.enabledOptionals,
         placeholderValues: input.placeholderValues,
-        specification: {},
+        specification: importing?.specification ?? {},
       },
     });
+  }
+
+  /**
+   * Feldgerät aus einer B5-Datei in der Transaktion des Imports anlegen (6.2, ADR 0007). Rechte und Sperre des
+   * Controllers prüft dieselbe Logik wie beim Anlegen von Hand; eine unbekannte B4-Kombination wird markiert
+   * übernommen und erscheint in den Prüfregeln (PR-06).
+   */
+  async importDevice(
+    tx: TenantTx,
+    context: TenantContext,
+    controllerId: string,
+    input: CreateInput,
+    importing: DeviceImport,
+  ): Promise<Result<FieldDeviceRow, FieldDeviceError>> {
+    const prepared = await this.prepareCreate(tx, context, controllerId, input, "write", importing);
+    if (!prepared.ok) {
+      return prepared;
+    }
+    const { scope, values, materialized } = prepared.value;
+    if (!this.allowed(scope, "structure")) {
+      return err({ code: "FORBIDDEN", scope: "structure" });
+    }
+    const created = await this.devices.create(
+      tx,
+      actorOf(context),
+      values,
+      materialized.objects,
+      importing.stamps,
+    );
+    return created.ok ? ok(created.value) : err(fromWrite(created.error));
   }
 
   /** Live-Vorschau aller Objekte vor dem Anlegen (FA-503). */

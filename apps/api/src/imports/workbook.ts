@@ -83,3 +83,33 @@ export async function readWorkbookSheets(
   }
   return ok(result);
 }
+
+/** Zelle als Text; Datumszellen mit Uhrzeit als ISO-Text (z. B. AU im B5, ADR 0005). */
+function cellTextWithTime(value: string | number | boolean | Date | null): string {
+  return typeof value === "object" && value !== null ? value.toISOString() : cellText(value);
+}
+
+/** Alle Blätter, deren Name mit `prefix` beginnt, z. B. «Projekt Controller» einer B5-Datei (6.2). */
+export async function readSheetsStartingWith(
+  file: Buffer,
+  prefix: string,
+): Promise<
+  Result<
+    ReadonlyArray<{ readonly name: string; readonly rows: ReadonlyArray<ReadonlyArray<string>> }>,
+    WorkbookError
+  >
+> {
+  try {
+    const sheets = await readXlsxFile<string>(file, { parseNumber: (value) => value, trim: true });
+    return ok(
+      sheets
+        .filter((sheet) => sheet.sheet.trim().startsWith(prefix))
+        .map((sheet) => ({
+          name: sheet.sheet.trim(),
+          rows: sheet.data.map((row) => row.map(cellTextWithTime)),
+        })),
+    );
+  } catch {
+    return err({ code: "NOT_A_WORKBOOK" });
+  }
+}

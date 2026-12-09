@@ -1,0 +1,891 @@
+import type {
+  B5Issue,
+  B5ImportPlan,
+  B5PlannedDevice,
+  B5PlannedVariant,
+  B5ReadController,
+  B5ReadObject,
+  BacnetObject,
+  CabinetNumber,
+  Result,
+  Role,
+} from "@infralink/domain";
+import {
+  cabinetRole,
+  canEditMasterData,
+  err,
+  formatRoomCode,
+  hwPointsText,
+  isRoomOrZone,
+  mayEditProjectTemplates,
+  nextProjectVariant,
+  ok,
+  parseB5Iws,
+  parseCabinetNumber,
+  planB5Import,
+  projectTemplateLabel,
+  readB5ControllerSheet,
+  withoutLeadingZeros,
+} from "@infralink/domain";
+import { Injectable } from "@nestjs/common";
+import { createHash } from "node:crypto";
+import { B4RequestRepository } from "../catalog/catalog-usage.repository.ts";
+import { CatalogRepository } from "../catalog/catalog.repository.ts";
+import { DatabaseClient } from "../db/database.client.ts";
+import type { TenantTx } from "../db/database.ts";
+import { inTenantResult } from "../db/tenant-transactions.ts";
+import { toBacnetObject } from "../devices/field-device.repository.ts";
+import type { ImportedStamp } from "../devices/field-device.repository.ts";
+import { FieldDeviceService } from "../devices/field-device.service.ts";
+import type { FieldDeviceError } from "../devices/field-device.service.ts";
+import { ProjectTemplateRepository } from "../project-templates/project-template.repository.ts";
+import type { Actor } from "../structure/actor.ts";
+import {
+  BuildingGroupIwsRepository,
+  BuildingGroupRepository,
+} from "../structure/building-group.repository.ts";
+import type { BuildingGroupRow } from "../structure/building-group.repository.ts";
+import { CabinetRepository } from "../structure/cabinet.repository.ts";
+import type { CabinetRow } from "../structure/cabinet.repository.ts";
+import { ControllerRepository, MstpRepository } from "../structure/controller.repository.ts";
+import type { ControllerRow } from "../structure/controller.repository.ts";
+import { IwsCodeRepository } from "../structure/iws-code.repository.ts";
+import type { IwsCodeRow } from "../structure/iws-code.repository.ts";
+import { PlantRepository, RoomRepository } from "../structure/plant.repository.ts";
+import type { PlantRow } from "../structure/plant.repository.ts";
+import { ProjectRepository } from "../structure/project.repository.ts";
+import type { ProjectRow } from "../structure/project.repository.ts";
+import type { TenantContext } from "../tenancy/tenant-context.ts";
+import { B5ImportRepository } from "./b5-import.repository.ts";
+import type { ExistingDevice } from "./b5-import.repository.ts";
+import { readSheetsStartingWith } from "./workbook.ts";
+
+const CONTROLLER_SHEET = "Projekt Controller";
+
+export type B5ImportFailure =
+  | { readonly code: "NOT_FOUND" }
+  | { readonly code: "FORBIDDEN" }
+  | { readonly code: "NOT_A_WORKBOOK" }
+  | { readonly code: "NO_CONTROLLER_SHEETS" }
+  | { readonly code: "NO_CATALOG" }
+  | { readonly code: "CHECKSUM" }
+  | { readonly code: "BLOCKED"; readonly reasons: ReadonlyArray<string> };
+
+/** Abweichendes Feld zwischen Datei und InfraLink (ADR 0007). */
+type FieldDifference = {
+  readonly key: string;
+  readonly field: string;
+  readonly file: string;
+  readonly infralink: string;
+};
+
+type DeviceStatus = "new" | "same" | "different" | "only-infralink";
+
+type DeviceReport = {
+  readonly name: string;
+  readonly gaDevice: string;
+  readonly status: DeviceStatus;
+  readonly template: string;
+  readonly version: number | undefined;
+  readonly differences: ReadonlyArray<FieldDifference>;
+};
+
+type StructureItem = {
+  readonly kind:
+    | "building-group"
+    | "iws-code"
+    | "cabinet"
+    | "plant"
+    | "controller"
+    | "mstp"
+    | "room";
+  readonly label: string;
+  readonly exists: boolean;
+};
+
+export type B5ImportReport = {
+  readonly checksum: string;
+  readonly catalogVersion: { readonly id: string; readonly label: string };
+  readonly cabinet: string;
+  readonly structure: ReadonlyArray<StructureItem>;
+  readonly controllers: ReadonlyArray<{
+    readonly gaDevice: string;
+    readonly exists: boolean;
+    readonly differences: ReadonlyArray<FieldDifference>;
+  }>;
+  readonly devices: ReadonlyArray<DeviceReport>;
+  readonly variants: ReadonlyArray<{
+    readonly label: string;
+    readonly pattern: string;
+    readonly exists: boolean;
+    readonly newApparatus: boolean;
+    readonly deviceCount: number;
+    readonly objectCount: number;
+  }>;
+  readonly issues: ReadonlyArray<B5Issue>;
+  /** Gründe, die eine Übernahme verhindern, z. B. fehlendes Recht auf Stammdaten. */
+  readonly blockers: ReadonlyArray<string>;
+  readonly objectCount: number;
+  readonly applied:
+    | {
+        readonly devices: number;
+        readonly objects: number;
+        readonly variants: number;
+        readonly structure: number;
+        readonly skipped: ReadonlyArray<{ readonly name: string; readonly reason: string }>;
+      }
+    | undefined;
+};
+
+type Existing = {
+  readonly group: BuildingGroupRow | undefined;
+  readonly iws: IwsCodeRow | undefined;
+  readonly cabinet: CabinetRow | undefined;
+  readonly cabinetProject: string | undefined;
+  readonly controllers: ReadonlyArray<ControllerRow>;
+  readonly plants: ReadonlyArray<PlantRow>;
+  readonly devices: ReadonlyArray<ExistingDevice>;
+};
+
+type Analysis = {
+  readonly project: ProjectRow;
+  readonly role: Role;
+  readonly controllers: ReadonlyArray<B5ReadController>;
+  readonly number: CabinetNumber;
+  readonly catalogVersionId: string;
+  readonly plan: B5ImportPlan;
+  readonly existing: Existing;
+  readonly report: Omit<B5ImportReport, "applied">;
+};
+
+function actorOf(context: TenantContext): Actor {
+  return { tenantId: context.tenantId, actorId: context.userId };
+}
+
+function text(value: unknown): string {
+  if (value === undefined || value === null) {
+    return "";
+  }
+  return typeof value === "object" ? JSON.stringify(value) : String(value);
+}
+
+/** Felder, die Datei und InfraLink pro Objekt vergleichen (Spalten B–BG). */
+const OBJECT_FIELDS = [
+  "description",
+  "textFix",
+  "textIndividual",
+  "stateText",
+  "notificationClass",
+  "alarmDefinition",
+  "gmsVisible",
+  "refObject",
+  "hwPoints",
+  "unit",
+  "remark",
+  "bmk",
+  "responsibility",
+] as const;
+
+function objectDifferences(file: B5ReadObject, own: BacnetObject): ReadonlyArray<FieldDifference> {
+  return OBJECT_FIELDS.flatMap((field) => {
+    const left = field === "hwPoints" ? hwPointsText(file.hwPoints) : text(file[field]);
+    const right = field === "hwPoints" ? hwPointsText(own.hwPoints) : text(own[field]);
+    return left === right
+      ? []
+      : [{ key: `${file.objectName}|${field}`, field, file: left, infralink: right }];
+  });
+}
+
+function stampOf(
+  changedAt: Date | undefined,
+  changedBy: string | undefined,
+): ImportedStamp | undefined {
+  return changedAt === undefined || changedBy === undefined ? undefined : { changedAt, changedBy };
+}
+
+function deviceFailure(error: FieldDeviceError): string {
+  return error.code;
+}
+
+/**
+ * Import bestehender B5-Dateien (Pflichtenheft 6.2, ADR 0005, ADR 0007): Vorschau mit Prüfbericht und Abgleich,
+ * Übernahme mit Prüfsumme in einer Transaktion. Fehlende Struktur entsteht aus der Datei; vorhandene Feldgeräte
+ * zeigt der Bericht mit ihren Abweichungen.
+ */
+@Injectable()
+export class B5ImportService {
+  constructor(
+    private readonly database: DatabaseClient,
+    private readonly reads: B5ImportRepository,
+    private readonly projects: ProjectRepository,
+    private readonly catalog: CatalogRepository,
+    private readonly groups: BuildingGroupRepository,
+    private readonly groupIws: BuildingGroupIwsRepository,
+    private readonly iwsCodes: IwsCodeRepository,
+    private readonly cabinets: CabinetRepository,
+    private readonly plants: PlantRepository,
+    private readonly rooms: RoomRepository,
+    private readonly controllers: ControllerRepository,
+    private readonly mstp: MstpRepository,
+    private readonly templates: ProjectTemplateRepository,
+    private readonly requests: B4RequestRepository,
+    private readonly devices: FieldDeviceService,
+  ) {}
+
+  async run(
+    context: TenantContext,
+    projectId: string,
+    file: Buffer,
+    apply: { readonly checksum: string } | undefined,
+  ): Promise<Result<B5ImportReport, B5ImportFailure>> {
+    const sheets = await readSheetsStartingWith(file, CONTROLLER_SHEET);
+    if (!sheets.ok) {
+      return err({ code: "NOT_A_WORKBOOK" });
+    }
+    if (sheets.value.length === 0) {
+      return err({ code: "NO_CONTROLLER_SHEETS" });
+    }
+    const checksum = createHash("sha256").update(file).digest("hex");
+    if (apply !== undefined && apply.checksum !== checksum) {
+      return err({ code: "CHECKSUM" });
+    }
+    const read = sheets.value.map((sheet) => readB5ControllerSheet(sheet.name, sheet.rows));
+    return inTenantResult(
+      this.database.db,
+      context.tenantId,
+      async (tx): Promise<Result<B5ImportReport, B5ImportFailure>> => {
+        const analysis = await this.analyze(
+          tx,
+          context,
+          projectId,
+          read.map((entry) => entry.controller),
+          read.flatMap((entry) => entry.issues),
+          checksum,
+        );
+        if (!analysis.ok) {
+          return analysis;
+        }
+        if (apply === undefined) {
+          return ok({ ...analysis.value.report, applied: undefined });
+        }
+        if (analysis.value.report.blockers.length > 0) {
+          return err({ code: "BLOCKED", reasons: analysis.value.report.blockers });
+        }
+        const applied = await this.apply(tx, context, analysis.value);
+        return ok({ ...analysis.value.report, applied });
+      },
+    );
+  }
+
+  private async analyze(
+    tx: TenantTx,
+    context: TenantContext,
+    projectId: string,
+    controllers: ReadonlyArray<B5ReadController>,
+    readIssues: ReadonlyArray<B5Issue>,
+    checksum: string,
+  ): Promise<Result<Analysis, B5ImportFailure>> {
+    const project = await this.projects.find(tx, projectId);
+    const role =
+      project === undefined
+        ? undefined
+        : cabinetRole(
+            context.member,
+            await this.projects.assignmentsForProject(tx, context.userId, projectId),
+          );
+    if (project === undefined || role === undefined) {
+      return err({ code: "NOT_FOUND" });
+    }
+    if (!mayEditProjectTemplates(role, project.phase, project.status)) {
+      return err({ code: "FORBIDDEN" });
+    }
+    const blockers: Array<string> = [];
+    const [first] = controllers;
+    if (first === undefined) {
+      return err({ code: "NO_CONTROLLER_SHEETS" });
+    }
+    const parsedNumber = parseCabinetNumber(first.cabinetNumber);
+    const number: CabinetNumber = parsedNumber.ok
+      ? parsedNumber.value
+      : { buildingGroup: first.buildingGroup, firstPlant: first.firstPlant, suffix: 0 };
+    if (!parsedNumber.ok) {
+      blockers.push(`Schaltschrank-Nr. «${first.cabinetNumber}» ist ungültig (PR-09).`);
+    }
+    for (const controller of controllers) {
+      if (controller.cabinetNumber !== first.cabinetNumber) {
+        blockers.push(
+          `${controller.sheet}: Schaltschrank-Nr. ${controller.cabinetNumber} weicht von ${first.cabinetNumber} ab; eine Datei gehört zu einem Schaltschrank.`,
+        );
+      }
+    }
+    const iws = parseB5Iws(first.iws);
+    if (iws === undefined) {
+      blockers.push(`IWS-Code «${first.iws}» ist ungültig (PR-02).`);
+    }
+
+    const catalogVersionId =
+      project.catalogVersionId ?? (await this.catalog.latestPublished(tx))?.id;
+    const version =
+      catalogVersionId === undefined
+        ? undefined
+        : await this.catalog.findVersion(tx, catalogVersionId);
+    if (catalogVersionId === undefined || version === undefined) {
+      return err({ code: "NO_CATALOG" });
+    }
+    const content = await this.catalog.content(tx, catalogVersionId);
+    const projectTemplates = await this.templates.listByProject(tx, projectId);
+    const plan = planB5Import(controllers, {
+      templates: content.templates,
+      combinations: content.combinations,
+      projectTemplates: projectTemplates.map((row) => ({
+        id: row.id,
+        pattern: row.pattern,
+        variant: row.variant,
+        objects: row.objects,
+      })),
+    });
+
+    // Bestand in InfraLink.
+    const group = (await this.groups.list(tx)).find(
+      (entry) => entry.number === number.buildingGroup,
+    );
+    const iwsRow =
+      iws === undefined
+        ? undefined
+        : (await this.iwsCodes.list(tx)).find(
+            (entry) => entry.letter === iws.letter && entry.number === iws.number,
+          );
+    const cabinet =
+      group === undefined
+        ? undefined
+        : (await this.cabinets.listByGroup(tx, group.id)).find(
+            (entry) => entry.firstPlant === number.firstPlant && entry.suffix === number.suffix,
+          );
+    const cabinetProject =
+      cabinet === undefined ? undefined : await this.projects.openProjectOf(tx, cabinet.id);
+    if (cabinetProject !== undefined && cabinetProject !== projectId) {
+      blockers.push(
+        "Der Schaltschrank liegt in einem anderen offenen Projekt (FA-304); bitte dort importieren.",
+      );
+    }
+    const missingMasterData = group === undefined || iwsRow === undefined || cabinet === undefined;
+    if (missingMasterData && !canEditMasterData(context.member)) {
+      blockers.push(
+        "Gebäudegruppe, IWS-Code oder Schaltschrank fehlen; anlegen darf sie nur der Bauherr (Stammdaten).",
+      );
+    }
+    const existing: Existing = {
+      group,
+      iws: iwsRow,
+      cabinet,
+      cabinetProject,
+      controllers:
+        cabinet === undefined ? [] : await this.controllers.listByCabinet(tx, cabinet.id),
+      plants: group === undefined ? [] : await this.plants.listByCabinet(tx, cabinet?.id ?? ""),
+      devices: cabinet === undefined ? [] : await this.reads.devicesOfCabinet(tx, cabinet.id),
+    };
+    const cabinetLabel = `${String(number.buildingGroup).padStart(3, "0")} ${number.firstPlant}${
+      number.suffix === 0 ? " 00" : `.${String(number.suffix).padStart(2, "0")}`
+    }`;
+
+    // Struktur: was angelegt wird.
+    const structure: Array<StructureItem> = [
+      {
+        kind: "building-group",
+        label: String(number.buildingGroup).padStart(3, "0"),
+        exists: group !== undefined,
+      },
+      { kind: "iws-code", label: first.iws, exists: iwsRow !== undefined },
+      { kind: "cabinet", label: cabinetLabel, exists: cabinet !== undefined },
+    ];
+    const plantCodes = new Set(plan.devices.map((entry) => entry.device.plant));
+    for (const code of [...plantCodes].toSorted((a, b) => a - b)) {
+      const known = existing.plants.some((plant) => plant.code === code);
+      if (!known && group !== undefined) {
+        const elsewhere = await this.plants.findByCode(tx, group.id, code);
+        if (elsewhere !== undefined) {
+          blockers.push(
+            `Anlage ${String(number.buildingGroup).padStart(3, "0")} ${code} liegt in einem anderen Schaltschrank; sie wird nicht verschoben (6.1).`,
+          );
+        }
+      }
+      structure.push({
+        kind: "plant",
+        label: `${String(number.buildingGroup).padStart(3, "0")} ${code}`,
+        exists: known,
+      });
+    }
+    const controllerReports: Array<B5ImportReport["controllers"][number]> = [];
+    for (const controller of controllers) {
+      const letter = controller.gaDevice.charAt(0);
+      const mstpLetter = controller.gaDevice.charAt(1);
+      const own = existing.controllers.find((entry) => entry.letter === letter);
+      if (mstpLetter !== "A" && mstpLetter !== "") {
+        structure.push({ kind: "mstp", label: controller.gaDevice, exists: false });
+        continue;
+      }
+      structure.push({ kind: "controller", label: controller.gaDevice, exists: own !== undefined });
+      if (own === undefined && controller.deviceInstance === undefined) {
+        blockers.push(
+          `${controller.sheet}: Device Instance fehlt; der Controller lässt sich nicht anlegen.`,
+        );
+      }
+      const differences: Array<FieldDifference> =
+        own === undefined
+          ? []
+          : (
+              [
+                ["description", controller.description, own.description],
+                ["location", controller.location, own.location],
+                ["ipAddress", withoutLeadingZeros(controller.ipAddress), own.ipAddress],
+                ["subnetMask", withoutLeadingZeros(controller.subnetMask), own.subnetMask],
+                ["gateway", withoutLeadingZeros(controller.gateway), own.gateway],
+                ["deviceInstance", text(controller.deviceInstance), text(own.deviceInstance)],
+              ] as const
+            ).flatMap(([field, file, infralink]) =>
+              file === infralink
+                ? []
+                : [{ key: `${controller.gaDevice}|${field}`, field, file, infralink }],
+            );
+      controllerReports.push({
+        gaDevice: controller.gaDevice,
+        exists: own !== undefined,
+        differences,
+      });
+    }
+    const roomKeys = new Set<string>();
+    for (const entry of plan.devices) {
+      if (isRoomOrZone(entry.device.systemPart)) {
+        roomKeys.add(`${entry.device.plant} ${entry.device.systemPart}`);
+      }
+    }
+    for (const key of [...roomKeys].toSorted()) {
+      const [code, room] = key.split(" ");
+      const plant = existing.plants.find((entry) => String(entry.code) === code);
+      const present =
+        plant !== undefined &&
+        (await this.rooms.listByPlant(tx, plant.id)).some(
+          (entry) => formatRoomCode(entry.kind, entry.index) === room,
+        );
+      structure.push({ kind: "room", label: key, exists: present });
+    }
+
+    // Feldgeräte: neu, gleich, abweichend, nur in InfraLink.
+    const variantLabels = new Map(plan.variants.map((variant) => [variant.key, variant]));
+    const byName = new Map(existing.devices.map((device) => [device.name, device]));
+    const seen = new Set<string>();
+    const deviceReports: Array<DeviceReport> = plan.devices.map((entry) => {
+      const own = byName.get(entry.device.name);
+      seen.add(entry.device.name);
+      const template =
+        entry.template.kind === "catalog"
+          ? entry.template.pattern
+          : (variantLabels.get(entry.template.key)?.pattern ?? "") + " · Variante";
+      if (own === undefined) {
+        return {
+          name: entry.device.name,
+          gaDevice: entry.gaDevice,
+          status: "new",
+          template,
+          version: undefined,
+          differences: [],
+        };
+      }
+      const objects = new Map(
+        own.objects.map((object) => [object.objectName, toBacnetObject(object)]),
+      );
+      const differences: Array<FieldDifference> = [];
+      for (const object of entry.device.objects) {
+        const match = objects.get(object.objectName);
+        if (match === undefined) {
+          differences.push({
+            key: `${object.objectName}|object`,
+            field: "object",
+            file: object.objectName,
+            infralink: "",
+          });
+        } else {
+          differences.push(...objectDifferences(object, match));
+        }
+      }
+      const fileNames = new Set(entry.device.objects.map((object) => object.objectName));
+      for (const object of own.objects) {
+        if (!fileNames.has(object.objectName)) {
+          differences.push({
+            key: `${object.objectName}|object`,
+            field: "object",
+            file: "",
+            infralink: object.objectName,
+          });
+        }
+      }
+      return {
+        name: entry.device.name,
+        gaDevice: entry.gaDevice,
+        status: differences.length === 0 ? "same" : "different",
+        template,
+        version: own.version,
+        differences,
+      };
+    });
+    for (const device of existing.devices) {
+      if (!seen.has(device.name)) {
+        deviceReports.push({
+          name: device.name,
+          gaDevice: "",
+          status: "only-infralink",
+          template: "",
+          version: device.version,
+          differences: [],
+        });
+      }
+    }
+    const report: Omit<B5ImportReport, "applied"> = {
+      checksum,
+      catalogVersion: { id: version.id, label: version.label },
+      cabinet: cabinetLabel,
+      structure,
+      controllers: controllerReports,
+      devices: deviceReports,
+      variants: plan.variants.map((variant) => ({
+        label:
+          variant.existingId === undefined
+            ? `${variant.pattern} · neue Variante`
+            : projectTemplateLabel(
+                variant.pattern,
+                projectTemplates.find((row) => row.id === variant.existingId)?.variant ?? 2,
+              ),
+        pattern: variant.pattern,
+        exists: variant.existingId !== undefined,
+        newApparatus: variant.base === undefined,
+        deviceCount: variant.devices.length,
+        objectCount: variant.objects.length,
+      })),
+      issues: [...readIssues, ...plan.issues],
+      blockers,
+      objectCount: controllers.reduce(
+        (sum, controller) =>
+          sum + controller.devices.reduce((count, device) => count + device.objects.length, 0),
+        0,
+      ),
+    };
+    return ok({ project, role, controllers, number, catalogVersionId, plan, existing, report });
+  }
+
+  /** Neues anlegen; vorhandene Feldgeräte bleiben in diesem Schritt unverändert (ADR 0007). */
+  private async apply(
+    tx: TenantTx,
+    context: TenantContext,
+    analysis: Analysis,
+  ): Promise<NonNullable<B5ImportReport["applied"]>> {
+    const actor = actorOf(context);
+    const { controllers, number, plan, existing, project } = analysis;
+    const skipped: Array<{ readonly name: string; readonly reason: string }> = [];
+    let structureCount = 0;
+    const [first] = controllers;
+    const iws = first === undefined ? undefined : parseB5Iws(first.iws);
+
+    let group = existing.group;
+    if (group === undefined) {
+      const created = await this.groups.create(tx, actor, {
+        number: number.buildingGroup,
+        name: `Gebäudegruppe ${String(number.buildingGroup).padStart(3, "0")}`,
+      });
+      group = created.ok ? created.value : undefined;
+      structureCount += created.ok ? 1 : 0;
+    }
+    let iwsRow = existing.iws;
+    if (iwsRow === undefined && iws !== undefined) {
+      const created = await this.iwsCodes.create(tx, actor, iws);
+      iwsRow = created.ok ? created.value : undefined;
+      structureCount += created.ok ? 1 : 0;
+    }
+    if (group !== undefined && iwsRow !== undefined) {
+      const linked = (await this.groupIws.listWithIws(tx)).find((entry) => entry.id === group?.id);
+      const ids = new Set(linked?.iwsCodes.map((entry) => entry.id) ?? []);
+      if (!ids.has(iwsRow.id)) {
+        await this.groupIws.setIwsCodes(tx, actor, group, [...ids, iwsRow.id]);
+      }
+    }
+    if (group === undefined) {
+      return {
+        devices: 0,
+        objects: 0,
+        variants: 0,
+        structure: structureCount,
+        skipped: [{ name: "Gebäudegruppe", reason: "konnte nicht angelegt werden" }],
+      };
+    }
+    let cabinet = existing.cabinet;
+    if (cabinet === undefined) {
+      const created = await this.cabinets.create(tx, actor, {
+        buildingGroupId: group.id,
+        firstPlant: number.firstPlant,
+        suffix: number.suffix,
+        numberStatus: "provisional",
+        name: first?.description ?? "",
+        roomNumber: null,
+        iwsCodeId: iwsRow?.id ?? null,
+        remark: null,
+      });
+      cabinet = created.ok ? created.value : undefined;
+      structureCount += created.ok ? 1 : 0;
+    }
+    if (cabinet === undefined) {
+      return {
+        devices: 0,
+        objects: 0,
+        variants: 0,
+        structure: structureCount,
+        skipped: [
+          { name: analysis.report.cabinet, reason: "Schaltschrank konnte nicht angelegt werden" },
+        ],
+      };
+    }
+    if (existing.cabinetProject === undefined) {
+      await this.projects.addCabinet(tx, actor, project, cabinet.id);
+    }
+
+    // Anlagen.
+    const plantsByCode = new Map(existing.plants.map((plant) => [plant.code, plant]));
+    const names = new Map<number, string>();
+    for (const controller of controllers) {
+      for (const [code, name] of controller.plantNames) {
+        names.set(code, name);
+      }
+    }
+    for (const code of new Set(plan.devices.map((entry) => entry.device.plant))) {
+      if (plantsByCode.has(code)) {
+        continue;
+      }
+      const created = await this.plants.create(tx, actor, {
+        buildingGroupId: group.id,
+        controlCabinetId: cabinet.id,
+        code,
+        numberStatus: "provisional",
+        name: names.get(code) ?? "",
+        roomNumber: null,
+        remark: null,
+      });
+      if (created.ok) {
+        plantsByCode.set(code, created.value);
+        structureCount += 1;
+      }
+    }
+
+    // Controller und MS/TP-Geräte.
+    const controllerRows = new Map(existing.controllers.map((row) => [row.letter, row]));
+    const mstpIds = new Map<string, string>();
+    for (const controller of controllers) {
+      const letter = controller.gaDevice.charAt(0);
+      const mstpLetter = controller.gaDevice.charAt(1);
+      let row = controllerRows.get(letter);
+      if (row === undefined && (mstpLetter === "A" || mstpLetter === "")) {
+        const created = await this.controllers.create(tx, actor, {
+          controlCabinetId: cabinet.id,
+          letter,
+          deviceInstance: controller.deviceInstance ?? 0,
+          description: controller.description,
+          location: controller.location,
+          ipAddress: withoutLeadingZeros(controller.ipAddress),
+          subnetMask: withoutLeadingZeros(controller.subnetMask),
+          gateway: withoutLeadingZeros(controller.gateway),
+          vlan: null,
+        });
+        if (created.ok) {
+          row = created.value;
+          controllerRows.set(letter, row);
+          structureCount += 1;
+        } else {
+          skipped.push({ name: controller.gaDevice, reason: `Controller: ${created.error.code}` });
+        }
+      }
+      if (row !== undefined && mstpLetter !== "A" && mstpLetter !== "") {
+        const created = await this.mstp.create(tx, actor, {
+          controllerId: row.id,
+          letter: mstpLetter,
+          name: controller.description,
+        });
+        if (created.ok) {
+          mstpIds.set(controller.gaDevice, created.value.id);
+          structureCount += 1;
+        }
+      }
+    }
+    // Controller steuern die Anlagen ihrer Geräte.
+    for (const row of controllerRows.values()) {
+      const used = plan.devices
+        .filter((entry) => entry.gaDevice.charAt(0) === row.letter)
+        .flatMap((entry) => {
+          const plant = plantsByCode.get(entry.device.plant);
+          return plant === undefined ? [] : [plant.id];
+        });
+      if (used.length > 0) {
+        const current = (await this.controllers.plantIds(tx, [row.id])).get(row.id) ?? [];
+        await this.controllers.setPlants(tx, actor, row, [...new Set([...current, ...used])]);
+      }
+    }
+    // Räume und Zonen aus Anlageteil und Text-Individuell.
+    for (const entry of plan.devices) {
+      const plant = plantsByCode.get(entry.device.plant);
+      if (plant === undefined || !isRoomOrZone(entry.device.systemPart)) {
+        continue;
+      }
+      const code = entry.device.systemPart;
+      const kind = code.charAt(0) === "Z" ? "Z" : "R";
+      const index = Number(code.slice(1));
+      const present = (await this.rooms.listByPlant(tx, plant.id)).some(
+        (room) => formatRoomCode(room.kind, room.index) === code,
+      );
+      if (!present) {
+        const created = await this.rooms.create(tx, actor, {
+          plantId: plant.id,
+          kind,
+          index,
+          roomNumber: entry.device.textIndividual,
+          name: entry.device.textIndividual,
+        });
+        structureCount += created.ok ? 1 : 0;
+      }
+    }
+
+    // Varianten als Projektvorlagen, neue Apparate mit B4-Antrag (FA-409 bis FA-411).
+    const variantIds = new Map<string, string>();
+    let variantCount = 0;
+    for (const variant of plan.variants) {
+      const id =
+        variant.existingId ??
+        (await this.createVariant(tx, actor, project.id, analysis.catalogVersionId, variant));
+      if (id !== undefined) {
+        variantIds.set(variant.key, id);
+        variantCount += variant.existingId === undefined ? 1 : 0;
+      }
+    }
+
+    // Feldgeräte: nur neue (ADR 0007, erster Schritt).
+    const known = new Set(existing.devices.map((device) => device.name));
+    let deviceCount = 0;
+    let objectCount = 0;
+    for (const entry of plan.devices) {
+      if (known.has(entry.device.name)) {
+        skipped.push({ name: entry.device.name, reason: "vorhanden; Abgleich folgt" });
+        continue;
+      }
+      const created = await this.importDevice(tx, context, entry, {
+        controller: controllerRows.get(entry.gaDevice.charAt(0)),
+        mstpDeviceId: mstpIds.get(entry.gaDevice) ?? null,
+        plant: plantsByCode.get(entry.device.plant),
+        projectTemplateId:
+          entry.template.kind === "variant" ? variantIds.get(entry.template.key) : undefined,
+      });
+      if (created.ok) {
+        deviceCount += 1;
+        objectCount += entry.device.objects.length;
+      } else {
+        skipped.push({ name: entry.device.name, reason: created.error });
+      }
+    }
+    return {
+      devices: deviceCount,
+      objects: objectCount,
+      variants: variantCount,
+      structure: structureCount,
+      skipped,
+    };
+  }
+
+  private async createVariant(
+    tx: TenantTx,
+    actor: Actor,
+    projectId: string,
+    catalogVersionId: string,
+    variant: B5PlannedVariant,
+  ): Promise<string | undefined> {
+    let requestId: string | null = null;
+    if (variant.b4Request !== undefined) {
+      const open = await this.requests.openFor(tx, variant.b4Request);
+      if (open === undefined) {
+        const created = await this.requests.create(tx, actor, {
+          ...variant.b4Request,
+          reason: "Apparat aus dem B5-Import ohne Vorlage im Katalog (FA-411)",
+          fieldDeviceId: null,
+        });
+        requestId = created.ok ? created.value.id : null;
+      } else {
+        requestId = open.id;
+      }
+    }
+    const created = await this.templates.create(tx, actor, {
+      projectId,
+      pattern: variant.pattern,
+      variant: nextProjectVariant(await this.templates.variants(tx, projectId, variant.pattern)),
+      title: variant.title,
+      category: variant.category,
+      systemPart: variant.systemPart,
+      apparatus: variant.apparatus,
+      position: variant.position,
+      baseCatalogVersionId: variant.base === undefined ? null : catalogVersionId,
+      baseVersion: variant.base?.version ?? null,
+      objects: variant.objects,
+      b4RequestId: requestId,
+    });
+    return created.ok ? created.value.id : undefined;
+  }
+
+  private async importDevice(
+    tx: TenantTx,
+    context: TenantContext,
+    entry: B5PlannedDevice,
+    target: {
+      readonly controller: ControllerRow | undefined;
+      readonly mstpDeviceId: string | null;
+      readonly plant: PlantRow | undefined;
+      readonly projectTemplateId: string | undefined;
+    },
+  ): Promise<Result<undefined, string>> {
+    if (target.controller === undefined || target.plant === undefined) {
+      return err("Controller oder Anlage fehlt");
+    }
+    if (entry.template.kind === "variant" && target.projectTemplateId === undefined) {
+      return err("Projektvorlage fehlt");
+    }
+    const device = entry.device;
+    const objects = new Map<string, ImportedStamp>();
+    for (const object of device.objects) {
+      const stamp = stampOf(object.changedAt, object.changedBy);
+      if (stamp !== undefined) {
+        objects.set(object.objectName, stamp);
+      }
+    }
+    const created = await this.devices.importDevice(
+      tx,
+      context,
+      target.controller.id,
+      {
+        plantId: target.plant.id,
+        mstpDeviceId: target.mstpDeviceId,
+        systemPart: device.systemPart,
+        apparatus: device.apparatus,
+        templatePattern:
+          entry.template.kind === "catalog"
+            ? entry.template.pattern
+            : (entry.template.key.split("|")[0] ?? ""),
+        projectTemplateId: target.projectTemplateId ?? null,
+        position: device.position,
+        enabledOptionals: entry.enabledOptionals,
+        placeholderValues: {},
+        textIndividual: device.textIndividual === "" ? null : device.textIndividual,
+        roomNumber: null,
+        bmk: device.bmk ?? null,
+      },
+      {
+        systemPartApparatusText: entry.systemPartApparatusText,
+        objectValues: entry.objectValues,
+        responsibility: device.responsibility,
+        specification: device.specification,
+        stamps: { device: stampOf(device.changedAt, device.changedBy), objects },
+      },
+    );
+    return created.ok ? ok(undefined) : err(deviceFailure(created.error));
+  }
+}

@@ -6,6 +6,8 @@ import { materializeDevice, templateCandidates } from "./field-device.ts";
 import type { B4Combination, IwsCode, TemplateObject } from "./model.ts";
 import { sameTemplateObjects } from "./project-template.ts";
 import { objectAddress } from "./template.ts";
+import type { HwPointCounts } from "./values.ts";
+import { HW_POINTS } from "./values.ts";
 
 /**
  * Plan für den Import bestehender B5-Dateien (Pflichtenheft 6.2, ADR 0007): Vorlage pro Feldgerät, Varianten als
@@ -75,6 +77,11 @@ export type B5ImportPlan = {
 const IWS = /^([A-Z])0*(\d{1,3})$/;
 
 type Mutable<T> = { -readonly [Key in keyof T]: T[Key] };
+
+/** HW-Punkte als Text; 0 und fehlend gelten als gleich (PR-20). */
+export function hwPointsText(points: HwPointCounts): string {
+  return HW_POINTS.map((point) => `${point} ${points[point] ?? 0}`).join(", ");
+}
 
 /** Zwei Werte unterscheiden sich; leer und fehlend gelten als gleich. */
 function differs<T>(file: T | undefined, own: T | undefined): boolean {
@@ -269,7 +276,7 @@ export function importedObjectValues(
     if (differs(object.refObject, base.refObject)) {
       change.refObject = object.refObject ?? null;
     }
-    if (differs(object.hwPoints, base.hwPoints)) {
+    if (hwPointsText(object.hwPoints) !== hwPointsText(base.hwPoints)) {
       change.hwPoints = object.hwPoints;
     }
     if (differs(object.unit, base.unit)) {

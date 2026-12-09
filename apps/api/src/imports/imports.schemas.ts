@@ -29,3 +29,75 @@ export const importReportSchema = z.object({
   errors: z.array(z.object({ row: z.int(), message: z.string() })),
 });
 export type ImportReportDto = z.infer<typeof importReportSchema>;
+
+const differenceSchema = z.object({
+  key: z.string(),
+  field: z.string(),
+  file: z.string(),
+  infralink: z.string(),
+});
+
+/** Prüfbericht des B5-Imports mit Abgleich (Pflichtenheft 6.2, ADR 0007). */
+export const b5ImportReportSchema = z.object({
+  checksum: z.string(),
+  catalogVersion: z.object({ id: z.uuid(), label: z.string() }),
+  cabinet: z.string(),
+  structure: z.array(
+    z.object({
+      kind: z.enum([
+        "building-group",
+        "iws-code",
+        "cabinet",
+        "plant",
+        "controller",
+        "mstp",
+        "room",
+      ]),
+      label: z.string(),
+      exists: z.boolean(),
+    }),
+  ),
+  controllers: z.array(
+    z.object({ gaDevice: z.string(), exists: z.boolean(), differences: z.array(differenceSchema) }),
+  ),
+  devices: z.array(
+    z.object({
+      name: z.string(),
+      gaDevice: z.string(),
+      status: z.enum(["new", "same", "different", "only-infralink"]),
+      template: z.string(),
+      version: z.int().nullable(),
+      differences: z.array(differenceSchema),
+    }),
+  ),
+  variants: z.array(
+    z.object({
+      label: z.string(),
+      pattern: z.string(),
+      exists: z.boolean(),
+      newApparatus: z.boolean(),
+      deviceCount: z.int(),
+      objectCount: z.int(),
+    }),
+  ),
+  issues: z.array(
+    z.object({
+      sheet: z.string(),
+      row: z.int(),
+      severity: z.enum(["error", "warning"]),
+      message: z.string(),
+    }),
+  ),
+  blockers: z.array(z.string()),
+  objectCount: z.int(),
+  applied: z
+    .object({
+      devices: z.int(),
+      objects: z.int(),
+      variants: z.int(),
+      structure: z.int(),
+      skipped: z.array(z.object({ name: z.string(), reason: z.string() })),
+    })
+    .nullable(),
+});
+export type B5ImportReportDto = z.infer<typeof b5ImportReportSchema>;

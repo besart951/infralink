@@ -1,0 +1,63 @@
+import { asc, eq, inArray } from "drizzle-orm";
+import type { TenantTx } from "../db/database.ts";
+import { bacnetObjects, fieldDevices, spsControllers } from "../db/schema/index.ts";
+
+type ExistingObject = typeof bacnetObjects.$inferSelect;
+
+/** Feldgerät in InfraLink mit seinen Objekten, für den Abgleich mit der Datei (ADR 0007). */
+export type ExistingDevice = {
+  readonly id: string;
+  readonly controllerId: string;
+  readonly version: number;
+  /** Name wie in der Datei: Objektname ohne Typ und Adresse. */
+  readonly name: string;
+  readonly textIndividual: string | null;
+  readonly bmk: string | null;
+  readonly objects: ReadonlyArray<ExistingObject>;
+};
+
+const SUFFIX = /_[A-Z]{2}\d{2,3}$/;
+
+/** Lesezugriffe für den B5-Import; geschrieben wird über die Repositories der Fachbereiche. */
+export class B5ImportRepository {
+  /** Feldgeräte aller Controller eines Schaltschranks, mit Objekten. */
+  async devicesOfCabinet(tx: TenantTx, cabinetId: string): Promise<ReadonlyArray<ExistingDevice>> {
+    const devices = await tx
+      .select({
+        id: fieldDevices.id,
+        controllerId: fieldDevices.controllerId,
+        version: fieldDevices.version,
+        textIndividual: fieldDevices.textIndividual,
+        bmk: fieldDevices.bmk,
+      })
+      .from(fieldDevices)
+      .innerJoin(spsControllers, eq(spsControllers.id, fieldDevices.controllerId))
+      .where(eq(spsControllers.controlCabinetId, cabinetId));
+    if (devices.length === 0) {
+      return [];
+    }
+    const objects = await tx
+      .select()
+      .from(bacnetObjects)
+      .where(
+        inArray(
+          bacnetObjects.fieldDeviceId,
+          devices.map((device) => device.id),
+        ),
+      )
+      .orderBy(asc(bacnetObjects.objectName));
+    const byDevice = new Map<string, Array<ExistingObject>>();
+    for (const object of objects) {
+      const list = byDevice.get(object.fieldDeviceId) ?? [];
+      list.push(object);
+      byDevice.set(object.fieldDeviceId, list);
+    }
+    return devices.flatMap((device) => {
+      const own = byDevice.get(device.id) ?? [];
+      const first = own[0];
+      return first === undefined
+        ? []
+        : [{ ...device, name: first.objectName.replace(SUFFIX, ""), objects: own }];
+    });
+  }
+}

@@ -797,3 +797,12 @@ body {
 .app-fieldset .il-inline-input {
   min-inline-size: 0;
 }
+
+/* Listen im Prüfbericht ohne Aufzählungszeichen. */
+.app-plain-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--space-1);
+}
