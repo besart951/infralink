@@ -369,8 +369,11 @@ Pro Datei werden alle Blätter «Projekt Controller …» gelesen:
 - Kopf: GA-Gerät, Schaltschrank-Nr., Device Name, Instance, Description, Location, IP, Subnetz, Gateway, VLAN falls vorhanden; IWS-Code, Gebäudegruppe und Anlageart aus Q15–Q17
 - Zeilen ab 19: eine Zeile ohne Objekttyp-Endung ist ein Feldgerät, eine mit Endung `_AI01` … `_TL99` (NC dreistellig, z. B. `_NC007`) ist ein BACnet-Objekt; «Optional»-Kopfzeilen gehören zum vorangehenden Feldgerät
 - Anlageteil, Apparat und Position aus den Rohspalten N, O, P, nicht aus Formelergebnissen; Anlagecode aus dem Objektnamen
-- Zuordnung zur Vorlage über Apparat, Variante und Objektadressen; Objekte ohne Vorlage werden «eigene Objekte», abweichende Felder werden Abweichungen
-- Die Datei bindet sich an die passende Katalogversion; für B015 ist das der Stand der fertigen Liste
+- Zuordnung zur Katalogvorlage über Apparat, Variante und Objektadressen. Fehlen einem Gerät Objekte oder kommen welche hinzu, legt der Import pro unterschiedlicher Objektmenge eine Projektvorlage an (Variante 2, 3 …) und ordnet die Geräte ihr zu. Abweichende Werte einzelner Objekte bleiben Abweichungen am Gerät (FA-409, FA-410).
+- Ein Apparat ohne Katalogvorlage wird zur Projektvorlage ohne Basis; der Import stellt den B4-Antrag dafür und meldet ihn im Prüfbericht (FA-411).
+- Der Import gilt für ein gewähltes Projekt und bindet sich an dessen Katalogversion (gebunden, sonst die neueste veröffentlichte). Fehlende Gebäudegruppe, IWS-Code, Schaltschrank, Anlagen, Controller, MS/TP-Geräte und Räume legt er aus der Datei an; ein neuer Schaltschrank kommt ins gewählte Projekt, neue Nummern sind provisorisch. Gebäudegruppe, IWS-Code und Schaltschrank anlegen darf nur, wer Stammdaten bearbeiten darf; sonst steht das als Fehler im Prüfbericht (geklärt am 9.12.2026)
+- Importieren darf, wer im Projekt Feldgeräte anlegen darf: Bauherr/MTE, Planer in Phase 3, Unternehmer in Phase 5 (geklärt am 9.12.2026)
+- Bestehende Daten werden abgeglichen: Der Prüfbericht zeigt pro Controller, Feldgerät und Objekt, was neu, gleich, abweichend oder nur in InfraLink vorhanden ist. Bei Abweichungen wählt man pro Feld oder gesammelt, ob die Datei oder InfraLink gilt. Nur in InfraLink Vorhandenes bleibt und wird gemeldet. Gesperrte Feldgeräte (FA-706) und Datensätze, die sich seit der Vorschau geändert haben, werden nicht übernommen, sondern gemeldet (geklärt am 9.12.2026)
 - Unbekannte B4-Kombinationen prüft der Import gegen die Katalogversion des Projekts (gebunden, sonst die neueste veröffentlichte; geklärt am 8.12.2026)
 - Ungültige B4-Kombinationen, leere Anlagecodes und `#N/A` erscheinen im Prüfbericht und werden markiert übernommen
 
@@ -384,8 +387,6 @@ Regeln beim Lesen (Entscheid 8.12.2026):
 
 - Die Kategorie einer Vorlage ist der Apparat aus B4 (z. B. «Pumpe» für AaaPueNN); danach filtert die Vorlagen-Bibliothek (FA-555).
 - Die Einheit analoger Objekte (AI, AO, AV) wird aus der Bemerkungsspalte übernommen, wenn die Zelle nur eine Einheit enthält (°C, %, lux, m3/h …). Alles andere bleibt Bemerkung (FA-408).
-- Zuordnung zur Katalogvorlage über Apparat, Variante und Objektadressen. Fehlen einem Gerät Objekte oder kommen welche hinzu, legt der Import pro unterschiedlicher Objektmenge eine Projektvorlage an (Variante 2, 3 …) und ordnet die Geräte ihr zu. Abweichende Werte einzelner Objekte bleiben Abweichungen am Gerät (FA-409, FA-410).
-- Ein Apparat ohne Katalogvorlage wird zur Projektvorlage ohne Basis; der Import stellt den B4-Antrag dafür und meldet ihn im Prüfbericht (FA-411).
 - Der Import erzeugt zuerst einen Entwurf mit Prüfbericht; veröffentlicht wird er in einem zweiten, bewussten Schritt (FA-403). Unveränderte Vorlagen behalten ihre Versionsnummer, geänderte zählen um eins hoch.
 - B4-Kombinationen aus freigegebenen Anträgen bleiben aktiv, auch wenn sie in der Datei fehlen; der Prüfbericht führt sie separat auf.
 - Veröffentlicht wird nur ein Entwurf, der auf der neuesten veröffentlichten Version beruht. Eine B4-Freigabe übernimmt die Kombination in offene Entwürfe und hebt sie auf die neue Version an.
