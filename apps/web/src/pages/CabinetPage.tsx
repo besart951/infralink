@@ -435,8 +435,8 @@ const KEEP = "keep";
 const FOLLOW = "follow";
 
 /**
- * Neue Anlage (FA-203) mit Progressive Disclosure: zuerst Vorschlag oder eigene Nummer, beim Vorschlag die
- * Anlageart; der vorgeschlagene Code erscheint, bevor die Bezeichnung verlangt wird.
+ * Neue Anlage (FA-203) mit Progressive Disclosure: Anlageart eingeben, die nächste freie Nummer erscheint und wird
+ * beim Speichern vom Server vergeben (geklärt am 9.12.2026). Eine eigene Nummer ist die Ausnahme.
  */
 function PlantDialog({ tenantId, detail, onClose }: DialogProps) {
   const queryClient = useQueryClient();
@@ -480,7 +480,8 @@ function PlantDialog({ tenantId, detail, onClose }: DialogProps) {
         await api.POST("/cabinets/{id}/plants", {
           params: { path: { id: detail.id }, header: tenantHeader(tenantId) },
           body: {
-            code: codeValue,
+            // Automatisch: der Server vergibt die nächste freie Nummer in derselben Transaktion (FA-203).
+            ...(mode === "suggest" ? { plantType: typeValue } : { code: codeValue }),
             name: name.trim(),
             roomNumber: roomNumber.trim() === "" ? null : roomNumber.trim(),
             withCabinet: lower && adopt === FOLLOW,
@@ -528,15 +529,6 @@ function PlantDialog({ tenantId, detail, onClose }: DialogProps) {
         <p className="il-field-error app-form-alert" role="alert">
           {error ?? ""}
         </p>
-        <Field
-          label="Nummer"
-          value={mode}
-          options={[
-            { value: "suggest", label: "Nächste freie Nummer vorschlagen" },
-            { value: "manual", label: "Nummer selbst eingeben" },
-          ]}
-          onChange={(event) => setMode(event.target.value === "manual" ? "manual" : "suggest")}
-        />
         {mode === "suggest" ? (
           <Field
             label="Anlageart"
@@ -567,10 +559,23 @@ function PlantDialog({ tenantId, detail, onClose }: DialogProps) {
             onChange={(event) => setCode(event.target.value)}
           />
         )}
+        <div>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => setMode(mode === "suggest" ? "manual" : "suggest")}
+          >
+            {mode === "suggest"
+              ? "Ausnahme: Nummer selbst eingeben"
+              : "Nummer automatisch vergeben"}
+          </Button>
+        </div>
         {ready ? (
           <>
             <output className="app-preview il-mono" aria-live="polite">
               {group} {codeValue}
+              {mode === "suggest" ? " · wird automatisch vergeben" : ""}
             </output>
             {lower ? (
               <Field
