@@ -131,10 +131,11 @@ describe("Prüfen: Abweichungen und Kommentare (PR-18, FA-705)", () => {
     expect(mayConfirmDeviations("review-phase-3", "planner")).toBe(false);
   });
 
-  test("Historie sieht die Bauherrschaft (Pflichtenheft 7.2)", () => {
+  test("Historie: Bauherrschaft, Planer und Unternehmer mit Berechtigung, keine Leserechte (Pflichtenheft 7.2)", () => {
     expect(mayReadHistory("owner")).toBe(true);
     expect(mayReadHistory("tenant-admin")).toBe(true);
-    expect(mayReadHistory("planner")).toBe(false);
+    expect(mayReadHistory("planner")).toBe(true);
+    expect(mayReadHistory("contractor")).toBe(true);
     expect(mayReadHistory("read-only")).toBe(false);
   });
 

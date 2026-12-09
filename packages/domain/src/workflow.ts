@@ -111,9 +111,12 @@ export function mayConfirmDeviations(status: ControllerStatus, role: Role): bool
   return groupOf(role) === "owner" && (status === "review-phase-3" || status === "review-phase-5");
 }
 
-/** Das Audit-Log sieht die Bauherrschaft (Pflichtenheft 7.2, FA-704). */
+/**
+ * Das Audit-Log sieht die Bauherrschaft; Planer und Unternehmer nur mit Schreibberechtigung am Controller, reine
+ * Leserechte nicht (Pflichtenheft 7.2, geklärt am 9.12.2026). Ohne Zugriff auf den Controller gibt es keine Rolle.
+ */
 export function mayReadHistory(role: Role): boolean {
-  return groupOf(role) === "owner";
+  return groupOf(role) !== "read-only";
 }
 
 /** Kommentieren und Kommentare erledigen dürfen alle mit Schreibrolle (FA-705). */

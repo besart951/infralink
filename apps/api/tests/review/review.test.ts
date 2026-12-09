@@ -372,8 +372,12 @@ describe("Prüfen, Freigeben, Abnehmen (M9)", () => {
         .status,
     ).toBe(403);
     expect((await act(reader, "release-phase-3")).status).toBe(403);
-    // Das Audit-Log sieht die Bauherrschaft (Pflichtenheft 7.2).
-    expect((await h.call(planner, "get", `/bacnet-objects/${ao01}/history`)).status).toBe(403);
+    // Historie nur mit Berechtigung: Planer mit Schreibzugriff ja, reine Leserechte nein (Pflichtenheft 7.2).
+    expect((await h.call(planner, "get", `/bacnet-objects/${ao01}/history`)).status).toBe(200);
+    expect((await h.call(reader, "get", `/bacnet-objects/${ao01}/history`)).status).toBe(403);
+    expect((await h.call(reader, "get", `/controllers/${ids.controllerB}/history`)).status).toBe(
+      403,
+    );
   });
 
   test("Prüfer kommentiert ein Objekt, Ersteller sieht es offen (FA-705)", async () => {

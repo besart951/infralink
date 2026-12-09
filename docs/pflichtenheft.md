@@ -1,6 +1,6 @@
 # Pflichtenheft InfraLink – GA-Objektliste
 
-Stand: 2026-12-08 · Besart Morina · Quelle: [Claude Doc](https://claude.ai/artifact/T96jvPNeoKQaPMPgJKypz1)
+Stand: 2026-12-09 · Besart Morina · Quelle: [Claude Doc](https://claude.ai/artifact/T96jvPNeoKQaPMPgJKypz1)
 
 InfraLink ersetzt die Excel-Datei «Beilage B5 GA-Masterobjektliste FZAG» (V2.2.3) vollständig durch eine mehrmandantenfähige Webanwendung. Heute entsteht pro Schaltschrank eine eigene .xlsm-Datei. Künftig liegen alle Schaltschränke, SPS-Controller, Feldgeräte und BACnet-Objekte in einer Datenbank, werden aus versionierten Vorlagen erzeugt und als B5-Excel, CSV/JSON und EDE exportiert.
 
@@ -301,7 +301,7 @@ Priorität: **M** = Muss (MVP), **S** = Soll (nach MVP), **K** = Kann. Jede Anfo
 | FA-703 | Revisionsstände benennen, vergleichen, exportieren | M | Vergleich Rev. A gegen Rev. B zeigt hinzugefügte, entfernte und geänderte Objekte |
 | FA-704 | Audit-Log jeder Änderung mit Wer, Wann, Alt, Neu | M | Für jedes Objekt ist die vollständige Änderungshistorie abrufbar |
 | FA-705 | Kommentare an Controller, Feldgerät und Objekt | S | Prüfer kann ein Objekt kommentieren; Ersteller sieht offene Kommentare |
-| FA-706 | Sperre pro Feldgerät inklusive seiner BACnet-Objekte. Sie entsteht automatisch, sobald jemand in ein Feld des Geräts oder eines seiner Objekte klickt, ohne eigenen Knopf. Ein Heartbeat hält sie; sie fällt beim Verlassen des Geräts, beim Schliessen des Tabs oder nach 2 Minuten Inaktivität | M | Zweite Person sieht innert 1 s «wird bearbeitet von …», das Gerät nur lesend und kann nicht speichern, auch nicht über die API |
+| FA-706 | Sperre pro Feldgerät inklusive seiner BACnet-Objekte. Sie entsteht automatisch, sobald jemand in ein Feld des Geräts oder eines seiner Objekte klickt, ohne eigenen Knopf. Ein Heartbeat hält sie; sie fällt beim Verlassen des Geräts, beim Schliessen des Tabs oder nach 2 Minuten Inaktivität. Solange ein ungespeicherter Entwurf (FA-554) am Gerät offen ist, bleibt die Sperre auch beim Verlassen des Geräts bestehen; sie fällt dann beim Speichern oder Verwerfen, beim Schliessen des Tabs oder nach 2 Minuten Inaktivität (geklärt am 9.12.2026) | M | Zweite Person sieht innert 1 s «wird bearbeitet von …», das Gerät nur lesend und kann nicht speichern, auch nicht über die API |
 | FA-707 | Live-Updates: jede gespeicherte Änderung an Gebäudegruppe, IWS-Code, Schaltschrank, Anlage, Raum, SPS-Controller, MS/TP-Gerät, Feldgerät, BACnet-Objekt, Status, Katalog oder Kommentar erscheint bei allen Berechtigten ohne Neuladen. Massenänderungen (z. B. neuer IWS-Code benennt alle Objekte um) kommen als ein Ereignis, nicht als eines pro Objekt | M | Ändert A den Namen von Gebäudegruppe 228, sieht B ihn innert 1 s im Explorer; nach einem Verbindungsunterbruch holt der Client verpasste Änderungen nach |
 | FA-708 | Konflikt mit eigenem Entwurf: ändert jemand ein Feld, das ich ungespeichert im Entwurf habe (FA-554), wird es als Konflikt markiert | M | Beim «Alle speichern» muss ich pro Konflikt wählen: meinen Wert oder den neuen; nichts wird still überschrieben |
 
@@ -444,7 +444,7 @@ Die Zielwerte sind von der MTE bestätigt. Lizenz- und Hostingmodell sind entsch
 - Strikte Mandantentrennung auf Datenebene, serverseitig durchgesetzt
 - Rechte- und Status­prüfung serverseitig bei jedem Zugriff, auch über Schnittstellen
 - Anmeldung per Microsoft Entra ID (SSO) und E-Mail/Magic Link, nur für eingeladene Konten; Sitzungen laufen nach 7 Tagen Inaktivität ab
-- Audit-Log unveränderlich und für Bauherr/MTE einsehbar
+- Audit-Log unveränderlich und für Bauherr/MTE einsehbar; Planer und Unternehmer sehen die Historie nur mit Berechtigung am betreffenden Controller (Projekt- oder Schrankzugriff mit Schreibrecht), reine Leserechte nicht (FA-704, geklärt am 9.12.2026)
 - Einhaltung von Schweizer DSG; personenbezogene Daten beschränken sich auf Benutzerkonten
 - Backups täglich, Wiederherstellung getestet; Datenverlust höchstens 24 h, Wiederherstellung innert 8 h
 
