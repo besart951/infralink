@@ -22,12 +22,24 @@ Voraussetzungen: [Vite+](https://viteplus.dev) (`vp`), Docker.
 vp install                 # Abhängigkeiten
 cp .env.example .env       # Werte setzen, v. a. POSTGRES_PASSWORD
 docker compose up -d       # PostgreSQL
-vp run --filter @infralink/api db:migrate   # Migrationen als Eigentümer
-# einmalig: Passwort der Anwendungsrolle setzen (Row Level Security greift nur für sie)
-docker compose exec db psql -U infralink -c "alter role infralink_app login password 'APP_PASSWORT'"
+vp run --filter @infralink/api db:migrate   # Migrationen als Eigentümer, setzt das Passwort von infralink_app
 vp run dev                 # Frontend und Backend
 vp run ready               # Format, Lint, Typen, Tests und Build wie in der CI
 ```
+
+### Entwicklungsdaten
+
+Mandant «Flughafen Zürich AG» mit dem Admin `admin@example.ch`, dazu die Excel-Dateien über dieselben Endpunkte
+wie in der Oberfläche: Mastervorlage (veröffentlicht), Anlagedatenbank (optional), ein Projekt und die fertige
+B5-Objektliste mit Prüfbericht. Die Dateien bleiben ausserhalb des Repositorys.
+
+```sh
+vp run --filter @infralink/api seed -- --master "<Pfad>/Beilage B5 GA-Masterobjektliste FZAG - V2.2.3.xlsm" \
+  --b5 "<Pfad>/Beispiel_fertige_Objekliste.xlsm" --plants "<Pfad>/Anlagedatenbank.xlsm"
+```
+
+Danach unter <http://localhost:5173> mit `admin@example.ch` anmelden; ohne SMTP steht der Anmeldelink im Log der
+API. Neu beginnen: `docker compose down -v`, `docker compose up -d`, migrieren, Seed erneut.
 
 Datenbankrollen:
 

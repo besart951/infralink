@@ -10,6 +10,7 @@
     "test": "vp test",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "vp pack && node --env-file-if-exists=../../.env dist/migrate-cli.mjs",
+    "seed": "vp pack && node --env-file-if-exists=../../.env dist/seed-cli.mjs",
     "openapi:export": "vp pack && node dist/openapi-export.mjs ../../packages/api-client/openapi.json"
   },
   "dependencies": {
