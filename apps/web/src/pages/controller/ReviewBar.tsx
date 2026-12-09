@@ -8,6 +8,7 @@ import type { FindingDto, ReviewStateDto } from "../../api/review-queries.ts";
 import { reviewKey } from "../../api/review-queries.ts";
 import { structureKey } from "../../api/structure-queries.ts";
 import { Button, Dialog, Field, MetaBar } from "../../design-system/index.ts";
+import { ExportButton } from "../../exports/ExportButton.tsx";
 import { useNotify } from "../../feedback/toaster.tsx";
 import { actionInfo, checkOf, severityLabel, statusLabel, statusTone } from "./review-labels.ts";
 
@@ -91,6 +92,19 @@ export function ReviewBar({
         ]}
       />
       <div className="app-actions">
+        <ExportButton
+          tenantId={tenantId}
+          label="CSV exportieren"
+          variant="ghost"
+          request={async () =>
+            unwrap(
+              await api.POST("/controllers/{id}/exports", {
+                params: { path: { id: controllerId }, header: tenantHeader(tenantId) },
+                body: { kind: "controller-csv" },
+              }),
+            )
+          }
+        />
         <Button
           variant="ghost"
           aria-expanded={panelOpen}

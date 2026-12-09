@@ -19,6 +19,7 @@ import {
 } from "../design-system/index.ts";
 import { UnsavedChangesGuard } from "../drafts/UnsavedChangesGuard.tsx";
 import { useListDraft } from "../drafts/use-list-draft.ts";
+import { ExportButton } from "../exports/ExportButton.tsx";
 import { useNotify } from "../feedback/toaster.tsx";
 import { LoadError } from "../feedback/LoadError.tsx";
 
@@ -162,6 +163,20 @@ export function AdministrationPage() {
         subtitle={membership?.tenantName}
         actions={
           <div className="app-actions">
+            {tenantAdmin ? (
+              <ExportButton
+                tenantId={tenantId}
+                label="Mandanten-Export (JSON)"
+                variant="ghost"
+                request={async () =>
+                  unwrap(
+                    await api.POST("/tenant/exports", {
+                      params: { header: tenantHeader(tenantId) },
+                    }),
+                  )
+                }
+              />
+            ) : null}
             {draft.dirtyCount > 0 ? (
               <Button
                 variant="ghost"
