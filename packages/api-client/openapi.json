@@ -11636,6 +11636,10 @@
                             "nullable": true,
                             "type": "string"
                           },
+                          "size": {
+                            "nullable": true,
+                            "type": "string"
+                          },
                           "instanceNumber": {
                             "nullable": true,
                             "type": "integer",
@@ -11694,6 +11698,7 @@
                           "bmk",
                           "unit",
                           "remark",
+                          "size",
                           "instanceNumber",
                           "responsibility",
                           "origin",
@@ -12215,6 +12220,10 @@
                             "nullable": true,
                             "type": "string"
                           },
+                          "size": {
+                            "nullable": true,
+                            "type": "string"
+                          },
                           "instanceNumber": {
                             "nullable": true,
                             "type": "integer",
@@ -12273,6 +12282,7 @@
                           "bmk",
                           "unit",
                           "remark",
+                          "size",
                           "instanceNumber",
                           "responsibility",
                           "origin",
@@ -12787,6 +12797,11 @@
                           "type": "integer",
                           "minimum": 0,
                           "maximum": 4194302
+                        },
+                        "size": {
+                          "nullable": true,
+                          "type": "string",
+                          "maxLength": 200
                         }
                       },
                       "additionalProperties": false
@@ -12884,6 +12899,11 @@
                           "type": "integer",
                           "minimum": 0,
                           "maximum": 4194302
+                        },
+                        "size": {
+                          "nullable": true,
+                          "type": "string",
+                          "maxLength": 200
                         },
                         "type": {
                           "type": "string",
@@ -14303,6 +14323,10 @@
                             "nullable": true,
                             "type": "string"
                           },
+                          "size": {
+                            "nullable": true,
+                            "type": "string"
+                          },
                           "instanceNumber": {
                             "nullable": true,
                             "type": "integer",
@@ -14329,6 +14353,7 @@
                           "bmk",
                           "unit",
                           "remark",
+                          "size",
                           "instanceNumber",
                           "responsibility"
                         ],
@@ -14421,6 +14446,10 @@
                             "nullable": true,
                             "type": "string"
                           },
+                          "size": {
+                            "nullable": true,
+                            "type": "string"
+                          },
                           "instanceNumber": {
                             "nullable": true,
                             "type": "integer",
@@ -14447,6 +14476,7 @@
                           "bmk",
                           "unit",
                           "remark",
+                          "size",
                           "instanceNumber",
                           "responsibility"
                         ],
@@ -14542,6 +14572,10 @@
                                 "nullable": true,
                                 "type": "string"
                               },
+                              "size": {
+                                "nullable": true,
+                                "type": "string"
+                              },
                               "instanceNumber": {
                                 "nullable": true,
                                 "type": "integer",
@@ -14568,6 +14602,7 @@
                               "bmk",
                               "unit",
                               "remark",
+                              "size",
                               "instanceNumber",
                               "responsibility"
                             ],
@@ -14657,6 +14692,10 @@
                                 "nullable": true,
                                 "type": "string"
                               },
+                              "size": {
+                                "nullable": true,
+                                "type": "string"
+                              },
                               "instanceNumber": {
                                 "nullable": true,
                                 "type": "integer",
@@ -14683,6 +14722,7 @@
                               "bmk",
                               "unit",
                               "remark",
+                              "size",
                               "instanceNumber",
                               "responsibility"
                             ],
@@ -14707,6 +14747,7 @@
                                     "bmk",
                                     "unit",
                                     "remark",
+                                    "size",
                                     "instanceNumber",
                                     "responsibility"
                                   ]

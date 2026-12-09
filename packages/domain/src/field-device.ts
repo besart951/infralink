@@ -130,6 +130,36 @@ export function withTemplateApparatus(
     : [...apparatus, { code: template.apparatus, name }];
 }
 
+/** Eigene Bezeichnung eines Feldgeräts aus einer importierten Datei; `null` heisst B3 (Pflichtenheft 6.2). */
+export type DeviceDesignation = {
+  readonly systemPart: string;
+  readonly apparatus: string;
+  readonly systemPartText: string | null;
+  readonly apparatusText: string | null;
+};
+
+/**
+ * Text Anlageteil + Apparat eines Feldgeräts: die Bezeichnung aus der importierten Datei, sonst B3, sonst der
+ * Apparatname einer Projektvorlage ohne Basis (FA-411), sonst der Code (Pflichtenheft 6.2, T-03).
+ */
+export function deviceDesignationText(
+  systemParts: ReadonlyArray<Designation>,
+  apparatus: ReadonlyArray<Designation>,
+  device: DeviceDesignation,
+  template: { readonly apparatus: string; readonly apparatusName?: string } | undefined,
+): string {
+  const part =
+    device.systemPartText ??
+    systemParts.find((entry) => entry.code === canonicalSystemPart(device.systemPart))?.name ??
+    device.systemPart;
+  const name =
+    device.apparatusText ??
+    withTemplateApparatus(apparatus, template).find((entry) => entry.code === device.apparatus)
+      ?.name ??
+    device.apparatus;
+  return `${part} ${name}`;
+}
+
 /** Bearbeitbare Werte eines Objekts; nicht genannte Felder kommen aus der Vorlage bzw. dem gespeicherten Stand. */
 export type ObjectValues = {
   readonly textFix?: string;
@@ -146,6 +176,7 @@ export type ObjectValues = {
   readonly bmk?: string | null;
   readonly responsibility?: Responsibility;
   readonly instanceNumber?: number | null;
+  readonly size?: string | null;
 };
 
 /** Eigenes Objekt ausserhalb der Vorlage (FA-507). */
@@ -271,6 +302,7 @@ export function materializeDevice(
       unit: pick(edit.unit, base.unit),
       remark: pick(edit.remark, base.remark),
       instanceNumber: pick(edit.instanceNumber, base.instanceNumber),
+      size: pick(edit.size, base.size),
       responsibility: edit.responsibility ?? base.responsibility,
       origin,
     };
@@ -341,6 +373,7 @@ export function valuesOf(
     bmk: object.bmk ?? null,
     responsibility: object.responsibility,
     instanceNumber: object.instanceNumber ?? null,
+    size: object.size ?? null,
   };
 }
 
@@ -391,7 +424,7 @@ export type DeviceState = {
 };
 
 /** Ausführungsdaten am Objekt: BMK, Bemerkung, Instanznummer (EditScope «execution-data»). */
-const EXECUTION_FIELDS = ["bmk", "remark", "instanceNumber"] as const;
+const EXECUTION_FIELDS = ["bmk", "remark", "instanceNumber", "size"] as const;
 
 function sameJson(left: unknown, right: unknown): boolean {
   return JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
@@ -528,6 +561,7 @@ export function changedValues(
     bmk: differs("bmk") ? now.bmk : undefined,
     responsibility: differs("responsibility") ? now.responsibility : undefined,
     instanceNumber: differs("instanceNumber") ? now.instanceNumber : undefined,
+    size: differs("size") ? now.size : undefined,
   };
 }
 

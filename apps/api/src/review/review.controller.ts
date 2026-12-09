@@ -1,3 +1,4 @@
+import type { SnapshotObject } from "@infralink/domain";
 import {
   Body,
   Controller,
@@ -173,6 +174,11 @@ function fileNameOf(name: string): string {
 
 const optionalUuid = new ParseUUIDPipe({ optional: true });
 
+/** Ältere Revisionen haben keine Grösse pro Objekt: als leer ausgeben. */
+function snapshotObject(object: SnapshotObject): SnapshotObject & { readonly size: string | null } {
+  return { ...object, size: object.size ?? null };
+}
+
 @ApiTags("Prüfen und Freigeben")
 @ApiCookieAuth()
 @TenantHeader()
@@ -267,11 +273,11 @@ export class ReviewController {
         result.to === undefined
           ? { id: null, name: "Aktueller Stand" }
           : { id: result.to.id, name: result.to.name },
-      added: [...result.added],
-      removed: [...result.removed],
+      added: result.added.map(snapshotObject),
+      removed: result.removed.map(snapshotObject),
       changed: result.changed.map((entry) => ({
-        before: entry.before,
-        after: entry.after,
+        before: snapshotObject(entry.before),
+        after: snapshotObject(entry.after),
         changes: [...entry.changes],
       })),
     };

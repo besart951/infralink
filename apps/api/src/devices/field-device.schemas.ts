@@ -48,6 +48,7 @@ const objectValuesSchema = z.strictObject({
   bmk: nullableText(40).optional(),
   responsibility: z.enum(RESPONSIBILITIES).optional(),
   instanceNumber: z.int().min(0).max(4_194_302).nullable().optional(),
+  size: nullableText(200).optional(),
 });
 
 const customObjectSchema = objectValuesSchema.extend({
@@ -165,6 +166,7 @@ const objectRowSchema = z.object({
   bmk: z.string().nullable(),
   unit: z.string().nullable(),
   remark: z.string().nullable(),
+  size: z.string().nullable(),
   instanceNumber: z.int().nullable(),
   responsibility: z.enum(RESPONSIBILITIES),
   origin: z.enum(["template", "custom"]),

@@ -125,9 +125,51 @@ function safeToUnpack(file: Buffer): boolean {
   return size !== undefined && size <= MAX_UNPACKED;
 }
 
-/** Zelle als Text; Datumszellen mit Uhrzeit als ISO-Text (z. B. AU im B5, ADR 0005). */
+const ZURICH = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Europe/Zurich",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
+
+/** Abstand der Zürcher Zeit zu UTC in Millisekunden zum Zeitpunkt `instant`. */
+function zurichOffset(instant: number): number {
+  const parts = new Map(
+    ZURICH.formatToParts(new Date(instant)).map((part) => [part.type, Number(part.value)]),
+  );
+  const wall = Date.UTC(
+    parts.get("year") ?? 1970,
+    (parts.get("month") ?? 1) - 1,
+    parts.get("day") ?? 1,
+    parts.get("hour") ?? 0,
+    parts.get("minute") ?? 0,
+    parts.get("second") ?? 0,
+  );
+  return wall - Math.floor(instant / 1000) * 1000;
+}
+
+/**
+ * Excel speichert die Wanduhrzeit ohne Zeitzone; die Bibliothek liefert sie als UTC. Die B5-Dateien entstehen in
+ * Zürich, also ist es Zürcher Zeit: zurückrechnen auf den Zeitpunkt, wie es der Export umgekehrt tut (T-03).
+ * Die Stunde 02:00–02:59 am Tag der Umstellung auf Winterzeit gibt es zweimal; die Datei sagt nicht, welche
+ * gemeint ist. Sie gilt als Winterzeit.
+ */
+export function fromSwissWallClock(wall: Date): Date {
+  // Excel speichert Tage als Gleitkommazahl: 10:10 kommt als 10:09:59.999 an. Auf die Sekunde runden.
+  const rounded = Math.round(wall.getTime() / 1000) * 1000;
+  const guess = rounded - zurichOffset(rounded);
+  return new Date(rounded - zurichOffset(guess));
+}
+
+/** Zelle als Text; Datumszellen mit Uhrzeit als ISO-Text des Zeitpunkts in Zürich (z. B. AU im B5, ADR 0005). */
 function cellTextWithTime(value: string | number | boolean | Date | null): string {
-  return typeof value === "object" && value !== null ? value.toISOString() : cellText(value);
+  return typeof value === "object" && value !== null
+    ? fromSwissWallClock(value).toISOString()
+    : cellText(value);
 }
 
 /** Alle Blätter, deren Name mit `prefix` beginnt, z. B. «Projekt Controller» einer B5-Datei (6.2). */

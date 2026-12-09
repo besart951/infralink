@@ -147,7 +147,7 @@ function text(value: B5Row[number]): string {
   if (value === null) {
     return "";
   }
-  return typeof value === "string" || typeof value === "number"
+  return typeof value === "string" || typeof value === "number" || typeof value === "boolean"
     ? String(value)
     : value.toISOString();
 }
@@ -410,7 +410,44 @@ describe("CSV-Zellen wie B5 (Pflichtenheft 6.5)", () => {
       .find((entry) => entry.startsWith("BAA;B015_228_2111_BAA_R03Vtl14_AO01;"));
     const cells = line?.split(";") ?? [];
     expect(line).toContain(';"-; -; -; -; -; -; -; -; -; -; -; -; -; -; -; -";');
-    expect(cells.filter((entry) => entry === "-")).toHaveLength(14);
+    // 14 Typspalten, dazu NC, Ref. Nr. und die drei HW-Punkte ohne Wert wie in der Vorlage (T-03).
+    expect(cells.filter((entry) => entry === "-")).toHaveLength(19);
     expect(line).not.toContain("'-");
+  });
+});
+
+describe("Objektzeile wie die Mastervorlage (T-03)", () => {
+  test("leere NC, Ref. Nr. und HW-Punkte als «-», Spalte L mit Anlageteil und Apparat", () => {
+    const line = b5Csv([controller])
+      .split("\r\n")
+      .find((entry) => entry.startsWith("BAA;B015_228_2111_BAA_R03Vtl14_AO01;"));
+    expect(line).toContain(";R03Vtl;");
+    expect(line).not.toContain(";0;");
+  });
+});
+
+describe("Grösse pro Objekt (Pflichtenheft 3.2, T-03)", () => {
+  test("BA der Objektzeile wird geschrieben und wieder gelesen", () => {
+    const [plant] = controller.plants;
+    const [device] = plant?.devices ?? [];
+    const [first, ...rest] = device?.objects ?? [];
+    if (plant === undefined || device === undefined || first === undefined) {
+      throw new Error("Beispiel fehlt");
+    }
+    const withSize = {
+      ...controller,
+      plants: [
+        { ...plant, devices: [{ ...device, objects: [{ ...first, size: "KVS 50" }, ...rest] }] },
+        ...controller.plants.slice(1),
+      ],
+    };
+    const { controller: read } = readB5ControllerSheet(
+      "Projekt Controller BAA",
+      asText(b5ControllerRows(withSize)),
+    );
+    const object = read.devices
+      .flatMap((entry) => entry.objects)
+      .find((entry) => entry.objectName === first.objectName);
+    expect(object?.size).toBe("KVS 50");
   });
 });

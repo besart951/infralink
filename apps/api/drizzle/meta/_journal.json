@@ -141,6 +141,13 @@
       "when": 1796829637148,
       "tag": "0019_project_template_confirmed_revision",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796848432793,
+      "tag": "0020_objekt_groesse_und_bezeichnung",
+      "breakpoints": true
     }
   ]
 }

@@ -46,6 +46,9 @@ export const fieldDevices = pgTable(
     roomNumber: text("room_number"),
     textIndividual: text("text_individual"),
     bmk: text("bmk"),
+    /** Bezeichnung von Anlageteil und Apparat aus einer importierten B5-Datei, wo sie von B3 abweicht (6.2). */
+    systemPartText: text("system_part_text"),
+    apparatusText: text("apparatus_text"),
     responsibility: char("responsibility", { length: 1 })
       .$type<Responsibility>()
       .notNull()
@@ -163,6 +166,8 @@ export const bacnetObjects = pgTable(
     bmk: text("bmk"),
     unit: text("unit"),
     remark: text("remark"),
+    /** Grösse des Objekts, z. B. «KVS 50» (B5 Spalte BA auf der Objektzeile, Pflichtenheft 3.2). */
+    size: text("size"),
     instanceNumber: integer("instance_number"),
     responsibility: char("responsibility", { length: 1 })
       .$type<Responsibility>()

@@ -89,6 +89,7 @@ const FIELD_LABELS = new Map<string, string>([
   ["unit", "Einheit"],
   ["remark", "Bemerkung"],
   ["instanceNumber", "Instanznummer"],
+  ["size", "Grösse"],
   ["responsibility", "Zuständigkeit"],
   ["custom", "Eigenes Objekt"],
   ["status", "Status"],

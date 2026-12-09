@@ -3,6 +3,7 @@ import type { SnapshotObject } from "../src/index.ts";
 import {
   compareSnapshots,
   confirmationValue,
+  fieldChanges,
   isConfirmed,
   objectAuditChanges,
   objectDeviations,
@@ -127,6 +128,15 @@ describe("Abweichungen beim Prüfen (PR-18)", () => {
     expect(changed[0]?.confirmed).toBe(false);
   });
 
+  test("Bestätigung eines eigenen Objekts ohne Grösse bleibt wie vor ihrer Einführung (PR-18)", () => {
+    const custom = { ...base, origin: "custom" as const, overrides: [] };
+    const [plain] = objectDeviations("o3", "Vtl14", custom, []);
+    // Der gespeicherte Wert alter Bestätigungen kennt kein Feld «size».
+    expect(plain?.value).not.toContain('"size"');
+    const [sized] = objectDeviations("o3", "Vtl14", { ...custom, size: "KVS 50" }, []);
+    expect(sized?.value).toContain('"size":"KVS 50"');
+  });
+
   test("eigenes Objekt gilt als Ganzes; ohne Abweichung keine Einträge", () => {
     const custom = { ...base, origin: "custom" as const, overrides: [] };
     const [entry] = objectDeviations("o2", "Vtl14", custom, []);
@@ -151,7 +161,7 @@ describe("CSV einer Revision (Pflichtenheft 6.5)", () => {
     };
     const csv = revisionCsv(snapshot);
     const lines = csv.split("\r\n");
-    expect(lines[0]?.split(";")).toHaveLength(19);
+    expect(lines[0]?.split(";")).toHaveLength(20); // mit Grösse pro Objekt (Pflichtenheft 3.2)
     expect(lines[1]).toContain("B015_228_2111_BAA_R03Vtl14_AO01;AO;1;");
     expect(lines[1]).toContain(";'-Aus;");
     expect(lines[1]).toContain(";-5;");
@@ -159,5 +169,17 @@ describe("CSV einer Revision (Pflichtenheft 6.5)", () => {
     expect(lines[2]).toContain(';"Text; mit ""Zeichen""";');
     expect(lines[2]).toContain(";'=SUMME(A1);");
     expect(revisionCsv({ objects: [...snapshot.objects].reverse() })).toBe(csv);
+  });
+});
+
+describe("Revisionen vor der Grösse pro Objekt", () => {
+  test("fehlende Grösse gilt als leer, nicht als Änderung", () => {
+    const old = object("1", {});
+    const { size: _size, ...withoutSize } = old;
+    const current = { ...old, size: null };
+    expect(fieldChanges(withoutSize, current)).toEqual([]);
+    expect(fieldChanges(withoutSize, { ...old, size: "KVS 50" })).toEqual([
+      { field: "size", from: null, to: "KVS 50" },
+    ]);
   });
 });

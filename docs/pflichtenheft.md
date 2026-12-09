@@ -168,8 +168,8 @@ Die BACnet-Objekte werden als eigene Datensätze gespeichert, nicht bei jedem Au
 | SPS-Controller | Buchstabe A–Z, Device Instance, Description, Location, IP, Subnetz, Gateway, VLAN (optional), Status | gehört immer zu genau einem Schaltschrank; steuert n Anlagen; hat MS/TP-Geräte |
 | MS/TP-Gerät | 2. und 3. Buchstabe des GA-Geräts, Bezeichnung | unter einem Controller; eigene Objektliste |
 | Raum/Zone | Kürzel Rnn/Znn (automatisch), Raum-Nr., Name | pro Anlage nummeriert; Feldgeräte verweisen darauf |
-| Feldgerät | Vorlage + Version, Anlageteil, Apparat, Position NN, Raum-Nr. bzw. Raum/Zone, Text-Individuell, BMK, Zuständigkeit P/U, aktive optionale Objekte, Platzhalterwerte, Spezifikation | gehört zu Controller (bzw. MS/TP-Gerät) + Anlage; hat BACnet-Objekte |
-| BACnet-Objekt | Typ, Adresse, Object Name, Description, Text-Fix, Zustandstext (B2), Meldeklasse (B3), Alarm/Definition, Ref.Obj., HW-Punkte (Anzahl pro DO, AO, DI, AI), GMS sichtbar, BMK, Einheit, Bemerkung, Zuständigkeit, Herkunft, Abweichungen | gehört zu einem Feldgerät |
+| Feldgerät | Vorlage + Version, Anlageteil, Apparat, Position NN, Raum-Nr. bzw. Raum/Zone, Text-Individuell, BMK, Zuständigkeit P/U, aktive optionale Objekte, Platzhalterwerte, Spezifikation, Bezeichnung von Anlageteil und Apparat aus einer importierten Datei | gehört zu Controller (bzw. MS/TP-Gerät) + Anlage; hat BACnet-Objekte |
+| BACnet-Objekt | Typ, Adresse, Object Name, Description, Text-Fix, Zustandstext (B2), Meldeklasse (B3), Alarm/Definition, Ref.Obj., HW-Punkte (Anzahl pro DO, AO, DI, AI), GMS sichtbar, BMK, Einheit, Bemerkung, Grösse, Zuständigkeit, Herkunft, Abweichungen | gehört zu einem Feldgerät |
 | Vorlage | Muster (z. B. AaaPueNN), Titel, Objekte (Basis/optional), Platzhalter, Version, Status | gehört zur Katalogversion «Definition AT Funktionen» |
 | Katalog | B2, B3, B4, Anlageart-Bereiche, Vorlagen; je mit Version | pro Mandant |
 | B4-Kombination | Anlageart-Bereich, Anlageteil, Apparat, Status aktiv/auslaufend | Teil von B4 |
@@ -184,6 +184,8 @@ Drei Regeln der MTE prägen das Modell. Ein SPS-Controller existiert nur in eine
 ### 3.2 Feldgeräte-Spezifikation
 
 Die Spezifikation darf leer bleiben, bis sie in Phase 5 Pflicht wird. Felder wie im Excel (Spalten AW–BG): Lieferant, Fabrikat, Typ, Motor/Ventil/Zusatzinfo, Grösse, Montageort, Phasen, AC/DC, Stromstärke, Leistung, Drehzahl. Einheiten werden normiert («24 V» statt «24V», «3 × 400 V» statt «3x400 V»).
+
+Dazu hat jedes BACnet-Objekt eine eigene «Grösse» (Spalte BA auf der Objektzeile), z. B. «KVS 50» oder «Vnom 28.8 m³/h» am Objekt eines Ventils (geklärt am 9.12.2026).
 
 ### 3.3 Nummerierung
 
@@ -375,6 +377,7 @@ Pro Datei werden alle Blätter «Projekt Controller …» gelesen:
 - Importieren darf, wer im Projekt Feldgeräte anlegen darf: Bauherr/MTE und Planer mit Bearbeitungsrecht in Phase 3; Unternehmer legen keine Feldgeräte an. Ein Controller, der nicht mehr im Entwurf ist, nimmt keine neuen Geräte, MS/TP-Geräte oder Anlagen aus dem Import auf; das steht als Fehler im Prüfbericht (geklärt am 9.12.2026)
 - Die Übernahme läuft in einer Transaktion: scheitert Struktur oder Projektvorlage, bleibt nichts übernommen. Feldgeräte mit Fehlern aus der Datei (z. B. doppelter Objektname) legt der Import nicht an und meldet sie unter «Nicht übernommen». Die Live-Aktualisierung kommt als ein Ereignis pro Import
 - Bestehende Daten werden abgeglichen: Der Prüfbericht zeigt pro Controller, Feldgerät und Objekt, was neu, gleich, abweichend oder nur in InfraLink vorhanden ist. Bei Abweichungen wählt man pro Feld oder gesammelt, ob die Datei oder InfraLink gilt. Nur in InfraLink Vorhandenes bleibt und wird gemeldet. Gesperrte Feldgeräte (FA-706) und Datensätze, die sich seit der Vorschau geändert haben, werden nicht übernommen, sondern gemeldet (geklärt am 9.12.2026). Grundwahl ist InfraLink. Die Description ist nicht wählbar, sie folgt aus den Texten. Ein Objekt, das nur die Datei hat, kommt mit der Wahl «Datei» als Option der Vorlage oder als eigenes Objekt dazu (FA-507). Für den Abgleich gelten dieselben Rechte und Prüfregeln wie beim Speichern von Hand
+- Die Bezeichnung von Anlageteil und Apparat (Spalten J, K) übernimmt der Import aus der Datei, wenn sie von B3 abweicht, z. B. «Druckwaechter» statt «Druckfuehler». Sie gilt für das Feldgerät in Description und Export, auch nach späterem Speichern; ohne eigene Bezeichnung gilt B3. Die Grösse auf Objektzeilen (BA) wird zur Grösse des Objekts (geklärt am 9.12.2026)
 - Unbekannte B4-Kombinationen prüft der Import gegen die Katalogversion des Projekts (gebunden, sonst die neueste veröffentlichte; geklärt am 8.12.2026)
 - Ungültige B4-Kombinationen, leere Anlagecodes und `#N/A` erscheinen im Prüfbericht und werden markiert übernommen
 
@@ -400,18 +403,18 @@ Eine Datei pro Schaltschrank, ein Blatt pro SPS-Controller (bzw. MS/TP-Gerät), 
 | Spalten | Inhalt |
 | --- | --- |
 | B, C | BACnet Object Name, Description |
-| D, E | Zustandstext (Kurzform aus B2), Meldeklasse |
+| D, E | Zustandstext (Kurzform aus B2), Meldeklasse («-» wenn leer) |
 | F, G | BMK, GMS sichtbar («Nein» nur wenn ausgeblendet, sonst leer) |
 | H, I | Zuständigkeit P/U, Doublettenkontrolle (1) |
-| J–P | Anlageteil, Apparat (Text und Kürzel), Position |
+| J–P | Anlageteil, Apparat (Text und Kürzel), Position; L Anlageteil + Apparat als Kürzel, M Prüfung gegen B4 (PR-06) |
 | Q, R, S, T | Text Anlageteil + Apparat, Text-Individuell, Text-Fix, Anzahl Zeichen |
 | U, V | leer (Aggregat, Pos. werden nicht geführt) |
 | W–AK | Objekttyp als 1, sonst «-» |
-| AL, AM, AN, AO | Adresse, Ref.Obj., Alarm/Definition, Zustandstext-Referenz |
-| AP–AS | HW-Punkte DO, AO, DI, AI |
+| AL, AM, AN, AO | Adresse, Ref.Obj., Alarm/Definition, Zustandstext-Referenz («-» wenn leer) |
+| AP–AS | HW-Punkte DO, AO, DI, AI («-» wenn 0) |
 | AT | Bemerkung |
 | AU, AV | Letzte Änderung, Kürzel der ändernden Person (FA-106); beim B5-Import übernommen, bis das Objekt in InfraLink geändert wird |
-| AW–BG | Feldgeräte-Spezifikation (nur auf der Feldgerätezeile) |
+| AW–BG | Feldgeräte-Spezifikation auf der Feldgerätezeile; auf der Objektzeile in BA die Grösse des Objekts |
 
 Zeile 14 enthält die Zähler pro Objekttyp und HW-Punkt. IP-Adressen werden ohne führende Nullen ausgegeben. Export ist für den aktuellen Stand und für jede Revision möglich.
 

@@ -32,6 +32,7 @@ function object(values: Partial<ObjectRowDto>): ObjectRowDto {
     unit: "%",
     remark: null,
     instanceNumber: null,
+    size: null,
     responsibility: "P",
     origin: "template",
     overrides: [],

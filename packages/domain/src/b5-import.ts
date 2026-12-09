@@ -19,6 +19,9 @@ import { HW_POINTS } from "./values.ts";
 export type B5ImportCatalog = {
   readonly templates: ReadonlyArray<CatalogTemplate>;
   readonly combinations: ReadonlyArray<B4Combination>;
+  /** Bezeichnungen aus B3; weicht die Datei ab, behält das Gerät ihre Bezeichnung (6.2, T-03). */
+  readonly systemParts: ReadonlyArray<{ readonly code: string; readonly name: string }>;
+  readonly apparatus: ReadonlyArray<{ readonly code: string; readonly name: string }>;
   /** Projektvorlagen des Projekts; gleiche Objektmengen werden wiederverwendet (FA-410). */
   readonly projectTemplates: ReadonlyArray<{
     readonly id: string;
@@ -45,6 +48,9 @@ export type B5PlannedDevice = {
   readonly objectValues: Readonly<Record<string, ObjectValues>>;
   /** Anlageteil + Apparat sind in B4 für den Anlageart-Bereich bekannt (PR-06). */
   readonly b4Known: boolean;
+  /** Bezeichnung aus der Datei, wo sie von B3 abweicht; sonst `null` (Pflichtenheft 6.2, T-03). */
+  readonly systemPartText: string | null;
+  readonly apparatusText: string | null;
 };
 
 /** Projektvorlage, die der Import anlegt oder wiederverwendet (FA-409 bis FA-411). */
@@ -210,6 +216,71 @@ type Names = {
   readonly gaDevice: string;
 };
 
+/** Bezeichnung eines importierten Geräts; `mismatch` nennt den Text, der nach dem Speichern gilt. */
+type MatchedDesignation = {
+  readonly systemPartText: string | null;
+  readonly apparatusText: string | null;
+  readonly mismatch: string | undefined;
+};
+
+/**
+ * Die Description-Texte der Datei gelten auch nach späterem Speichern (6.2, T-03). Ergeben Anlageteil und Apparat
+ * nicht den Text vor dem Text-Fix, wird der abweichende Teil aus diesem Text genommen; geht das nicht, meldet der
+ * Import, welcher Text nach dem nächsten Speichern gilt.
+ */
+function matchDesignation(
+  text: string,
+  values: {
+    readonly systemPartText: string | null;
+    readonly apparatusText: string | null;
+    readonly catalogSystemPart: string;
+    readonly catalogApparatus: string;
+  },
+): MatchedDesignation {
+  const part = values.systemPartText ?? values.catalogSystemPart;
+  const name = values.apparatusText ?? values.catalogApparatus;
+  const own = text.trim();
+  if (own === "" || own === `${part} ${name}`) {
+    return {
+      systemPartText: values.systemPartText,
+      apparatusText: values.apparatusText,
+      mismatch: undefined,
+    };
+  }
+  if (own.startsWith(`${part} `)) {
+    const rest = own.slice(part.length + 1);
+    return {
+      systemPartText: values.systemPartText,
+      apparatusText: rest === values.catalogApparatus ? null : rest,
+      mismatch: undefined,
+    };
+  }
+  if (own.endsWith(` ${name}`)) {
+    const start = own.slice(0, own.length - name.length - 1);
+    return {
+      systemPartText: start === values.catalogSystemPart ? null : start,
+      apparatusText: values.apparatusText,
+      mismatch: undefined,
+    };
+  }
+  return {
+    systemPartText: values.systemPartText,
+    apparatusText: values.apparatusText,
+    mismatch: `${part} ${name}`,
+  };
+}
+
+/** Bezeichnung aus der Datei, wenn sie von B3 abweicht; gleich oder leer heisst B3 (`null`). */
+function ownText(
+  text: string,
+  designations: ReadonlyArray<{ readonly code: string; readonly name: string }>,
+  code: string,
+): string | null {
+  const own = text.trim();
+  const catalog = designations.find((entry) => entry.code === code)?.name;
+  return own === "" || own === catalog ? null : own;
+}
+
 /**
  * Werte der Datei, die von der Vorlage abweichen: das Gerät wird aus der Vorlage gebaut und Objekt für Objekt mit
  * der Datei verglichen (FA-506, PR-18).
@@ -291,6 +362,10 @@ export function importedObjectValues(
     }
     if (object.bmk !== undefined) {
       change.bmk = object.bmk;
+    }
+    // Grösse gehört nur zum Objekt, nie zur Vorlage (Pflichtenheft 3.2).
+    if (object.size !== undefined) {
+      change.size = object.size;
     }
     if (object.responsibility !== base.responsibility) {
       change.responsibility = object.responsibility;
@@ -422,6 +497,28 @@ export function planB5Import(
         );
         continue;
       }
+      const designation = matchDesignation(text, {
+        systemPartText: ownText(
+          device.systemPartText,
+          catalog.systemParts,
+          canonicalSystemPart(device.systemPart),
+        ),
+        apparatusText: ownText(device.apparatusText, catalog.apparatus, device.apparatus),
+        catalogSystemPart:
+          catalog.systemParts.find((entry) => entry.code === canonicalSystemPart(device.systemPart))
+            ?.name ?? device.systemPart,
+        catalogApparatus:
+          catalog.apparatus.find((entry) => entry.code === device.apparatus)?.name ??
+          (device.apparatusText || device.apparatus),
+      });
+      if (designation.mismatch !== undefined) {
+        issue(
+          controller.sheet,
+          device.row,
+          "warning",
+          `${device.name}: Description beginnt mit «${text}», Anlageteil und Apparat ergeben «${designation.mismatch}»; nach dem nächsten Speichern gilt «${designation.mismatch}»`,
+        );
+      }
       devices.push({
         device,
         sheet: controller.sheet,
@@ -431,6 +528,8 @@ export function planB5Import(
         systemPartApparatusText: text,
         objectValues,
         b4Known,
+        systemPartText: designation.systemPartText,
+        apparatusText: designation.apparatusText,
       });
     }
   }
@@ -455,6 +554,7 @@ export const B5_MERGE_FIELDS = [
   "unit",
   "remark",
   "bmk",
+  "size",
   "responsibility",
 ] as const;
 export type B5MergeField = (typeof B5_MERGE_FIELDS)[number];
@@ -495,6 +595,8 @@ export function b5FileValue(
       return { remark: object.remark ?? null };
     case "bmk":
       return { bmk: object.bmk ?? null };
+    case "size":
+      return { size: object.size ?? null };
     case "responsibility":
       return { responsibility: object.responsibility };
     default: {

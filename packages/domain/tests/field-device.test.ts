@@ -11,6 +11,7 @@ import {
   editScopesOf,
   normalizeObjectValues,
   designationText,
+  deviceDesignationText,
   withTemplateApparatus,
   materializeDevice,
   objectScope,
@@ -127,6 +128,49 @@ describe("Vorlage wählen (FA-501)", () => {
     ).toBe(apparatus);
     // Katalogvorlagen und Varianten mit Basis haben keinen eigenen Apparatnamen: der Code bleibt.
     expect(withTemplateApparatus(apparatus, { apparatus: "Ulh" })).toBe(apparatus);
+  });
+});
+
+describe("Bezeichnung eines Feldgeräts (Pflichtenheft 6.2, T-03)", () => {
+  const systemParts = [
+    { code: "R01", name: "Raum" },
+    { code: "Aul", name: "Aussenluft" },
+  ];
+  const apparatus = [{ code: "Dru", name: "Druckfuehler" }];
+
+  test("ohne eigene Bezeichnung gilt B3", () => {
+    expect(
+      deviceDesignationText(
+        systemParts,
+        apparatus,
+        { systemPart: "Aul", apparatus: "Dru", systemPartText: null, apparatusText: null },
+        undefined,
+      ),
+    ).toBe("Aussenluft Druckfuehler");
+  });
+
+  test("die Bezeichnung aus der Datei gilt vor B3, auch für einen Raum R03", () => {
+    expect(
+      deviceDesignationText(
+        systemParts,
+        apparatus,
+        {
+          systemPart: "Aul",
+          apparatus: "Dru",
+          systemPartText: null,
+          apparatusText: "Druckwaechter",
+        },
+        undefined,
+      ),
+    ).toBe("Aussenluft Druckwaechter");
+    expect(
+      deviceDesignationText(
+        systemParts,
+        apparatus,
+        { systemPart: "R03", apparatus: "Dru", systemPartText: null, apparatusText: null },
+        undefined,
+      ),
+    ).toBe("Raum Druckfuehler");
   });
 });
 
