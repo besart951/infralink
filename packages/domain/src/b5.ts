@@ -96,6 +96,8 @@ export type B5Object = {
   readonly hwPoints: HwPointCounts;
   readonly unit: string | undefined;
   readonly remark: string | undefined;
+  /** Grösse des Objekts in BA der Objektzeile, z. B. «KVS 50» (Pflichtenheft 3.2). */
+  readonly size?: string | undefined;
   readonly changedAt: Date | undefined;
   readonly changedBy: string | undefined;
 };
@@ -371,7 +373,8 @@ function objectRow(device: B5Device, object: B5Object): B5Row {
     .set("AO", object.stateTextReference ?? EMPTY)
     .set("AT", remarkCell(object))
     .set("AU", object.changedAt)
-    .set("AV", object.changedBy);
+    .set("AV", object.changedBy)
+    .set("BA", object.size);
   for (const [type, letters] of TYPE_COLUMNS) {
     builder.set(letters, object.type === type ? 1 : "-");
   }
@@ -859,6 +862,7 @@ export function readB5ControllerSheet(
       hwPoints: hwPointsOf(data),
       unit: isUnit ? remark : undefined,
       remark: isUnit ? undefined : remark,
+      size: optional(cell(data, "BA")),
       changedAt: dateOrUndefined(cell(data, "AU")),
       changedBy: optional(cell(data, "AV")),
     });

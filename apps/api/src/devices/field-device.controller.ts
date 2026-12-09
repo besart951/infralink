@@ -198,6 +198,7 @@ function toObject(row: BacnetObjectRow): Dto<typeof objectPageSchema>["rows"][nu
     bmk: row.bmk,
     unit: row.unit,
     remark: row.remark,
+    size: row.size,
     instanceNumber: row.instanceNumber,
     responsibility: row.responsibility,
     origin: row.origin,

@@ -425,3 +425,29 @@ describe("Objektzeile wie die Mastervorlage (T-03)", () => {
     expect(line).not.toContain(";0;");
   });
 });
+
+describe("Grösse pro Objekt (Pflichtenheft 3.2, T-03)", () => {
+  test("BA der Objektzeile wird geschrieben und wieder gelesen", () => {
+    const [plant] = controller.plants;
+    const [device] = plant?.devices ?? [];
+    const [first, ...rest] = device?.objects ?? [];
+    if (plant === undefined || device === undefined || first === undefined) {
+      throw new Error("Beispiel fehlt");
+    }
+    const withSize = {
+      ...controller,
+      plants: [
+        { ...plant, devices: [{ ...device, objects: [{ ...first, size: "KVS 50" }, ...rest] }] },
+        ...controller.plants.slice(1),
+      ],
+    };
+    const { controller: read } = readB5ControllerSheet(
+      "Projekt Controller BAA",
+      asText(b5ControllerRows(withSize)),
+    );
+    const object = read.devices
+      .flatMap((entry) => entry.objects)
+      .find((entry) => entry.objectName === first.objectName);
+    expect(object?.size).toBe("KVS 50");
+  });
+});

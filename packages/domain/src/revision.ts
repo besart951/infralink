@@ -22,6 +22,7 @@ export const SNAPSHOT_FIELDS = [
   "bmk",
   "unit",
   "remark",
+  "size",
   "instanceNumber",
   "responsibility",
 ] as const;
@@ -46,6 +47,8 @@ export type SnapshotObject = {
   readonly bmk: string | null;
   readonly unit: string | null;
   readonly remark: string | null;
+  /** Fehlt in Revisionen vor der Grösse pro Objekt (9.12.2026); gilt dann als leer. */
+  readonly size?: string | null;
   readonly instanceNumber: number | null;
   readonly responsibility: string;
 };
@@ -81,6 +84,7 @@ export function snapshotObject(
     bmk: object.bmk ?? null,
     unit: object.unit ?? null,
     remark: object.remark ?? null,
+    size: object.size ?? null,
     instanceNumber: object.instanceNumber ?? null,
     responsibility: object.responsibility,
   };
@@ -132,9 +136,12 @@ export function fieldChanges(
   before: SnapshotObject,
   after: SnapshotObject,
 ): ReadonlyArray<FieldChange> {
-  return SNAPSHOT_FIELDS.flatMap((field) =>
-    same(before[field], after[field]) ? [] : [{ field, from: before[field], to: after[field] }],
-  );
+  return SNAPSHOT_FIELDS.flatMap((field) => {
+    // Ältere Revisionen kennen nicht jedes Feld: fehlend gilt als leer.
+    const from = before[field] ?? null;
+    const to = after[field] ?? null;
+    return same(from, to) ? [] : [{ field, from, to }];
+  });
 }
 
 /**
@@ -294,6 +301,7 @@ const CSV_HEADER = [
   "BMK",
   "Einheit",
   "Bemerkung",
+  "Grösse",
   "Instanznummer",
   "Zuständigkeit",
 ] as const;
@@ -324,6 +332,7 @@ export function revisionCsv(snapshot: RevisionSnapshot): string {
         object.bmk,
         object.unit,
         object.remark,
+        object.size ?? null,
         object.instanceNumber,
         object.responsibility,
       ]

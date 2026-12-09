@@ -122,6 +122,7 @@ const FIELD_LABEL: ReadonlyMap<string, string> = new Map([
   ["unit", "Einheit"],
   ["remark", "Bemerkung"],
   ["bmk", "BMK"],
+  ["size", "Grösse"],
   ["responsibility", "P/U"],
   ["object", "Objekt"],
   ["ipAddress", "IP-Adresse"],

@@ -32,6 +32,7 @@ import {
   checkControllerRules,
   countController,
   designationText,
+  deviceDesignationText,
   editScopesOf,
   err,
   findB4Combination,
@@ -129,8 +130,11 @@ function b5Device(
   content: CatalogContent | undefined,
   references: ReadonlyMap<string, number>,
 ): B5Device {
-  const systemPartText = designationName(content?.systemParts ?? [], row.systemPart);
-  const apparatusText = designationName(content?.apparatus ?? [], row.apparatus);
+  // Die Bezeichnung aus der importierten Datei gilt vor B3 (Pflichtenheft 6.2, T-03).
+  const systemPartText =
+    row.systemPartText ?? designationName(content?.systemParts ?? [], row.systemPart);
+  const apparatusText =
+    row.apparatusText ?? designationName(content?.apparatus ?? [], row.apparatus);
   const textIndividual = row.textIndividual ?? "";
   return {
     name: names.get(row.id) ?? row.id,
@@ -176,6 +180,7 @@ function b5Device(
           hwPoints: value.hwPoints,
           unit: value.unit,
           remark: value.remark,
+          size: value.size,
           changedAt: object.changedAt ?? undefined,
           changedBy: object.changedByCode ?? undefined,
         };
@@ -242,6 +247,9 @@ export type B4State = "ok" | "retiring" | "pending" | "missing";
 /** Werte aus einer B5-Datei beim Import (6.2, ADR 0007). */
 export type DeviceImport = {
   readonly systemPartApparatusText: string;
+  /** Bezeichnung aus der Datei, wo sie von B3 abweicht; `null` heisst B3 (6.2, T-03). */
+  readonly systemPartText: string | null;
+  readonly apparatusText: string | null;
   readonly objectValues: Readonly<Record<string, ObjectValues>>;
   readonly responsibility: Responsibility;
   readonly specification: FieldDeviceSpecification;
@@ -876,6 +884,8 @@ export class FieldDeviceService {
         enabledOptionals: input.enabledOptionals,
         placeholderValues: input.placeholderValues,
         specification: importing?.specification ?? {},
+        systemPartText: importing?.systemPartText ?? null,
+        apparatusText: importing?.apparatusText ?? null,
       },
     });
   }
@@ -1207,11 +1217,11 @@ export class FieldDeviceService {
         {
           template,
           name: this.nameParts(scope, ga, plant.code, device),
-          systemPartApparatusText: designationText(
+          systemPartApparatusText: deviceDesignationText(
             catalog.content.systemParts,
-            withTemplateApparatus(catalog.content.apparatus, template),
-            device.systemPart,
-            device.apparatus,
+            catalog.content.apparatus,
+            device,
+            template,
           ),
           textIndividual: device.textIndividual ?? undefined,
           enabledOptionals: new Set(device.enabledOptionals),
@@ -1319,11 +1329,11 @@ export class FieldDeviceService {
       {
         template,
         name: this.nameParts(scope, ga, plant.code, { ...device, position: input.position }),
-        systemPartApparatusText: designationText(
+        systemPartApparatusText: deviceDesignationText(
           catalog.content.systemParts,
-          withTemplateApparatus(catalog.content.apparatus, template),
-          device.systemPart,
-          device.apparatus,
+          catalog.content.apparatus,
+          device,
+          template,
         ),
         textIndividual: input.textIndividual ?? undefined,
         enabledOptionals: new Set(input.enabledOptionals),
@@ -1428,11 +1438,11 @@ export class FieldDeviceService {
         {
           template,
           name: this.nameParts(scope, ga, plant.code, { ...device, position: next.value }),
-          systemPartApparatusText: designationText(
+          systemPartApparatusText: deviceDesignationText(
             catalog.content.systemParts,
-            withTemplateApparatus(catalog.content.apparatus, template),
-            device.systemPart,
-            device.apparatus,
+            catalog.content.apparatus,
+            device,
+            template,
           ),
           textIndividual,
           enabledOptionals: new Set(device.enabledOptionals),
@@ -1540,11 +1550,11 @@ export class FieldDeviceService {
         {
           template: previous,
           name: this.nameParts(scope, ga, plant.code, device),
-          systemPartApparatusText: designationText(
+          systemPartApparatusText: deviceDesignationText(
             loaded.value.catalog.content.systemParts,
-            withTemplateApparatus(loaded.value.catalog.content.apparatus, previous),
-            device.systemPart,
-            device.apparatus,
+            loaded.value.catalog.content.apparatus,
+            device,
+            previous,
           ),
           textIndividual,
           enabledOptionals: new Set(device.enabledOptionals),
@@ -1705,11 +1715,11 @@ export class FieldDeviceService {
         {
           template,
           name: this.nameParts(scope, ga, plant.code, device),
-          systemPartApparatusText: designationText(
+          systemPartApparatusText: deviceDesignationText(
             catalog.content.systemParts,
-            withTemplateApparatus(catalog.content.apparatus, template),
-            device.systemPart,
-            device.apparatus,
+            catalog.content.apparatus,
+            device,
+            template,
           ),
           textIndividual,
           enabledOptionals: new Set(device.enabledOptionals),
@@ -2277,6 +2287,9 @@ function valuesOfDevice(device: FieldDeviceRow): FieldDeviceValues {
     enabledOptionals: device.enabledOptionals,
     placeholderValues: device.placeholderValues,
     specification: device.specification,
+    // Ein Duplikat behält die Bezeichnung aus der Datei (6.2).
+    systemPartText: device.systemPartText,
+    apparatusText: device.apparatusText,
   };
 }
 

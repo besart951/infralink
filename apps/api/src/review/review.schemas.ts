@@ -138,6 +138,7 @@ const snapshotObjectSchema = z.object({
   bmk: z.string().nullable(),
   unit: z.string().nullable(),
   remark: z.string().nullable(),
+  size: z.string().nullable(),
   instanceNumber: z.int().nullable(),
   responsibility: z.string(),
 });

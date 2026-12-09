@@ -122,6 +122,8 @@ function valuesOfRow(object: ObjectRowDto): ObjectValues {
     bmk: object.bmk,
     responsibility: object.responsibility,
     instanceNumber: object.instanceNumber,
+    // Grösse pro Objekt kommt aus dem B5-Import und bleibt beim Speichern erhalten (Pflichtenheft 3.2).
+    size: object.size,
   };
 }
 

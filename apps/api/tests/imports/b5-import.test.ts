@@ -100,6 +100,7 @@ const valve = device(`${prefix}_R03Vtl14`, "R03", "Vtl", "Ventil", 14, [
     textFix: "Stellsignal",
     hwPoints: { AO: 1 },
     unit: "V",
+    size: "KVS 50",
   }),
 ]);
 
@@ -371,6 +372,20 @@ describe("B5-Import (6.2, T-02, ADR 0007)", () => {
       [project],
     );
     expect(cabinet.rows[0]?.count).toBe("1");
+    // Grösse pro Objekt und Bezeichnung aus der Datei bleiben erhalten (Pflichtenheft 3.2, 6.2, T-03).
+    const size = await admin.query<{ size: string | null }>(
+      "select size from bacnet_object where object_name = $1",
+      [`${prefix}_R03Vtl14_AO01`],
+    );
+    expect(size.rows).toEqual([{ size: "KVS 50" }]);
+    const designations = await admin.query<{ apparatus: string; apparatus_text: string | null }>(
+      "select apparatus, apparatus_text from field_device order by apparatus",
+    );
+    expect(designations.rows).toEqual([
+      { apparatus: "Tem", apparatus_text: null },
+      { apparatus: "Ulh", apparatus_text: "Umluftheizung" },
+      { apparatus: "Vtl", apparatus_text: null },
+    ]);
     // Ein Live-Ereignis für den ganzen Import, Audit pro Datensatz (AGENTS.md, Massenänderung).
     const events = await admin.query<{ entity: string; operation: string }>(
       "select entity, operation from domain_event where entity in ('b5_import', 'field_device', 'plant', 'sps_controller') order by seq",
@@ -651,6 +666,17 @@ describe("Abgleich vorhandener Daten (6.2, ADR 0007, zweiter Schritt)", () => {
     const applied = b5ImportReportSchema.parse(response.body).applied;
     expect(applied).toMatchObject({ updated: 3, skipped: [] });
     expect(await unitOfValve()).toBe("%");
+    // Speichern über den Abgleich behält Grösse und Bezeichnung aus der Datei (3.2, 6.2).
+    const kept = await h.database.admin.query<{ size: string | null }>(
+      "select size from bacnet_object where object_name = $1",
+      [`${prefix}_R03Vtl14_AO01`],
+    );
+    expect(kept.rows).toEqual([{ size: "KVS 50" }]);
+    const heaterText = await h.database.admin.query<{ description: string }>(
+      "select description from bacnet_object where object_name = $1",
+      [`${prefix}_R03Ulh01_BO01`],
+    );
+    expect(heaterText.rows[0]?.description).toBe("Raum Umluftheizung 1-146 Freigabe");
     const controllerRow = await h.database.admin.query<{ description: string }>(
       "select description from sps_controller where letter = 'B'",
     );

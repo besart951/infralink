@@ -198,6 +198,8 @@ export type BacnetObject = {
   readonly bmk?: string;
   readonly unit?: string;
   readonly remark?: string;
+  /** Grösse des Objekts, z. B. «KVS 50» (Spalte BA auf der Objektzeile, Pflichtenheft 3.2). */
+  readonly size?: string;
   readonly instanceNumber?: number;
   readonly responsibility: Responsibility;
   readonly origin: ObjectOrigin;

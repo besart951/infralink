@@ -226,6 +226,7 @@ const OBJECT_FIELDS = [
   "unit",
   "remark",
   "bmk",
+  "size",
   "responsibility",
 ] as const;
 
@@ -467,6 +468,8 @@ export class B5ImportService {
     const plan = planB5Import(controllers, {
       templates: content.templates,
       combinations: content.combinations,
+      systemParts: content.systemParts,
+      apparatus: content.apparatus,
       projectTemplates: projectTemplates.map((row) => ({
         id: row.id,
         pattern: row.pattern,
@@ -1362,6 +1365,8 @@ export class B5ImportService {
       },
       {
         systemPartApparatusText: entry.systemPartApparatusText,
+        systemPartText: entry.systemPartText,
+        apparatusText: entry.apparatusText,
         objectValues: entry.objectValues,
         responsibility: device.responsibility,
         specification: device.specification,

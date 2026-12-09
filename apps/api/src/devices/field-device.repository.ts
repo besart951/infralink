@@ -44,6 +44,9 @@ export type FieldDeviceValues = {
   readonly enabledOptionals: ReadonlyArray<string>;
   readonly placeholderValues: Readonly<Record<string, PlaceholderValues>>;
   readonly specification: FieldDeviceSpecification;
+  /** Bezeichnung aus einer importierten Datei (6.2); fehlt sie beim Ändern, bleibt die gespeicherte. */
+  readonly systemPartText?: string | null;
+  readonly apparatusText?: string | null;
 };
 
 /** Filter der Objektliste (FA-552). */
@@ -125,6 +128,7 @@ function columns(object: MaterializedObject) {
     bmk: object.bmk ?? null,
     unit: object.unit ?? null,
     remark: object.remark ?? null,
+    size: object.size ?? null,
     instanceNumber: object.instanceNumber ?? null,
     responsibility: object.responsibility,
     origin: object.origin,
@@ -154,6 +158,7 @@ export function toBacnetObject(row: BacnetObjectRow): BacnetObject {
     bmk: optional(row.bmk),
     unit: optional(row.unit),
     remark: optional(row.remark),
+    size: optional(row.size),
     instanceNumber: optional(row.instanceNumber),
     responsibility: row.responsibility,
     origin: row.origin,
