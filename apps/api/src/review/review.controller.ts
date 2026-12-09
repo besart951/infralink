@@ -1,0 +1,360 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  UseGuards,
+} from "@nestjs/common";
+import { ApiCookieAuth, ApiQuery, ApiTags } from "@nestjs/swagger";
+import type { z } from "zod";
+import type { AuditValues } from "../db/schema/audit-values.ts";
+import { apiError } from "../http/api-error.ts";
+import { TenantHeader, ZodResponse } from "../http/openapi.ts";
+import type { TenantContext } from "../tenancy/tenant-context.ts";
+import { CurrentTenant, TenantGuard } from "../tenancy/tenant-context.ts";
+import type { CommentRow, CommentView, RevisionRow } from "./review.repository.ts";
+import {
+  actionBody,
+  actionResultSchema,
+  commentBody,
+  commentListSchema,
+  commentResultSchema,
+  commentStatusBody,
+  comparisonSchema,
+  confirmBody,
+  confirmResultSchema,
+  csvExportSchema,
+  historySchema,
+  reviewStateSchema,
+  revisionListSchema,
+} from "./review.schemas.ts";
+import type { ActionBody, CommentBody, CommentStatusBody, ConfirmBody } from "./review.schemas.ts";
+import { ReviewService } from "./review.service.ts";
+import type { History, HistoryTarget, ReviewError } from "./review.service.ts";
+
+type Dto<T extends z.ZodType> = z.infer<T>;
+
+/** Fachfehler in HTTP übersetzen; nur Controller werfen (AGENTS.md). */
+function httpError(error: ReviewError): never {
+  switch (error.code) {
+    case "NOT_FOUND":
+      throw apiError(404, "NOT_FOUND", "Nicht gefunden.");
+    case "FORBIDDEN":
+      throw apiError(
+        403,
+        "FORBIDDEN",
+        "Diese Aktion ist Ihrer Rolle im aktuellen Status nicht erlaubt (Pflichtenheft 2.3, 2.4).",
+      );
+    case "INVALID_TRANSITION":
+      throw apiError(
+        409,
+        "INVALID_TRANSITION",
+        "Dieser Übergang ist im aktuellen Status nicht möglich (FA-701).",
+      );
+    case "VERSION_CONFLICT":
+      throw apiError(
+        409,
+        "VERSION_CONFLICT",
+        "Der Stand wurde inzwischen geändert. Bitte neu laden.",
+      );
+    case "RULES":
+      throw apiError(
+        422,
+        "RULES",
+        `Einreichen nicht möglich: ${error.findings.length} blockierende Prüffehler (FA-702).`,
+        error.findings,
+      );
+    case "UNKNOWN_DEVIATION":
+      throw apiError(
+        409,
+        "UNKNOWN_DEVIATION",
+        "Diese Abweichung gibt es nicht mehr. Bitte neu laden.",
+      );
+    default:
+      return error satisfies never;
+  }
+}
+
+function unwrap<T>(
+  result:
+    | { readonly ok: true; readonly value: T }
+    | { readonly ok: false; readonly error: ReviewError },
+): T {
+  return result.ok ? result.value : httpError(result.error);
+}
+
+function toRevision(row: RevisionRow): Dto<typeof revisionListSchema>[number] {
+  return {
+    id: row.id,
+    number: row.number,
+    name: row.name,
+    status: row.status,
+    createdAt: row.createdAt.toISOString(),
+    objectCount: row.snapshot.objects.length,
+  };
+}
+
+function toComment(row: CommentView): Dto<typeof commentListSchema>[number] {
+  return {
+    id: row.id,
+    controllerId: row.controllerId,
+    fieldDeviceId: row.fieldDeviceId,
+    bacnetObjectId: row.bacnetObjectId,
+    targetName: row.targetName,
+    text: row.text,
+    status: row.status,
+    authorName: row.authorName,
+    createdAt: row.createdAt.toISOString(),
+    resolvedByName: row.resolvedByName,
+    resolvedAt: row.resolvedAt === null ? null : row.resolvedAt.toISOString(),
+    version: row.version,
+  };
+}
+
+function toCommentResult(row: CommentRow): Dto<typeof commentResultSchema> {
+  return { id: row.id, version: row.version };
+}
+
+type AuditDto = NonNullable<Dto<typeof historySchema>["entries"][number]["oldValues"]>;
+
+type AuditValue = AuditValues[string];
+type AuditValueDto = AuditDto[string];
+
+function isList(value: AuditValue): value is ReadonlyArray<string> {
+  return Array.isArray(value);
+}
+
+function copyValue(value: AuditValue): AuditValueDto {
+  if (value === null || typeof value !== "object") {
+    return value;
+  }
+  return isList(value) ? [...value] : { ...value };
+}
+
+/** Veränderbare Kopie für die Antwort; Listen aus dem Audit-Log sind schreibgeschützt typisiert. */
+function auditCopy(values: AuditValues | null): AuditDto | null {
+  if (values === null) {
+    return null;
+  }
+  const copy: AuditDto = {};
+  for (const [key, value] of Object.entries(values)) {
+    copy[key] = copyValue(value);
+  }
+  return copy;
+}
+
+function toHistory(history: History): Dto<typeof historySchema> {
+  return {
+    entries: history.entries.map((entry) => ({
+      id: entry.id,
+      at: entry.at.toISOString(),
+      entity: entry.entity,
+      entityId: entry.entityId,
+      operation: entry.operation,
+      actorName: entry.actorName,
+      oldValues: auditCopy(entry.oldValues),
+      newValues: auditCopy(entry.newValues),
+    })),
+    truncated: history.truncated,
+  };
+}
+
+/** Dateiname ohne Zeichen, die Betriebssysteme nicht mögen. */
+function fileNameOf(name: string): string {
+  return `${name.replaceAll(/[^\p{L}\p{N} ._-]/gu, "").trim() || "Revision"}.csv`;
+}
+
+const optionalUuid = new ParseUUIDPipe({ optional: true });
+
+@ApiTags("Prüfen und Freigeben")
+@ApiCookieAuth()
+@TenantHeader()
+@UseGuards(TenantGuard)
+@Controller()
+export class ReviewController {
+  constructor(private readonly reviews: ReviewService) {}
+
+  /** Stand der Prüfung: Aktionen, Befunde, Abweichungen, Revisionen (FA-701 bis FA-703, PR-18). */
+  @Get("controllers/:id/review")
+  @ZodResponse(200, reviewStateSchema)
+  async state(
+    @CurrentTenant() context: TenantContext,
+    @Param("id", ParseUUIDPipe) id: string,
+  ): Promise<Dto<typeof reviewStateSchema>> {
+    const state = unwrap(await this.reviews.state(context, id));
+    return {
+      controller: state.controller,
+      actions: [...state.actions],
+      findings: [...state.findings],
+      deviations: state.deviations.map((entry) => ({
+        objectId: entry.objectId,
+        objectName: entry.objectName,
+        fieldDevice: entry.fieldDevice,
+        field: entry.field,
+        display: entry.display,
+        confirmed: entry.confirmed,
+      })),
+      canConfirm: state.canConfirm,
+      canComment: state.canComment,
+      revisions: state.revisions.map(toRevision),
+      openComments: state.openComments,
+    };
+  }
+
+  /** Statusübergang (FA-701, FA-702); Freigabe und Abnahme halten eine Revision fest (FA-703). */
+  @Post("controllers/:id/actions")
+  @HttpCode(200)
+  @ZodResponse(200, actionResultSchema)
+  async act(
+    @CurrentTenant() context: TenantContext,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body({ schema: actionBody }) body: ActionBody,
+  ): Promise<Dto<typeof actionResultSchema>> {
+    const result = unwrap(
+      await this.reviews.act(context, id, body.action, body.version, body.revisionName),
+    );
+    return {
+      status: result.status,
+      version: result.version,
+      revision: result.revision === undefined ? null : toRevision(result.revision),
+    };
+  }
+
+  /** Abweichungen bestätigen (PR-18). */
+  @Post("controllers/:id/deviation-confirmations")
+  @HttpCode(200)
+  @ZodResponse(200, confirmResultSchema)
+  async confirm(
+    @CurrentTenant() context: TenantContext,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body({ schema: confirmBody }) body: ConfirmBody,
+  ): Promise<Dto<typeof confirmResultSchema>> {
+    return { confirmed: unwrap(await this.reviews.confirm(context, id, body.items)) };
+  }
+
+  @Get("controllers/:id/revisions")
+  @ZodResponse(200, revisionListSchema)
+  async revisions(
+    @CurrentTenant() context: TenantContext,
+    @Param("id", ParseUUIDPipe) id: string,
+  ): Promise<Dto<typeof revisionListSchema>> {
+    return unwrap(await this.reviews.revisions(context, id)).map(toRevision);
+  }
+
+  /** Vergleich mit einer anderen Revision oder ohne `to` mit dem aktuellen Stand (FA-703). */
+  @Get("revisions/:id/compare")
+  @ApiQuery({ name: "to", required: false })
+  @ZodResponse(200, comparisonSchema)
+  async compare(
+    @CurrentTenant() context: TenantContext,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Query("to", optionalUuid) to: string | undefined,
+  ): Promise<Dto<typeof comparisonSchema>> {
+    const result = unwrap(await this.reviews.compare(context, id, to));
+    return {
+      from: { id: result.from.id, name: result.from.name },
+      to:
+        result.to === undefined
+          ? { id: null, name: "Aktueller Stand" }
+          : { id: result.to.id, name: result.to.name },
+      added: [...result.added],
+      removed: [...result.removed],
+      changed: result.changed.map((entry) => ({
+        before: entry.before,
+        after: entry.after,
+        changes: [...entry.changes],
+      })),
+    };
+  }
+
+  /** CSV einer Revision (Pflichtenheft 6.5). */
+  @Get("revisions/:id/export.csv")
+  @ZodResponse(200, csvExportSchema)
+  async exportCsv(
+    @CurrentTenant() context: TenantContext,
+    @Param("id", ParseUUIDPipe) id: string,
+  ): Promise<Dto<typeof csvExportSchema>> {
+    const result = unwrap(await this.reviews.exportCsv(context, id));
+    return { fileName: fileNameOf(result.name), content: result.csv };
+  }
+
+  @Get("controllers/:id/history")
+  @ZodResponse(200, historySchema)
+  async controllerHistory(
+    @CurrentTenant() context: TenantContext,
+    @Param("id", ParseUUIDPipe) id: string,
+  ): Promise<Dto<typeof historySchema>> {
+    return this.history(context, { kind: "controller", id });
+  }
+
+  @Get("field-devices/:id/history")
+  @ZodResponse(200, historySchema)
+  async deviceHistory(
+    @CurrentTenant() context: TenantContext,
+    @Param("id", ParseUUIDPipe) id: string,
+  ): Promise<Dto<typeof historySchema>> {
+    return this.history(context, { kind: "field-device", id });
+  }
+
+  /** Vollständige Historie eines Objekts (FA-704). */
+  @Get("bacnet-objects/:id/history")
+  @ZodResponse(200, historySchema)
+  async objectHistory(
+    @CurrentTenant() context: TenantContext,
+    @Param("id", ParseUUIDPipe) id: string,
+  ): Promise<Dto<typeof historySchema>> {
+    return this.history(context, { kind: "object", id });
+  }
+
+  private async history(
+    context: TenantContext,
+    target: HistoryTarget,
+  ): Promise<Dto<typeof historySchema>> {
+    return toHistory(unwrap(await this.reviews.history(context, target)));
+  }
+
+  @Get("controllers/:id/comments")
+  @ZodResponse(200, commentListSchema)
+  async comments(
+    @CurrentTenant() context: TenantContext,
+    @Param("id", ParseUUIDPipe) id: string,
+  ): Promise<Dto<typeof commentListSchema>> {
+    return unwrap(await this.reviews.comments(context, id)).map(toComment);
+  }
+
+  /** Kommentar an Controller, Feldgerät oder Objekt (FA-705). */
+  @Post("controllers/:id/comments")
+  @ZodResponse(201, commentResultSchema)
+  async addComment(
+    @CurrentTenant() context: TenantContext,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body({ schema: commentBody }) body: CommentBody,
+  ): Promise<Dto<typeof commentResultSchema>> {
+    return toCommentResult(
+      unwrap(
+        await this.reviews.addComment(context, id, {
+          fieldDeviceId: body.fieldDeviceId,
+          bacnetObjectId: body.bacnetObjectId,
+          text: body.text,
+        }),
+      ),
+    );
+  }
+
+  @Patch("comments/:id")
+  @ZodResponse(200, commentResultSchema)
+  async setCommentStatus(
+    @CurrentTenant() context: TenantContext,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body({ schema: commentStatusBody }) body: CommentStatusBody,
+  ): Promise<Dto<typeof commentResultSchema>> {
+    return toCommentResult(
+      unwrap(await this.reviews.setCommentStatus(context, id, body.status, body.version)),
+    );
+  }
+}

@@ -418,10 +418,11 @@ describe("Bearbeiten, Abweichungen, eigene Objekte (FA-504 bis FA-512)", () => {
       `/field-devices/${copy.id}?version=${duplicated.device.version}`,
     );
     expect(removed.status).toBe(204);
-    const audit = await h.database.admin.query<{ old_values: { deletedObjectNames?: string } }>(
-      "select old_values from audit_log where entity = 'bacnet_object' order by at desc limit 1",
+    // Gelöschte Object Names bleiben pro Objekt nachvollziehbar (FA-513, FA-704).
+    const audit = await h.database.admin.query<{ old_values: { objectName?: string } }>(
+      "select old_values from audit_log where entity = 'bacnet_object' and operation = 'delete'",
     );
-    expect(audit.rows[0]?.old_values.deletedObjectNames).toContain(
+    expect(audit.rows.map((row) => row.old_values.objectName)).toContain(
       "B015_228_2111_BAA_R03Vtl33_AO01",
     );
   });

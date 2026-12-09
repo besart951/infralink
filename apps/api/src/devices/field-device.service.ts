@@ -33,6 +33,7 @@ import {
   editScopesOf,
   err,
   findB4Combination,
+  formatCabinetNumber,
   formatGaDevice,
   formatRoomCode,
   isRoomOrZone,
@@ -106,6 +107,25 @@ function actorOf(context: TenantContext): Actor {
 function fromWrite(error: WriteError): FieldDeviceError {
   return error.code === "FA-304" ? { code: "CHECK_FAILED", constraint: "FA-304" } : error;
 }
+
+/** Controller mit Rolle des Kontos und Feldgerätenamen (M9). */
+export type ControllerAccess = {
+  readonly controller: ControllerRow;
+  readonly role: Role;
+  readonly deviceNames: ReadonlyMap<string, string>;
+};
+
+/** Stand eines Controllers für Prüfen und Revisionen (Pflichtenheft 2.4, 4.7). */
+export type ControllerReview = {
+  readonly controller: ControllerRow;
+  readonly role: Role;
+  readonly findings: ReadonlyArray<Finding>;
+  readonly devices: ReadonlyArray<{
+    readonly row: FieldDeviceRow & { readonly plantCode: number };
+    readonly name: string;
+  }>;
+  readonly objects: ReadonlyArray<{ readonly row: BacnetObjectRow; readonly deviceName: string }>;
+};
 
 /** Stand der B4-Kombination eines Geräts für die Anzeige (PR-06, PR-07, FA-406). */
 export type B4State = "ok" | "retiring" | "pending" | "missing";
@@ -267,7 +287,8 @@ export class FieldDeviceService {
     context: TenantContext,
     controllerId: string,
   ): Promise<Result<ControllerScope, FieldDeviceError>> {
-    const controller = await this.controllers.find(tx, controllerId);
+    // Gemeinsame Sperre: ein Statusübergang wartet, bis laufende Änderungen am Controller abgeschlossen sind (M9).
+    const controller = await this.controllers.findLocked(tx, controllerId, "share");
     const cabinet =
       controller === undefined
         ? undefined
@@ -1108,7 +1129,7 @@ export class FieldDeviceService {
         actorOf(context),
         device,
         version,
-        objects.map((object) => object.objectName),
+        objects.map((object) => ({ id: object.id, objectName: object.objectName })),
       );
       return removed.ok ? removed : err(fromWrite(removed.error));
     });
@@ -1358,77 +1379,188 @@ export class FieldDeviceService {
     scope: ControllerScope,
     deviceId: string,
   ): Promise<ReadonlyArray<Finding>> {
+    const result = await this.controllerFindings(tx, scope, deviceId);
+    const name = result.names.get(deviceId);
+    return name === undefined
+      ? []
+      : result.findings.filter((finding) => finding.target.fieldDevice === name);
+  }
+
+  /** Feldgeräte eines Controllers mit ihren Namen (Pflichtenheft 3.3). */
+  private async deviceNames(
+    tx: TenantTx,
+    scope: ControllerScope,
+  ): Promise<{
+    readonly rows: ReadonlyArray<FieldDeviceRow & { readonly plantCode: number }>;
+    readonly names: ReadonlyMap<string, string>;
+    readonly gaCache: ReadonlyMap<string | null, string>;
+  }> {
     const rows = await this.devices.listByController(tx, scope.controller.id);
-    const target = rows.find((row) => row.id === deviceId);
-    if (target === undefined || scope.iws === undefined) {
-      return [];
+    const names = new Map<string, string>();
+    const gaCache = new Map<string | null, string>();
+    for (const row of rows) {
+      const cached = gaCache.get(row.mstpDeviceId);
+      const ga = cached ?? (await this.gaDevice(tx, scope, row.mstpDeviceId));
+      gaCache.set(row.mstpDeviceId, ga);
+      names.set(row.id, deviceName(scope, ga, row));
     }
-    const group = rows.filter((row) => row.mstpDeviceId === target.mstpDeviceId);
+    return { rows, names, gaCache };
+  }
+
+  /**
+   * Zugriff auf einen Controller ohne Prüfregeln (M9): Rolle und Feldgerätenamen, z. B. für Kommentare und
+   * Historie. Läuft in der Transaktion des Aufrufers.
+   */
+  async controllerAccess(
+    tx: TenantTx,
+    context: TenantContext,
+    controllerId: string,
+  ): Promise<Result<ControllerAccess, FieldDeviceError>> {
+    const scope = await this.scope(tx, context, controllerId);
+    if (!scope.ok) {
+      return scope;
+    }
+    const { names } = await this.deviceNames(tx, scope.value);
+    return ok({ controller: scope.value.controller, role: scope.value.role, deviceNames: names });
+  }
+
+  /**
+   * Prüfregeln über den ganzen Controller, je MS/TP-Gerät eine Liste (Kapitel 5). Mit `onlyDevice` nur die
+   * Liste dieses Geräts, damit Speichern schnell bleibt.
+   */
+  private async controllerFindings(
+    tx: TenantTx,
+    scope: ControllerScope,
+    onlyDevice?: string,
+  ): Promise<{
+    readonly findings: ReadonlyArray<Finding>;
+    readonly names: ReadonlyMap<string, string>;
+    readonly rows: ReadonlyArray<FieldDeviceRow & { readonly plantCode: number }>;
+    readonly objects: ReadonlyArray<BacnetObjectRow>;
+  }> {
+    const { rows, names, gaCache } = await this.deviceNames(tx, scope);
     const objects = await this.devices.objectsOfController(tx, scope.controller.id);
+    const target = onlyDevice === undefined ? undefined : rows.find((row) => row.id === onlyDevice);
+    if (scope.iws === undefined || (onlyDevice !== undefined && target === undefined)) {
+      return { findings: [], names, rows, objects };
+    }
     const byDevice = new Map<string, Array<BacnetObjectRow>>();
     for (const object of objects) {
-      byDevice.set(object.fieldDeviceId, [...(byDevice.get(object.fieldDeviceId) ?? []), object]);
+      const list = byDevice.get(object.fieldDeviceId);
+      if (list === undefined) {
+        byDevice.set(object.fieldDeviceId, [object]);
+      } else {
+        list.push(object);
+      }
     }
     const cache = new Map<string, Catalog>();
-    const catalog = await this.catalogById(tx, cache, target.catalogVersionId);
-    if (catalog === undefined) {
-      return [];
-    }
     const latest = await this.catalog.latestPublished(tx);
-    const latestContent =
-      latest === undefined ? catalog.content : await this.catalog.content(tx, latest.id);
-    const ga = await this.gaDevice(tx, scope, target.mstpDeviceId);
-    const fieldDevices: Array<FieldDevice> = group.map((row) => ({
-      plant: row.plantCode,
-      systemPart: row.systemPart,
-      apparatus: row.apparatus,
-      position: row.position,
-      roomNumber: row.roomNumber ?? undefined,
-      textIndividual: row.textIndividual ?? undefined,
-      bmk: row.bmk ?? undefined,
-      responsibility: row.responsibility,
-      template: { pattern: row.templatePattern, version: row.templateVersion },
-      enabledOptionals: row.enabledOptionals,
-      placeholderValues: row.placeholderValues,
-      specification: row.specification,
-      objects: (byDevice.get(row.id) ?? []).map(toBacnetObject),
-    }));
-    const deviations = new Map(
-      group.map((row) => [deviceName(scope, ga, row), deviationsOf(byDevice.get(row.id) ?? [])]),
-    );
-    const findings = checkControllerRules({
-      scheme: scope.scheme,
-      name: {
-        iws: scope.iws,
-        buildingGroup: scope.buildingGroup,
-        firstPlant: scope.cabinet.firstPlant,
-        gaDevice: ga,
-      },
-      cabinetNumber: "",
-      header: {
-        deviceInstance: scope.controller.deviceInstance,
-        description: scope.controller.description ?? "",
-        location: scope.controller.location ?? "",
-        ipAddress: scope.controller.ipAddress ?? "",
-        subnetMask: scope.controller.subnetMask ?? "",
-        gateway: scope.controller.gateway ?? "",
-      },
-      fieldDevices,
-      catalog: {
-        b4: latestContent.combinations.map((entry) => ({ ...entry })),
-        stateTexts: new Set(catalog.content.stateTexts.map((entry) => entry.text)),
-        notificationClasses: new Set(
-          catalog.content.notificationClasses.map((entry) => entry.number),
-        ),
-        templateVersions: new Map(
-          latestContent.templates.map((entry) => [entry.pattern, entry.version]),
-        ),
-      },
-      deviations,
-      tenant: { deviceInstances: new Set(), ipAddresses: new Set() },
+    const groups = new Map<string | null, Array<FieldDeviceRow & { readonly plantCode: number }>>();
+    for (const row of rows) {
+      if (target !== undefined && row.mstpDeviceId !== target.mstpDeviceId) {
+        continue;
+      }
+      groups.set(row.mstpDeviceId, [...(groups.get(row.mstpDeviceId) ?? []), row]);
+    }
+    const findings: Array<Finding> = [];
+    // Ohne Feldgeräte gelten trotzdem die Kopfdaten des Controllers (PR-17).
+    const entries = groups.size === 0 ? [[null, []] as const] : [...groups.entries()];
+    for (const [mstpDeviceId, group] of entries) {
+      const first = group[0];
+      const catalog =
+        first === undefined
+          ? await this.catalogForCabinet(tx, scope.cabinet.id)
+          : await this.catalogById(tx, cache, first.catalogVersionId);
+      if (catalog === undefined) {
+        continue;
+      }
+      const latestContent =
+        latest === undefined ? catalog.content : await this.catalog.content(tx, latest.id);
+      const ga = gaCache.get(mstpDeviceId) ?? (await this.gaDevice(tx, scope, mstpDeviceId));
+      const fieldDevices: Array<FieldDevice> = group.map((row) => ({
+        plant: row.plantCode,
+        systemPart: row.systemPart,
+        apparatus: row.apparatus,
+        position: row.position,
+        roomNumber: row.roomNumber ?? undefined,
+        textIndividual: row.textIndividual ?? undefined,
+        bmk: row.bmk ?? undefined,
+        responsibility: row.responsibility,
+        template: { pattern: row.templatePattern, version: row.templateVersion },
+        enabledOptionals: row.enabledOptionals,
+        placeholderValues: row.placeholderValues,
+        specification: row.specification,
+        objects: (byDevice.get(row.id) ?? []).map(toBacnetObject),
+      }));
+      const deviations = new Map(
+        group.map((row) => [names.get(row.id) ?? "", deviationsOf(byDevice.get(row.id) ?? [])]),
+      );
+      findings.push(
+        ...checkControllerRules({
+          scheme: scope.scheme,
+          name: {
+            iws: scope.iws,
+            buildingGroup: scope.buildingGroup,
+            firstPlant: scope.cabinet.firstPlant,
+            gaDevice: ga,
+          },
+          // Ein Controller hat immer einen Schrank (Fremdschlüssel); PR-21 greift erst beim Import.
+          cabinetNumber: formatCabinetNumber({
+            buildingGroup: scope.buildingGroup,
+            firstPlant: scope.cabinet.firstPlant,
+            suffix: scope.cabinet.suffix,
+          }),
+          header: {
+            deviceInstance: scope.controller.deviceInstance,
+            description: scope.controller.description ?? "",
+            location: scope.controller.location ?? "",
+            ipAddress: scope.controller.ipAddress ?? "",
+            subnetMask: scope.controller.subnetMask ?? "",
+            gateway: scope.controller.gateway ?? "",
+          },
+          fieldDevices,
+          catalog: {
+            b4: latestContent.combinations.map((entry) => ({ ...entry })),
+            stateTexts: new Set(catalog.content.stateTexts.map((entry) => entry.text)),
+            notificationClasses: new Set(
+              catalog.content.notificationClasses.map((entry) => entry.number),
+            ),
+            templateVersions: new Map(
+              latestContent.templates.map((entry) => [entry.pattern, entry.version]),
+            ),
+          },
+          deviations,
+          tenant: { deviceInstances: new Set(), ipAddresses: new Set() },
+        }),
+      );
+    }
+    return { findings, names, rows, objects };
+  }
+
+  /**
+   * Stand eines Controllers für Prüfen, Einreichen und Revisionen (M9): Rolle, alle Befunde, alle Objekte mit
+   * Feldgerätename. Läuft in der Transaktion des Aufrufers.
+   */
+  async controllerReview(
+    tx: TenantTx,
+    context: TenantContext,
+    controllerId: string,
+  ): Promise<Result<ControllerReview, FieldDeviceError>> {
+    const scope = await this.scope(tx, context, controllerId);
+    if (!scope.ok) {
+      return scope;
+    }
+    const result = await this.controllerFindings(tx, scope.value);
+    return ok({
+      controller: scope.value.controller,
+      role: scope.value.role,
+      findings: result.findings,
+      devices: result.rows.map((row) => ({ row, name: result.names.get(row.id) ?? row.id })),
+      objects: result.objects.map((row) => ({
+        row,
+        deviceName: result.names.get(row.fieldDeviceId) ?? "",
+      })),
     });
-    const name = deviceName(scope, ga, target);
-    return findings.filter((finding) => finding.target.fieldDevice === name);
   }
 
   /** Nach dem Schreiben prüfen; blockierende Befunde beim Speichern rollen alles zurück (Kapitel 5). */

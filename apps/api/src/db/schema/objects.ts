@@ -159,6 +159,7 @@ export const bacnetObjects = pgTable(
       .default(sql`'{}'::text[]`),
   },
   (t) => [
+    unique("bacnet_object_tenant_key").on(t.tenantId, t.id),
     unique("bacnet_object_address_uq").on(t.tenantId, t.fieldDeviceId, t.type, t.address),
     unique("bacnet_object_name_uq").on(t.tenantId, t.controllerId, t.objectName),
     unique("bacnet_object_instance_uq").on(t.tenantId, t.controllerId, t.type, t.instanceNumber),

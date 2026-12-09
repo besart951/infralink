@@ -1,5 +1,11 @@
 import { describe, expect, test } from "vite-plus/test";
-import { applyControllerAction, availableActions, canEdit } from "../src/index.ts";
+import {
+  applyControllerAction,
+  availableActions,
+  canEdit,
+  mayComment,
+  mayConfirmDeviations,
+} from "../src/index.ts";
 
 describe("Statusübergänge (FA-701, Pflichtenheft 2.4)", () => {
   test("ganzer Weg vom Entwurf bis zur Abnahme", () => {
@@ -113,5 +119,19 @@ describe("Bearbeitungsrechte (FA-104, FA-105, T-07)", () => {
 
   test("Bauherr bearbeitet alles in offenen Ständen", () => {
     expect(canEdit("owner", "draft", "u-object")).toBe(true);
+  });
+});
+
+describe("Prüfen: Abweichungen und Kommentare (PR-18, FA-705)", () => {
+  test("nur die Bauherrschaft bestätigt, und nur während einer Prüfung", () => {
+    expect(mayConfirmDeviations("review-phase-3", "owner")).toBe(true);
+    expect(mayConfirmDeviations("review-phase-5", "tenant-admin")).toBe(true);
+    expect(mayConfirmDeviations("draft", "owner")).toBe(false);
+    expect(mayConfirmDeviations("review-phase-3", "planner")).toBe(false);
+  });
+
+  test("Lesende kommentieren nicht", () => {
+    expect(mayComment("contractor")).toBe(true);
+    expect(mayComment("read-only")).toBe(false);
   });
 });

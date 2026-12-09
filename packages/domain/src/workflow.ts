@@ -106,6 +106,16 @@ export function availableActions(
   return CONTROLLER_ACTIONS.filter((action) => applyControllerAction(status, action, role).ok);
 }
 
+/** Abweichungen bestätigt nur die Bauherrschaft, und nur während einer Prüfung (PR-18, Pflichtenheft 2.4). */
+export function mayConfirmDeviations(status: ControllerStatus, role: Role): boolean {
+  return groupOf(role) === "owner" && (status === "review-phase-3" || status === "review-phase-5");
+}
+
+/** Kommentieren und Kommentare erledigen dürfen alle mit Schreibrolle (FA-705). */
+export function mayComment(role: Role): boolean {
+  return groupOf(role) !== "read-only";
+}
+
 /** Was bearbeitet wird; bestimmt zusammen mit Rolle und Status das Recht (Pflichtenheft 2.3). */
 export const EDIT_SCOPES = ["structure", "p-object", "u-object", "execution-data"] as const;
 /**

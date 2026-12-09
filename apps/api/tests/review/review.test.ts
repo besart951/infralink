@@ -1,0 +1,467 @@
+import type TestAgent from "supertest/lib/agent.js";
+import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
+import type { z } from "zod";
+import {
+  catalogImportReportSchema,
+  catalogVersionSchema,
+} from "../../src/catalog/catalog.schemas.ts";
+import { createdDeviceSchema, deviceDetailSchema } from "../../src/devices/field-device.schemas.ts";
+import {
+  actionResultSchema,
+  commentListSchema,
+  commentResultSchema,
+  comparisonSchema,
+  csvExportSchema,
+  historySchema,
+  reviewStateSchema,
+} from "../../src/review/review.schemas.ts";
+import { insertId } from "../db/database.fixture.ts";
+import type { Harness, JsonBody } from "../support/harness.ts";
+import { startHarness } from "../support/harness.ts";
+import { master } from "../support/reference-master.ts";
+
+/**
+ * Prüfen, Freigeben und Abnehmen am Referenzprojekt 228 1111 00 (Pflichtenheft 2.4, 4.7): Statusübergänge,
+ * Einreichen mit Prüfregeln, Abweichungen, Revisionen, Historie und Kommentare.
+ */
+
+let h: Harness;
+let owner: TestAgent;
+let planner: TestAgent;
+let contractor: TestAgent;
+const ids = { controllerB: "", plant2111: "", project: "", device: "", valve32: "", cabinet: "" };
+
+async function publish(label: string, extended: boolean) {
+  const report = catalogImportReportSchema.parse(
+    (await h.upload(owner, "/catalog-imports", await master(extended), label)).body,
+  );
+  const draft = report.version;
+  if (draft === null) {
+    throw new Error("kein Entwurf");
+  }
+  const published = await h.call(owner, "post", `/catalog-versions/${draft.id}/publish`, {
+    version: draft.version,
+  });
+  return catalogVersionSchema.parse(published.body);
+}
+
+function body(values: JsonBody): JsonBody {
+  return {
+    plantId: ids.plant2111,
+    systemPart: "R03",
+    apparatus: "Vtl",
+    templatePattern: "AaaVtlNN",
+    ...values,
+  };
+}
+
+async function detail(id: string) {
+  return deviceDetailSchema.parse((await h.call(owner, "get", `/field-devices/${id}`)).body);
+}
+
+type Detail = z.infer<typeof deviceDetailSchema>;
+type ObjectRow = Detail["objects"][number];
+
+function addressOf(object: ObjectRow): string {
+  return `${object.type}${String(object.address).padStart(2, "0")}`;
+}
+
+function valuesOfRow(object: ObjectRow): JsonBody {
+  return {
+    textFix: object.textFix,
+    textIndividual: object.textIndividual,
+    stateText: object.stateText,
+    notificationClass: object.notificationClass,
+    alarmDefinition: object.alarmDefinition,
+    gmsVisible: object.gmsVisible,
+    refObject: object.refObject,
+    hwPoints: object.hwPoints,
+    unit: object.unit,
+    remark: object.remark,
+    bmk: object.bmk,
+    responsibility: object.responsibility,
+    instanceNumber: object.instanceNumber,
+  };
+}
+
+/**
+ * Speicherbarer Stand aus dem Detail wie der Entwurf der Oberfläche (FA-554): alle Objekte mit ihren Werten, dazu
+ * Änderungen am Gerät (`changes`) und pro Objektadresse (`objects`).
+ */
+function saveBody(
+  current: Detail,
+  changes: JsonBody,
+  objects: { readonly [address: string]: JsonBody } = {},
+): JsonBody {
+  const rows = current.objects;
+  const merged = (object: ObjectRow): JsonBody => ({
+    ...valuesOfRow(object),
+    ...objects[addressOf(object)],
+  });
+  return {
+    version: current.device.version,
+    position: current.device.position,
+    textIndividual: current.device.textIndividual,
+    roomNumber: current.device.roomNumber,
+    bmk: current.device.bmk,
+    responsibility: current.device.responsibility,
+    enabledOptionals: current.device.enabledOptionals,
+    placeholderValues: current.device.placeholderValues,
+    specification: current.device.specification,
+    objectValues: Object.fromEntries(
+      rows.flatMap((object) =>
+        object.origin === "template" ? [[addressOf(object), merged(object)]] : [],
+      ),
+    ),
+    customObjects: rows.flatMap((object) =>
+      object.origin === "custom"
+        ? [{ type: object.type, address: object.address, ...merged(object) }]
+        : [],
+    ),
+    ...changes,
+  };
+}
+
+beforeAll(async () => {
+  h = await startHarness();
+  await h.member("owner", "mte@fzag.example");
+  const plannerId = await h.member("planner", "planer@planer.example");
+  const contractorId = await h.member("contractor", "unternehmer@bau.example");
+  owner = await h.signIn("mte@fzag.example");
+  planner = await h.signIn("planer@planer.example");
+  contractor = await h.signIn("unternehmer@bau.example");
+  await publish("Master V2.2.3", false);
+
+  const admin = h.database.admin;
+  const tenant = h.tenant;
+  const iws = await insertId(
+    admin,
+    "insert into iws_code (tenant_id, letter, number) values ($1, 'B', 15)",
+    [tenant],
+  );
+  const group = await insertId(
+    admin,
+    "insert into building_group (tenant_id, number, name) values ($1, 228, 'Busgate Süd')",
+    [tenant],
+  );
+  await admin.query(
+    "insert into building_group_iws_code (tenant_id, building_group_id, iws_code_id) values ($1, $2, $3)",
+    [tenant, group, iws],
+  );
+  ids.cabinet = await insertId(
+    admin,
+    "insert into control_cabinet (tenant_id, building_group_id, first_plant, name, iws_code_id) values ($1, $2, 1111, 'Klimazentrale', $3)",
+    [tenant, group, iws],
+  );
+  ids.plant2111 = await insertId(
+    admin,
+    "insert into plant (tenant_id, building_group_id, control_cabinet_id, code, name) values ($1, $2, $3, 2111, 'Raumautomation')",
+    [tenant, group, ids.cabinet],
+  );
+  ids.controllerB = await insertId(
+    admin,
+    "insert into sps_controller (tenant_id, control_cabinet_id, letter, device_instance) values ($1, $2, 'B', 1501228)",
+    [tenant, ids.cabinet],
+  );
+  await admin.query(
+    "insert into controller_plant (tenant_id, controller_id, plant_id, control_cabinet_id) values ($1, $2, $3, $4)",
+    [tenant, ids.controllerB, ids.plant2111, ids.cabinet],
+  );
+  for (const [index, roomNumber] of [
+    [1, "1-125"],
+    [2, "1-130"],
+    [3, "1-146"],
+  ] as const) {
+    await admin.query(
+      "insert into room (tenant_id, plant_id, kind, index, room_number, name) values ($1, $2, 'R', $3, $4, 'Raum')",
+      [tenant, ids.plant2111, index, roomNumber],
+    );
+  }
+  ids.project = await insertId(
+    admin,
+    "insert into project (tenant_id, name, start_date, end_date) values ($1, 'Busgate', '2026-01-01', '2026-12-31')",
+    [tenant],
+  );
+  await admin.query(
+    "insert into project_control_cabinet (tenant_id, project_id, control_cabinet_id) values ($1, $2, $3)",
+    [tenant, ids.project, ids.cabinet],
+  );
+  for (const user of [plannerId, contractorId]) {
+    await admin.query(
+      "insert into project_member (tenant_id, project_id, user_id, access) values ($1, $2, $3, 'edit')",
+      [tenant, ids.project, user],
+    );
+  }
+}, 180_000);
+
+afterAll(async () => {
+  await h.stop();
+});
+
+async function state(agent: TestAgent) {
+  return reviewStateSchema.parse(
+    (await h.call(agent, "get", `/controllers/${ids.controllerB}/review`)).body,
+  );
+}
+
+async function act(agent: TestAgent, action: string, extra: JsonBody = {}) {
+  const current = await state(owner);
+  return h.call(agent, "post", `/controllers/${ids.controllerB}/actions`, {
+    action,
+    version: current.controller.version,
+    ...extra,
+  });
+}
+
+const devices = { valve: "", temp: "" };
+const revisions = { a: "", b: "" };
+let ao01 = "";
+
+describe("Prüfen, Freigeben, Abnehmen (M9)", () => {
+  test("Feldgeräte anlegen und eine Abweichung erzeugen (PR-18)", async () => {
+    const valve = await h.call(
+      planner,
+      "post",
+      `/controllers/${ids.controllerB}/field-devices`,
+      body({ systemPart: "R01", position: 31 }),
+    );
+    expect(valve.status).toBe(201);
+    devices.valve = createdDeviceSchema.parse(valve.body).id;
+    const temp = await h.call(
+      planner,
+      "post",
+      `/controllers/${ids.controllerB}/field-devices`,
+      body({ systemPart: "Zul", apparatus: "Tem", templatePattern: "AaaTemNN" }),
+    );
+    expect(temp.status).toBe(201);
+    devices.temp = createdDeviceSchema.parse(temp.body).id;
+    const current = await detail(devices.valve);
+    const saved = await h.call(
+      planner,
+      "put",
+      `/field-devices/${devices.valve}`,
+      saveBody(current, {}, { AO01: { gmsVisible: !current.objects[0]?.gmsVisible } }),
+    );
+    expect(saved.status).toBe(200);
+    ao01 =
+      (await detail(devices.valve)).objects.find((object) => addressOf(object) === "AO01")?.id ??
+      "";
+    expect(ao01).not.toBe("");
+  });
+
+  test("unzulässige Übergänge sind auch über die API unmöglich (FA-701)", async () => {
+    const view = await state(planner);
+    expect(view.controller.status).toBe("draft");
+    expect(view.actions).toEqual(["submit-phase-3"]);
+    expect((await act(planner, "accept")).body).toMatchObject({ code: "INVALID_TRANSITION" });
+    expect((await act(contractor, "submit-phase-3")).status).toBe(403);
+    const stale = await h.call(planner, "post", `/controllers/${ids.controllerB}/actions`, {
+      action: "submit-phase-3",
+      version: view.controller.version + 5,
+    });
+    expect(stale.body).toMatchObject({ code: "VERSION_CONFLICT" });
+  });
+
+  test("Einreichen nur ohne blockierende Prüffehler (FA-702)", async () => {
+    await h.database.admin.query("update field_device set room_number = null where id = $1", [
+      devices.valve,
+    ]);
+    const blocked = await act(planner, "submit-phase-3");
+    expect(blocked.status).toBe(422);
+    expect(blocked.body).toMatchObject({ code: "RULES" });
+    expect(JSON.stringify(blocked.body)).toContain("PR-16");
+    // Offene ??? blockieren erst die Abnahme (PR-15), nicht Phase 3.
+    expect(JSON.stringify(blocked.body)).not.toContain("PR-15");
+    await h.database.admin.query("update field_device set room_number = '1-125' where id = $1", [
+      devices.valve,
+    ]);
+    const submitted = await act(planner, "submit-phase-3");
+    expect(submitted.status).toBe(200);
+    expect(actionResultSchema.parse(submitted.body)).toMatchObject({
+      status: "review-phase-3",
+      revision: null,
+    });
+  });
+
+  test("nicht bestätigte Abweichungen sind sichtbar; nur die Bauherrschaft bestätigt (PR-18)", async () => {
+    const plannerView = await state(planner);
+    expect(plannerView.canConfirm).toBe(false);
+    const view = await state(owner);
+    expect(view.canConfirm).toBe(true);
+    const open = view.deviations.find((entry) => entry.objectId === ao01);
+    expect(open).toMatchObject({ field: "gmsVisible", confirmed: false });
+    const items = [{ objectId: ao01, field: "gmsVisible" }];
+    expect(
+      (
+        await h.call(planner, "post", `/controllers/${ids.controllerB}/deviation-confirmations`, {
+          items,
+        })
+      ).status,
+    ).toBe(403);
+    const confirmed = await h.call(
+      owner,
+      "post",
+      `/controllers/${ids.controllerB}/deviation-confirmations`,
+      { items },
+    );
+    expect(confirmed.body).toEqual({ confirmed: 1 });
+    const after = await state(owner);
+    expect(after.deviations.find((entry) => entry.objectId === ao01)?.confirmed).toBe(true);
+    const unknown = await h.call(
+      owner,
+      "post",
+      `/controllers/${ids.controllerB}/deviation-confirmations`,
+      { items: [{ objectId: ao01, field: "stateText" }] },
+    );
+    expect(unknown.body).toMatchObject({ code: "UNKNOWN_DEVIATION" });
+  });
+
+  test("Prüfer kommentiert ein Objekt, Ersteller sieht es offen (FA-705)", async () => {
+    const created = await h.call(owner, "post", `/controllers/${ids.controllerB}/comments`, {
+      bacnetObjectId: ao01,
+      text: "GMS sichtbar bitte begründen.",
+    });
+    expect(created.status).toBe(201);
+    const comment = commentResultSchema.parse(created.body);
+    const list = commentListSchema.parse(
+      (await h.call(planner, "get", `/controllers/${ids.controllerB}/comments`)).body,
+    );
+    expect(list[0]).toMatchObject({
+      status: "open",
+      targetName: "B015_228_2111_BAA_R01Vtl31_AO01",
+      fieldDeviceId: devices.valve,
+    });
+    expect((await state(planner)).openComments).toBe(1);
+    const done = await h.call(planner, "patch", `/comments/${comment.id}`, {
+      status: "done",
+      version: comment.version,
+    });
+    expect(done.status).toBe(200);
+    expect((await state(planner)).openComments).toBe(0);
+    const foreign = await h.call(owner, "post", `/controllers/${ids.controllerB}/comments`, {
+      bacnetObjectId: ao01,
+      fieldDeviceId: devices.temp,
+      text: "passt nicht",
+    });
+    expect(foreign.status).toBe(404);
+  });
+
+  test("Freigabe hält Rev. A fest; Abnahme erst ohne offene ??? (FA-703, T-08)", async () => {
+    expect((await act(planner, "release-phase-3")).status).toBe(403);
+    const released = actionResultSchema.parse((await act(owner, "release-phase-3")).body);
+    expect(released.revision?.name).toBe("Rev. A Freigabe Phase 3");
+    revisions.a = released.revision?.id ?? "";
+    expect((await act(owner, "start-execution")).status).toBe(200);
+    const blocked = await act(contractor, "submit-phase-5");
+    expect(blocked.status).toBe(422);
+    const text = JSON.stringify(blocked.body);
+    expect(text).toContain("PR-15");
+    expect(text).toContain("???");
+    // Ausführungsdaten (Pflichtenheft 2.3): Platzhalterwert und Spezifikation für Geräte mit HW-Punkten (PR-17).
+    const specification = { supplier: "Belimo", make: "Belimo", model: "LR24A" };
+    const current = await detail(devices.temp);
+    const filled = await h.call(
+      contractor,
+      "put",
+      `/field-devices/${devices.temp}`,
+      saveBody(current, {
+        placeholderValues: { AI01: { alarmDefinition: ["30°C"] } },
+        specification,
+        bmk: "-B21",
+      }),
+    );
+    expect(filled.status).toBe(200);
+    const valve = await detail(devices.valve);
+    const specified = await h.call(
+      contractor,
+      "put",
+      `/field-devices/${devices.valve}`,
+      saveBody(valve, { specification, bmk: "-Y31" }),
+    );
+    expect(specified.status).toBe(200);
+    await h.database.admin.query(
+      "update sps_controller set description = 'Klimazentrale', location = '1-125', ip_address = '10.1.2.3', subnet_mask = '255.255.255.0', gateway = '10.1.2.1' where id = $1",
+      [ids.controllerB],
+    );
+    const submitted = await act(contractor, "submit-phase-5");
+    expect(JSON.stringify(submitted.body)).toContain('"status":"review-phase-5"');
+    const accepted = actionResultSchema.parse(
+      (await act(owner, "accept", { revisionName: "Rev. B Abnahme Busgate" })).body,
+    );
+    expect(accepted).toMatchObject({
+      status: "accepted",
+      revision: { name: "Rev. B Abnahme Busgate" },
+    });
+    revisions.b = accepted.revision?.id ?? "";
+  });
+
+  test("Rev. A gegen Rev. B zeigt geänderte Objekte; Export ist reproduzierbar (FA-703, Pflichtenheft 6.5)", async () => {
+    const comparison = comparisonSchema.parse(
+      (await h.call(owner, "get", `/revisions/${revisions.a}/compare?to=${revisions.b}`)).body,
+    );
+    expect(comparison.added).toEqual([]);
+    expect(comparison.removed).toEqual([]);
+    expect(comparison.changed.map((entry) => entry.after.objectName)).toEqual([
+      "B015_228_2111_BAA_ZulTem01_AI01",
+    ]);
+    expect(comparison.changed[0]?.changes.map((change) => change.field)).toEqual([
+      "alarmDefinition",
+    ]);
+    const againstCurrent = comparisonSchema.parse(
+      (await h.call(owner, "get", `/revisions/${revisions.b}/compare`)).body,
+    );
+    expect(againstCurrent.to.id).toBeNull();
+    expect(againstCurrent.changed).toEqual([]);
+    const first = csvExportSchema.parse(
+      (await h.call(owner, "get", `/revisions/${revisions.a}/export.csv`)).body,
+    );
+    const second = csvExportSchema.parse(
+      (await h.call(owner, "get", `/revisions/${revisions.a}/export.csv`)).body,
+    );
+    expect(first.fileName).toBe("Rev. A Freigabe Phase 3.csv");
+    expect(first.content).toBe(second.content);
+    expect(first.content).toContain("B015_228_2111_BAA_R01Vtl31_AO01;AO;1;");
+  });
+
+  test("vollständige Änderungshistorie pro Objekt, Feldgerät und Controller (FA-704)", async () => {
+    const object = historySchema.parse(
+      (await h.call(planner, "get", `/bacnet-objects/${ao01}/history`)).body,
+    );
+    expect(object.entries.map((entry) => entry.operation)).toEqual(["update", "create"]);
+    expect(Object.keys(object.entries[0]?.newValues ?? {})).toEqual(["gmsVisible"]);
+    expect(object.entries[0]?.actorName).not.toBeNull();
+    const device = historySchema.parse(
+      (await h.call(planner, "get", `/field-devices/${devices.temp}/history`)).body,
+    );
+    expect(
+      device.entries.some(
+        (entry) => entry.newValues?.alarmDefinition === "Alarm = High_Limit = 30°C",
+      ),
+    ).toBe(true);
+    const controller = historySchema.parse(
+      (await h.call(owner, "get", `/controllers/${ids.controllerB}/history`)).body,
+    );
+    const statuses = controller.entries
+      .filter((entry) => entry.entity === "sps_controller")
+      .map((entry) => entry.newValues?.status);
+    expect(statuses).toEqual([
+      "accepted",
+      "review-phase-5",
+      "execution-phase-5",
+      "released-phase-3",
+      "review-phase-3",
+    ]);
+    expect(
+      controller.entries.filter((entry) => entry.entity === "controller_revision"),
+    ).toHaveLength(2);
+    expect(controller.entries.some((entry) => entry.entity === "comment")).toBe(true);
+    expect(controller.entries.some((entry) => entry.entity === "field_device")).toBe(true);
+  });
+
+  test("Revision öffnen nur durch die Bauherrschaft (Pflichtenheft 2.4)", async () => {
+    expect((await act(planner, "reopen-to-draft")).status).toBe(403);
+    expect(actionResultSchema.parse((await act(owner, "reopen-to-draft")).body).status).toBe(
+      "draft",
+    );
+  });
+});

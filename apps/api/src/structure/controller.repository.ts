@@ -1,3 +1,4 @@
+import type { ControllerStatus } from "@infralink/domain";
 import { cabinetVisibility, visibilityOfController } from "../db/visibility.ts";
 import type { Result } from "@infralink/domain";
 import { err, ok } from "@infralink/domain";
@@ -51,6 +52,20 @@ export class ControllerRepository {
 
   async find(tx: TenantTx, id: string): Promise<ControllerRow | undefined> {
     const [row] = await tx.select().from(spsControllers).where(eq(spsControllers.id, id));
+    return row;
+  }
+
+  /**
+   * Controller lesen und bis zum Ende der Transaktion sperren: `share` für Schreibvorgänge an Feldgeräten,
+   * `update` für Statusübergänge. So hält eine Revision genau den Stand fest, unter dem der Status wechselt.
+   */
+  async findLocked(
+    tx: TenantTx,
+    id: string,
+    mode: "share" | "update",
+  ): Promise<ControllerRow | undefined> {
+    const query = tx.select().from(spsControllers).where(eq(spsControllers.id, id));
+    const [row] = await (mode === "share" ? query.for("share") : query.for("update"));
     return row;
   }
 
@@ -149,6 +164,38 @@ export class ControllerRepository {
       version: row.version,
       oldValues: audit(before),
       newValues: audit(row),
+    });
+    return ok(row);
+  }
+
+  /** Statusübergang (FA-701); die Prüfung von Rolle, Übergang und Prüfregeln liegt beim Aufrufer. */
+  async setStatus(
+    tx: TenantTx,
+    actor: Actor,
+    before: ControllerRow,
+    expectedVersion: number,
+    status: ControllerStatus,
+  ): Promise<Result<ControllerRow, WriteError>> {
+    if (before.version !== expectedVersion) {
+      return err({ code: "VERSION_CONFLICT" });
+    }
+    const [row] = await tx
+      .update(spsControllers)
+      .set({ status, version: sql`${spsControllers.version} + 1`, updatedAt: sql`now()` })
+      .where(and(eq(spsControllers.id, before.id), eq(spsControllers.version, expectedVersion)))
+      .returning();
+    if (row === undefined) {
+      return err({ code: "VERSION_CONFLICT" });
+    }
+    await recordChange(tx, {
+      ...actor,
+      visibility: cabinetVisibility(row.controlCabinetId),
+      entity: "sps_controller",
+      entityId: row.id,
+      operation: "update",
+      version: row.version,
+      oldValues: { status: before.status },
+      newValues: { status: row.status },
     });
     return ok(row);
   }

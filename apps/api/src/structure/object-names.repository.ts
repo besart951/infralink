@@ -5,7 +5,7 @@ import { FZAG_NAMING_SCHEME, NAME_SEGMENTS, renameObjectName } from "@infralink/
 import type { Result } from "@infralink/domain";
 import { ok } from "@infralink/domain";
 import { eq, sql } from "drizzle-orm";
-import { recordAuditDetail, recordChange } from "../db/change-log.ts";
+import { recordChange, recordObjectAudit } from "../db/change-log.ts";
 import type { WriteError } from "../db/guarded.ts";
 import { guarded } from "../db/guarded.ts";
 import type { TenantTx } from "../db/database.ts";
@@ -177,15 +177,17 @@ export class ObjectNameRepository {
         oldValues: undefined,
         newValues: { objectNames: "renamed" },
       });
-      // Alte und neue Namen nachvollziehbar im Audit-Log, in Blöcken (FA-204).
-      for (const chunk of chunks(renames)) {
-        await recordAuditDetail(tx, {
-          ...actor,
-          entity: "bacnet_object",
-          oldValues: { objectNames: chunk.map((entry) => entry.from) },
-          newValues: { objectNames: chunk.map((entry) => entry.to) },
-        });
-      }
+      // Alte und neue Namen pro Objekt im Audit-Log (FA-204, FA-704).
+      await recordObjectAudit(
+        tx,
+        actor,
+        renames.map((entry) => ({
+          objectId: entry.id,
+          operation: "update",
+          oldValues: { objectName: entry.from },
+          newValues: { objectName: entry.to },
+        })),
+      );
     }
     return ok({ renamed: renames.length, skipped });
   }

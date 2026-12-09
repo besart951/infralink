@@ -9,10 +9,11 @@ import type {
   Responsibility,
   Result,
 } from "@infralink/domain";
-import { err, ok } from "@infralink/domain";
+import { err, objectAuditChanges, ok, snapshotObject } from "@infralink/domain";
 import type { SQL } from "drizzle-orm";
 import { and, asc, count, eq, ilike, inArray, or, sql } from "drizzle-orm";
-import { recordAuditDetail, recordChange } from "../db/change-log.ts";
+import type { ObjectAudit } from "../db/change-log.ts";
+import { recordChange, recordObjectAudit } from "../db/change-log.ts";
 import type { TenantTx } from "../db/database.ts";
 import type { WriteError } from "../db/guarded.ts";
 import { guarded } from "../db/guarded.ts";
@@ -60,6 +61,40 @@ function chunks<T>(values: ReadonlyArray<T>): ReadonlyArray<ReadonlyArray<T>> {
     result.push(values.slice(start, start + CHUNK));
   }
   return result;
+}
+
+/** Revisionsfelder eines Objekts für Historie und Vergleich (FA-703, FA-704). */
+function snapshotOf(id: string, object: BacnetObject) {
+  return snapshotObject(id, "", object);
+}
+
+/** Geänderte Felder als Audit-Eintrag; ohne Änderung keiner. */
+function updateAudit(
+  id: string,
+  before: BacnetObject,
+  after: BacnetObject,
+): ReadonlyArray<ObjectAudit> {
+  const changes = objectAuditChanges(snapshotOf(id, before), snapshotOf(id, after));
+  if (changes.length === 0) {
+    return [];
+  }
+  return [
+    {
+      objectId: id,
+      operation: "update",
+      oldValues: Object.fromEntries(changes.map((change) => [change.field, change.from])),
+      newValues: Object.fromEntries(changes.map((change) => [change.field, change.to])),
+    },
+  ];
+}
+
+function createAudit(row: { readonly id: string; readonly objectName: string }): ObjectAudit {
+  return {
+    objectId: row.id,
+    operation: "create",
+    oldValues: undefined,
+    newValues: { objectName: row.objectName },
+  };
 }
 
 function key(object: { readonly type: string; readonly address: number }): string {
@@ -179,6 +214,11 @@ export class FieldDeviceRepository {
     return row;
   }
 
+  async findObject(tx: TenantTx, id: string): Promise<BacnetObjectRow | undefined> {
+    const [row] = await tx.select().from(bacnetObjects).where(eq(bacnetObjects.id, id));
+    return row;
+  }
+
   async objects(tx: TenantTx, fieldDeviceId: string): Promise<ReadonlyArray<BacnetObjectRow>> {
     return tx
       .select()
@@ -236,28 +276,34 @@ export class FieldDeviceRepository {
       if (device === undefined) {
         throw new Error("Feldgerät wurde nicht angelegt");
       }
+      const created: Array<ObjectAudit> = [];
       for (const chunk of chunks(objects)) {
-        await savepoint.insert(bacnetObjects).values(
-          chunk.map((object) => ({
-            tenantId: actor.tenantId,
-            fieldDeviceId: device.id,
-            controllerId: values.controllerId,
-            ...columns(object),
-          })),
-        );
+        const rows = await savepoint
+          .insert(bacnetObjects)
+          .values(
+            chunk.map((object) => ({
+              tenantId: actor.tenantId,
+              fieldDeviceId: device.id,
+              controllerId: values.controllerId,
+              ...columns(object),
+            })),
+          )
+          .returning({ id: bacnetObjects.id, objectName: bacnetObjects.objectName });
+        created.push(...rows.map(createAudit));
       }
-      return device;
+      return { device, created };
     });
     if (!inserted.ok) {
       return inserted;
     }
+    await recordObjectAudit(tx, actor, inserted.value.created);
     await recordChange(tx, {
       ...actor,
-      visibility: await visibilityOfController(tx, inserted.value.controllerId),
+      visibility: await visibilityOfController(tx, inserted.value.device.controllerId),
       entity: "field_device",
-      entityId: inserted.value.id,
+      entityId: inserted.value.device.id,
       operation: "create",
-      version: inserted.value.version,
+      version: inserted.value.device.version,
       oldValues: undefined,
       newValues: {
         controllerId: values.controllerId,
@@ -266,7 +312,7 @@ export class FieldDeviceRepository {
         objects: objects.length,
       },
     });
-    return ok(inserted.value);
+    return ok(inserted.value.device);
   }
 
   /** Gerät und Objekte in einem Schritt speichern («Alle speichern», FA-554). */
@@ -307,9 +353,16 @@ export class FieldDeviceRepository {
         await savepoint.delete(bacnetObjects).where(inArray(bacnetObjects.id, [...chunk]));
       }
       // Zuerst umbenennen, dann einfügen: ein neuer Name darf nicht mit einem alten Namen desselben Geräts kollidieren.
+      const audit: Array<ObjectAudit> = removedRows.map((row) => ({
+        objectId: row.id,
+        operation: "delete",
+        oldValues: { objectName: row.objectName, fieldDeviceId: before.id },
+        newValues: undefined,
+      }));
       for (const object of objects) {
         const row = byKey.get(key(object));
         if (row !== undefined) {
+          audit.push(...updateAudit(row.id, toBacnetObject(row), object));
           await savepoint
             .update(bacnetObjects)
             .set({
@@ -322,16 +375,21 @@ export class FieldDeviceRepository {
       }
       const added = objects.filter((object) => !byKey.has(key(object)));
       for (const chunk of chunks(added)) {
-        await savepoint.insert(bacnetObjects).values(
-          chunk.map((object) => ({
-            tenantId: actor.tenantId,
-            fieldDeviceId: before.id,
-            controllerId: values.controllerId,
-            ...columns(object),
-          })),
-        );
+        const rows = await savepoint
+          .insert(bacnetObjects)
+          .values(
+            chunk.map((object) => ({
+              tenantId: actor.tenantId,
+              fieldDeviceId: before.id,
+              controllerId: values.controllerId,
+              ...columns(object),
+            })),
+          )
+          .returning({ id: bacnetObjects.id, objectName: bacnetObjects.objectName });
+        audit.push(...rows.map(createAudit));
       }
       return {
+        audit,
         device,
         removed: removed.length,
         removedNames: removedRows.map((row) => row.objectName),
@@ -344,7 +402,8 @@ export class FieldDeviceRepository {
     if (written.value === undefined) {
       return err({ code: "VERSION_CONFLICT" });
     }
-    const { device, removed, removedNames, added } = written.value;
+    const { device, removed, removedNames, added, audit } = written.value;
+    await recordObjectAudit(tx, actor, audit);
     await recordChange(tx, {
       ...actor,
       visibility: await visibilityOfController(tx, device.controllerId),
@@ -376,7 +435,7 @@ export class FieldDeviceRepository {
     actor: Actor,
     before: FieldDeviceRow,
     expectedVersion: number,
-    objectNames: ReadonlyArray<string>,
+    objects: ReadonlyArray<{ readonly id: string; readonly objectName: string }>,
   ): Promise<Result<undefined, WriteError>> {
     const [row] = await tx
       .delete(fieldDevices)
@@ -396,19 +455,21 @@ export class FieldDeviceRepository {
         controllerId: before.controllerId,
         template: before.templatePattern,
         position: before.position,
-        objects: objectNames.length,
+        objects: objects.length,
       },
       newValues: undefined,
     });
-    // Gelöschte Object Names gehören ins Protokoll (FA-513), in Blöcken wie beim Umbenennen.
-    for (const chunk of chunks(objectNames)) {
-      await recordAuditDetail(tx, {
-        ...actor,
-        entity: "bacnet_object",
-        oldValues: { fieldDeviceId: before.id, deletedObjectNames: chunk.join(", ") },
-        newValues: {},
-      });
-    }
+    // Gelöschte Object Names gehören ins Protokoll (FA-513), pro Objekt mit seiner Historie (FA-704).
+    await recordObjectAudit(
+      tx,
+      actor,
+      objects.map((object) => ({
+        objectId: object.id,
+        operation: "delete",
+        oldValues: { objectName: object.objectName, fieldDeviceId: before.id },
+        newValues: undefined,
+      })),
+    );
     return ok(undefined);
   }
 
@@ -489,7 +550,21 @@ export class FieldDeviceRepository {
     change: BulkField,
   ): Promise<number> {
     let updated = 0;
+    const audit: Array<ObjectAudit> = [];
     for (const chunk of chunks(ids)) {
+      const previous = new Map(
+        (
+          await tx
+            .select()
+            .from(bacnetObjects)
+            .where(
+              and(
+                eq(bacnetObjects.controllerId, controllerId),
+                inArray(bacnetObjects.id, [...chunk]),
+              ),
+            )
+        ).map((row) => [row.id, row]),
+      );
       const rows = await tx
         .update(bacnetObjects)
         .set({
@@ -500,9 +575,16 @@ export class FieldDeviceRepository {
         .where(
           and(eq(bacnetObjects.controllerId, controllerId), inArray(bacnetObjects.id, [...chunk])),
         )
-        .returning({ id: bacnetObjects.id });
+        .returning();
       updated += rows.length;
+      for (const row of rows) {
+        const old = previous.get(row.id);
+        if (old !== undefined) {
+          audit.push(...updateAudit(row.id, toBacnetObject(old), toBacnetObject(row)));
+        }
+      }
     }
+    await recordObjectAudit(tx, actor, audit);
     await recordChange(tx, {
       ...actor,
       visibility: await visibilityOfController(tx, controllerId),
