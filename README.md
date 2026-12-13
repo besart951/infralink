@@ -41,6 +41,24 @@ vp run --filter @infralink/api seed -- --master "<Pfad>/Beilage B5 GA-Masterobje
 Danach unter <http://localhost:5173> mit `admin@example.ch` anmelden; ohne SMTP steht der Anmeldelink im Log der
 API. Neu beginnen: `docker compose down -v`, `docker compose up -d`, migrieren, Seed erneut.
 
+### B5-Rückvergleich (T-03)
+
+Der normale Testlauf prüft den Vergleich mit synthetischen Daten. Für die lokale Abnahme von 228 1111 00 startet der folgende Test eine eigene PostgreSQL-Testinstanz mit Docker. Er veröffentlicht die Mastervorlage, importiert die B5-Datei und lädt den unveränderten Stand über den Exportauftrag als XLSX herunter. Die Anlagedatenbank ist optional.
+
+In einer eigenen PowerShell-Sitzung im Repository ausführen und die Pfade anpassen. Originale und Bericht ausserhalb des Repositorys aufbewahren. Der Bericht enthält Zellwerte und darf nicht in öffentliche Logs oder Issues gelangen.
+
+```powershell
+$env:T03_MASTER = 'C:\Daten\Master.xlsm'
+$env:T03_INPUT = 'C:\Daten\Objektliste.xlsm'
+$env:T03_PLANTS = 'C:\Daten\Anlagedatenbank.xlsm'
+$env:T03_REPORT = Join-Path $env:TEMP ("T03-" + [guid]::NewGuid() + ".json")
+vp test b5-comparison.test.ts
+```
+
+Der Bericht wird vor den Abnahmeprüfungen geschrieben. Ein vorhandener Bericht wird nicht überschrieben. Der Test schlägt bei Abweichungen oder falschen Objektzahlen fehl. Erwartet sind AAA 663, BAA 820 und CAA 407. Ohne die Umgebungsvariablen laufen nur die synthetischen Fälle.
+
+Verglichen werden gespeicherte Werte der Controller-Blätter B–BG, einschliesslich Feldgeräten und Kopfzeilen. Formeln werden nicht neu berechnet. IP-Adressen in C8–C10 und Excel-Rundungsfehler bei Datumswerten (999 ms unmittelbar vor einer vollen Sekunde) werden vereinheitlicht, Optional-Kopfzeilen ausgelassen. Die Zuordnung erfolgt je Blatt über den Namen, bei wiederholten Einträgen nach Vorkommen. Anlagenköpfe werden über die Anlagennummer zugeordnet. Der Bericht unterscheidet Wertänderungen, fehlende und neue Zeilen, doppelte Namen und fehlende oder zusätzliche Blätter. Eine Umbenennung erscheint als fehlender und neuer Name. Mehrere Befunde können dieselbe Zeile betreffen.
+
 Datenbankrollen:
 
 | Rolle                        | Zweck                                                                                                                                  |
