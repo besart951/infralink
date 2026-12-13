@@ -10,7 +10,14 @@ import { structureKey } from "../../api/structure-queries.ts";
 import { Button, Dialog, Field, MetaBar } from "../../design-system/index.ts";
 import { ExportButton } from "../../exports/ExportButton.tsx";
 import { useNotify } from "../../feedback/toaster.tsx";
-import { actionInfo, checkOf, severityLabel, statusLabel, statusTone } from "./review-labels.ts";
+import {
+  actionInfo,
+  checkOf,
+  openDeviationSummary,
+  severityLabel,
+  statusLabel,
+  statusTone,
+} from "./review-labels.ts";
 
 function failure(error: unknown): string {
   return problemOf(error)?.message ?? "Keine Verbindung. Bitte erneut versuchen.";
@@ -72,7 +79,7 @@ export function ReviewBar({
   readonly onTogglePanel: () => void;
 }) {
   const [action, setAction] = useState<ControllerAction>();
-  const openDeviations = state.deviations.filter((entry) => !entry.confirmed).length;
+  const { total: openDeviations, details } = openDeviationSummary(state);
   return (
     <div className="app-review-bar">
       <MetaBar
@@ -85,7 +92,7 @@ export function ReviewBar({
           { label: "Revisionen", value: String(state.revisions.length) },
           {
             label: "Abweichungen offen",
-            value: String(openDeviations),
+            value: `${openDeviations} (${details})`,
             tone: openDeviations > 0 ? "accent" : undefined,
           },
           { label: "Kommentare offen", value: String(state.openComments) },
@@ -173,7 +180,7 @@ function ActionDialog({
       : check === undefined
         ? []
         : blockingFindings(state.findings, check);
-  const openDeviations = state.deviations.filter((entry) => !entry.confirmed).length;
+  const { total: openDeviations, details } = openDeviationSummary(state);
   const nameError = info.kind === "record" && name.trim() === "" ? "Namen eingeben." : undefined;
   const run = useMutation({
     mutationFn: async () => {
@@ -269,7 +276,7 @@ function ActionDialog({
           {openDeviations > 0 ? (
             <p className="app-review-warning">
               {openDeviations} Abweichung{openDeviations === 1 ? " ist" : "en sind"} noch nicht
-              bestätigt (PR-18). Sie blockieren nicht, bleiben aber offen.
+              bestätigt (PR-18). {details}. Diese Abweichungen blockieren den Übergang nicht.
             </p>
           ) : null}
           {state.openComments > 0 ? (

@@ -2,6 +2,7 @@ import { CONTROLLER_ACTIONS, CONTROLLER_STATUSES } from "@infralink/domain";
 import { describe, expect, test } from "vite-plus/test";
 import {
   actionInfo,
+  openDeviationSummary,
   historyChanges,
   historyLabel,
   statusLabel,
@@ -9,6 +10,21 @@ import {
 } from "./review-labels.ts";
 
 describe("Texte für Prüfen und Freigeben (Pflichtenheft 2.4)", () => {
+  test("PR-18 und T-16 zählen nur offene Objektabweichungen und Varianten", () => {
+    expect(openDeviationSummary({ deviations: [], projectTemplates: [] }).total).toBe(0);
+    const open = { status: "open" } as const;
+    const confirmed = { status: "confirmed" } as const;
+    expect(openDeviationSummary({ deviations: [], projectTemplates: [open] }).total).toBe(1);
+    const deviations = [{ confirmed: false }, { confirmed: true }];
+    expect(openDeviationSummary({ deviations, projectTemplates: [open, confirmed] })).toEqual({
+      total: 2,
+      details: "Objektabweichungen: 1 · Varianten: 1",
+    });
+    expect(
+      openDeviationSummary({ deviations, projectTemplates: [confirmed, confirmed] }).total,
+    ).toBe(1);
+  });
+
   test("jeder Status und jede Aktion hat einen Text", () => {
     expect(CONTROLLER_STATUSES.map(statusLabel)).toContain("In Prüfung Phase 3");
     expect(CONTROLLER_ACTIONS.map((action) => actionInfo(action).label)).toContain(
