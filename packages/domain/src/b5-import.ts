@@ -6,6 +6,7 @@ import { materializeDevice, templateCandidates } from "./field-device.ts";
 import type { B4Combination, IwsCode, TemplateObject } from "./model.ts";
 import { templateObjectKey } from "./project-template.ts";
 import { objectAddress } from "./template.ts";
+import type { NamingScheme } from "./naming.ts";
 import type { HwPointCounts } from "./values.ts";
 import { HW_POINTS } from "./values.ts";
 
@@ -17,6 +18,7 @@ import { HW_POINTS } from "./values.ts";
 
 /** Katalog des Projekts und vorhandene Projektvorlagen, gegen die geplant wird. */
 export type B5ImportCatalog = {
+  readonly scheme?: NamingScheme;
   readonly templates: ReadonlyArray<CatalogTemplate>;
   readonly combinations: ReadonlyArray<B4Combination>;
   /** Bezeichnungen aus B3; weicht die Datei ab, behält das Gerät ihre Bezeichnung (6.2, T-03). */
@@ -38,6 +40,13 @@ export type B5TemplateChoice =
 
 export type B5PlannedDevice = {
   readonly device: B5ReadDevice;
+  /** Zuordnung je Quellzeile vor dem Zusammenfassen der Werte nach Adresse (T-03). */
+  readonly nameCollision: boolean;
+  readonly objectNames: ReadonlyArray<{
+    readonly row: number;
+    readonly source: string;
+    readonly target: string;
+  }>;
   readonly sheet: string;
   readonly gaDevice: string;
   readonly template: B5TemplateChoice;
@@ -210,6 +219,10 @@ function variantKey(pattern: string, objects: ReadonlyArray<TemplateObject>): st
   return `${pattern}|${objects.map(templateObjectKey).toSorted().join("\n")}`;
 }
 
+function targetKey(gaDevice: string, target: string) {
+  return gaDevice.charAt(0) + "|" + target;
+}
+
 type Names = {
   readonly iws: IwsCode;
   readonly buildingGroup: number;
@@ -285,13 +298,14 @@ function ownText(
  * Werte der Datei, die von der Vorlage abweichen: das Gerät wird aus der Vorlage gebaut und Objekt für Objekt mit
  * der Datei verglichen (FA-506, PR-18).
  */
-export function importedObjectValues(
+function planObjectValues(
   template: CatalogTemplate,
   device: B5ReadDevice,
   names: Names,
   enabledOptionals: ReadonlyArray<string>,
-  text: string = deviceDescriptionText(device),
-): Readonly<Record<string, ObjectValues>> | undefined {
+  text: string,
+  scheme: NamingScheme | undefined,
+) {
   const input: Mutable<DeviceInput> = {
     template,
     name: {
@@ -310,18 +324,20 @@ export function importedObjectValues(
   if (device.textIndividual !== "") {
     input.textIndividual = device.textIndividual;
   }
-  const built = materializeDevice(input);
+  const built = materializeDevice(input, scheme);
   if (!built.ok) {
     return undefined;
   }
   const byAddress = new Map(built.value.objects.map((object) => [addressOf(object), object]));
   const values: Record<string, ObjectValues> = {};
+  const objectNames = [];
   for (const object of device.objects) {
     const address = addressOf(object);
     const base = byAddress.get(address);
     if (base === undefined) {
       continue;
     }
+    objectNames.push({ row: object.row, source: object.objectName, target: base.objectName });
     const change: Mutable<ObjectValues> = {};
     if (differs(object.textFix, base.textFix)) {
       change.textFix = object.textFix;
@@ -374,7 +390,7 @@ export function importedObjectValues(
       values[address] = change;
     }
   }
-  return values;
+  return { values, objectNames };
 }
 
 /**
@@ -385,7 +401,7 @@ export function planB5Import(
   controllers: ReadonlyArray<B5ReadController>,
   catalog: B5ImportCatalog,
 ): B5ImportPlan {
-  const devices: Array<B5PlannedDevice> = [];
+  const devices: Array<Omit<B5PlannedDevice, "nameCollision">> = [];
   const variants = new Map<string, B5PlannedVariant & { devices: Array<string> }>();
   const issues: Array<B5Issue> = [];
   const issue = (sheet: string, row: number, severity: B5Issue["severity"], message: string) =>
@@ -487,8 +503,15 @@ export function planB5Import(
         }
       }
       const text = deviceDescriptionText(device);
-      const objectValues = importedObjectValues(template, device, names, enabledOptionals, text);
-      if (objectValues === undefined) {
+      const planned = planObjectValues(
+        template,
+        device,
+        names,
+        enabledOptionals,
+        text,
+        catalog.scheme,
+      );
+      if (planned === undefined) {
         issue(
           controller.sheet,
           device.row,
@@ -526,14 +549,49 @@ export function planB5Import(
         template: choice,
         enabledOptionals,
         systemPartApparatusText: text,
-        objectValues,
+        objectValues: planned.values,
+        objectNames: planned.objectNames,
         b4Known,
         systemPartText: designation.systemPartText,
         apparatusText: designation.apparatusText,
       });
     }
   }
-  return { devices, variants: [...variants.values()], issues };
+  // PR-01 gilt je Controller, auch über dessen MS/TP-Geräte hinweg.
+  const targets = new Set<string>();
+  const collisions = new Set<string>();
+  for (const device of devices) {
+    for (const { target } of device.objectNames) {
+      const key = targetKey(device.gaDevice, target);
+      if (targets.has(key)) {
+        collisions.add(key);
+      }
+      targets.add(key);
+    }
+  }
+  const plannedDevices = devices.map((device) => {
+    let nameCollision = false;
+    for (const { source, target, row } of device.objectNames) {
+      if (collisions.has(targetKey(device.gaDevice, target))) {
+        nameCollision = true;
+        issue(
+          device.sheet,
+          row,
+          "error",
+          `Objekt ${source} ergibt den mehrfach belegten Zielnamen ${target} (PR-01).`,
+        );
+      } else if (source !== target) {
+        issue(
+          device.sheet,
+          row,
+          "warning",
+          `Objektname in der Datei: ${source}. Aus dem Feldgerät ergibt sich ${target}. Zuordnung prüfen.`,
+        );
+      }
+    }
+    return { ...device, nameCollision };
+  });
+  return { devices: plannedDevices, variants: [...variants.values()], issues };
 }
 
 // ── Abgleich vorhandener Feldgeräte (Pflichtenheft 6.2, ADR 0007, zweiter Schritt) ─────────────

@@ -461,6 +461,100 @@ describe("B5-Import (6.2, T-02, ADR 0007)", () => {
     expect(all.rows[0]?.count).toBe("1");
   });
 
+  test("T-03: Abweichender Raumcode zeigt Quelle und Ziel und wird bei Wiederholung nicht erneut angelegt", async () => {
+    const device = secondValve("ABA", "R02", 14);
+    const original = device.name.replace("R02", "R01") + "_AO01";
+    const target = device.name + "_AO01";
+    const input = await workbook(
+      secondCabinet([
+        {
+          ...device,
+          objects: [
+            ...device.objects.map((item) => ({ ...item, objectName: original })),
+            object({
+              objectName: device.name + "_AI01",
+              type: "AI",
+              address: 1,
+              textFix: "Rueckmeldung",
+              description: "Raum Ventil 1-146 Rueckmeldung",
+              textIndividual: "1-146",
+            }),
+          ],
+        },
+      ]),
+    );
+    const preview = await previewOf(input);
+    expect(preview.devices.find((entry) => entry.name === device.name)?.differences).toEqual([
+      {
+        key: expect.stringMatching(/^objectName[|][0-9a-f]{64}$/),
+        field: "objectName",
+        file: original,
+        infralink: target,
+        selectable: false,
+      },
+    ]);
+    expect(
+      preview.issues.some(
+        (issue) => issue.message.includes(original) && issue.message.includes(target),
+      ),
+    ).toBe(true);
+    const key = preview.devices.find((entry) => entry.name === device.name)?.differences[0]?.key;
+    if (!key) {
+      throw new Error("Namensabweichung fehlt");
+    }
+    for (const side of ["file", "infralink"] as const) {
+      const unconfirmed = await applyChoices(owner, input, preview, { default: side, fields: {} });
+      expect(unconfirmed).toMatchObject({
+        devices: 0,
+        skipped: [{ name: device.name, reason: expect.stringContaining("nicht bestätigt") }],
+      });
+      expect(await objectRow(target)).toBeUndefined();
+    }
+    const applied = await applyChoices(owner, input, preview, {
+      default: "infralink",
+      fields: { [key]: "infralink" },
+    });
+    expect(applied).toMatchObject({ devices: 1, objects: 2, skipped: [] });
+    const repeat = await previewOf(input);
+    const repeated = repeat.devices.find((entry) => entry.name === device.name);
+    expect(repeated?.note).toBeTruthy();
+    expect(repeated?.differences).toContainEqual(
+      expect.objectContaining({ field: "objectName", file: original, infralink: target }),
+    );
+    expect(repeated?.differences.every((difference) => !difference.selectable)).toBe(true);
+    expect(await applyChoices(owner, input, repeat, { default: "file", fields: {} })).toMatchObject(
+      { devices: 0, updated: 0 },
+    );
+    const rows = await h.database.admin.query<{ object_name: string; changed_by_code: string }>(
+      "select object_name, changed_by_code from bacnet_object where object_name in ($1,$2)",
+      [original, target],
+    );
+    expect(rows.rows).toEqual([{ object_name: target, changed_by_code: "SPAU0027" }]);
+  });
+
+  test("PR-01: kollidierende Zielnamen überspringen nur das betroffene Feldgerät", async () => {
+    const conflict = secondValve("ABA", "R02", 15);
+    const other = secondValve("ABA", "R02", 16);
+    const duplicated = {
+      ...conflict,
+      objects: conflict.objects.flatMap((item) => [
+        item,
+        { ...item, objectName: item.objectName.replace("R02", "R01") },
+      ]),
+    };
+    const body = await workbook(secondCabinet([duplicated, other]));
+    const report = await previewOf(body);
+    expect(report.devices.find((entry) => entry.name === conflict.name)?.note).toContain("PR-01");
+    const applied = await applyChoices(owner, body, report, { default: "file", fields: {} });
+    expect(applied).toMatchObject({
+      devices: 1,
+      objects: 1,
+      skipped: [{ name: conflict.name, reason: expect.stringContaining("PR-01") }],
+    });
+    expect(await objectRow(conflict.name + "_AO01")).toBeUndefined();
+    expect(await objectRow(other.name + "_AO01")).toBeDefined();
+  });
+
   test("Planer: freigegebener Controller nimmt keine neuen Geräte auf", async () => {
     await h.database.admin.query(
       "update sps_controller set status = 'released-phase-3' where letter = 'A'",

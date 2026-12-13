@@ -13,6 +13,7 @@ import { createTenant } from "./db/bootstrap.ts";
 import { configureApp, configureCors } from "./http/configure-app.ts";
 import type { Mail, Mailer } from "./mail/mailer.ts";
 import { catalogImportReportSchema, catalogVersionSchema } from "./catalog/catalog.schemas.ts";
+import { developmentNameChoices } from "./imports/development-b5-choices.ts";
 import { b5ImportReportSchema, importReportSchema } from "./imports/imports.schemas.ts";
 import { projectSchema } from "./structure/structure.schemas.ts";
 
@@ -50,6 +51,7 @@ const { values } = parseArgs({
     master: { type: "string" },
     b5: { type: "string" },
     plants: { type: "string" },
+    "accept-name-changes": { type: "boolean", default: false },
     email: { type: "string", default: "admin@example.ch" },
     name: { type: "string", default: "Admin Entwicklung" },
     tenant: { type: "string", default: "Flughafen Zürich AG" },
@@ -148,11 +150,15 @@ async function upload<T>(
   path: string,
   file: string,
   label?: string,
+  choices?: ReturnType<typeof developmentNameChoices>,
 ): Promise<T> {
   const form = new FormData();
   form.append("file", new Blob([await readFile(file)]), basename(file));
   if (label !== undefined) {
     form.append("label", label);
+  }
+  if (choices !== undefined) {
+    form.append("choices", JSON.stringify(choices));
   }
   return call(schema, path, { method: "POST", body: form });
 }
@@ -215,13 +221,22 @@ try {
   if (preview.blockers.length > 0) {
     fail(`B5-Import blockiert: ${preview.blockers.join("; ")}`);
   }
+  const choices = developmentNameChoices(preview);
+  const changes = Object.keys(choices.fields).length;
+  if (changes > 0) {
+    say(
+      `${changes} abweichende Objektnamen. ${values["accept-name-changes"] ? "Zielnamen für Entwicklungsdaten bestätigt." : "Betroffene Feldgeräte werden ausgelassen. Zuordnungen im B5-Dialog prüfen."}`,
+    );
+  }
   const applied = await upload(
     b5ImportReportSchema,
     `/projects/${project.id}/imports/b5?checksum=${preview.checksum}`,
     b5,
+    undefined,
+    values["accept-name-changes"] ? choices : undefined,
   );
   say(
-    `B5-Objektliste ${applied.cabinet} übernommen: ${applied.objectCount} Objekte, ` +
+    `B5-Objektliste ${applied.cabinet} übernommen: ${applied.applied?.objects ?? 0} Objekte, ${applied.applied?.skipped.length ?? 0} Feldgeräte ausgelassen, ` +
       `${applied.issues.length} Befunde im Prüfbericht.`,
   );
   say(
