@@ -13,6 +13,7 @@ import {
   csvExportSchema,
   reviewStateSchema,
 } from "../../src/review/review.schemas.ts";
+import { download, finished } from "../support/export-job.ts";
 import { insertId } from "../db/database.fixture.ts";
 import type { Harness, JsonBody } from "../support/harness.ts";
 import { startHarness } from "../support/harness.ts";
@@ -139,46 +140,6 @@ const tenantExport = z.object({
   catalogVersions: z.array(z.object({ content: z.object({ templates: z.array(z.unknown()) }) })),
 });
 
-async function finished(agent: TestAgent, job: Job): Promise<Job> {
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    const current = exportJobSchema.parse(
-      (await h.call(agent, "get", `/export-jobs/${job.id}`)).body,
-    );
-    if (current.status === "done" || current.status === "failed") {
-      return current;
-    }
-    await new Promise((resolve) => {
-      setTimeout(resolve, 100);
-    });
-  }
-  throw new Error("Exportauftrag nicht fertig");
-}
-
-async function download(
-  agent: TestAgent,
-  job: Job,
-): Promise<{ type: string; disposition: string; content: Buffer }> {
-  const response = await agent
-    .get(`/export-jobs/${job.id}/file`)
-    .set("X-Tenant-Id", h.tenant)
-    .buffer(true)
-    .parse((res, callback) => {
-      const chunks: Array<Buffer> = [];
-      res.on("data", (chunk: Buffer) => chunks.push(chunk));
-      res.on("end", () => callback(null, Buffer.concat(chunks)));
-    });
-  expect(response.status).toBe(200);
-  const content: unknown = response.body;
-  if (!Buffer.isBuffer(content)) {
-    throw new Error("keine Datei");
-  }
-  return {
-    type: String(response.headers["content-type"]),
-    disposition: String(response.headers["content-disposition"]),
-    content,
-  };
-}
-
 async function requestJob(agent: TestAgent, path: string, payload?: JsonBody): Promise<Job> {
   const response = await h.call(agent, "post", path, payload);
   expect(response.status).toBe(201);
@@ -219,13 +180,14 @@ describe("Exporte (Pflichtenheft Kapitel 6)", () => {
     valve = createdDeviceSchema.parse(created.body).id;
     const started = Date.now();
     const job = await finished(
+      h,
       planner,
       await requestJob(planner, `/cabinets/${ids.cabinet}/exports`, { kind: "b5-xlsx" }),
     );
     expect(job).toMatchObject({ status: "done", progress: 100 });
     expect(Date.now() - started).toBeLessThan(30_000);
     expect(job.fileName).toMatch(/^E_228_1111_42_GA-Objektliste_\d{4}_\d{2}_\d{2}\.xlsx$/);
-    const file = await download(planner, job);
+    const file = await download(h, planner, job);
     expect(file.type).toContain("spreadsheetml");
     expect(file.disposition).toContain("E_228_1111_42_GA-Objektliste_");
     const sheets = (await readXlsxFile(file.content)).map((sheet) => sheet.sheet);
@@ -264,8 +226,8 @@ describe("Exporte (Pflichtenheft Kapitel 6)", () => {
         .status,
     ).toBe(404);
     expect((await h.call(planner, "post", "/tenant/exports")).status).toBe(403);
-    const done = await finished(planner, job);
-    const file = await download(planner, done);
+    const done = await finished(h, planner, job);
+    const file = await download(h, planner, done);
     const text = file.content.toString("utf8");
     expect(text.startsWith("\uFEFFGA-Gerät;BACnet Object Name;Description")).toBe(true);
     expect(text).toContain("BAA;B015_228_2111_BAA_R03Vtl14_AO01;");
@@ -365,15 +327,19 @@ describe("Exporte (Pflichtenheft Kapitel 6)", () => {
     const revisions = await h.call(owner, "get", `/controllers/${ids.controllerB}/revisions`);
     expect(JSON.stringify(revisions.body)).toContain('"b5Exportable":true');
     const first = await download(
+      h,
       owner,
       await finished(
+        h,
         owner,
         await requestJob(owner, `/revisions/${revision}/exports`, { kind: "b5-xlsx" }),
       ),
     );
     const second = await download(
+      h,
       owner,
       await finished(
+        h,
         owner,
         await requestJob(owner, `/revisions/${revision}/exports`, { kind: "b5-xlsx" }),
       ),
@@ -390,9 +356,9 @@ describe("Exporte (Pflichtenheft Kapitel 6)", () => {
     await h.database.admin.query(
       "update tenant_member set is_admin = true where user_id = (select id from auth_user where email = 'mte@fzag.example')",
     );
-    const job = await finished(owner, await requestJob(owner, "/tenant/exports"));
+    const job = await finished(h, owner, await requestJob(owner, "/tenant/exports"));
     expect(job.status).toBe("done");
-    const file = await download(owner, job);
+    const file = await download(h, owner, job);
     const data: unknown = JSON.parse(file.content.toString("utf8"));
     expect(data).toMatchObject({ schemaVersion: 1 });
     const document = tenantExport.parse(data);
