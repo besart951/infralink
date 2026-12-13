@@ -21,6 +21,7 @@ type Difference = {
   sheet: string;
   key: string;
   kind: (typeof kinds)[number];
+  edgeWhitespace?: true;
   originalLine: number | null;
   exportedLine: number | null;
   column: string;
@@ -153,13 +154,21 @@ export function compareSheets(original: ReadonlyArray<Sheet>, exported: Readonly
           const first = old.cells[column] ?? null;
           const second = current.cells[column] ?? null;
           if (comparable(first, old.line, column) !== comparable(second, current.line, column)) {
-            differences.push({
+            const difference: Difference = {
               ...location,
               kind: "value",
               column: letters(column),
               original: first,
               exported: second,
-            });
+            };
+            if (
+              typeof first === "string" &&
+              typeof second === "string" &&
+              first.trim() === second.trim()
+            ) {
+              difference.edgeWhitespace = true;
+            }
+            differences.push(difference);
           }
         }
       }

@@ -10,6 +10,8 @@ import { writeWorkbook } from "../../src/exports/workbook.ts";
 import { b5ImportReportSchema } from "../../src/imports/imports.schemas.ts";
 import { insertId } from "../db/database.fixture.ts";
 import type { Harness } from "../support/harness.ts";
+import { exportCabinet } from "../support/export-job.ts";
+import { compareWorkbooks } from "./b5-comparison.ts";
 import { startHarness } from "../support/harness.ts";
 import { master } from "../support/reference-master.ts";
 
@@ -459,6 +461,55 @@ describe("B5-Import (6.2, T-02, ADR 0007)", () => {
     expect(mstp.rows[0]?.count).toBe("1");
     const all = await h.database.admin.query<{ count: string }>("select count(*) from mstp_device");
     expect(all.rows[0]?.count).toBe("1");
+  });
+
+  test("T-03, FA-505: Objektbezeichnung und leeres R überstehen eine Änderung der Einheit und den XLSX-Export", async () => {
+    const base = secondValve("ABA", "R02", 25);
+    const target = base.name + "_AO01";
+    const input = (unit: string) =>
+      workbook(
+        secondCabinet([
+          {
+            ...base,
+            objects: base.objects.map((item) => ({
+              ...item,
+              unit,
+              designation: {
+                systemPartText: "Zone",
+                apparatusText: "Regler",
+                prefix: "Raum Klappe",
+              },
+              textIndividual: "",
+              description: "Raum Klappe Stellsignal",
+            })),
+          },
+        ]),
+      );
+    const original = await input("V");
+    expect(b5ImportReportSchema.parse((await applyAs(owner, original)).body).applied).toMatchObject(
+      { devices: 1, skipped: [] },
+    );
+    const changedFile = await input("%");
+    const preview = await previewOf(changedFile);
+    const applied = await applyChoices(owner, changedFile, preview, {
+      default: "infralink",
+      fields: { [target + "|unit"]: "file" },
+    });
+    expect(applied).toMatchObject({ updated: 1, skipped: [] });
+    expect((await objectRow(target))?.unit).toBe("%");
+    const result = await h.database.admin.query<{ id: string }>(
+      "select c.control_cabinet_id as id from sps_controller c join bacnet_object o on o.controller_id = c.id where o.object_name = $1",
+      [target],
+    );
+    const exported = await exportCabinet(h, owner, result.rows[0]?.id ?? "");
+    const report = await compareWorkbooks(changedFile, exported);
+    expect(
+      report.differences.filter(
+        (d) =>
+          [base.name, target].includes(d.key.slice(5)) &&
+          (d.kind !== "value" || ["C", "J", "K", "Q", "R", "S", "T"].includes(d.column)),
+      ),
+    ).toEqual([]);
   });
 
   test("T-03: Abweichender Raumcode zeigt Quelle und Ziel und wird bei Wiederholung nicht erneut angelegt", async () => {

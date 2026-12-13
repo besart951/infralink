@@ -272,6 +272,28 @@ describe("Feldgerät materialisieren (FA-503 bis FA-511, T-04)", () => {
 });
 
 describe("Gesendeten Stand bereinigen (FA-505, FA-508)", () => {
+  test("T-03, FA-505: Teiländerung behält leeres R, eigenes S und Objektbezeichnung", () => {
+    const designation = { systemPartText: "Zone", apparatusText: "Regler", prefix: "Raum Klappe" };
+    const stored = room({
+      objectValues: { AO01: { designation, textIndividual: "", textFix: "Wert" } },
+    });
+    if (!stored.ok) {
+      throw new Error("erwartet ok");
+    }
+    const normalized = normalizeObjectValues(
+      { AO01: { unit: "%" } },
+      stored.value.objects,
+      "1-146",
+    );
+    const saved = room({ objectValues: Object.fromEntries(normalized) });
+    expect(saved.ok && saved.value.objects[0]).toMatchObject({
+      designation,
+      textIndividual: "",
+      description: "Raum Klappe Wert",
+      unit: "%",
+    });
+  });
+
   test("unveränderte Werte ohne Abweichung kommen aus der Vorlage, Überschreibungen bleiben", () => {
     const stored = room({ objectValues: { AO01: { textFix: "Stellsignal Kuehlen" } } });
     if (!stored.ok) {

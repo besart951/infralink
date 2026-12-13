@@ -1,5 +1,6 @@
 import type {
   OverridableField,
+  ObjectDesignation,
   BacnetObjectType,
   FieldDeviceSpecification,
   ObjectOrigin,
@@ -152,6 +153,7 @@ export const bacnetObjects = pgTable(
     address: smallint("address").notNull(),
     objectName: text("object_name").notNull(),
     description: varchar("description", { length: 250 }).notNull(),
+    designation: jsonb("designation").$type<ObjectDesignation>(),
     textFix: text("text_fix").notNull().default(""),
     textIndividual: text("text_individual"),
     stateText: text("state_text"),

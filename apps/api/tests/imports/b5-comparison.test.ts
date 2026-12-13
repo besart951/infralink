@@ -1,15 +1,13 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { b5SheetName, columnIndex } from "@infralink/domain";
-import type TestAgent from "supertest/lib/agent.js";
 import { expect, test } from "vite-plus/test";
 import { catalogImportReportSchema } from "../../src/catalog/catalog.schemas.ts";
-import { exportJobSchema } from "../../src/exports/exports.schemas.ts";
 import { writeWorkbook } from "../../src/exports/workbook.ts";
 import { developmentNameChoices } from "../../src/imports/development-b5-choices.ts";
 import { b5ImportReportSchema } from "../../src/imports/imports.schemas.ts";
 import { insertId } from "../db/database.fixture.ts";
-import { download, finished } from "../support/export-job.ts";
+import { exportCabinet } from "../support/export-job.ts";
 import type { Harness } from "../support/harness.ts";
 import { startHarness } from "../support/harness.ts";
 import { compareSheets, compareWorkbooks } from "./b5-comparison.ts";
@@ -98,6 +96,7 @@ test("T-03: XLSX mit Datumszelle und einem geänderten Wert erkennen", async () 
       originalLine: 19,
       exportedLine: 19,
       column: "C",
+      edgeWhitespace: true,
       original: "Ventil ",
       exported: "Ventil",
     },
@@ -127,16 +126,6 @@ test("T-03: Datumswerte sekundengenau vergleichen", () => {
   expect(compareSheets(dateSheet(100), dateSheet(400)).differences).toHaveLength(1);
   expect(compareSheets(dateSheet(1000), dateSheet(2000)).differences).toHaveLength(1);
 });
-
-async function exportCabinet(h: Harness, owner: TestAgent, cabinet: string) {
-  const requested = await h.call(owner, "post", "/cabinets/" + cabinet + "/exports", {
-    kind: "b5-xlsx",
-  });
-  expect(requested.status).toBe(201);
-  const job = await finished(h, owner, exportJobSchema.parse(requested.body), 1200);
-  expect(job.status).toBe("done");
-  return (await download(h, owner, job)).content;
-}
 
 async function roundTrip(h: Harness, master: Buffer, original: Buffer) {
   const email = "mte@fzag.example";

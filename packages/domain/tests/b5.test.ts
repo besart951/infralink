@@ -258,6 +258,24 @@ describe("B5-Import liest, was der Export schreibt (Pflichtenheft 6.2, T-03)", (
     );
   });
 
+  test("T-03: leeres Q verwirft weder J/K noch den Textanfang aus C", () => {
+    const rows = asText(b5ControllerRows(controller)).map((row) => [...row]);
+    const row = rows[25] ?? blank();
+    row[columnIndex("J")] = "Zone";
+    row[columnIndex("K")] = "Regler";
+    row[columnIndex("Q")] = "";
+    row[columnIndex("R")] = "";
+    row[columnIndex("S")] = "Wert";
+    row[columnIndex("C")] = "Raum Klappe Wert";
+    const { controller: read } = readB5ControllerSheet("Projekt Controller BAA", rows);
+    expect(read.devices[1]?.objects[0]?.designation).toEqual({
+      systemPartText: "Zone",
+      apparatusText: "Regler",
+      prefix: "Raum Klappe",
+      columnQ: "",
+    });
+  });
+
   test("Optional-Kopfzeilen, Objekte unter fremdem Gerät, fehlender Anlagecode, #N/A", () => {
     const rows = asText(b5ControllerRows(controller)).map((row) => [...row]);
     const optionalHeader = blank();

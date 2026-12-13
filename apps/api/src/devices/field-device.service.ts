@@ -46,6 +46,7 @@ import {
   ok,
   planTemplateUpdate,
   changedValues,
+  normalizeCustomTexts,
   normalizeObjectValues,
   selectableApparatus,
   selectableSystemParts,
@@ -167,6 +168,7 @@ function b5Device(
           type: value.type,
           address: value.address,
           textIndividual: resolveTextIndividual(textIndividual, value.textIndividual),
+          designation: value.designation,
           textFix: value.textFix,
           stateText: value.stateText,
           stateTextReference:
@@ -1325,6 +1327,10 @@ export class FieldDeviceService {
       return unlocked;
     }
     const ga = await this.gaDevice(tx, scope, device.mstpDeviceId);
+    const stored = objects.map((object) => ({
+      ...toBacnetObject(object),
+      overrides: object.overrides,
+    }));
     const materialized = materializeDevice(
       {
         template,
@@ -1339,13 +1345,9 @@ export class FieldDeviceService {
         enabledOptionals: new Set(input.enabledOptionals),
         placeholderValues: input.placeholderValues,
         objectValues: Object.fromEntries(
-          normalizeObjectValues(
-            input.objectValues,
-            objects.map((object) => ({ ...toBacnetObject(object), overrides: object.overrides })),
-            device.textIndividual ?? undefined,
-          ),
+          normalizeObjectValues(input.objectValues, stored, device.textIndividual ?? undefined),
         ),
-        customObjects: input.customObjects,
+        customObjects: normalizeCustomTexts(input.customObjects, stored),
       },
       scope.scheme,
     );
