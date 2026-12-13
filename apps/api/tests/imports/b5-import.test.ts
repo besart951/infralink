@@ -486,7 +486,7 @@ describe("B5-Import (6.2, T-02, ADR 0007)", () => {
     const preview = await previewOf(input);
     expect(preview.devices.find((entry) => entry.name === device.name)?.differences).toEqual([
       {
-        key: original + "|objectName",
+        key: expect.stringMatching(/^objectName[|][0-9a-f]{64}$/),
         field: "objectName",
         file: original,
         infralink: target,
@@ -498,11 +498,29 @@ describe("B5-Import (6.2, T-02, ADR 0007)", () => {
         (issue) => issue.message.includes(original) && issue.message.includes(target),
       ),
     ).toBe(true);
-    const applied = await applyChoices(owner, input, preview, { default: "infralink", fields: {} });
+    const key = preview.devices.find((entry) => entry.name === device.name)?.differences[0]?.key;
+    if (!key) {
+      throw new Error("Namensabweichung fehlt");
+    }
+    for (const side of ["file", "infralink"] as const) {
+      const unconfirmed = await applyChoices(owner, input, preview, { default: side, fields: {} });
+      expect(unconfirmed).toMatchObject({
+        devices: 0,
+        skipped: [{ name: device.name, reason: expect.stringContaining("nicht bestätigt") }],
+      });
+      expect(await objectRow(target)).toBeUndefined();
+    }
+    const applied = await applyChoices(owner, input, preview, {
+      default: "infralink",
+      fields: { [key]: "infralink" },
+    });
     expect(applied).toMatchObject({ devices: 1, objects: 2, skipped: [] });
     const repeat = await previewOf(input);
     const repeated = repeat.devices.find((entry) => entry.name === device.name);
-    expect(repeated?.note).toBeDefined();
+    expect(repeated?.note).toBeTruthy();
+    expect(repeated?.differences).toContainEqual(
+      expect.objectContaining({ field: "objectName", file: original, infralink: target }),
+    );
     expect(repeated?.differences.every((difference) => !difference.selectable)).toBe(true);
     expect(await applyChoices(owner, input, repeat, { default: "file", fields: {} })).toMatchObject(
       { devices: 0, updated: 0 },

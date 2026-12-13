@@ -41,6 +41,7 @@ export type B5TemplateChoice =
 export type B5PlannedDevice = {
   readonly device: B5ReadDevice;
   /** Zuordnung je Quellzeile vor dem Zusammenfassen der Werte nach Adresse (T-03). */
+  readonly nameCollision: boolean;
   readonly objectNames: ReadonlyArray<{
     readonly row: number;
     readonly source: string;
@@ -216,6 +217,10 @@ function variantObjects(fit: TemplateFit): ReadonlyArray<TemplateObject> {
  */
 function variantKey(pattern: string, objects: ReadonlyArray<TemplateObject>): string {
   return `${pattern}|${objects.map(templateObjectKey).toSorted().join("\n")}`;
+}
+
+function targetKey(gaDevice: string, target: string) {
+  return gaDevice.charAt(0) + "|" + target;
 }
 
 type Names = {
@@ -396,7 +401,7 @@ export function planB5Import(
   controllers: ReadonlyArray<B5ReadController>,
   catalog: B5ImportCatalog,
 ): B5ImportPlan {
-  const devices: Array<B5PlannedDevice> = [];
+  const devices: Array<Omit<B5PlannedDevice, "nameCollision">> = [];
   const variants = new Map<string, B5PlannedVariant & { devices: Array<string> }>();
   const issues: Array<B5Issue> = [];
   const issue = (sheet: string, row: number, severity: B5Issue["severity"], message: string) =>
@@ -552,7 +557,41 @@ export function planB5Import(
       });
     }
   }
-  return { devices, variants: [...variants.values()], issues };
+  // PR-01 gilt je Controller, auch über dessen MS/TP-Geräte hinweg.
+  const targets = new Set<string>();
+  const collisions = new Set<string>();
+  for (const device of devices) {
+    for (const { target } of device.objectNames) {
+      const key = targetKey(device.gaDevice, target);
+      if (targets.has(key)) {
+        collisions.add(key);
+      }
+      targets.add(key);
+    }
+  }
+  const plannedDevices = devices.map((device) => {
+    let nameCollision = false;
+    for (const { source, target, row } of device.objectNames) {
+      if (collisions.has(targetKey(device.gaDevice, target))) {
+        nameCollision = true;
+        issue(
+          device.sheet,
+          row,
+          "error",
+          `Objekt ${source} ergibt den mehrfach belegten Zielnamen ${target} (PR-01).`,
+        );
+      } else if (source !== target) {
+        issue(
+          device.sheet,
+          row,
+          "warning",
+          `Objektname in der Datei: ${source}. Aus dem Feldgerät ergibt sich ${target}. Zuordnung prüfen.`,
+        );
+      }
+    }
+    return { ...device, nameCollision };
+  });
+  return { devices: plannedDevices, variants: [...variants.values()], issues };
 }
 
 // ── Abgleich vorhandener Feldgeräte (Pflichtenheft 6.2, ADR 0007, zweiter Schritt) ─────────────

@@ -9,16 +9,19 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+function showModal(this: HTMLDialogElement) {
+  this.setAttribute("open", "");
+}
+function close(this: HTMLDialogElement) {
+  this.removeAttribute("open");
+}
+
 const fileName = "B015_228_2111_BAA_R01Vtl13_BO02";
 const targetName = "B015_228_2111_BAA_R02Vtl13_BO02";
 
 test("T-03: Beide Namen vor der Übernahme anzeigen und Bestätigung bei neuer Vorschau zurücksetzen", async () => {
-  HTMLDialogElement.prototype.showModal ??= function showModal() {
-    this.setAttribute("open", "");
-  };
-  HTMLDialogElement.prototype.close ??= function close() {
-    this.removeAttribute("open");
-  };
+  HTMLDialogElement.prototype.showModal ??= showModal;
+  HTMLDialogElement.prototype.close ??= close;
   const report = {
     checksum: "abc",
     cabinet: "228 1111 00",

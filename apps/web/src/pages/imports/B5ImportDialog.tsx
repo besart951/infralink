@@ -125,7 +125,6 @@ const FIELD_LABEL: ReadonlyMap<string, string> = new Map([
   ["size", "Grösse"],
   ["responsibility", "P/U"],
   ["object", "Objekt"],
-  ["objectName", "Objektname"],
   ["ipAddress", "IP-Adresse"],
   ["subnetMask", "Subnetz"],
   ["gateway", "Gateway"],
@@ -188,6 +187,7 @@ export function B5ImportDialog({
   function preview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (file !== undefined) {
+      setReport(undefined);
       run.mutate({ selected: file });
     }
   }
@@ -222,7 +222,18 @@ export function B5ImportDialog({
                   selected: file,
                   apply: {
                     checksum: report.checksum,
-                    choices: { default: side, fields, versions: versionsOf(report) },
+                    choices: {
+                      default: side,
+                      fields: namesChecked
+                        ? {
+                            ...fields,
+                            ...Object.fromEntries(
+                              nameChanges.map((item) => [item.key, "infralink" as const]),
+                            ),
+                          }
+                        : fields,
+                      versions: versionsOf(report),
+                    },
                   },
                 })
               }
@@ -607,8 +618,6 @@ function notSelectable(difference: Difference, blocked: string | undefined): str
     return `nicht abgeglichen: ${blocked}`;
   }
   switch (difference.field) {
-    case "objectName":
-      return "folgt aus dem Feldgerät";
     case "object":
       return "bleibt in InfraLink";
     case "description":
@@ -630,6 +639,15 @@ function DifferenceItem({
   readonly blocked: string | undefined;
 }) {
   const name = useId();
+  if (difference.field === "objectName") {
+    return (
+      <li>
+        Objektname aus Datei <code>{difference.file}</code> · Ziel{" "}
+        <code>{difference.infralink}</code>
+        {blocked === undefined ? null : ` (${blocked})`}
+      </li>
+    );
+  }
   const [record = ""] = difference.key.split("|");
   const field = FIELD_LABEL.get(difference.field) ?? difference.field;
   if (!difference.selectable || blocked !== undefined) {

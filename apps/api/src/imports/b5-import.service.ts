@@ -259,6 +259,17 @@ function stampOf(
 type Skipped = { readonly name: string; readonly reason: string };
 type MergeOutcome = { readonly updated: number; readonly skipped: ReadonlyArray<Skipped> };
 
+const COLLISION = "Zielname mehrfach belegt (PR-01)";
+
+function nameChangeKey(source: string, target: string): string {
+  return (
+    "objectName|" +
+    createHash("sha256")
+      .update(JSON.stringify([source, target]))
+      .digest("hex")
+  );
+}
+
 function choiceOf(choices: B5Choices, key: string): "file" | "infralink" {
   return choices.fields[key] ?? choices.default;
 }
@@ -717,15 +728,6 @@ export class B5ImportService {
         ? "Objekt eines anderen Feldgeräts in der Datei"
         : undefined;
     };
-    // PR-01: Auch unterschiedliche Namen in der Datei können denselben Zielnamen ergeben.
-    const targetCounts = new Map<string, number>();
-    for (const entry of plan.devices) {
-      for (const { target } of entry.objectNames) {
-        const key = entry.gaDevice.charAt(0) + "|" + target;
-        targetCounts.set(key, (targetCounts.get(key) ?? 0) + 1);
-      }
-    }
-    const nameIssues: Array<B5Issue> = [];
     const deviceReports: Array<DeviceReport> = plan.devices.map((entry) => {
       const own = byName.get(entry.device.name);
       seen.add(entry.device.name);
@@ -733,38 +735,21 @@ export class B5ImportService {
         entry.template.kind === "catalog"
           ? entry.template.pattern
           : (variantLabels.get(entry.template.key)?.pattern ?? "") + " · Variante";
+      const differences: Array<FieldDifference> = entry.objectNames.flatMap(({ source, target }) =>
+        source === target
+          ? []
+          : [
+              {
+                key: nameChangeKey(source, target),
+                field: "objectName",
+                file: source,
+                infralink: target,
+                selectable: false,
+              },
+            ],
+      );
       if (own === undefined) {
-        const differences: Array<FieldDifference> = [];
-        let note: string | undefined;
-        for (const { row, source, target } of entry.objectNames) {
-          const collision = (targetCounts.get(entry.gaDevice.charAt(0) + "|" + target) ?? 0) > 1;
-          if (collision) {
-            note = "Zielname mehrfach belegt (PR-01)";
-            nameIssues.push({
-              sheet: entry.sheet,
-              row,
-              severity: "error",
-              message: `Objekt ${source} ergibt den mehrfach belegten Zielnamen ${target}. Feldgerät wird nicht übernommen (PR-01).`,
-            });
-          }
-          if (source !== target) {
-            differences.push({
-              key: `${source}|objectName`,
-              field: "objectName",
-              file: source,
-              infralink: target,
-              selectable: false,
-            });
-            if (!collision) {
-              nameIssues.push({
-                sheet: entry.sheet,
-                row,
-                severity: "warning",
-                message: `Objektname in der Datei: ${source}. Aus dem Feldgerät ergibt sich ${target}. Zuordnung vor der Übernahme prüfen.`,
-              });
-            }
-          }
-        }
+        const note = entry.nameCollision ? COLLISION : undefined;
         return {
           name: entry.device.name,
           gaDevice: entry.gaDevice,
@@ -779,7 +764,6 @@ export class B5ImportService {
       const objects = new Map(
         own.objects.map((object) => [object.objectName, toBacnetObject(object)]),
       );
-      const differences: Array<FieldDifference> = [];
       for (const object of entry.device.objects) {
         const match = objects.get(object.objectName);
         if (match === undefined) {
@@ -806,7 +790,15 @@ export class B5ImportService {
           });
         }
       }
-      const note = differences.length === 0 ? undefined : ambiguity(entry.device);
+      const note =
+        differences.length === 0
+          ? undefined
+          : (ambiguity(entry.device) ??
+            (entry.nameCollision
+              ? COLLISION
+              : differences.some((item) => item.field === "objectName")
+                ? "Objektname weicht vom Zielnamen ab"
+                : undefined));
       return {
         name: entry.device.name,
         gaDevice: entry.gaDevice,
@@ -856,7 +848,7 @@ export class B5ImportService {
         deviceCount: variant.devices.length,
         objectCount: variant.objects.length,
       })),
-      issues: [...nameIssues, ...readIssues, ...plan.issues],
+      issues: [...readIssues, ...plan.issues],
       blockers,
       objectCount: controllers.reduce(
         (sum, controller) =>
@@ -1062,13 +1054,24 @@ export class B5ImportService {
 
     // Neue Feldgeräte: nur sie verknüpfen Anlagen und legen Räume an (ADR 0007, erster Schritt).
     const known = new Set(existing.devices.map((device) => device.name));
-    const fresh = plan.devices.filter((entry, index) => {
+    const fresh = plan.devices.filter((entry) => {
       if (known.has(entry.device.name)) {
         return false;
       }
-      const note = analysis.report.devices[index]?.note;
-      if (note !== undefined) {
-        skipped.push({ name: entry.device.name, reason: note });
+      if (entry.nameCollision) {
+        skipped.push({ name: entry.device.name, reason: COLLISION });
+        return false;
+      }
+      // Eine Grundwahl bestätigt keine Namensänderung. Die Einzelwahl bindet Quelle und Ziel.
+      const pending = entry.objectNames.some(
+        ({ source, target }) =>
+          source !== target && choices.fields[nameChangeKey(source, target)] !== "infralink",
+      );
+      if (pending) {
+        skipped.push({
+          name: entry.device.name,
+          reason: "Abweichende Objektnamen nicht bestätigt",
+        });
         return false;
       }
       return true;

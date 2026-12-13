@@ -38,6 +38,8 @@ vp run --filter @infralink/api seed -- --master "<Pfad>/Beilage B5 GA-Masterobje
   --b5 "<Pfad>/Beispiel_fertige_Objekliste.xlsm" --plants "<Pfad>/Anlagedatenbank.xlsm"
 ```
 
+Bei abweichenden Objektnamen lässt der Seed die betroffenen Feldgeräte aus. Die Zuordnung kann anschliessend im B5-Import geprüft werden. Für isolierte Entwicklungsdaten übernimmt der zusätzliche Schalter `--accept-name-changes` die in der Vorschau ermittelten Zielnamen. Der T-03-Test verwendet diese Auswahl nur in seiner eigenen Testdatenbank, um jede Umbenennung im Vergleich nachzuweisen.
+
 Danach unter <http://localhost:5173> mit `admin@example.ch` anmelden; ohne SMTP steht der Anmeldelink im Log der
 API. Neu beginnen: `docker compose down -v`, `docker compose up -d`, migrieren, Seed erneut.
 

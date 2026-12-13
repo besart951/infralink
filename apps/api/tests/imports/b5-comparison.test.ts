@@ -6,6 +6,7 @@ import { expect, test } from "vite-plus/test";
 import { catalogImportReportSchema } from "../../src/catalog/catalog.schemas.ts";
 import { exportJobSchema } from "../../src/exports/exports.schemas.ts";
 import { writeWorkbook } from "../../src/exports/workbook.ts";
+import { developmentNameChoices } from "../../src/imports/development-b5-choices.ts";
 import { b5ImportReportSchema } from "../../src/imports/imports.schemas.ts";
 import { insertId } from "../db/database.fixture.ts";
 import { download, finished } from "../support/export-job.ts";
@@ -166,7 +167,13 @@ async function roundTrip(h: Harness, master: Buffer, original: Buffer) {
   );
   expect(preview.blockers.length).toBe(0);
   const imported = b5ImportReportSchema.parse(
-    (await h.upload(owner, path + "?checksum=" + preview.checksum, original)).body,
+    (
+      await h.upload(owner, path + "?checksum=" + preview.checksum, original).field(
+        "choices",
+        // Im isolierten Vergleich die Zielnamen übernehmen, damit T-03 die Unterschiede nachweist.
+        JSON.stringify(developmentNameChoices(preview)),
+      )
+    ).body,
   );
   const result = await h.database.admin.query<{ id: string }>(
     "select control_cabinet_id as id from project_control_cabinet where project_id = $1",
