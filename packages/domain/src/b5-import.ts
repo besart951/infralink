@@ -6,6 +6,7 @@ import { materializeDevice, templateCandidates } from "./field-device.ts";
 import type { B4Combination, IwsCode, TemplateObject } from "./model.ts";
 import { templateObjectKey } from "./project-template.ts";
 import { objectAddress } from "./template.ts";
+import type { NamingScheme } from "./naming.ts";
 import type { HwPointCounts } from "./values.ts";
 import { HW_POINTS } from "./values.ts";
 
@@ -17,6 +18,7 @@ import { HW_POINTS } from "./values.ts";
 
 /** Katalog des Projekts und vorhandene Projektvorlagen, gegen die geplant wird. */
 export type B5ImportCatalog = {
+  readonly scheme?: NamingScheme;
   readonly templates: ReadonlyArray<CatalogTemplate>;
   readonly combinations: ReadonlyArray<B4Combination>;
   /** Bezeichnungen aus B3; weicht die Datei ab, behält das Gerät ihre Bezeichnung (6.2, T-03). */
@@ -38,6 +40,12 @@ export type B5TemplateChoice =
 
 export type B5PlannedDevice = {
   readonly device: B5ReadDevice;
+  /** Zuordnung je Quellzeile vor dem Zusammenfassen der Werte nach Adresse (T-03). */
+  readonly objectNames: ReadonlyArray<{
+    readonly row: number;
+    readonly source: string;
+    readonly target: string;
+  }>;
   readonly sheet: string;
   readonly gaDevice: string;
   readonly template: B5TemplateChoice;
@@ -285,13 +293,14 @@ function ownText(
  * Werte der Datei, die von der Vorlage abweichen: das Gerät wird aus der Vorlage gebaut und Objekt für Objekt mit
  * der Datei verglichen (FA-506, PR-18).
  */
-export function importedObjectValues(
+function planObjectValues(
   template: CatalogTemplate,
   device: B5ReadDevice,
   names: Names,
   enabledOptionals: ReadonlyArray<string>,
-  text: string = deviceDescriptionText(device),
-): Readonly<Record<string, ObjectValues>> | undefined {
+  text: string,
+  scheme: NamingScheme | undefined,
+) {
   const input: Mutable<DeviceInput> = {
     template,
     name: {
@@ -310,18 +319,20 @@ export function importedObjectValues(
   if (device.textIndividual !== "") {
     input.textIndividual = device.textIndividual;
   }
-  const built = materializeDevice(input);
+  const built = materializeDevice(input, scheme);
   if (!built.ok) {
     return undefined;
   }
   const byAddress = new Map(built.value.objects.map((object) => [addressOf(object), object]));
   const values: Record<string, ObjectValues> = {};
+  const objectNames = [];
   for (const object of device.objects) {
     const address = addressOf(object);
     const base = byAddress.get(address);
     if (base === undefined) {
       continue;
     }
+    objectNames.push({ row: object.row, source: object.objectName, target: base.objectName });
     const change: Mutable<ObjectValues> = {};
     if (differs(object.textFix, base.textFix)) {
       change.textFix = object.textFix;
@@ -374,7 +385,7 @@ export function importedObjectValues(
       values[address] = change;
     }
   }
-  return values;
+  return { values, objectNames };
 }
 
 /**
@@ -487,8 +498,15 @@ export function planB5Import(
         }
       }
       const text = deviceDescriptionText(device);
-      const objectValues = importedObjectValues(template, device, names, enabledOptionals, text);
-      if (objectValues === undefined) {
+      const planned = planObjectValues(
+        template,
+        device,
+        names,
+        enabledOptionals,
+        text,
+        catalog.scheme,
+      );
+      if (planned === undefined) {
         issue(
           controller.sheet,
           device.row,
@@ -526,7 +544,8 @@ export function planB5Import(
         template: choice,
         enabledOptionals,
         systemPartApparatusText: text,
-        objectValues,
+        objectValues: planned.values,
+        objectNames: planned.objectNames,
         b4Known,
         systemPartText: designation.systemPartText,
         apparatusText: designation.apparatusText,

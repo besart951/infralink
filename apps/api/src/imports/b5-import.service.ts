@@ -66,6 +66,7 @@ import { ControllerRepository, MstpRepository } from "../structure/controller.re
 import type { ControllerRow, MstpRow } from "../structure/controller.repository.ts";
 import { IwsCodeRepository } from "../structure/iws-code.repository.ts";
 import type { IwsCodeRow } from "../structure/iws-code.repository.ts";
+import { ObjectNameRepository } from "../structure/object-names.repository.ts";
 import { PlantRepository, RoomRepository } from "../structure/plant.repository.ts";
 import type { PlantRow } from "../structure/plant.repository.ts";
 import { ProjectRepository } from "../structure/project.repository.ts";
@@ -347,6 +348,7 @@ export class B5ImportService {
   constructor(
     private readonly database: DatabaseClient,
     private readonly reads: B5ImportRepository,
+    private readonly names: ObjectNameRepository,
     private readonly projects: ProjectRepository,
     private readonly catalog: CatalogRepository,
     private readonly groups: BuildingGroupRepository,
@@ -466,6 +468,7 @@ export class B5ImportService {
     const content = await this.catalog.content(tx, catalogVersionId);
     const projectTemplates = await this.templates.listByProject(tx, projectId);
     const plan = planB5Import(controllers, {
+      scheme: await this.names.namingScheme(tx, context.tenantId),
       templates: content.templates,
       combinations: content.combinations,
       systemParts: content.systemParts,
@@ -714,6 +717,15 @@ export class B5ImportService {
         ? "Objekt eines anderen Feldgeräts in der Datei"
         : undefined;
     };
+    // PR-01: Auch unterschiedliche Namen in der Datei können denselben Zielnamen ergeben.
+    const targetCounts = new Map<string, number>();
+    for (const entry of plan.devices) {
+      for (const { target } of entry.objectNames) {
+        const key = entry.gaDevice.charAt(0) + "|" + target;
+        targetCounts.set(key, (targetCounts.get(key) ?? 0) + 1);
+      }
+    }
+    const nameIssues: Array<B5Issue> = [];
     const deviceReports: Array<DeviceReport> = plan.devices.map((entry) => {
       const own = byName.get(entry.device.name);
       seen.add(entry.device.name);
@@ -722,6 +734,37 @@ export class B5ImportService {
           ? entry.template.pattern
           : (variantLabels.get(entry.template.key)?.pattern ?? "") + " · Variante";
       if (own === undefined) {
+        const differences: Array<FieldDifference> = [];
+        let note: string | undefined;
+        for (const { row, source, target } of entry.objectNames) {
+          const collision = (targetCounts.get(entry.gaDevice.charAt(0) + "|" + target) ?? 0) > 1;
+          if (collision) {
+            note = "Zielname mehrfach belegt (PR-01)";
+            nameIssues.push({
+              sheet: entry.sheet,
+              row,
+              severity: "error",
+              message: `Objekt ${source} ergibt den mehrfach belegten Zielnamen ${target}. Feldgerät wird nicht übernommen (PR-01).`,
+            });
+          }
+          if (source !== target) {
+            differences.push({
+              key: `${source}|objectName`,
+              field: "objectName",
+              file: source,
+              infralink: target,
+              selectable: false,
+            });
+            if (!collision) {
+              nameIssues.push({
+                sheet: entry.sheet,
+                row,
+                severity: "warning",
+                message: `Objektname in der Datei: ${source}. Aus dem Feldgerät ergibt sich ${target}. Zuordnung vor der Übernahme prüfen.`,
+              });
+            }
+          }
+        }
         return {
           name: entry.device.name,
           gaDevice: entry.gaDevice,
@@ -729,8 +772,8 @@ export class B5ImportService {
           template,
           version: undefined,
           lockedBy: undefined,
-          note: undefined,
-          differences: [],
+          note,
+          differences,
         };
       }
       const objects = new Map(
@@ -813,7 +856,7 @@ export class B5ImportService {
         deviceCount: variant.devices.length,
         objectCount: variant.objects.length,
       })),
-      issues: [...readIssues, ...plan.issues],
+      issues: [...nameIssues, ...readIssues, ...plan.issues],
       blockers,
       objectCount: controllers.reduce(
         (sum, controller) =>
@@ -1019,7 +1062,17 @@ export class B5ImportService {
 
     // Neue Feldgeräte: nur sie verknüpfen Anlagen und legen Räume an (ADR 0007, erster Schritt).
     const known = new Set(existing.devices.map((device) => device.name));
-    const fresh = plan.devices.filter((entry) => !known.has(entry.device.name));
+    const fresh = plan.devices.filter((entry, index) => {
+      if (known.has(entry.device.name)) {
+        return false;
+      }
+      const note = analysis.report.devices[index]?.note;
+      if (note !== undefined) {
+        skipped.push({ name: entry.device.name, reason: note });
+        return false;
+      }
+      return true;
+    });
     // Controller steuern die Anlagen ihrer Geräte.
     for (const row of controllerRows.values()) {
       const used = fresh
@@ -1336,10 +1389,11 @@ export class B5ImportService {
   ): Promise<Result<undefined, { readonly reason: string; readonly fatal: boolean }>> {
     const device = entry.device;
     const objects = new Map<string, ImportedStamp>();
+    const targets = new Map(entry.objectNames.map(({ row, target }) => [row, target]));
     for (const object of device.objects) {
       const stamp = stampOf(object.changedAt, object.changedBy);
       if (stamp !== undefined) {
-        objects.set(object.objectName, stamp);
+        objects.set(targets.get(object.row) ?? object.objectName, stamp);
       }
     }
     const created = await this.devices.importDevice(

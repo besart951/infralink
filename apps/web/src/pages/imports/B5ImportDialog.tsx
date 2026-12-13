@@ -125,6 +125,7 @@ const FIELD_LABEL: ReadonlyMap<string, string> = new Map([
   ["size", "Grösse"],
   ["responsibility", "P/U"],
   ["object", "Objekt"],
+  ["objectName", "Objektname"],
   ["ipAddress", "IP-Adresse"],
   ["subnetMask", "Subnetz"],
   ["gateway", "Gateway"],
@@ -150,6 +151,7 @@ export function B5ImportDialog({
   const notify = useNotify();
   const [file, setFile] = useState<File>();
   const [report, setReport] = useState<Report>();
+  const [namesChecked, setNamesChecked] = useState(false);
   const [error, setError] = useState<string>();
   const [side, setSide] = useState<Side>("infralink");
   const [fields, setFields] = useState<Readonly<Record<string, Side>>>({});
@@ -163,6 +165,7 @@ export function B5ImportDialog({
       readonly apply?: { readonly checksum: string; readonly choices: Choices };
     }) => send(tenantId, project.id, selected, apply),
     onSuccess: async (result) => {
+      setNamesChecked(false);
       setReport(result);
       setError(undefined);
       if (result.applied === null) {
@@ -189,8 +192,18 @@ export function B5ImportDialog({
     }
   }
 
+  // Unabhängig vom Gerätefilter und der gekürzten Tabelle alle Namensänderungen zeigen.
+  const nameChanges =
+    report?.devices.flatMap((device) =>
+      device.status === "new" && device.note === null
+        ? device.differences.filter((item) => item.field === "objectName")
+        : [],
+    ) ?? [];
   const applicable =
-    report !== undefined && report.applied === null && report.blockers.length === 0;
+    report !== undefined &&
+    run.variables?.selected === file &&
+    report.applied === null &&
+    report.blockers.length === 0;
   return (
     <Dialog
       open
@@ -203,7 +216,7 @@ export function B5ImportDialog({
           {applicable && file !== undefined ? (
             <Button
               variant="primary"
-              disabled={run.isPending}
+              disabled={run.isPending || (nameChanges.length > 0 && !namesChecked)}
               onClick={() =>
                 run.mutate({
                   selected: file,
@@ -241,6 +254,30 @@ export function B5ImportDialog({
         </div>
         {run.isPending ? <progress aria-label="Datei wird verarbeitet" /> : null}
       </form>
+      {applicable && nameChanges.length > 0 ? (
+        <fieldset className="app-merge" disabled={run.isPending}>
+          <legend>Abweichende Objektnamen ({nameChanges.length})</legend>
+          <p>
+            Die Namen ergeben sich aus den Feldgeräten. Bei unklarer Zuordnung die Datei vor dem
+            Import mit MTE klären.
+          </p>
+          <ul className="app-plain-list">
+            {nameChanges.map((change, index) => (
+              <li key={`${change.key}-${index}`}>
+                Datei <code>{change.file}</code> → Ziel <code>{change.infralink}</code>
+              </li>
+            ))}
+          </ul>
+          <label className="app-merge-option">
+            <input
+              type="checkbox"
+              checked={namesChecked}
+              onChange={(event) => setNamesChecked(event.target.checked)}
+            />
+            Ich habe die Zuordnungen geprüft und möchte die Zielnamen übernehmen.
+          </label>
+        </fieldset>
+      ) : null}
       {report === undefined ? null : (
         <B5Report
           report={report}
@@ -570,6 +607,8 @@ function notSelectable(difference: Difference, blocked: string | undefined): str
     return `nicht abgeglichen: ${blocked}`;
   }
   switch (difference.field) {
+    case "objectName":
+      return "folgt aus dem Feldgerät";
     case "object":
       return "bleibt in InfraLink";
     case "description":
