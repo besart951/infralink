@@ -1,6 +1,19 @@
 import type { ControllerAction, ControllerStatus, Severity } from "@infralink/domain";
 import { CONTROLLER_STATUSES, isOneOf } from "@infralink/domain";
 
+/** PR-18: Die API liefert jede Projektvariante einmal, unabhängig von der Gerätezahl. */
+export function openDeviationSummary(state: {
+  readonly deviations: ReadonlyArray<{ readonly confirmed: boolean }>;
+  readonly projectTemplates: ReadonlyArray<{ readonly status: "open" | "confirmed" }>;
+}) {
+  const objects = state.deviations.filter((entry) => !entry.confirmed).length;
+  const variants = state.projectTemplates.filter((entry) => entry.status === "open").length;
+  return {
+    total: objects + variants,
+    details: `Objektabweichungen: ${objects} · Varianten: ${variants}`,
+  };
+}
+
 /** Statusnamen wie im Pflichtenheft 2.4. */
 export function statusLabel(status: ControllerStatus): string {
   switch (status) {
