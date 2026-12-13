@@ -1,5 +1,5 @@
 import type { CatalogContent } from "./catalog-diff.ts";
-import type { FieldDeviceSpecification } from "./model.ts";
+import type { FieldDeviceSpecification, ObjectDesignation } from "./model.ts";
 import { csvCell } from "./csv.ts";
 import type { CabinetNumber } from "./formats.ts";
 import { cabinetFileNumber } from "./formats.ts";
@@ -78,6 +78,7 @@ const SPECIFICATION_COLUMNS: ReadonlyArray<
 export const NO_STATE_TEXT = Array.from({ length: 16 }, () => "-").join("; ");
 
 export type B5Object = {
+  readonly designation?: ObjectDesignation;
   readonly objectName: string;
   readonly description: string;
   readonly type: BacnetObjectType;
@@ -356,14 +357,19 @@ function objectRow(device: B5Device, object: B5Object): B5Row {
     .set("G", object.gmsVisible ? undefined : "Nein")
     .set("H", object.responsibility)
     .set("I", 1)
-    .set("J", device.systemPartText)
-    .set("K", device.apparatusText)
+    .set("J", object.designation?.systemPartText ?? device.systemPartText)
+    .set("K", object.designation?.apparatusText ?? device.apparatusText)
     .set("L", `${device.systemPart}${device.apparatus}`)
     .set("M", device.b4Known)
     .set("N", device.systemPart)
     .set("O", device.apparatus)
     .set("P", position(device.position))
-    .set("Q", `${device.systemPartText} ${device.apparatusText}`)
+    .set(
+      "Q",
+      object.designation?.columnQ ??
+        object.designation?.prefix ??
+        `${device.systemPartText} ${device.apparatusText}`,
+    )
     .set("R", object.textIndividual)
     .set("S", object.textFix)
     .set("T", object.description.length)
@@ -720,6 +726,37 @@ export type B5ReadResult = {
   readonly issues: ReadonlyArray<B5Issue>;
 };
 
+/** Erst nach der Zuordnung auswerten, denn die Gerätezeile kann hinter dem Objekt stehen. */
+function withObjectDesignation(
+  object: B5ReadObject,
+  device: Omit<B5ReadDevice, "objects">,
+): B5ReadObject {
+  const raw = object.designation;
+  if (!raw) {
+    return object;
+  }
+  const deviceText = `${device.systemPartText} ${device.apparatusText}`.trim();
+  const suffix = [object.textIndividual, object.textFix].filter(Boolean).join(" ");
+  let prefix = raw.prefix;
+  if (!suffix) {
+    prefix = object.description || prefix;
+  } else if (object.description.endsWith(" " + suffix)) {
+    prefix = object.description.slice(0, -suffix.length).trimEnd();
+  }
+  if (
+    raw.systemPartText === device.systemPartText &&
+    raw.apparatusText === device.apparatusText &&
+    raw.prefix === deviceText &&
+    prefix === deviceText
+  ) {
+    return { ...object, designation: undefined };
+  }
+  return {
+    ...object,
+    designation: prefix === raw.prefix ? raw : { ...raw, prefix, columnQ: raw.prefix },
+  };
+}
+
 type DeviceDraft = {
   device: Omit<B5ReadDevice, "objects">;
   objects: Array<B5ReadObject>;
@@ -847,6 +884,11 @@ export function readB5ControllerSheet(
       row: line,
       objectName: name,
       description: cell(data, "C"),
+      designation: {
+        systemPartText: cell(data, "J"),
+        apparatusText: cell(data, "K"),
+        prefix: cell(data, "Q"),
+      },
       type,
       address: Number(suffix[2]),
       textIndividual: cell(data, "R"),
@@ -896,7 +938,7 @@ export function readB5ControllerSheet(
           plantOfName(draft.device.name) ??
           draft.objects.map((entry) => plantOfName(entry.objectName)).find(isDefined) ??
           draft.device.plant,
-        objects: draft.objects,
+        objects: draft.objects.map((object) => withObjectDesignation(object, draft.device)),
       })),
     },
     issues,

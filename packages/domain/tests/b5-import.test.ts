@@ -314,6 +314,27 @@ describe("Bezeichnung und Grösse aus der Datei (6.2, T-03)", () => {
     ]);
   });
 
+  test("T-03, FA-505: abweichendes J/K und Q mit bewusst leerem R bleiben am Objekt", () => {
+    const device = valve(14, true);
+    const designation = { systemPartText: "Zone", apparatusText: "Regler", prefix: "Raum Klappe" };
+    const mixed = {
+      ...device,
+      objects: device.objects.map((entry) =>
+        entry.type === "AI"
+          ? {
+              ...entry,
+              designation,
+              textIndividual: "",
+              description: "Raum Klappe Rückmeldung",
+            }
+          : entry,
+      ),
+    };
+    const [entry] = planB5Import([controllerWith([mixed])], catalog).devices;
+    expect(entry?.objectValues["AI01"]).toMatchObject({ designation, textIndividual: "" });
+    expect(entry?.objectValues["AO01"]).toBeUndefined();
+  });
+
   test("Text der Description gilt vor J/K, damit Speichern die Description nicht ändert", () => {
     const base = valve(16, true);
     // J/K nennen «Ventil», die Description der Datei «Klappenventil».

@@ -117,6 +117,15 @@ export function parseB5Iws(value: string): IwsCode | undefined {
  * Text-Individuell und Text-Fix. Die Spalten N/O können davon abweichen (z. B. «Klappe (Multistate)»); massgebend ist die Description.
  */
 export function deviceDescriptionText(device: B5ReadDevice): string {
+  // Bei eigenen Objektbezeichnungen darf auch eine Mehrheit abweichender
+  // Objekte die Gerätezeile nicht umbenennen. Ohne Q bleibt der Rückschluss aus C nötig.
+  if (
+    device.systemPartText &&
+    device.apparatusText &&
+    device.objects.some((object) => object.designation !== undefined)
+  ) {
+    return `${device.systemPartText} ${device.apparatusText}`;
+  }
   const counts = new Map<string, number>();
   for (const object of device.objects) {
     const individual = object.textIndividual === "" ? device.textIndividual : object.textIndividual;
@@ -339,6 +348,16 @@ function planObjectValues(
     }
     objectNames.push({ row: object.row, source: object.objectName, target: base.objectName });
     const change: Mutable<ObjectValues> = {};
+    const designation = object.designation;
+    if (
+      designation !== undefined &&
+      (designation.systemPartText !== device.systemPartText ||
+        designation.apparatusText !== device.apparatusText ||
+        designation.columnQ !== undefined ||
+        designation.prefix !== text)
+    ) {
+      change.designation = designation;
+    }
     if (differs(object.textFix, base.textFix)) {
       change.textFix = object.textFix;
     }
@@ -347,7 +366,8 @@ function planObjectValues(
     } else if (
       base.textIndividual !== undefined &&
       base.textIndividual !== "" &&
-      object.description === `${text} ${object.textFix}`
+      object.textIndividual === "" &&
+      object.description === `${designation?.prefix ?? text} ${object.textFix}`.trim()
     ) {
       // Die Description der Datei lässt den Text-Individuell des Geräts weg (z. B. «(Multistate)»).
       change.textIndividual = "";
@@ -670,5 +690,5 @@ export function b5CustomObject(object: B5Object, deviceTextIndividual: string): 
   for (const field of B5_MERGE_FIELDS) {
     Object.assign(values, b5FileValue(object, field, deviceTextIndividual));
   }
-  return { ...values, type: object.type, address: object.address };
+  return { ...values, designation: object.designation, type: object.type, address: object.address };
 }

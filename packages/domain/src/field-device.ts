@@ -162,6 +162,7 @@ export function deviceDesignationText(
 
 /** Bearbeitbare Werte eines Objekts; nicht genannte Felder kommen aus der Vorlage bzw. dem gespeicherten Stand. */
 export type ObjectValues = {
+  readonly designation?: BacnetObject["designation"];
   readonly textFix?: string;
   /** `null`: wie das Feldgerät (FA-505). */
   readonly textIndividual?: string | null;
@@ -271,7 +272,7 @@ export function materializeDevice(
         : edit.textIndividual;
     const textFix = edit.textFix ?? base.textFix;
     const description = composeDescription({
-      systemPartApparatusText: input.systemPartApparatusText,
+      systemPartApparatusText: edit.designation?.prefix ?? input.systemPartApparatusText,
       textIndividual: resolveTextIndividual(input.textIndividual, textIndividual),
       textFix,
     });
@@ -286,6 +287,7 @@ export function materializeDevice(
       return err({ ...objectName.error, address });
     }
     const object: BacnetObject = {
+      designation: edit.designation,
       type: base.type,
       address: base.address,
       objectName: objectName.value,
@@ -359,6 +361,7 @@ export function valuesOf(
   deviceTextIndividual: string | undefined,
 ): ObjectValues {
   return {
+    designation: object.designation,
     textFix: object.textFix,
     textIndividual:
       object.textIndividual === deviceTextIndividual ? null : (object.textIndividual ?? null),
@@ -548,6 +551,7 @@ export function changedValues(
   const differs = (field: keyof ObjectValues) => !sameJson(now[field], before[field]);
   // `undefined` heisst «aus der Vorlage» (materializeDevice).
   return {
+    designation: now.designation,
     textFix: differs("textFix") ? now.textFix : undefined,
     textIndividual: differs("textIndividual") ? now.textIndividual : undefined,
     stateText: differs("stateText") ? now.stateText : undefined,
@@ -563,6 +567,32 @@ export function changedValues(
     instanceNumber: differs("instanceNumber") ? now.instanceNumber : undefined,
     size: differs("size") ? now.size : undefined,
   };
+}
+
+/** Auch bei eigenen Objekten bleibt die importierte Bezeichnung serverseitig erhalten (T-03). */
+export function normalizeCustomTexts(
+  values: ReadonlyArray<CustomObjectValues>,
+  stored: ReadonlyArray<BacnetObject>,
+): ReadonlyArray<CustomObjectValues> {
+  const byAddress = new Map<string, BacnetObject>();
+  for (const object of stored) {
+    if (object.origin === "custom") {
+      byAddress.set(objectAddress(object.type, object.address), object);
+    }
+  }
+  return values.map((entry) => {
+    const previous = byAddress.get(objectAddress(entry.type, entry.address));
+    if (!previous) {
+      return entry;
+    }
+    return {
+      ...entry,
+      designation: previous.designation,
+      textFix: entry.textFix ?? previous.textFix,
+      textIndividual:
+        entry.textIndividual === undefined ? previous.textIndividual : entry.textIndividual,
+    };
+  });
 }
 
 /** Gespeichertes Objekt mit seinen Abweichungen, wie es die Datenbank liefert. */
@@ -582,6 +612,21 @@ export function normalizeObjectValues(
     stored.map((object) => [objectAddress(object.type, object.address), object]),
   );
   const result = new Map<string, ObjectValues>();
+  for (const [address, object] of byAddress) {
+    if (
+      object.origin === "template" &&
+      (object.designation !== undefined ||
+        object.textIndividual !== storedDeviceTextIndividual ||
+        object.overrides.includes("textFix"))
+    ) {
+      result.set(address, {
+        designation: object.designation,
+        textIndividual:
+          object.textIndividual === storedDeviceTextIndividual ? undefined : object.textIndividual,
+        textFix: object.overrides.includes("textFix") ? object.textFix : undefined,
+      });
+    }
+  }
   for (const [address, edit] of Object.entries(values)) {
     const previous = byAddress.get(address);
     if (previous === undefined || previous.origin !== "template") {
@@ -592,14 +637,21 @@ export function normalizeObjectValues(
       !previous.overrides.includes(field) &&
       edit[field] !== undefined &&
       sameJson(edit[field] ?? null, previous[field] ?? null);
+    const saved = result.get(address);
     const inherited =
       edit.textIndividual !== undefined &&
       (edit.textIndividual ?? undefined) === previous.textIndividual &&
       previous.textIndividual === storedDeviceTextIndividual;
     result.set(address, {
       ...edit,
-      textFix: unchanged("textFix") ? undefined : edit.textFix,
-      textIndividual: inherited ? null : edit.textIndividual,
+      designation: previous.designation,
+      textFix: unchanged("textFix") ? undefined : (edit.textFix ?? saved?.textFix),
+      textIndividual:
+        edit.textIndividual === undefined
+          ? saved?.textIndividual
+          : inherited
+            ? null
+            : edit.textIndividual,
       stateText: unchanged("stateText") ? undefined : edit.stateText,
       notificationClass: unchanged("notificationClass") ? undefined : edit.notificationClass,
       alarmDefinition: unchanged("alarmDefinition") ? undefined : edit.alarmDefinition,
