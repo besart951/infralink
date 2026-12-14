@@ -10,10 +10,18 @@ type RowDraft<F extends string> = {
 
 type Row<F extends string> = Readonly<Record<F, string>> & { readonly version: number };
 
+export type DraftEdit<F extends string> = {
+  readonly id: string;
+  readonly row: Row<F>;
+  readonly field: F;
+  readonly value: string;
+};
+
 export type ListDraft<F extends string> = {
   /** Wert im Entwurf, sonst der gespeicherte. */
   value: (id: string, row: Row<F>, field: F) => string;
   set: (id: string, row: Row<F>, field: F, value: string) => void;
+  setMany: (edits: ReadonlyArray<DraftEdit<F>>) => void;
   isDirty: (id: string, field: F) => boolean;
   /** Geänderte Zeilen mit nur den geänderten Feldern und ihrer Basisversion, für «Alle speichern». */
   changes: ReadonlyMap<string, RowDraft<F>>;
@@ -51,29 +59,35 @@ export function useListDraft<F extends string>(): ListDraft<F> {
     [changes],
   );
 
-  const set = useCallback((id: string, row: Row<F>, field: F, next: string) => {
+  const setMany = useCallback((edits: ReadonlyArray<DraftEdit<F>>) => {
     setChanges((current) => {
       const updated = new Map(current);
-      const existing = current.get(id);
-      const fields = new Map(existing?.fields);
-      if (next === row[field]) {
-        fields.delete(field);
-      } else {
-        fields.set(field, next);
-      }
-      const base = new Map(existing?.base);
-      if (!base.has(field)) {
-        base.set(field, row[field]);
-      }
-      if (fields.size === 0) {
-        updated.delete(id);
-      } else {
-        updated.set(id, { baseVersion: existing?.baseVersion ?? row.version, fields, base });
+      for (const { id, row, field, value: next } of edits) {
+        const existing = updated.get(id);
+        const fields = new Map(existing?.fields);
+        if (next === row[field]) {
+          fields.delete(field);
+        } else {
+          fields.set(field, next);
+        }
+        const base = new Map(existing?.base);
+        if (!base.has(field)) {
+          base.set(field, row[field]);
+        }
+        if (fields.size === 0) {
+          updated.delete(id);
+        } else {
+          updated.set(id, { baseVersion: existing?.baseVersion ?? row.version, fields, base });
+        }
       }
       return updated;
     });
   }, []);
 
+  const set = useCallback(
+    (id: string, row: Row<F>, field: F, next: string) => setMany([{ id, row, field, value: next }]),
+    [setMany],
+  );
   const isDirty = useCallback(
     (id: string, field: F) => changes.get(id)?.fields.has(field) === true,
     [changes],
@@ -196,6 +210,7 @@ export function useListDraft<F extends string>(): ListDraft<F> {
   return {
     value,
     set,
+    setMany,
     isDirty,
     changes,
     dirtyCount,
