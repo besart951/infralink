@@ -8,7 +8,17 @@ import { DeviceList } from "./DeviceList.tsx";
 import type { DraftField } from "./device-draft.ts";
 import { DEVICE, detail } from "./device.fixture.ts";
 
-afterEach(cleanup);
+const live = vi.hoisted(() => ({
+  send: vi.fn(),
+  cancelPendingLock: vi.fn(),
+  onMessage: () => () => {},
+}));
+vi.mock("../../realtime/RealtimeProvider.tsx", () => ({ useLive: () => live }));
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal ??= function () {
     this.setAttribute("open", "");
@@ -109,6 +119,40 @@ test.each([
   fireEvent.click(action);
   expect(resolve).toHaveBeenCalledWith(DEVICE, 5);
   expect(input().getAttribute("value")).toBe(expected);
+});
+
+test("FA-706: Scrollen bleibt sperrfrei, der Feldfokus sperrt das Gerät", () => {
+  setup();
+  const region = screen.getByRole("region", { name: /Objekte von/ });
+  region.focus();
+  fireEvent.keyDown(region, { key: "ArrowRight" });
+  fireEvent.pointerDown(region);
+  fireEvent.pointerDown(screen.getByRole("columnheader", { name: "NC" }));
+  expect(live.send).not.toHaveBeenCalled();
+  input().focus();
+  expect(live.send).toHaveBeenCalledWith({ type: "lock", fieldDeviceId: DEVICE });
+});
+
+test("FA-554/PR-14: Meldeklasse, Vorlagenwert und Fehler bleiben in der bearbeiteten Zelle", async () => {
+  const { db, key } = setup();
+  await act(() =>
+    db.setQueryData(key, { ...detail, templateValues: { AO01: { notificationClass: 98 } } }),
+  );
+  const hint = await screen.findByText("Vorlage: 98");
+  const field = screen.getByRole("textbox", { name: /Meldeklasse .*AO01/ });
+  const cell = field.closest("td");
+  expect(cell?.contains(hint)).toBe(true);
+  field.focus();
+  fireEvent.change(field, { target: { value: "999" } });
+  const error = screen.getByText(/0–255.*PR-14/);
+  expect(cell?.contains(error)).toBe(true);
+  expect(field.getAttribute("aria-describedby")?.split(" ")).toEqual([hint.id, error.id]);
+  expect(document.activeElement).toBe(field);
+  fireEvent.change(field, { target: { value: "124" } });
+  expect(error.isConnected).toBe(false);
+  expect(field.getAttribute("aria-describedby")).toBe(hint.id);
+  expect(field.getAttribute("data-dirty")).toBe("true");
+  expect(document.activeElement).toBe(field);
 });
 
 const paste = (text: string) =>

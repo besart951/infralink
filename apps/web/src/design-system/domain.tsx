@@ -113,6 +113,7 @@ export type ObjectEditColumn = "description" | "stateText" | "nc";
 export type ObjectTableProps = {
   columns?: ReadonlyArray<ObjectColumn> | undefined;
   renderDetail?: (row: ObjectRow) => ReactNode;
+  renderNameAction?: (row: ObjectRow) => ReactNode;
   renderActions?: (row: ObjectRow) => ReactNode;
   rows: ReadonlyArray<ObjectRow>;
   onToggle?: (row: ObjectRow, active: boolean) => void;
@@ -139,6 +140,7 @@ export function ObjectTable({
   renderEdit,
   columns = OBJECT_COLUMNS,
   renderDetail,
+  renderNameAction,
   renderActions,
 }: ObjectTableProps) {
   const cell = (row: ObjectRow, column: ObjectEditColumn, fallback: ReactNode) =>
@@ -163,6 +165,7 @@ export function ObjectTable({
           <td key={column} className="il-td-name">
             {hasDescription ? null : renderActions?.(row)}
             {row.name}
+            {renderNameAction?.(row)}
           </td>
         );
       case "Description":

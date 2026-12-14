@@ -604,6 +604,8 @@ function ControllerWorkspace() {
                   ?.querySelector<HTMLInputElement>(".app-device-body input[aria-invalid=true]");
                 if (invalid) {
                   invalid.focus();
+                  // Auch eine bereits fokussierte Meldeklasse kann seitlich ausser Sicht sein.
+                  invalid.scrollIntoView?.({ inline: "nearest", block: "nearest" });
                   return;
                 }
                 // Nichts wird still überschrieben: erst pro Konflikt wählen (FA-708, T-15).
