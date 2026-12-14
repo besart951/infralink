@@ -264,6 +264,10 @@ body {
   margin: 0;
 }
 
+.app-controller-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
 .app-actions {
   display: flex;
   gap: var(--space-2);
