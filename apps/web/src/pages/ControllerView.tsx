@@ -622,6 +622,7 @@ function ControllerWorkspace() {
               : draft.dirtyCount + " Felder im Entwurf geändert."}
       </span>
       <UnsavedChangesGuard
+        allowSamePathNavigation
         dirty={draft.dirtyCount > 0}
         onDiscard={() => {
           draft.discard();

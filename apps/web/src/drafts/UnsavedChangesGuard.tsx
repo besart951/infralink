@@ -8,13 +8,17 @@ import { Button, Dialog } from "../design-system/index.ts";
  */
 export function UnsavedChangesGuard({
   dirty,
+  allowSamePathNavigation = false,
   onDiscard,
 }: {
   readonly dirty: boolean;
+  /** Nur für Ansichten, deren Entwurf bei identischem Pfad bestehen bleibt. */
+  readonly allowSamePathNavigation?: boolean;
   readonly onDiscard: () => void;
 }) {
   const blocker = useBlocker({
-    shouldBlockFn: () => dirty,
+    shouldBlockFn: ({ current, next }) =>
+      dirty && (!allowSamePathNavigation || current.pathname !== next.pathname),
     enableBeforeUnload: () => dirty,
     withResolver: true,
   });
