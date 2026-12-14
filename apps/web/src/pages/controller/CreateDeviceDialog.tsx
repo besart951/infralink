@@ -1,17 +1,20 @@
 import type { paths } from "@infralink/api-client";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { FormState } from "./DeviceFormDialog.tsx";
+import { DeviceFormDialog } from "./DeviceFormDialog.tsx";
 import type { FormEvent } from "react";
 import { useDeferredValue, useState } from "react";
 import { api, tenantHeader, unwrap } from "../../api/client.ts";
 import { deviceOptionsQuery, devicesKey } from "../../api/device-queries.ts";
 import { problemOf } from "../../api/problem.ts";
 import { structureKey } from "../../api/structure-queries.ts";
-import { Button, Dialog, Field, Flag, Tag, Toggle, TypeBadge } from "../../design-system/index.ts";
+import { Button, Field, Flag, Tag, Toggle, TypeBadge } from "../../design-system/index.ts";
 import { useNotify } from "../../feedback/toaster.tsx";
 
 type Props = {
   readonly tenantId: string;
   readonly controllerId: string;
+  readonly onStateChange: (state: FormState) => void;
   readonly onClose: () => void;
   readonly onCreated: (id: string) => void;
   /** Platzhalterwerte sind Ausführungsdaten (Pflichtenheft 2.3); ohne dieses Recht bleiben «???» offen. */
@@ -39,6 +42,7 @@ export function CreateDeviceDialog({
   controllerId,
   onClose,
   onCreated,
+  onStateChange,
   canFillPlaceholders,
 }: Props) {
   const queryClient = useQueryClient();
@@ -175,26 +179,31 @@ export function CreateDeviceDialog({
   const previewError = preview.isError ? problemOf(preview.error)?.message : undefined;
 
   return (
-    <Dialog
-      open
+    <DeviceFormDialog
+      onStateChange={onStateChange}
+      dirty={
+        plantId !== NONE ||
+        position !== NONE ||
+        textIndividual !== undefined ||
+        optionals.size > 0 ||
+        placeholders.size > 0
+      }
+      saving={create.isPending}
       wide
       title="Feldgerät anlegen"
       onClose={onClose}
-      footer={
-        <>
-          <Button onClick={onClose}>Abbrechen</Button>
-          <Button
-            type="submit"
-            form="device-form"
-            variant="primary"
-            disabled={!ready || create.isPending || preview.isError}
-          >
-            Anlegen
-          </Button>
-        </>
+      submit={
+        <Button
+          type="submit"
+          form="device-form"
+          variant="primary"
+          disabled={!ready || create.isPending || preview.isError}
+        >
+          Anlegen
+        </Button>
       }
     >
-      <form id="device-form" className="app-form" onSubmit={submit}>
+      <form inert={create.isPending} id="device-form" className="app-form" onSubmit={submit}>
         <p className="il-field-error app-form-alert" role="alert">
           {error ?? ""}
         </p>
@@ -373,6 +382,6 @@ export function CreateDeviceDialog({
         ) : null}
         {previewError === undefined ? null : <p className="il-field-error">{previewError}</p>}
       </form>
-    </Dialog>
+    </DeviceFormDialog>
   );
 }

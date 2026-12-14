@@ -1,6 +1,8 @@
 import type { BacnetObjectType, Result } from "@infralink/domain";
 import { BACNET_OBJECT_TYPES } from "@infralink/domain";
 import { useMutation } from "@tanstack/react-query";
+import type { FormState } from "./DeviceFormDialog.tsx";
+import { DeviceFormDialog } from "./DeviceFormDialog.tsx";
 import type { FormEvent } from "react";
 import { useState } from "react";
 import type { DeviceDetailDto, DeviceSummaryDto } from "../../api/device-queries.ts";
@@ -72,11 +74,13 @@ export function SpecificationDialog({
   detail,
   editable,
   onSave,
+  onStateChange,
   onClose,
 }: {
   readonly detail: DeviceDetailDto;
   readonly editable: boolean;
   readonly onSave: (specification: Partial<Record<SpecificationKey, string>>) => Promise<void>;
+  readonly onStateChange: (state: FormState) => void;
   readonly onClose: () => void;
 }) {
   const [values, setValues] = useState<Readonly<Record<string, string>>>(
@@ -100,23 +104,29 @@ export function SpecificationDialog({
     save.mutate();
   }
   return (
-    <Dialog
-      open
+    <DeviceFormDialog
+      onStateChange={onStateChange}
+      dirty={SPEC_FIELDS.some(
+        ([key]) => (values[key] ?? "") !== (detail.device.specification[key] ?? ""),
+      )}
+      saving={save.isPending}
       wide
       title={`Spezifikation ${detail.device.name}`}
       onClose={onClose}
-      footer={
-        <>
-          <Button onClick={onClose}>{editable ? "Abbrechen" : "Schliessen"}</Button>
-          {editable ? (
-            <Button type="submit" form="spec-form" variant="primary" disabled={save.isPending}>
-              Speichern
-            </Button>
-          ) : null}
-        </>
+      submit={
+        editable ? (
+          <Button type="submit" form="spec-form" variant="primary" disabled={save.isPending}>
+            Speichern
+          </Button>
+        ) : null
       }
     >
-      <form id="spec-form" className="app-form app-form-grid" onSubmit={submit}>
+      <form
+        inert={save.isPending}
+        id="spec-form"
+        className="app-form app-form-grid"
+        onSubmit={submit}
+      >
         <p className="il-field-error app-form-alert" role="alert">
           {save.isError ? failure(save.error) : ""}
         </p>
@@ -135,7 +145,7 @@ export function SpecificationDialog({
           ),
         )}
       </form>
-    </Dialog>
+    </DeviceFormDialog>
   );
 }
 
@@ -292,10 +302,12 @@ export type CustomObject = {
 export function CustomObjectDialog({
   detail,
   onSave,
+  onStateChange,
   onClose,
 }: {
   readonly detail: DeviceDetailDto;
   readonly onSave: (object: CustomObject) => Promise<void>;
+  readonly onStateChange: (state: FormState) => void;
   readonly onClose: () => void;
 }) {
   const [type, setType] = useState<BacnetObjectType>("BV");
@@ -329,20 +341,19 @@ export function CustomObjectDialog({
     save.mutate({ type, address: number, textFix: textFix.trim() });
   }
   return (
-    <Dialog
-      open
+    <DeviceFormDialog
+      onStateChange={onStateChange}
+      dirty={address !== "" || textFix !== "" || type !== "BV"}
+      saving={save.isPending}
       title={`Eigenes Objekt für ${detail.device.name}`}
       onClose={onClose}
-      footer={
-        <>
-          <Button onClick={onClose}>Abbrechen</Button>
-          <Button type="submit" form="custom-form" variant="primary" disabled={save.isPending}>
-            Hinzufügen
-          </Button>
-        </>
+      submit={
+        <Button type="submit" form="custom-form" variant="primary" disabled={save.isPending}>
+          Hinzufügen
+        </Button>
       }
     >
-      <form id="custom-form" className="app-form" onSubmit={submit}>
+      <form inert={save.isPending} id="custom-form" className="app-form" onSubmit={submit}>
         <p className="il-field-error app-form-alert" role="alert">
           {error ?? ""}
         </p>
@@ -376,6 +387,6 @@ export function CustomObjectDialog({
           onChange={(event) => setTextFix(event.target.value)}
         />
       </form>
-    </Dialog>
+    </DeviceFormDialog>
   );
 }
