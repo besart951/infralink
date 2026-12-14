@@ -517,6 +517,19 @@ function ControllerWorkspace() {
           draft.endTyping();
         }
       }}
+      onKeyDownCapture={(event) => {
+        // Die Kurzhilfe hat Vorrang vor dem Objekteditor und dem Rücksprung zur Trefferliste.
+        if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+          const hint = event.currentTarget.querySelector<HTMLElement>(
+            String.raw`.app-flag-hint:is(:popover-open, .\:popover-open)`,
+          );
+          if (hint) {
+            event.preventDefault();
+            event.stopPropagation();
+            hint.hidePopover();
+          }
+        }
+      }}
       onKeyDown={(event) => {
         if (
           event.defaultPrevented ||

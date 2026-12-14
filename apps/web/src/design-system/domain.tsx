@@ -118,6 +118,7 @@ export type ObjectEditColumn = "description" | "stateText" | "nc";
 export type ObjectTableProps = {
   columns?: ReadonlyArray<ObjectColumn> | undefined;
   renderDetail?: (row: ObjectRow) => ReactNode;
+  renderFlags?: (row: ObjectRow, flags: ReactNode) => ReactNode;
   renderNameAction?: (row: ObjectRow) => ReactNode;
   renderActions?: (row: ObjectRow) => ReactNode;
   rows: ReadonlyArray<ObjectRow>;
@@ -145,6 +146,7 @@ export function ObjectTable({
   renderEdit,
   columns = OBJECT_COLUMNS,
   renderDetail,
+  renderFlags,
   renderNameAction,
   renderActions,
 }: ObjectTableProps) {
@@ -192,20 +194,21 @@ export function ObjectTable({
             {cell(row, "nc", row.nc ?? "–")}
           </td>
         );
-      case "Flags":
-        return (
-          <td key={column}>
-            <span className="il-td-flags">
-              {HW_POINT_TYPES.flatMap((point) => {
-                const count = row.hw?.[point] ?? 0;
-                return count > 0 ? [<Flag key={point} kind="hw">{`${point} ${count}`}</Flag>] : [];
-              })}
-              {row.alarm === true ? <Flag kind="alarm">ALM</Flag> : null}
-              {row.role === "U" ? <Flag kind="u">U</Flag> : null}
-              {row.deviation === true ? <Flag kind="deviation">Abw.</Flag> : null}
-            </span>
-          </td>
+      case "Flags": {
+        const flags = (
+          <span className="il-td-flags">
+            {HW_POINT_TYPES.flatMap((point) => {
+              const count = row.hw?.[point] ?? 0;
+              return count > 0 ? [<Flag key={point} kind="hw">{`${point} ${count}`}</Flag>] : [];
+            })}
+            {row.alarm === true ? <Flag kind="alarm">ALM</Flag> : null}
+            {row.role === "P" && renderFlags ? <Flag>P</Flag> : null}
+            {row.role === "U" ? <Flag kind="u">U</Flag> : null}
+            {row.deviation === true ? <Flag kind="deviation">Abw.</Flag> : null}
+          </span>
         );
+        return <td key={column}>{renderFlags?.(row, flags) ?? flags}</td>;
+      }
       case "Aktiv":
         return (
           <td key={column}>

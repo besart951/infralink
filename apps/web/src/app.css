@@ -674,6 +674,90 @@ body {
   vertical-align: top;
 }
 
+/* Auch nach dem Ausschalten im Entwurf bleibt der gespeicherte Vergleich bedienbar. */
+.il-table tr[data-off="true"] td:has(> .app-flag-info),
+.il-table tr[data-off="true"] .app-flag-details td {
+  opacity: 1;
+}
+.app-flag-info .il-flag {
+  color: var(--ink);
+}
+.app-flag-info > button {
+  --interest-delay-start: 0.25s;
+  --interest-delay-end: 0.25s;
+  interest-delay-start: var(--interest-delay-start);
+  interest-delay-end: var(--interest-delay-end);
+  padding-inline: var(--space-1);
+  color: var(--accent-ink);
+}
+.app-flag-hint {
+  inline-size: max-content;
+  max-inline-size: min(23rem, 95vw);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  color: var(--ink);
+  background: var(--bg-panel);
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+@supports (position-area: block-start) {
+  .app-flag-hint {
+    inset: auto;
+    margin: 0;
+    position-area: block-start;
+    position-try-fallbacks: flip-block;
+  }
+}
+@supports not (position-area: block-start) {
+  .app-flag-hint {
+    margin: 0;
+    right: auto;
+    --width: min(23rem, 95vw);
+    inline-size: var(--width);
+    left: clamp(0%, calc(var(--trigger-center) - var(--width) / 2), calc(100% - var(--width)));
+  }
+}
+@supports not selector(:popover-open) {
+  .app-flag-hint:not(.\:popover-open) {
+    display: none;
+  }
+}
+.app-flag-details {
+  display: grid;
+  gap: var(--space-3);
+  overflow-wrap: anywhere;
+  white-space: normal;
+  text-align: start;
+}
+.app-flag-details table {
+  inline-size: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+.app-flag-details :is(caption, th, td) {
+  padding: var(--space-2);
+  border-bottom: 1px solid var(--line);
+  text-align: start;
+  white-space: pre-wrap;
+  color: var(--ink);
+  text-transform: none;
+}
+.app-flag-details table th {
+  font: inherit;
+  font-weight: 600;
+  letter-spacing: normal;
+}
+.app-flag-details table th:first-child {
+  inline-size: 38%;
+  padding-inline: var(--space-2);
+}
+.app-flag-details caption {
+  font-weight: 600;
+}
+
 .app-description-edit {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

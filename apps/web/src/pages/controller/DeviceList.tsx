@@ -21,6 +21,7 @@ import { PasteDialog } from "./PasteDialog.tsx";
 import type { PasteSource } from "./PasteDialog.tsx";
 import { EDIT_COLUMNS, parseCells } from "./paste.ts";
 import type { DraftEdit, ListDraft } from "../../drafts/use-list-draft.ts";
+import { ObjectFlagHelp } from "./ObjectFlagHelp.tsx";
 import { LoadError } from "../../feedback/LoadError.tsx";
 import { useDeviceLock } from "../../realtime/use-device-lock.ts";
 import type { DraftField, DraftRow } from "./device-draft.ts";
@@ -80,7 +81,8 @@ function isTableReading(target: EventTarget) {
   return (
     isElement(target) &&
     target.closest(".app-object-scroll") !== null &&
-    target.closest("input, textarea, select, button, label") === null
+    (target.closest(".app-flag-info") !== null ||
+      target.closest("input, textarea, select, button, label") === null)
   );
 }
 
@@ -771,6 +773,14 @@ function DeviceBody({
       >
         <ObjectTable
           rows={rows}
+          renderFlags={(row, flags) => {
+            const object = row.id === undefined ? undefined : byKey.get(row.id)?.object;
+            return object ? (
+              <ObjectFlagHelp object={object} templateValues={data.templateValues}>
+                {flags}
+              </ObjectFlagHelp>
+            ) : undefined;
+          }}
           renderDetail={(item) =>
             editing && item.id === editing && selected?.object ? (
               <ObjectFields

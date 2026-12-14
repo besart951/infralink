@@ -9,9 +9,15 @@ import "./design-system/index.ts";
 import "./app.css";
 
 // Popover ist erst «Newly available»; ältere Browser erhalten das Polyfill, nur wenn nötig (Modern Web Guidance).
-if (!Object.hasOwn(HTMLElement.prototype, "popover")) {
-  void import("@oddbird/popover-polyfill");
+async function supportHints() {
+  if (!Object.hasOwn(HTMLElement.prototype, "popover")) {
+    await import("@oddbird/popover-polyfill");
+  }
+  if (!("interestForElement" in HTMLButtonElement.prototype)) {
+    await import("interestfor");
+  }
 }
+await supportHints();
 
 const root = document.getElementById("root");
 if (root === null) {

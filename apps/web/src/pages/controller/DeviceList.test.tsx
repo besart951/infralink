@@ -9,7 +9,7 @@ import type { DraftField } from "./device-draft.ts";
 import type { DeviceIssue } from "./device-issue.ts";
 import { saveIssue } from "./device-issue.ts";
 import { deviceKey, objectKey } from "./device-draft.ts";
-import { DEVICE, detail } from "./device.fixture.ts";
+import { DEVICE, detail, object } from "./device.fixture.ts";
 
 const live = vi.hoisted(() => ({
   send: vi.fn(),
@@ -101,6 +101,56 @@ function setup(issues: ReadonlyMap<string, DeviceIssue> = new Map()) {
       ),
   };
 }
+
+test("FA-506, FA-706: Kennzeichen erklären, ohne das Gerät zu sperren", async () => {
+  const { db, key } = setup();
+  act(() => {
+    db.setQueryData(key, {
+      ...detail,
+      canEdit: [],
+      objects: [
+        object({
+          responsibility: "U",
+          overrides: ["notificationClass", "gmsVisible", "alarmDefinition", "stateText"],
+          notificationClass: 0,
+          alarmDefinition: "Frost",
+          gmsVisible: false,
+        }),
+      ],
+      templateValues: { AO01: { notificationClass: 98, gmsVisible: true, alarmDefinition: null } },
+    });
+  });
+  const info = await screen.findByRole("button", { name: /Details .*AO01/ });
+  const hint = document.getElementById(info.getAttribute("aria-describedby") ?? "");
+  expect(hint?.getAttribute("role")).toBe("tooltip");
+  expect(hint?.textContent).toContain("Unternehmer");
+  expect(hint?.textContent).toContain("Alarmdefinition");
+  expect(hint?.textContent).toContain("Abw.");
+  fireEvent.pointerDown(info);
+  info.focus();
+  fireEvent.keyDown(info, { key: "Enter" });
+  fireEvent.click(info);
+  const dialog = screen.getByRole("dialog");
+  expect(
+    Array.from(dialog.querySelectorAll<HTMLTableRowElement>("table > tbody > tr"), (row) =>
+      Array.from(row.cells, (cell) => cell.textContent),
+    ),
+  ).toEqual([
+    ["Meldeklasse", "98", "0"],
+    ["GMS sichtbar", "Ja", "Nein"],
+    ["Alarm/Definition", "Leer", "Frost"],
+    ["Zustandstext", "Nicht verfügbar", "Leer"],
+  ]);
+  expect(live.send).not.toHaveBeenCalled();
+});
+
+test("PR-18: Eigenes Objekt ohne fiktiven Vorlagenvergleich", () => {
+  setup();
+  fireEvent.click(screen.getByRole("button", { name: /Details .*BV05/ }));
+  const dialog = screen.getByRole("dialog");
+  expect(dialog.textContent).toContain("Eigenes Objekt ohne Vorlage");
+  expect(dialog.querySelector("table")).toBeNull();
+});
 
 test.each([
   ["Meins behalten", "Eigener Text"],
