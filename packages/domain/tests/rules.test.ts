@@ -158,6 +158,15 @@ describe("Objektregeln", () => {
       input({ fieldDevices: [{ ...base, objects: numbered }] }),
     );
     expect(findings.filter((finding) => finding.rule === "PR-12").length).toBeGreaterThan(0);
+    const invalid = checkControllerRules(
+      input({ fieldDevices: [{ ...base, plant: 0, objects: numbered }] }),
+    );
+    const deviceName = invalid.find((item) => item.rule === "PR-02" && !item.target.objectName)
+      ?.target.fieldDevice;
+    expect(deviceName).toBe("VrlPue01");
+    expect(invalid.find((item) => item.target.field === "instanceNumber")?.target.fieldDevice).toBe(
+      deviceName,
+    );
   });
 
   test("PR-13: Ref.Obj. auf fehlendes Objekt", () => {
@@ -341,6 +350,45 @@ describe("Feldgeräte- und Phasenregeln", () => {
     const findings = checkControllerRules(input({ fieldDevices: [empty, empty] }));
     expect(rules(blockingFindings(findings, "submit-phase-3"))).toEqual(["PR-01"]);
     expect(rules(blockingFindings(findings, "submit-phase-5"))).toContain("PR-01");
+  });
+
+  test("PR-18: Verweis auf das tatsächliche Objekt der Abweichung", () => {
+    const deviations = new Map([
+      [
+        "B015_228_3614_AAA_VrlPue01",
+        [
+          {
+            kind: "overridden",
+            address: "BO01",
+            field: "textFix",
+            templateValue: "Start",
+            value: "Freigabe",
+          } as const,
+        ],
+      ],
+    ]);
+    expect(checkControllerRules(input({ deviations }))).toMatchObject([
+      {
+        rule: "PR-18",
+        target: { objectName: "B015_228_3614_AAA_VrlPue01_BO01", field: "textFix" },
+      },
+    ]);
+  });
+  test("PR-18: doppelte Adresse bleibt beim Gerät", () => {
+    const base = device();
+    const deviations = new Map([
+      ["B015_228_3614_AAA_VrlPue01", [{ kind: "custom-object", address: "BO01" } as const]],
+    ]);
+    const findings = checkControllerRules(
+      input({
+        deviations,
+        fieldDevices: [{ ...base, objects: [...base.objects, ...base.objects] }],
+      }),
+    );
+    expect(findings.find((entry) => entry.rule === "PR-18")?.target).toMatchObject({
+      objectName: undefined,
+      fieldDevice: "B015_228_3614_AAA_VrlPue01",
+    });
   });
 
   test("PR-18: Abweichungen sind Warnungen", () => {
