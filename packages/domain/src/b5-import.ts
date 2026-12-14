@@ -1,4 +1,4 @@
-import { canonicalSystemPart, selectableApparatus } from "./b4.ts";
+import { canonicalSystemPart, findB4Combination } from "./b4.ts";
 import type { B5Issue, B5Object, B5ReadController, B5ReadDevice, B5ReadObject } from "./b5.ts";
 import type { CatalogTemplate } from "./catalog-import.ts";
 import type { CustomObjectValues, DeviceInput, ObjectValues } from "./field-device.ts";
@@ -438,17 +438,26 @@ export function planB5Import(
       gaDevice: controller.gaDevice,
     };
     for (const device of controller.devices) {
-      const b4Known = selectableApparatus(
+      const combination = findB4Combination(
         catalog.combinations,
         device.plant,
         device.systemPart,
-      ).includes(device.apparatus);
-      if (!b4Known) {
+        device.apparatus,
+      );
+      const b4Known = combination.ok;
+      if (!combination.ok) {
         issue(
           controller.sheet,
           device.row,
           "warning",
           `${device.name}: ${device.systemPart} + ${device.apparatus} ist in B4 für Anlage ${device.plant} nicht bekannt (PR-06)`,
+        );
+      } else if (combination.value.status === "retiring") {
+        issue(
+          controller.sheet,
+          device.row,
+          "warning",
+          `${device.name}: ${device.systemPart} + ${device.apparatus} ist in B4 auslaufend (PR-07)`,
         );
       }
       const fit = fitTemplate(device, catalog.templates);

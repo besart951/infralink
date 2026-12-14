@@ -118,7 +118,7 @@ export type B5Device = {
   readonly changedBy: string | undefined;
   /**
    * Kombination Anlageteil + Apparat in B4 der Katalogversion bekannt (PR-06); steht in Spalte M jeder
-   * Objektzeile wie die Prüfformel der Vorlage. Fehlt der Katalog, bleibt M leer.
+   * Objektzeile. Auslaufende Kombinationen sind bekannt (PR-07). Fehlt der Katalog, bleibt M leer.
    */
   readonly b4Known?: boolean;
   readonly objects: ReadonlyArray<B5Object>;

@@ -153,9 +153,7 @@ function b5Device(
     b4Known:
       content === undefined
         ? undefined
-        : selectableApparatus(content.combinations, plantCode, row.systemPart).includes(
-            row.apparatus,
-          ),
+        : findB4Combination(content.combinations, plantCode, row.systemPart, row.apparatus).ok,
     objects: (byDevice.get(row.id) ?? [])
       .toSorted((left, right) =>
         left.objectName < right.objectName ? -1 : left.objectName > right.objectName ? 1 : 0,

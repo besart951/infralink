@@ -57,6 +57,8 @@ $env:T03_REPORT = Join-Path $env:TEMP ("T03-" + [guid]::NewGuid() + ".json")
 vp test b5-comparison.test.ts
 ```
 
+Der Bericht enthält unter `b4` den lokalen [Abgleich für T-02 und T-03](docs/b4-abgleich.md) mit beiden Hierarchien. Die Katalogversion des Tests muss mit der Vorschau übereinstimmen. Ohne die eingebettete Hierarchie bleibt `b4` leer und die T-02-Prüfung schlägt fehl.
+
 Der Bericht wird vor den Abnahmeprüfungen geschrieben. Ein vorhandener Bericht wird nicht überschrieben. Der Test schlägt bei Abweichungen oder falschen Objektzahlen fehl. Erwartet sind AAA 663, BAA 820 und CAA 407. Ohne die Umgebungsvariablen laufen nur die synthetischen Fälle.
 
 Verglichen werden gespeicherte Werte der Controller-Blätter B–BG, einschliesslich Feldgeräten und Kopfzeilen. Formeln werden nicht neu berechnet. IP-Adressen in C8–C10 und Excel-Rundungsfehler bei Datumswerten (999 ms unmittelbar vor einer vollen Sekunde) werden vereinheitlicht, Optional-Kopfzeilen ausgelassen. Die Zuordnung erfolgt je Blatt über den Namen, bei wiederholten Einträgen nach Vorkommen. Anlagenköpfe werden über die Anlagennummer zugeordnet. Der Bericht unterscheidet Wertänderungen, fehlende und neue Zeilen, doppelte Namen und fehlende oder zusätzliche Blätter. Eine Umbenennung erscheint als fehlender und neuer Name. Mehrere Befunde können dieselbe Zeile betreffen. Bei Textwerten markiert `edgeWhitespace: true` Unterschiede ausschliesslich am Rand. Sie zählen weiterhin als Abweichung. Bei einer gekürzten Description in C ist auch die Zeichenzahl in T separat zu prüfen.
