@@ -43,6 +43,8 @@ test("FA-501, FA-554: Unverändertes Formular schliesst sofort, Bearbeiten bleib
   view.rerender(form(true));
   expect(report).toHaveBeenLastCalledWith({ dirty: true, saving: false });
   const dialog = screen.getByRole("dialog");
+  expect(within(dialog).getByRole("status").textContent).toContain("Ungespeichert");
+  expect(dialog.textContent).toContain("nur in diesem Tab");
   expect(fireEvent(dialog, new Event("cancel", { cancelable: true }))).toBe(false);
   const safe = screen.getByRole("button", { name: "Weiter bearbeiten" });
   expect(document.activeElement).toBe(safe);

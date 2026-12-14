@@ -23,17 +23,14 @@ import { AppShell } from "./shell/AppShell.tsx";
 type RouterContext = { readonly queryClient: QueryClient };
 
 const rootRoute = createRootRouteWithContext<RouterContext>()({
-  component: () => (
-    <Toaster>
-      <Outlet />
-    </Toaster>
-  ),
+  component: Outlet,
 });
 
 const signInRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/anmelden",
-  component: SignInPage,
+  validateSearch: (search): { ended?: boolean } => (search.ended === true ? { ended: true } : {}),
+  component: () => <SignInPage sessionEnded={signInRoute.useSearch().ended === true} />,
 });
 
 async function requireSession(queryClient: QueryClient): Promise<void> {
@@ -65,7 +62,12 @@ const tenantRoute = createRoute({
       throw redirect({ to: "/" });
     }
   },
-  component: AppShell,
+  // Auch dauerhafte Fehlermeldungen gehören nur zum aktuellen Mandanten und zur Sitzung.
+  component: () => (
+    <Toaster key={tenantRoute.useParams().tenantId}>
+      <AppShell />
+    </Toaster>
+  ),
 });
 
 const tenantHomeRoute = createRoute({

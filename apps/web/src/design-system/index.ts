@@ -16,7 +16,7 @@ export {
 export type { HwPointType } from "./domain.tsx";
 export type { ObjectColumn, ObjectEditColumn, ObjectRow, TemplateObject } from "./domain.tsx";
 export { EmptyState } from "./EmptyState.tsx";
-export { Dialog, Toast } from "./feedback.tsx";
+export { Dialog, DraftStatus, Toast } from "./feedback.tsx";
 export { Icon } from "./Icon.tsx";
 export type { IconName } from "./Icon.tsx";
 export { Chip, Field, InlineInput, SearchInput, Toggle } from "./inputs.tsx";

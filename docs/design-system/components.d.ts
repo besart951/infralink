@@ -48,6 +48,8 @@ export interface TemplateCardProps { category: string; pattern: string; title: s
 export declare function TemplateCard(props: TemplateCardProps): React.ReactElement;
 export interface DialogProps { open: boolean; title: string; wide?: boolean; inline?: boolean; onRequestClose?: () => void; onClose?: () => void; footer?: React.ReactNode; children?: React.ReactNode }
 export declare function Dialog(props: DialogProps): React.ReactElement;
+export type DraftStatusProps = { saving: boolean } & ({ fields: number } | { dirty: boolean });
+export declare function DraftStatus(props: DraftStatusProps): React.ReactElement;
 export interface ToastProps { tone?: 'info'|'ok'|'bad'; onClose?: () => void; children?: React.ReactNode }
 export declare function Toast(props: ToastProps): React.ReactElement;
 export interface EmptyStateProps { title: string; text?: string; action?: React.ReactNode }
