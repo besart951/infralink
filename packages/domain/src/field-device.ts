@@ -20,13 +20,27 @@ import type { CabinetAssignment } from "./structure-access.ts";
 import type { OpenPlaceholder } from "./template.ts";
 import { countPlaceholders, expandFieldDevice, objectAddress } from "./template.ts";
 import type { BacnetObjectType, HwPointCounts, Responsibility, Role } from "./values.ts";
-import { addressWidth } from "./values.ts";
+import { addressWidth, totalHwPoints } from "./values.ts";
 import type { EditScope } from "./workflow.ts";
 
 /**
  * Feldgeräte anlegen und bearbeiten (Pflichtenheft 4.5): passende Vorlagen, Description-Text aus B4, Objekte aus
  * Vorlage plus Änderungen am Gerät materialisieren, Überschreibungen erkennen.
  */
+
+/** FA-510: Neue Betriebsmittelkennzeichen nur für Objekte mit Hardwarepunkten. */
+export function supportsObjectBmk(points: HwPointCounts): boolean {
+  return totalHwPoints(points) > 0;
+}
+
+type ObjectBmk = { readonly hwPoints: HwPointCounts; readonly bmk?: string | null | undefined };
+export function validObjectBmk(next: ObjectBmk, previous: ObjectBmk | undefined): boolean {
+  return (
+    !next.bmk ||
+    supportsObjectBmk(next.hwPoints) ||
+    (previous !== undefined && !supportsObjectBmk(previous.hwPoints) && previous.bmk === next.bmk)
+  );
+}
 
 type PatternTemplate = {
   readonly pattern: string;

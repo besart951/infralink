@@ -1,3 +1,4 @@
+import { fillPlaceholders } from "@infralink/domain";
 import type { paths } from "@infralink/api-client";
 import type { DeviceDetailDto, ObjectRowDto } from "../../api/device-queries.ts";
 
@@ -13,6 +14,8 @@ const DRAFT_FIELDS = [
   "objectText",
   "alarmDefinition",
   "textIndividual",
+  "remark",
+  "gmsVisible",
   "bmk",
   "placeholder",
 ] as const;
@@ -78,7 +81,8 @@ export function descriptionPrefix(object: ObjectRowDto, individual: string): str
 }
 
 /** Eigene Objekte haben keine Liste von Vorlagenabweichungen. */
-function objectOverrides(object: ObjectRowDto, deviceText: string | null) {
+function objectOverrides(object: ObjectRowDto, detail: DeviceDetailDto) {
+  const deviceText = detail.device.textIndividual;
   const custom = object.origin === "custom";
   const hasText = custom
     ? object.textIndividual !== null && object.textIndividual !== deviceText
@@ -86,7 +90,14 @@ function objectOverrides(object: ObjectRowDto, deviceText: string | null) {
   const hasAlarm = custom
     ? object.alarmDefinition !== null
     : object.overrides.includes("alarmDefinition");
+  const address = addressOf(object);
+  const pattern = custom ? undefined : detail.templateValues[address]?.["remarkPattern"];
+  const fromTemplate =
+    typeof pattern === "string"
+      ? fillPlaceholders(pattern, detail.device.placeholderValues[address]?.remark ?? [])
+      : null;
   return {
+    remark: object.remark === fromTemplate ? "" : ownValue(object.remark ?? ""),
     objectText: hasText ? ownValue(object.textIndividual ?? "") : "",
     alarmDefinition: hasAlarm ? ownValue(object.alarmDefinition ?? "") : "",
   };
@@ -96,11 +107,13 @@ function objectOverrides(object: ObjectRowDto, deviceText: string | null) {
 export function draftRowOf(
   object: ObjectRowDto,
   optional: boolean,
-  deviceText: string | null,
+  detail: DeviceDetailDto,
 ): DraftRow {
   return {
     ...EMPTY_ROW,
-    ...objectOverrides(object, deviceText),
+    ...objectOverrides(object, detail),
+    bmk: object.bmk ?? "",
+    gmsVisible: String(object.gmsVisible),
     textFix: object.textFix,
     stateText: object.stateText ?? "",
     nc: object.notificationClass === null ? "" : String(object.notificationClass),
@@ -117,6 +130,8 @@ const EMPTY_ROW: DraftRow = {
   objectText: "",
   alarmDefinition: "",
   textIndividual: "",
+  remark: "",
+  gmsVisible: "",
   bmk: "",
   placeholder: "",
   version: 0,
@@ -152,11 +167,13 @@ export function placeholderRowOf(
 
 function valuesOfRow(
   object: ObjectRowDto,
-  deviceText: string | null,
+  detail: DeviceDetailDto,
   fields: ReadonlyMap<DraftField, string> | undefined,
 ): ObjectValues {
-  const stored = objectOverrides(object, deviceText);
+  const stored = objectOverrides(object, detail);
   const alarm = fields?.get("alarmDefinition");
+  const remark = fields?.get("remark") ?? stored.remark;
+  const gms = fields?.get("gmsVisible");
   const storedAlarm = stored.alarmDefinition === "" ? undefined : object.alarmDefinition;
   return {
     textFix: object.textFix,
@@ -166,12 +183,17 @@ function valuesOfRow(
     notificationClass: object.notificationClass,
     alarmDefinition:
       alarm === undefined ? storedAlarm : alarm === ownValue("") ? null : readOverride(alarm),
-    gmsVisible: object.gmsVisible,
+    gmsVisible: gms === undefined ? object.gmsVisible : gms === "true",
     refObject: object.refObject,
     hwPoints: object.hwPoints,
     unit: object.unit,
-    remark: object.remark,
-    bmk: object.bmk,
+    remark:
+      !fields?.has("remark") && stored.remark !== ""
+        ? object.remark
+        : remark === ownValue("")
+          ? null
+          : readOverride(remark),
+    bmk: nullable(fields?.get("bmk"), object.bmk),
     responsibility: object.responsibility,
     instanceNumber: object.instanceNumber,
     // Grösse pro Objekt kommt aus dem B5-Import und bleibt beim Speichern erhalten (Pflichtenheft 3.2).
@@ -217,7 +239,7 @@ export function saveBodyOf(
     const textFix = fields?.get("textFix");
     const stateText = fields?.get("stateText");
     const nc = fields?.get("nc");
-    const values = valuesOfRow(object, detail.device.textIndividual, fields);
+    const values = valuesOfRow(object, detail, fields);
     return {
       ...values,
       textFix: textFix ?? values.textFix,

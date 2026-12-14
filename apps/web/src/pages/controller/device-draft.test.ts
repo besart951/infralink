@@ -119,7 +119,7 @@ describe("Speicherstand aus dem Entwurf (FA-554)", () => {
       alarmDefinition: "Hand",
     });
     const current = { ...detail, objects: [first, sibling, custom] };
-    const row = draftRowOf(first, false, detail.device.textIndividual);
+    const row = draftRowOf(first, false, detail);
     expect(row.objectText).toBe(ownValue("Import"));
     const save = (value: string) =>
       saveBodyOf(
@@ -153,6 +153,78 @@ describe("Speicherstand aus dem Entwurf (FA-554)", () => {
       textIndividual: "=123",
       alarmDefinition: "=123",
     });
+  });
+
+  test("FA-506/510/511: getrennte BMK, Bemerkungen und GMS-Sichtbarkeit im Entwurf", () => {
+    const first = object({ bmk: "Alt", remark: "Import" });
+    const sibling = object({
+      id: "second",
+      address: 2,
+      bmk: "Y2",
+      gmsVisible: false,
+      remark: "Süd",
+    });
+    const current = {
+      ...detail,
+      device: { ...detail.device, bmk: "Gerät" },
+      objects: [first, sibling],
+    };
+    const saved = saveBodyOf(
+      current,
+      4,
+      changes([
+        [
+          objectKey(DEVICE, first.id),
+          [
+            ["bmk", "Y1"],
+            ["remark", ownValue("Nord")],
+            ["gmsVisible", "false"],
+          ],
+        ],
+      ]),
+    );
+    expect(saved.bmk).toBe("Gerät");
+    expect(saved.objectValues["AO01"]).toMatchObject({
+      bmk: "Y1",
+      remark: "Nord",
+      gmsVisible: false,
+    });
+    expect(saved.objectValues["AO02"]).toMatchObject({
+      bmk: "Y2",
+      remark: "Süd",
+      gmsVisible: false,
+    });
+    const reset = saveBodyOf(
+      current,
+      4,
+      changes([
+        [
+          objectKey(DEVICE, first.id),
+          [
+            ["bmk", ""],
+            ["remark", ""],
+          ],
+        ],
+      ]),
+    );
+    expect(reset.objectValues["AO01"]).toMatchObject({ bmk: null, remark: undefined });
+  });
+
+  test("FA-508/511: Platzhalter wirken nur auf die abgeleitete Bemerkung", () => {
+    const current = {
+      ...detail,
+      device: { ...detail.device, placeholderValues: { AO01: { remark: ["Nord"] } } },
+      templateValues: { AO01: { remarkPattern: "Gruppe ???" } },
+      objects: [object({ remark: "Gruppe Nord" })],
+    };
+    const update = changes([[placeholderKey(DEVICE, "AO01", "remark"), [["placeholder", "Süd"]]]]);
+    const inherited = saveBodyOf(current, 4, update);
+    expect(inherited.objectValues["AO01"]?.remark).toBeUndefined();
+    expect(inherited.placeholderValues).toEqual({ AO01: { remark: ["Süd"] } });
+    for (const remark of ["", null, "Eigene ???"]) {
+      const saved = saveBodyOf({ ...current, objects: [object({ remark })] }, 4, update);
+      expect(saved.objectValues["AO01"]?.remark).toBe(remark);
+    }
   });
 
   test("Meldeklasse: leer, Zahl oder ungültig", () => {

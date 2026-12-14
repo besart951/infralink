@@ -1,6 +1,6 @@
 import type { ReviewTarget } from "./ReviewFindings.tsx";
 import type { ObjectTarget } from "./ObjectList.tsx";
-import type { EditScope, LockHolder } from "@infralink/domain";
+import type { EditScope, LockHolder, Finding } from "@infralink/domain";
 import { BACNET_OBJECT_TYPES, isOneOf } from "@infralink/domain";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
@@ -15,7 +15,7 @@ import {
   InlineInput,
   ObjectTable,
 } from "../../design-system/index.ts";
-import { ObjectTextFields, OBJECT_TEXT_FIELDS } from "./ObjectTextFields.tsx";
+import { ObjectFields, OBJECT_FIELDS } from "./ObjectFields.tsx";
 import { ConflictCell } from "./ConflictCell.tsx";
 import { PasteDialog } from "./PasteDialog.tsx";
 import type { PasteSource } from "./PasteDialog.tsx";
@@ -41,7 +41,12 @@ import {
 
 export type DeviceIssue =
   | { readonly kind: "conflict" }
-  | { readonly kind: "error"; readonly message: string };
+  | {
+      readonly kind: "error";
+      readonly message: string;
+      readonly invalidNc?: string;
+      readonly findings?: ReadonlyArray<Finding>;
+    };
 
 export type DeviceActions = {
   readonly onPasteCells: (
@@ -83,6 +88,7 @@ function focusObject(node: HTMLSpanElement | null) {
 }
 
 type Props = {
+  readonly phaseLocked?: boolean;
   readonly target: ObjectTarget | ReviewTarget | undefined;
   readonly onBack: () => void;
   readonly tenantId: string;
@@ -138,6 +144,7 @@ function DeviceFlags({
 
 /** Feldgeräte als flache Zeilen; aufgeklappt lädt das Gerät seine Objekte (Pflichtenheft 4.5, FA-552). */
 export function DeviceList({
+  phaseLocked = false,
   target,
   onBack,
   tenantId,
@@ -186,6 +193,7 @@ export function DeviceList({
           >
             <DeviceFlags device={device} userId={userId} />
             <DeviceBody
+              phaseLocked={phaseLocked}
               target={target?.deviceId === device.id ? target : undefined}
               lockedBy={
                 device.lockedBy !== null && device.lockedBy.userId !== userId
@@ -217,6 +225,7 @@ function canEditObject(
 }
 
 function DeviceBody({
+  phaseLocked,
   target,
   tenantId,
   controllerId,
@@ -230,14 +239,16 @@ function DeviceBody({
   readonly controllerId: string;
   readonly device: DeviceSummaryDto;
   readonly draft: ListDraft<DraftField>;
+  readonly phaseLocked: boolean;
   readonly issue: DeviceIssue | undefined;
   readonly actions: DeviceActions;
   readonly lockedBy: LockHolder | undefined;
   readonly target: ObjectTarget | ReviewTarget | undefined;
 }) {
+  const [seenTarget, setSeenTarget] = useState<ObjectTarget | ReviewTarget>();
   const [editing, setEditing] = useState<string>();
+  const [focusField, setFocusField] = useState<{ field: string | undefined }>();
   const [blockedOption, setBlockedOption] = useState<string>();
-  const trigger = useRef<HTMLButtonElement | null>(null);
   const [paste, setPaste] = useState<PasteSource>();
   const detail = useQuery(deviceDetailQuery(tenantId, controllerId, device.id));
   const lock = useDeviceLock(device.id, {
@@ -314,7 +325,18 @@ function DeviceBody({
       ? matched
       : undefined;
   const placeholderAddress = placeholder ? addressOf(placeholder) : undefined;
+  const placeholderOwn =
+    placeholder &&
+    placeholderAddress &&
+    reviewTarget &&
+    (reviewTarget.field === "alarmDefinition" || reviewTarget.field === "remark") &&
+    draft.value(
+      objectKey(device.id, placeholder.id),
+      draftRowOf(placeholder, false, data),
+      reviewTarget.field,
+    ) !== "";
   const focusPlaceholder =
+    !placeholderOwn &&
     placeholderAddress &&
     (data.openPlaceholders.some(
       (entry) => entry.address === placeholderAddress && entry.field === reviewTarget?.field,
@@ -324,6 +346,14 @@ function DeviceBody({
       ] !== undefined)
       ? placeholderAddress
       : undefined;
+  if (target !== seenTarget) {
+    setSeenTarget(target);
+    const field = reviewTarget?.field;
+    if (focusId && !focusPlaceholder && OBJECT_FIELDS.some((name) => name === field)) {
+      setFocusField({ field });
+      setEditing(focusId);
+    }
+  }
   const optionalAddresses = new Set(data.optionals.map((optional) => optional.address));
   const byKey = new Map<
     string,
@@ -333,7 +363,7 @@ function DeviceBody({
   const rows: Array<ObjectRow> = data.objects.map((object) => {
     const key = objectKey(device.id, object.id);
     const optional = optionalAddresses.has(addressOf(object));
-    const row = draftRowOf(object, optional, data.device.textIndividual);
+    const row = draftRowOf(object, optional, data);
     byKey.set(key, { row, object });
     const active = draft.value(key, row, "active");
     return {
@@ -391,6 +421,7 @@ function DeviceBody({
     const invalid = field === "nc" && parseNc(value) === undefined;
     const input = (
       <InlineInput
+        id={"object-" + key + "-" + field}
         aria-label={`${label} ${row.name}`}
         value={value}
         dirty={draft.isDirty(key, field)}
@@ -475,6 +506,65 @@ function DeviceBody({
   };
 
   const selected = editing ? byKey.get(editing) : undefined;
+  function showObject(key: string, field: string | undefined) {
+    setFocusField({ field });
+    setEditing(key);
+  }
+  // Bei einem allgemeinen Speicherfehler sind die geänderten Objekte einzeln erreichbar.
+  const issueTargets =
+    issue?.kind === "error" ? (issue.findings?.filter((f) => f.target.objectName) ?? []) : [];
+  const links =
+    !issue && conflictCount === 0
+      ? []
+      : data.objects.flatMap((object) => {
+          const key = objectKey(device.id, object.id);
+          const row = byKey.get(key)?.row;
+          if (!row) {
+            return [];
+          }
+          const conflict = OBJECT_FIELDS.find((field) => draft.isConflict(key, row, field));
+          const finding = issueTargets.find(
+            (entry) => entry.target.objectName === object.objectName,
+          );
+          const invalidNc = issue?.kind === "error" ? issue.invalidNc : undefined;
+          const changed = draft.changes.get(key)?.fields.keys().next().value;
+          if (
+            !conflict &&
+            !finding &&
+            !(invalidNc ? invalidNc === key : issue && changed && issueTargets.length === 0)
+          ) {
+            return [];
+          }
+          const targetField = finding?.target.field;
+          const field =
+            conflict ??
+            (invalidNc
+              ? "nc"
+              : targetField === "notificationClass"
+                ? "nc"
+                : targetField === "description"
+                  ? draft.isDirty(key, "textFix")
+                    ? "textFix"
+                    : "objectText"
+                  : (targetField ?? changed));
+          return [
+            <Button
+              key={key}
+              size="sm"
+              onClick={() => {
+                const cell = document.getElementById("object-" + key + "-" + field);
+                if (cell) {
+                  cell.focus();
+                  return;
+                }
+                showObject(key, field);
+              }}
+            >
+              Prüfen · {addressOf(object)}
+              {finding ? " · " + finding.message : ""}
+            </Button>,
+          ];
+        });
   const outdated = data.update;
   return (
     <div
@@ -556,6 +646,7 @@ function DeviceBody({
           {issue.message}
         </p>
       ) : null}
+      {links.length > 0 ? <div className="app-row-actions">{links}</div> : null}
       {data.findings.length === 0 ? null : (
         <details
           className="app-findings"
@@ -591,6 +682,7 @@ function DeviceBody({
         </p>
       )}
       <DeviceFields
+        onOpen={showObject}
         focusPlaceholder={focusPlaceholder}
         target={reviewTarget}
         detail={data}
@@ -632,20 +724,27 @@ function DeviceBody({
         rows={rows}
         renderDetail={(item) =>
           editing && item.id === editing && selected?.object ? (
-            <ObjectTextFields
+            <ObjectFields
               detail={data}
               object={selected.object}
               row={selected.row}
-              editable={
-                (!item.optional || item.active === true) &&
-                canEditObject(data.canEdit, selected.object)
+              editable={canEditObject(data.canEdit, selected.object)}
+              focus={focusField}
+              blocked={
+                holder
+                  ? "Nur lesbar · " + holder.name + " bearbeitet das Feldgerät."
+                  : phaseLocked
+                    ? "Nur lesbar · Der Controller ist in dieser Phase gesperrt."
+                    : item.optional && !item.active
+                      ? "Nur lesbar · Option ausgeschaltet."
+                      : undefined
               }
               draft={draft}
               onChange={(field, value) => actions.onEdit(data, editing, selected.row, field, value)}
               onResolved={() => actions.onResolveVersion(device.id, data.device.version)}
               onClose={() => {
                 setEditing(undefined);
-                trigger.current?.focus();
+                document.getElementById("edit-" + editing)?.focus();
               }}
             />
           ) : null
@@ -656,28 +755,31 @@ function DeviceBody({
           if (!entry?.object || !key) {
             return null;
           }
-          const conflict = OBJECT_TEXT_FIELDS.some((field) =>
-            draft.isConflict(key, entry.row, field),
-          );
-          const changed = OBJECT_TEXT_FIELDS.some((field) => draft.isDirty(key, field));
-          const own = OBJECT_TEXT_FIELDS.some((field) => draft.value(key, entry.row, field) !== "");
+          const conflict = OBJECT_FIELDS.some((field) => draft.isConflict(key, entry.row, field));
+          const changed = OBJECT_FIELDS.some((field) => draft.isDirty(key, field));
+          const own =
+            entry.object.overrides.length > 0 || entry.row.remark !== "" || entry.row.bmk !== "";
           const label = conflict
             ? "Konflikt lösen"
             : changed
               ? "Bearbeiten · geändert"
               : own
-                ? "Bearbeiten · eigene Texte"
-                : "Texte bearbeiten";
+                ? "Bearbeiten · eigene Werte"
+                : "Objekt bearbeiten";
           return (
             <Button
               size="sm"
               variant={conflict ? "danger" : changed ? "accent" : "secondary"}
-              aria-label={label + " · Objekttext und Alarmdefinition " + item.name}
+              aria-label={label + " · Texte, GMS, Bemerkung und BMK " + item.name}
               className="app-edit-object"
+              id={"edit-" + key}
               aria-expanded={editing === key}
-              onClick={(event) => {
-                trigger.current = event.currentTarget;
-                setEditing(editing === key ? undefined : key);
+              onClick={() => {
+                if (editing === key) {
+                  setEditing(undefined);
+                } else {
+                  showObject(key, undefined);
+                }
               }}
             >
               {label}
@@ -692,7 +794,9 @@ function DeviceBody({
           return (
             <span
               ref={
-                focusPlaceholder || (target && "objectId" in target && target.restored)
+                focusPlaceholder ||
+                row.id === editing ||
+                (target && "objectId" in target && target.restored)
                   ? undefined
                   : focusObject
               }
@@ -730,12 +834,14 @@ function DeviceBody({
 
 /** Text individuell, BMK und Platzhalterwerte im selben Entwurf wie die Objekte (FA-505, FA-508, FA-511). */
 function DeviceFields({
+  onOpen,
   focusPlaceholder,
   target,
   detail,
   draft,
   actions,
 }: {
+  readonly onOpen: (key: string, field: string) => void;
   readonly focusPlaceholder: string | undefined;
   readonly target: ReviewTarget | undefined;
   readonly detail: DeviceDetailDto;
@@ -747,6 +853,7 @@ function DeviceFields({
   const row = deviceRowOf(detail);
   const structure = detail.canEdit.includes("structure");
   const execution = detail.canEdit.includes("execution-data");
+  const byAddress = new Map(detail.objects.map((object) => [addressOf(object), object]));
   const open = new Map(
     detail.openPlaceholders.map((entry) => [`${entry.address}:${entry.field}`, entry]),
   );
@@ -798,11 +905,23 @@ function DeviceFields({
       ref={target && !target.objectName && !focusBmk ? focusDevice : undefined}
     >
       {text("textIndividual", "Text individuell", structure)}
-      {text("bmk", "BMK", execution)}
+      {text("bmk", "Geräte-BMK", execution)}
       {placeholders.map(({ address, field }) => {
         const entryKey = placeholderKey(id, address, field);
         const entryRow = placeholderRowOf(detail, address, field);
         const pending = open.get(`${address}:${field}`);
+        const object = byAddress.get(address);
+        if (object) {
+          const key = objectKey(id, object.id);
+          const raw = draft.value(key, draftRowOf(object, false, detail), field);
+          if (raw !== "" && !draft.isDirty(entryKey, "placeholder")) {
+            return readOverride(raw)?.includes("???") ? (
+              <Button key={entryKey} size="sm" onClick={() => onOpen(key, field)}>
+                Bearbeiten · {address} {field === "remark" ? "Bemerkung" : "Alarm"} «???»
+              </Button>
+            ) : null;
+          }
+        }
         return (
           <label
             key={entryKey}
@@ -870,8 +989,8 @@ function conflictsOf(detail: DeviceDetailDto, draft: ListDraft<DraftField>): Rea
   const found: Array<string> = [];
   for (const object of detail.objects) {
     const key = objectKey(id, object.id);
-    const row = draftRowOf(object, optionals.has(addressOf(object)), detail.device.textIndividual);
-    for (const field of ["textFix", "stateText", "nc", "active", ...OBJECT_TEXT_FIELDS] as const) {
+    const row = draftRowOf(object, optionals.has(addressOf(object)), detail);
+    for (const field of ["textFix", "stateText", "nc", "active", ...OBJECT_FIELDS] as const) {
       if (draft.isConflict(key, row, field)) {
         found.push(`${key}:${field}`);
       }
@@ -908,7 +1027,7 @@ function activeConflicts(
   const optionals = new Set(detail.optionals.map((optional) => optional.address));
   return detail.objects.flatMap((object) => {
     const key = objectKey(detail.device.id, object.id);
-    const row = draftRowOf(object, optionals.has(addressOf(object)), detail.device.textIndividual);
+    const row = draftRowOf(object, optionals.has(addressOf(object)), detail);
     return draft.isConflict(key, row, "active")
       ? [{ key, row, label: `Option ${addressOf(object)}` }]
       : [];
