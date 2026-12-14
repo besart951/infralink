@@ -69,6 +69,9 @@ catalogs:
     fflate:
       specifier: 0.8.4
       version: 0.8.4
+    interestfor:
+      specifier: 1.0.14
+      version: 1.0.14
     jsdom:
       specifier: ^31.0.1
       version: 31.0.1
@@ -242,6 +245,9 @@ importers:
       better-auth:
         specifier: 'catalog:'
         version: 1.7.30(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@types/pg@8.23.1)(kysely@0.29.9)(pg@8.23.1))(pg@8.23.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2)
+      interestfor:
+        specifier: 'catalog:'
+        version: 1.0.14
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -2982,6 +2988,9 @@ packages:
   ini@4.1.1:
     resolution: {integrity: sha512-QQnnxNyfvmHFIsj7gkPcYymR8Jdw/o7mp5ZFihxn6h8Ci6fh3Dx4E1gPjpQEpIuPo9XVNY/ZUwh4BPMjGyL01g==}
     engines: {node: ^14.17.0 || ^16.13.0 || >=18.0.0}
+
+  interestfor@1.0.14:
+    resolution: {integrity: sha512-EVSz6IH9dmbicI+wt51ve5Sylq3aKAFF2ex8c1uM+2J6jf4L4PqWNNcCDu2IogZy1makQWZx/f6kY455JpmxTQ==}
 
   interpret@3.1.1:
     resolution: {integrity: sha512-6xwYfHbajpoF0xLW+iwLkhwgvLoZDfjYfoFNu8ftMoXINzwuymNLd9u/KmwtdT2GbR+/Cz66otEGEVVUHX9QLQ==}
@@ -6164,6 +6173,8 @@ snapshots:
   inherits@2.0.4: {}
 
   ini@4.1.1: {}
+
+  interestfor@1.0.14: {}
 
   interpret@3.1.1: {}
 

@@ -75,6 +75,8 @@ Inter für die Oberfläche, JetBrains Mono für Codes, beide von Google Fonts.
 | Navigation | `Tree`, `TreeNode`, `Breadcrumb` |
 | Layout | `PanelHeader` |
 | Domain | `FieldDeviceRow`, `ObjectTable`, `TemplateCard` |
+
+`ObjectTable.renderFlags` bündelt die Kennzeichen einer Objektzeile inklusive P/U in einer einzigen Detailaktion. Kurzhilfe über Hover und Tastaturfokus, längere Vergleiche über «Details» im Dialog. Ohne die Option bleiben die Kennzeichen in Vorschauen statisch.
 | Feedback | `Dialog`, `Toast`, `EmptyState` |
 
 Regeln, die für alle gelten:
