@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Fragment, useState } from "react";
+import { Fragment, useId, useState } from "react";
 import { Button, IconButton } from "./actions.tsx";
 import type { BacnetType } from "./data.tsx";
 import { Flag, Tag, TypeBadge } from "./data.tsx";
@@ -22,6 +22,7 @@ export type FieldDeviceRowProps = {
 
 /** InfraLink Design System: FieldDeviceRow. Flache Zeile mit aufklappbarer Objekttabelle, keine Karte. */
 export function FieldDeviceRow(props: FieldDeviceRowProps) {
+  const subtitleId = useId();
   const [ownOpen, setOwnOpen] = useState(props.defaultOpen === true);
   const open = props.open ?? ownOpen;
   function toggle() {
@@ -40,21 +41,25 @@ export function FieldDeviceRow(props: FieldDeviceRowProps) {
           <span aria-hidden="true" className="il-fd-chev">
             <Icon name="chevron" className="il-tree-chev" />
           </span>
-          <button
-            type="button"
-            className="il-fd-toggle"
-            aria-expanded={open}
-            onClick={(event) => {
-              event.stopPropagation();
-              toggle();
-            }}
-          >
-            <Tag>{props.code}</Tag>
-            <span className="il-fd-name">{props.name}</span>
-          </button>
-          {props.subtitle === undefined ? null : (
-            <span className="il-fd-sub">· {props.subtitle}</span>
-          )}
+          <div className="il-fd-labels">
+            <button
+              type="button"
+              className="il-fd-toggle"
+              aria-describedby={props.subtitle ? subtitleId : undefined}
+              aria-expanded={open}
+              onClick={(event) => {
+                event.stopPropagation();
+                toggle();
+              }}
+            >
+              <Tag>{props.code}</Tag> <span className="il-fd-name">{props.name}</span>
+            </button>
+            {props.subtitle ? (
+              <span id={subtitleId} className="il-fd-sub">
+                {props.subtitle}
+              </span>
+            ) : null}
+          </div>
         </div>
         {}
         <div className="il-fd-right" onClick={(event) => event.stopPropagation()}>
