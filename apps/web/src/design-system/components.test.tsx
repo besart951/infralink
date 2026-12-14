@@ -162,6 +162,53 @@ describe("Design System: Grundkomponenten (#31)", () => {
     expect(screen.getByRole("columnheader", { name: "BACnet Object Name" })).toBeDefined();
   });
 
+  test("FA-551/FA-552: Code, voller Name und Unterzeile gehören auch vor dem Öffnen zusammen", async () => {
+    const user = userEvent.setup();
+    const prefix = "TEST_228_2111_BAA_Lueftungszentrale_Nord_";
+    const toggle = vi.fn();
+    render(
+      <main>
+        <FieldDeviceRow
+          code="R03Vtl14"
+          name={prefix + "R03Vtl14"}
+          subtitle="Raum Nord"
+          onToggle={toggle}
+        />
+        <FieldDeviceRow
+          code="R03Vtl15"
+          name={prefix + "R03Vtl15"}
+          subtitle="Raum Süd"
+          onToggle={toggle}
+        />
+        <FieldDeviceRow code="R03Vtl16" name="Ventil" />
+      </main>,
+    );
+    const first = screen.getByRole("button", {
+      name: "R03Vtl14 " + prefix + "R03Vtl14",
+      description: "Raum Nord",
+      expanded: false,
+    });
+    const second = screen.getByRole("button", {
+      name: "R03Vtl15 " + prefix + "R03Vtl15",
+      description: "Raum Süd",
+      expanded: false,
+    });
+    expect(first.getAttribute("aria-describedby")).not.toBe(
+      second.getAttribute("aria-describedby"),
+    );
+    expect(
+      screen.getByRole("button", { name: "R03Vtl16 Ventil" }).hasAttribute("aria-describedby"),
+    ).toBe(false);
+    expect(screen.getAllByText("Ventil")).toHaveLength(1);
+    await user.tab();
+    expect(document.activeElement).toBe(first);
+    await user.hover(screen.getByText(prefix + "R03Vtl15"));
+    expect(document.activeElement).toBe(first);
+    expect(toggle).not.toHaveBeenCalled();
+    await user.click(screen.getByText("Raum Süd"));
+    expect(toggle).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
   test("FieldDeviceRow klappt per Tastatur auf", async () => {
     const user = userEvent.setup();
     render(

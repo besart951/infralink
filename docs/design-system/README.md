@@ -84,6 +84,7 @@ Regeln, die für alle gelten:
 - Ein `InlineInput` ohne Änderung hat einen transparenten Rahmen. Beim Darüberfahren zeigt er einen Rahmen in `ink-muted`. Tastaturfokus bleibt als eigener 2px-Ring in `accent-ink` sichtbar. Schreibgeschützte Felder haben einen gepunkteten Rahmen und `bg-inset`.
 - `dirty` markiert den Entwurf mit Rahmen und Innenstrich in `warn`. Bei `aria-invalid="true"` hat der gestrichelte Rahmen in `bad` Vorrang. Innenstrich und Fokusring bleiben sichtbar. Die Meldung unter dem Feld über `aria-describedby` verknüpfen, ohne zweite Live-Ansage. Nach der Korrektur nur die Fehlerzuordnung entfernen.
 - Im Windows-Kontrastmodus ersetzt eine Doppellinie den Innenstrich. Beim Speicherversuch den Fokus zum Formatfehler führen. Bleibt der Fokus auf dem Feld oder meldet der Server einen Fehler, übernimmt die zentrale Meldungsregion die Ansage.
+- Bei `FieldDeviceRow` bleiben Gerätecode, Name und Unterzeile schon in der geschlossenen Zeile sichtbar. Reicht der Platz nicht aus, brechen die Texte um. Der Aufklappknopf verweist mit `aria-describedby` auf die Unterzeile. Die App ergänzt die einzeilige Referenz aus `components.css` lokal um `il-fd-labels` und die Umbruchregeln aus [field-device-row.css](../../apps/web/src/design-system/field-device-row.css).
 - Zeilenaktionen erscheinen beim Darüberfahren, auf Touch-Geräten immer.
 - Grosse Objektlisten laden seitenweise oder virtualisiert.
 - Jedes Bedienelement ist per Tastatur erreichbar und hat einen sichtbaren Fokus (`accent`, 2px).

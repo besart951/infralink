@@ -1,0 +1,53 @@
+/* FA-551, FA-552: Die Kennung bleibt auch vor dem Öffnen und ohne Hover lesbar. */
+.il-fd-head {
+  flex-wrap: wrap;
+  align-items: flex-start;
+  row-gap: var(--space-1);
+}
+
+.il-fd-left {
+  flex: 1 1 min(100%, 20rem);
+  align-items: flex-start;
+}
+
+.il-fd-chev {
+  align-items: center;
+  min-block-size: var(--size-control-sm);
+}
+
+.il-fd-labels {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  min-inline-size: 0;
+}
+
+.il-fd-toggle {
+  flex-wrap: wrap;
+  row-gap: var(--space-1);
+  align-items: baseline;
+  min-block-size: var(--size-control-sm);
+}
+
+.il-fd-name {
+  flex: 1 1 min(100%, 12em);
+  max-inline-size: max-content;
+}
+
+.il-fd-name,
+.il-fd-sub {
+  min-inline-size: 0;
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+}
+
+.il-fd-sub {
+  color: var(--ink-muted);
+}
+
+.il-fd-right {
+  margin-inline-start: auto;
+}
