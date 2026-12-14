@@ -21,10 +21,30 @@ async function fetchList(tenantId: string, controllerId: string) {
 type DeviceListDto = Awaited<ReturnType<typeof fetchList>>;
 export type DeviceSummaryDto = DeviceListDto["devices"][number];
 
+/** FA-706: Nach Ablauf vom Server prüfen lassen, ob ein Heartbeat verlängert hat.
+ * Die Bereinigung im Hintergrund läuft nur alle 15 Sekunden. */
+export function lockRefreshDelay(
+  devices: ReadonlyArray<Pick<DeviceSummaryDto, "lockedBy">>,
+  now: number,
+) {
+  let next = Infinity;
+  for (const { lockedBy } of devices) {
+    if (lockedBy) {
+      const expiry = Date.parse(lockedBy.expiresAt);
+      if (Number.isFinite(expiry)) {
+        next = Math.min(next, expiry);
+      }
+    }
+  }
+  // Bei abweichender Uhr kein enges Polling.
+  return next === Infinity ? false : next < now - 1000 ? 15_000 : Math.max(100, next - now + 50);
+}
+
 export const deviceListQuery = (tenantId: string, controllerId: string) =>
   queryOptions({
     queryKey: [...devicesKey(tenantId, controllerId), "list"],
     queryFn: async () => fetchList(tenantId, controllerId),
+    refetchInterval: (query) => lockRefreshDelay(query.state.data?.devices ?? [], Date.now()),
   });
 
 async function fetchDetail(tenantId: string, id: string) {
