@@ -772,9 +772,33 @@ body {
 }
 
 .app-device-body {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+}
+
+.app-edit-object {
+  margin-inline-end: var(--space-2);
+}
+
+.app-object-texts {
+  position: sticky;
+  inset-inline-start: var(--space-2);
+  inline-size: min(48rem, 100cqi - 2 * var(--space-3));
+  display: grid;
+  gap: var(--space-2);
+  padding-block: var(--space-2);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.app-object-texts > .il-btn {
+  justify-self: start;
+}
+
+.app-object-texts .app-form-row > * {
+  min-inline-size: 0;
 }
 
 .app-presence {
