@@ -5,7 +5,7 @@ import {
   catalogImportReportSchema,
   catalogVersionSchema,
 } from "../../src/catalog/catalog.schemas.ts";
-import { createdDeviceSchema } from "../../src/devices/field-device.schemas.ts";
+import { createdDeviceSchema, deviceDetailSchema } from "../../src/devices/field-device.schemas.ts";
 import {
   projectTemplateListSchema,
   projectTemplateSchema,
@@ -13,8 +13,8 @@ import {
 import { reviewStateSchema } from "../../src/review/review.schemas.ts";
 import { insertId } from "../db/database.fixture.ts";
 import type { Harness, JsonBody } from "../support/harness.ts";
-import { startHarness } from "../support/harness.ts";
-import { master } from "../support/reference-master.ts";
+import { masterWorkbook, row, startHarness } from "../support/harness.ts";
+import { referenceCatalog } from "../support/reference-master.ts";
 
 /**
  * Projektvorlagen am Referenzprojekt 228 1111 00 (FA-409 bis FA-413, PR-18, T-16, ADR 0006): Variante von AaaVtlNN
@@ -26,11 +26,35 @@ let owner: TestAgent;
 let planner: TestAgent;
 let contractor: TestAgent;
 let outsider: TestAgent;
-const ids = { controllerB: "", plant2111: "", project: "", other: "", cabinet: "" };
+const ids = {
+  controllerB: "",
+  plant2111: "",
+  project: "",
+  other: "",
+  otherController: "",
+  otherPlant: "",
+};
+
+// T-16 prüft das Entfernen eines regulären Objekts, zusätzlich zum optionalen AI01 des Ventils.
+function variantMaster(extended: boolean) {
+  const base = referenceCatalog(extended);
+  const ver = { H: "P", J: "Anlageteil", K: "Testgerät", N: "Aaa", O: "Ver", P: "NN" };
+  return masterWorkbook({
+    ...base,
+    definition: [
+      ...base.definition,
+      row(ver),
+      row({ ...ver, S: "Sollwert", AL: "AV01", AT: "%" }),
+      row({ ...ver, S: "Istwert", AL: "AI01", AS: "1", AT: "%" }),
+    ],
+    apparatus: [...base.apparatus, ["Ver", "Testgerät"]],
+    hierarchy: [...base.hierarchy, row({ B: "2111", C: "RNN", F: "Ver" })],
+  });
+}
 
 async function publish(label: string, extended: boolean) {
   const report = catalogImportReportSchema.parse(
-    (await h.upload(owner, "/catalog-imports", await master(extended), label)).body,
+    (await h.upload(owner, "/catalog-imports", await variantMaster(extended), label)).body,
   );
   const draft = report.version;
   if (draft === null) {
@@ -70,24 +94,58 @@ beforeAll(async () => {
     "insert into building_group_iws_code (tenant_id, building_group_id, iws_code_id) values ($1, $2, $3)",
     [tenant, group, iws],
   );
-  ids.cabinet = await insertId(
+  ids.project = await insertId(
     admin,
-    "insert into control_cabinet (tenant_id, building_group_id, first_plant, name, iws_code_id) values ($1, $2, 1111, 'Klimazentrale', $3)",
-    [tenant, group, iws],
+    "insert into project (tenant_id, name, start_date, end_date) values ($1, 'Busgate', '2026-01-01', '2026-12-31')",
+    [tenant],
   );
-  ids.plant2111 = await insertId(
+  ids.other = await insertId(
     admin,
-    "insert into plant (tenant_id, building_group_id, control_cabinet_id, code, name) values ($1, $2, $3, 2111, 'Raumautomation')",
-    [tenant, group, ids.cabinet],
+    "insert into project (tenant_id, name, start_date, end_date) values ($1, 'Anderes', '2026-01-01', '2026-12-31')",
+    [tenant],
   );
-  ids.controllerB = await insertId(
-    admin,
-    "insert into sps_controller (tenant_id, control_cabinet_id, letter, device_instance) values ($1, $2, 'B', 1501228)",
-    [tenant, ids.cabinet],
-  );
+
+  async function connectCabinet(
+    project: string,
+    firstPlant: number,
+    plant: number,
+    instance: number,
+  ) {
+    const cabinet = await insertId(
+      admin,
+      "insert into control_cabinet (tenant_id, building_group_id, first_plant, name, iws_code_id) values ($1, $2, $4, 'Klimazentrale', $3)",
+      [tenant, group, iws, firstPlant],
+    );
+    const plantId = await insertId(
+      admin,
+      "insert into plant (tenant_id, building_group_id, control_cabinet_id, code, name) values ($1, $2, $3, $4, 'Raumautomation')",
+      [tenant, group, cabinet, plant],
+    );
+    const controller = await insertId(
+      admin,
+      "insert into sps_controller (tenant_id, control_cabinet_id, letter, device_instance) values ($1, $2, 'B', $3)",
+      [tenant, cabinet, instance],
+    );
+    await admin.query(
+      "insert into controller_plant (tenant_id, controller_id, plant_id, control_cabinet_id) values ($1, $2, $3, $4)",
+      [tenant, controller, plantId, cabinet],
+    );
+    await admin.query(
+      "insert into project_control_cabinet (tenant_id, project_id, control_cabinet_id) values ($1, $2, $3)",
+      [tenant, project, cabinet],
+    );
+
+    return { controller, plantId };
+  }
+  const main = await connectCabinet(ids.project, 1111, 2111, 1_501_228);
+  ids.controllerB = main.controller;
+  ids.plant2111 = main.plantId;
+  const other = await connectCabinet(ids.other, 1112, 2112, 1_501_229);
+  ids.otherController = other.controller;
+  ids.otherPlant = other.plantId;
   await admin.query(
-    "insert into controller_plant (tenant_id, controller_id, plant_id, control_cabinet_id) values ($1, $2, $3, $4)",
-    [tenant, ids.controllerB, ids.plant2111, ids.cabinet],
+    "insert into room (tenant_id, plant_id, kind, index, room_number, name) values ($1, $2, 'R', 3, '1-147', 'Raum')",
+    [tenant, ids.otherPlant],
   );
   for (const [index, roomNumber] of [
     [1, "1-125"],
@@ -99,20 +157,6 @@ beforeAll(async () => {
       [tenant, ids.plant2111, index, roomNumber],
     );
   }
-  ids.project = await insertId(
-    admin,
-    "insert into project (tenant_id, name, start_date, end_date) values ($1, 'Busgate', '2026-01-01', '2026-12-31')",
-    [tenant],
-  );
-  await admin.query(
-    "insert into project_control_cabinet (tenant_id, project_id, control_cabinet_id) values ($1, $2, $3)",
-    [tenant, ids.project, ids.cabinet],
-  );
-  ids.other = await insertId(
-    admin,
-    "insert into project (tenant_id, name, start_date, end_date) values ($1, 'Anderes', '2026-01-01', '2026-12-31')",
-    [tenant],
-  );
   for (const user of [plannerId, contractorId]) {
     await admin.query(
       "insert into project_member (tenant_id, project_id, user_id, access) values ($1, $2, $3, 'edit')",
@@ -302,6 +346,98 @@ describe("Projektvorlagen (FA-409 bis FA-413, ADR 0006)", () => {
       `/project-templates/${variant.id}?version=${variant.version}`,
     );
     expect(used.body).toMatchObject({ code: "IN_USE" });
+  });
+
+  test("T-16, FA-409 bis FA-412, PR-18: AaaVerNN ohne AV01 einmal für zwei Geräte bestätigen", async () => {
+    const listOtherProjectTemplates = async () =>
+      projectTemplateListSchema.parse(
+        (await h.call(owner, "get", `/projects/${ids.other}/templates`)).body,
+      ).templates;
+    const control = await h.call(
+      owner,
+      "post",
+      `/controllers/${ids.otherController}/field-devices`,
+      {
+        plantId: ids.otherPlant,
+        systemPart: "R03",
+        apparatus: "Ver",
+        templatePattern: "AaaVerNN",
+        position: 21,
+      },
+    );
+    expect(control.status).toBe(201);
+    const controlId = createdDeviceSchema.parse(control.body).id;
+    const readControl = async () =>
+      deviceDetailSchema.parse((await h.call(owner, "get", `/field-devices/${controlId}`)).body);
+    const original = await readControl();
+    expect(original.objects.map((object) => object.objectName)).toContain(
+      "B015_228_2112_BAA_R03Ver21_AV01",
+    );
+    const catalogObjects = async () =>
+      (
+        await h.database.admin.query<{ objects: Array<unknown> }>(
+          "select objects from object_data_template where pattern = 'AaaVerNN'",
+        )
+      ).rows;
+    const catalogBefore = await catalogObjects();
+    expect(catalogBefore).toHaveLength(1);
+    const before = await listOtherProjectTemplates();
+    const derived = await createTemplate(planner, { kind: "variant", basePattern: "AaaVerNN" });
+    expect(derived.label).toBe("AaaVerNN · Variante 2");
+    expect(derived.objects).toContainEqual(
+      expect.objectContaining({ type: "AV", address: 1, optional: false }),
+    );
+    const edited = projectTemplateSchema.parse(
+      (
+        await h.call(planner, "put", `/project-templates/${derived.id}`, {
+          version: derived.version,
+          title: "Testgerät ohne Sollwert",
+          objects: derived.objects.filter((object) => object.type !== "AV" || object.address !== 1),
+        })
+      ).body,
+    );
+    const removed = [{ kind: "removed", address: "AV01", fields: [] }];
+    expect(edited.changes).toEqual(removed);
+    for (const position of [21, 22]) {
+      const created = await h.call(
+        planner,
+        "post",
+        `/controllers/${ids.controllerB}/field-devices`,
+        {
+          plantId: ids.plant2111,
+          systemPart: "R03",
+          apparatus: "Ver",
+          templatePattern: "AaaVerNN",
+          projectTemplateId: edited.id,
+          position,
+        },
+      );
+      expect(created.status).toBe(201);
+      const id = createdDeviceSchema.parse(created.body).id;
+      const detail = deviceDetailSchema.parse(
+        (await h.call(planner, "get", `/field-devices/${id}`)).body,
+      );
+      expect(detail.objects.map((object) => object.objectName)).toEqual([
+        `B015_228_2111_BAA_R03Ver${position}_AI01`,
+      ]);
+    }
+    const reviewVariant = async () => {
+      const state = reviewStateSchema.parse(
+        (await h.call(owner, "get", `/controllers/${ids.controllerB}/review`)).body,
+      );
+      return state.projectTemplates.filter((template) => template.id === edited.id);
+    };
+    expect(await reviewVariant()).toMatchObject([
+      { label: derived.label, deviceCount: 2, status: "open", changes: removed },
+    ]);
+    const confirmed = await h.call(owner, "post", `/project-templates/${edited.id}/confirm`, {
+      version: edited.version,
+    });
+    expect(projectTemplateSchema.parse(confirmed.body).confirmedRevision).toBe(edited.revision);
+    expect(await reviewVariant()).toMatchObject([{ status: "confirmed", deviceCount: 2 }]);
+    expect(await listOtherProjectTemplates()).toEqual(before);
+    expect(await readControl()).toEqual(original);
+    expect(await catalogObjects()).toEqual(catalogBefore);
   });
 
   test("Rechte nach Phase: Unternehmer nicht in Phase 3, Lesezugriff nie (FA-412)", async () => {
