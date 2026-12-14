@@ -40,6 +40,10 @@ import {
 import type { DeviceActions, DeviceIssue } from "./controller/DeviceList.tsx";
 import { DeviceList } from "./controller/DeviceList.tsx";
 import type { BulkSelection, ObjectTarget } from "./controller/ObjectList.tsx";
+import { ObjectViews } from "./controller/ObjectViews.tsx";
+import { viewKey } from "./controller/object-views.ts";
+import type { ObjectView } from "./controller/object-views.ts";
+import { parseControllerSearch } from "./controller/controller-search.ts";
 import { ObjectList } from "./controller/ObjectList.tsx";
 import { useController } from "./controller/use-controller.ts";
 import { PresenceLine } from "./controller/PresenceLine.tsx";
@@ -433,7 +437,18 @@ function ControllerWorkspace() {
   };
 
   const data = list.data;
-  const filtered = Object.values(filter).some((value) => value !== undefined);
+  const storageKey = userId && controllerId ? viewKey(tenantId, userId, controllerId) : undefined;
+  const [layout, setLayout] = useState<{ key: string; columns: ObjectView["columns"] }>();
+  const columns = layout && layout.key === storageKey ? layout.columns : undefined;
+  const applyView = (next: ObjectView | undefined) => {
+    setTarget(undefined);
+    setFocusFrom(undefined);
+    setText(next?.search.q ?? "");
+    setLayout(next && storageKey ? { key: storageKey, columns: next.columns } : undefined);
+    void navigate({ search: next?.search ?? {}, replace: true });
+  };
+  const hasFilters = Object.values(filter).some((value) => value !== undefined);
+  const filtered = columns !== undefined || hasFilters;
   const plants = new Map(data?.devices.map((device) => [device.plantId, device.plantCode]));
   // Entwürfe bleiben mit derselben Geräteinstanz und Sperre sichtbar (FA-554, FA-706).
   const [seenFilter, setSeenFilter] = useState(filterKey);
@@ -777,14 +792,21 @@ function ControllerWorkspace() {
             <Button
               variant="ghost"
               size="sm"
-              disabled={!filtered && !text}
-              onClick={() => {
-                setText("");
-                void navigate({ search: {}, replace: true });
-              }}
+              disabled={!hasFilters && !text}
+              onClick={() => applyView(columns ? { columns, search: {} } : undefined)}
             >
               Filter zurücksetzen
             </Button>
+            {storageKey ? (
+              <ObjectViews
+                plants={plants}
+                key={storageKey}
+                storageKey={storageKey}
+                search={parseControllerSearch({ ...search, q: text })}
+                columns={columns}
+                onApply={applyView}
+              />
+            ) : null}
           </div>
         </div>
       ) : null}
@@ -820,6 +842,7 @@ function ControllerWorkspace() {
                 <p>Für Massenänderungen zuerst Entwürfe speichern oder verwerfen.</p>
               ) : null}
               <ObjectList
+                columns={columns}
                 focusFrom={pendingText ? undefined : focusFrom}
                 hidden={target !== undefined}
                 onOpen={setTarget}

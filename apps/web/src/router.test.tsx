@@ -2,7 +2,8 @@ import { QueryClient } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter } from "@tanstack/react-router";
 import { describe, expect, test } from "vite-plus/test";
 import { sessionQuery, tenantsQuery } from "./api/queries.ts";
-import { parseControllerSearch, routeTree } from "./router.tsx";
+import { parseControllerSearch } from "./pages/controller/controller-search.ts";
+import { routeTree } from "./router.tsx";
 
 const TENANT = "11111111-2222-4333-8444-555555555555";
 

@@ -135,7 +135,7 @@ test("FA-552: Letzter Treffer entfällt im Detail, die leere Suche erhält bei R
   expect(document.activeElement).toBe(screen.getByRole("region", { name: "Suchergebnisse" }));
 });
 
-function setup(total = 4) {
+function setup(total = 4, minimal = false) {
   const db = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
   const rows = [1, 2, 3, 4].map((address) => ({
     id: String(address),
@@ -164,6 +164,7 @@ function setup(total = 4) {
           controllerId="c"
           filter={{ q }}
           onBulk={edit ? bulk : undefined}
+          columns={minimal ? ["NC", "BACnet Object Name"] : undefined}
         />
       </QueryClientProvider>
     );
@@ -226,4 +227,16 @@ test("FA-514: Filter und Seite leeren die Auswahl, Leser sehen keine Auswahl", a
   expect(screen.queryAllByRole("checkbox", { checked: true })).toHaveLength(0);
   filter("b", false);
   expect(screen.queryByRole("checkbox")).toBeNull();
+});
+
+test("FA-552 #138: Objekt und Aktionen bleiben ohne Description erreichbar", async () => {
+  const { user } = setup(4, true);
+  expect(screen.getAllByRole("columnheader").map((th) => th.textContent)).toEqual([
+    "NC",
+    "BACnet Object Name",
+  ]);
+  expect(screen.getByText("Test1")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Öffnen Test1" })).toBeTruthy();
+  await user.click(box(1));
+  expect(screen.getByText("1 von 4 ausgewählt")).toBeTruthy();
 });
