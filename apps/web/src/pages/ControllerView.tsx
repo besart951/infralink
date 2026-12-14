@@ -288,14 +288,21 @@ export function ControllerView() {
     [],
   );
 
+  const rememberBase = (detail: DeviceDetailDto) => {
+    const deviceId = detail.device.id;
+    if (!dirtyDevices.has(deviceId) || !bases.has(deviceId)) {
+      setBases((current) => new Map(current).set(deviceId, detail.device.version));
+    }
+  };
   const actions: DeviceActions = {
+    onPasteCells: (detail, cells) => {
+      rememberBase(detail);
+      draft.setMany(cells);
+    },
     onConflicts,
     onActive: setActiveDevice,
     onEdit: (detail, key, row, field, value) => {
-      const deviceId = detail.device.id;
-      if (!dirtyDevices.has(deviceId) || !bases.has(deviceId)) {
-        setBases((current) => new Map(current).set(deviceId, detail.device.version));
-      }
+      rememberBase(detail);
       draft.set(key, row, field, value);
     },
     onDuplicate: (device) =>

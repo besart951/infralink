@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vite-plus/test";
+import { afterEach, beforeAll, expect, test, vi } from "vite-plus/test";
+import { catalogVersionQuery } from "../../api/catalog-queries.ts";
 import { deviceDetailQuery } from "../../api/device-queries.ts";
 import { useListDraft } from "../../drafts/use-list-draft.ts";
 import { DeviceList } from "./DeviceList.tsx";
@@ -8,19 +9,25 @@ import type { DraftField } from "./device-draft.ts";
 import { DEVICE, detail } from "./device.fixture.ts";
 
 afterEach(cleanup);
+beforeAll(() => {
+  HTMLDialogElement.prototype.showModal ??= function () {
+    this.setAttribute("open", "");
+  };
+});
 
 const input = () => screen.getByRole("textbox", { name: /Text fix .*AO01/ });
 
-test.each([
-  ["Meins behalten", "Eigener Text"],
-  ["Neuen übernehmen", "Neuer Text"],
-])("T-15: %s übernimmt auch die aktuelle Geräteversion", async (choice, expected) => {
+function setup() {
   const db = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
   const controllerId = detail.device.controllerId;
   const key = deviceDetailQuery("t", controllerId, DEVICE).queryKey;
   db.setQueryData(key, detail);
+  db.setQueryData([...catalogVersionQuery("t", detail.device.catalogVersionId ?? "").queryKey], {
+    notificationClasses: [{ number: 98 }, { number: 1 }],
+    stateTexts: [],
+  });
   const resolve = vi.fn();
-  function View() {
+  function View({ locked = false }: { readonly locked?: boolean }) {
     const draft = useListDraft<DraftField>();
     return (
       <DeviceList
@@ -36,7 +43,9 @@ test.each([
             hwObjectCount: 1,
             openPlaceholders: 0,
             b4: "ok",
-            lockedBy: null,
+            lockedBy: locked
+              ? { name: "Test", userId: "other", expiresAt: "2030-01-01T00:00:00Z" }
+              : null,
           },
         ]}
         userId="u"
@@ -55,17 +64,36 @@ test.each([
           onSpec: vi.fn(),
           onTemplateUpdate: vi.fn(),
           onResolveVersion: resolve,
+          onPasteCells: (_, cells) => draft.setMany(cells),
           onEdit: (_, id, row, field, value) => draft.set(id, row, field, value),
         }}
       />
     );
   }
-  render(
+  const { rerender } = render(
     <QueryClientProvider client={db}>
       <View />
     </QueryClientProvider>,
   );
   fireEvent.click(screen.getByText("R03Vtl32"));
+  return {
+    db,
+    key,
+    resolve,
+    lock: () =>
+      rerender(
+        <QueryClientProvider client={db}>
+          <View locked />
+        </QueryClientProvider>,
+      ),
+  };
+}
+
+test.each([
+  ["Meins behalten", "Eigener Text"],
+  ["Neuen übernehmen", "Neuer Text"],
+])("T-15: %s übernimmt auch die aktuelle Geräteversion", async (choice, expected) => {
+  const { db, key, resolve } = setup();
   fireEvent.change(input(), { target: { value: "Eigener Text" } });
   act(() => {
     db.setQueryData(key, {
@@ -81,4 +109,72 @@ test.each([
   fireEvent.click(action);
   expect(resolve).toHaveBeenCalledWith(DEVICE, 5);
   expect(input().getAttribute("value")).toBe(expected);
+});
+
+const paste = (text: string) =>
+  fireEvent.paste(input(), { clipboardData: { getData: () => text } });
+test("FA-554 #136: Vorschau, Abbruch und explizite Übernahme als Entwurf", () => {
+  setup();
+  const source = "Neu\t\t98\r\nAus\t\t1\r\n";
+  paste(source);
+  expect(input().getAttribute("value")).toBe("Stellsignal");
+  fireEvent.click(screen.getByText("Abbrechen"));
+  expect(input().getAttribute("value")).toBe("Stellsignal");
+  paste(source);
+  fireEvent.click(screen.getByText("Übernehmen (4 Änderungen)"));
+  expect(input().getAttribute("value")).toBe("Neu");
+  expect(screen.getByDisplayValue("Aus").getAttribute("data-dirty")).toBe("true");
+  expect(screen.getByDisplayValue("98").getAttribute("data-dirty")).toBe("true");
+  expect(screen.queryByText("Abbrechen")).toBeNull();
+});
+test("FA-554 #136: Ungültige Werte, berechnete Spalten, eigene Entwürfe und Live-Konflikte blockieren", async () => {
+  const { db, key } = setup();
+  fireEvent.change(input(), { target: { value: "Entwurf" } });
+  paste("Neu\t\t999\tFlags");
+  expect(screen.getByText("Eigener Entwurf")).toBeTruthy();
+  expect(screen.getByText("Nur 0–255 oder leer")).toBeTruthy();
+  expect(screen.getByText("Berechnet")).toBeTruthy();
+  expect(screen.getByRole("button", { name: /Übernehmen \(/ }).hasAttribute("disabled")).toBe(true);
+  fireEvent.click(screen.getByText("Abbrechen"));
+  fireEvent.change(input(), { target: { value: "Stellsignal" } });
+  paste("Neu\nAus");
+  act(() => {
+    db.setQueryData(key, { ...detail, device: { ...detail.device, version: 5 } });
+  });
+  await screen.findByText(/Objekte haben sich geändert/);
+  expect(screen.getByRole("button", { name: /Übernehmen \(/ }).hasAttribute("disabled")).toBe(true);
+  expect(input().getAttribute("value")).toBe("Stellsignal");
+});
+
+test("FA-554 #136: leere Zelle löscht den bestehenden Wert erst bei Übernahme", () => {
+  setup();
+  paste("\t");
+  expect(screen.getByText("Löschen")).toBeTruthy();
+  expect(input().getAttribute("value")).toBe("Stellsignal");
+  fireEvent.click(screen.getByText("Übernehmen (1 Änderung)"));
+  expect(input().getAttribute("value")).toBe("");
+  expect(input().getAttribute("data-dirty")).toBe("true");
+});
+test("FA-706 #136: Fremdsperre während der Vorschau verhindert Übernahme", () => {
+  const { lock } = setup();
+  paste("Neu\nAus");
+  lock();
+  expect(screen.getAllByText("Gesperrt")).toHaveLength(2);
+  expect(screen.getByRole("button", { name: /Übernehmen \(/ }).hasAttribute("disabled")).toBe(true);
+});
+test("FA-554 #136: Keine Teilübernahme bei fehlenden Rechten auf der zweiten Zeile", async () => {
+  const { db, key } = setup();
+  paste("Neu\nAus");
+  act(() => {
+    db.setQueryData(key, {
+      ...detail,
+      canEdit: ["p-object"],
+      objects: detail.objects.map((row) =>
+        row.type === "BV" ? { ...row, responsibility: "U" as const } : row,
+      ),
+    });
+  });
+  await screen.findByText("Keine Berechtigung");
+  expect(screen.getByRole("button", { name: /Übernehmen \(/ }).hasAttribute("disabled")).toBe(true);
+  expect(input().getAttribute("value")).toBe("Stellsignal");
 });
