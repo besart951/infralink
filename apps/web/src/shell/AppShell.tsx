@@ -49,11 +49,18 @@ export function AppShell() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const router = useRouter();
+  const signOutAttempt = useRef(0);
   /** Erst wegnavigieren (die Rückfrage bei ungespeicherten Änderungen kann das abbrechen), dann abmelden. */
   async function signOut() {
     hide(userMenu.current);
+    // Ein abgebrochener Wechsel kann erst mit der nächsten Navigation zurückkehren.
+    const attempt = ++signOutAttempt.current;
     await navigate({ to: "/anmelden" });
-    if (router.state.location.pathname !== "/anmelden") {
+    if (
+      attempt !== signOutAttempt.current ||
+      router.state.location.pathname !== "/anmelden" ||
+      !queryClient.getQueryData(sessionQuery.queryKey)
+    ) {
       return;
     }
     await authClient.signOut();

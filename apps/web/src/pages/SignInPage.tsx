@@ -8,7 +8,7 @@ type State =
   | { readonly kind: "error"; readonly message: string };
 
 /** Anmeldung per Magic Link oder Entra ID; nur eingeladene Konten (FA-103, ADR 0003). */
-export function SignInPage() {
+export function SignInPage({ sessionEnded = false }: { readonly sessionEnded?: boolean }) {
   const [email, setEmail] = useState("");
   const [state, setState] = useState<State>({ kind: "idle" });
   const callbackURL = `${window.location.origin}/`;
@@ -46,6 +46,12 @@ export function SignInPage() {
           </span>
           InfraLink
         </h1>
+        {sessionEnded ? (
+          <p role="alert">
+            Die Sitzung ist beendet oder hat gewechselt. Ungespeicherte Entwürfe können nicht
+            wiederhergestellt werden.
+          </p>
+        ) : null}
         <Button variant="secondary" onClick={() => void signInWithMicrosoft()}>
           Mit FZAG-Konto anmelden (Microsoft)
         </Button>
