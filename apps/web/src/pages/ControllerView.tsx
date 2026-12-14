@@ -1,3 +1,5 @@
+import type { Result } from "@infralink/domain";
+import { err, ok, isOneOf, RESPONSIBILITIES } from "@infralink/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
@@ -14,6 +16,7 @@ import {
   Button,
   Chip,
   EmptyState,
+  Field,
   MetaBar,
   PanelHeader,
   SearchInput,
@@ -52,7 +55,7 @@ type Overlay =
   | { readonly kind: "create" }
   | { readonly kind: "delete"; readonly device: DeviceSummaryDto }
   | { readonly kind: "spec"; readonly detail: DeviceDetailDto }
-  | { readonly kind: "bulk"; readonly total: number }
+  | { readonly kind: "bulk"; readonly total: number; readonly filterKey: string }
   | { readonly kind: "custom"; readonly detail: DeviceDetailDto };
 
 function failureText(error: unknown): string {
@@ -294,18 +297,39 @@ export function ControllerView() {
     onDiscardDevice: discardDevice,
   };
 
-  const applyBulk = async (change: BulkChange): Promise<number> => {
+  const filter = {
+    type: search.typ,
+    q: search.q,
+    plantId: search.plantId,
+    responsibility: search.responsibility,
+    deviation: search.deviation,
+    errors: search.errors,
+  };
+  const filterKey = JSON.stringify([controllerId, filter]);
+  const pendingText = text !== (search.q ?? "");
+  const changeFilter = (patch: typeof search) =>
+    void navigate({ search: (previous) => ({ ...previous, ...patch }), replace: true });
+  const applyBulk = async (change: BulkChange): Promise<Result<number, "changed">> => {
+    if (overlay?.kind !== "bulk" || overlay.filterKey !== filterKey || pendingText) {
+      return err("changed");
+    }
     const id = controllerId ?? "";
-    const filter = { type: search.typ, q: search.q };
     const ids: Array<string> = [];
     for (let offset = 0; ; offset += BULK_PAGE) {
-      const page = await queryClient.fetchQuery(
-        objectPageQuery(tenantId, id, { ...filter, offset, limit: BULK_PAGE }),
-      );
+      const page = await queryClient.fetchQuery({
+        ...objectPageQuery(tenantId, id, { ...filter, offset, limit: BULK_PAGE }),
+        staleTime: 0,
+      });
+      if (page.total !== overlay.total) {
+        return err("changed");
+      }
       ids.push(...page.rows.map((row) => row.id));
       if (offset + BULK_PAGE >= page.total) {
         break;
       }
+    }
+    if (ids.length !== overlay.total || new Set(ids).size !== ids.length) {
+      return err("changed");
     }
     const result = unwrap(
       await api.POST("/controllers/{id}/objects/bulk", {
@@ -315,20 +339,20 @@ export function ControllerView() {
     );
     await invalidate();
     notify(`${result.updated} Objekte geändert`, "ok");
-    return result.updated;
+    return ok(result.updated);
   };
 
   const data = list.data;
-  const filtered = search.q !== undefined || search.typ !== undefined;
+  const filtered = Object.values(filter).some((value) => value !== undefined);
+  const plants = new Map(data?.devices.map((device) => [device.plantId, device.plantCode]));
   // Entwürfe bleiben mit derselben Geräteinstanz und Sperre sichtbar (FA-554, FA-706).
   const dirtyDevices = new Set([...draft.changes.keys()].map(deviceOfKey));
-  const [seenFilter, setSeenFilter] = useState({ controllerId, q: search.q, typ: search.typ });
-  if (
-    seenFilter.controllerId !== controllerId ||
-    seenFilter.q !== search.q ||
-    seenFilter.typ !== search.typ
-  ) {
-    setSeenFilter({ controllerId, q: search.q, typ: search.typ });
+  const [seenFilter, setSeenFilter] = useState(filterKey);
+  if (filterKey !== seenFilter) {
+    setSeenFilter(filterKey);
+    if (overlay?.kind === "bulk") {
+      setOverlay(undefined);
+    }
     setTarget(undefined);
   }
   const canCreate = data?.canEdit.includes("structure") === true;
@@ -469,7 +493,69 @@ export function ControllerView() {
             </Chip>
           ))}
         </div>
+        <div className="app-object-filters">
+          <Field
+            label="Anlage"
+            value={search.plantId ?? ""}
+            options={[
+              { value: "", label: "Alle Anlagen" },
+              ...(search.plantId && !plants.has(search.plantId)
+                ? [{ value: search.plantId, label: "Anlage ohne Geräte" }]
+                : []),
+              ...[...plants]
+                .toSorted((a, b) => a[1] - b[1])
+                .map(([value, code]) => ({ value, label: String(code) })),
+            ]}
+            onChange={(event) => changeFilter({ plantId: event.target.value || undefined })}
+          />
+          <Field
+            label="Zuständigkeit"
+            value={search.responsibility ?? ""}
+            options={[
+              { value: "", label: "Alle" },
+              { value: "P", label: "P · Planer" },
+              { value: "U", label: "U · Unternehmer" },
+            ]}
+            onChange={(event) => {
+              const value = event.target.value;
+              changeFilter({
+                responsibility: isOneOf(RESPONSIBILITIES, value) ? value : undefined,
+              });
+            }}
+          />
+          <div className="app-chips" role="group" aria-label="Weitere Objektfilter">
+            <Chip
+              active={search.deviation === true}
+              onClick={() => changeFilter({ deviation: search.deviation ? undefined : true })}
+            >
+              Abweichungen
+            </Chip>
+            <Chip
+              active={search.errors === true}
+              onClick={() => changeFilter({ errors: search.errors ? undefined : true })}
+            >
+              Fehler
+            </Chip>
+          </div>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={!filtered && !text}
+            onClick={() => {
+              setText("");
+              void navigate({ search: {}, replace: true });
+            }}
+          >
+            Filter zurücksetzen
+          </Button>
+        </div>
       </div>
+      {search.errors ? (
+        <span className="il-td-meta">
+          Fehler am Objekt oder Feldgerät, die Speichern oder Einreichen in Phase 3 oder 5
+          blockieren.
+        </span>
+      ) : null}
       {resolved.state === "error" ? (
         <LoadError error={undefined} onRetry={resolved.retry} />
       ) : resolved.state === "missing" ? (
@@ -497,10 +583,11 @@ export function ControllerView() {
                 onOpen={setTarget}
                 tenantId={tenantId}
                 controllerId={controllerId}
-                filter={{ type: search.typ, q: search.q }}
+                filter={filter}
                 onBulk={
-                  data.canEdit.includes("p-object") || data.canEdit.includes("u-object")
-                    ? (total) => setOverlay({ kind: "bulk", total })
+                  !pendingText &&
+                  (data.canEdit.includes("p-object") || data.canEdit.includes("u-object"))
+                    ? (total) => setOverlay({ kind: "bulk", total, filterKey })
                     : undefined
                 }
               />
@@ -612,7 +699,7 @@ export function ControllerView() {
           }}
         />
       ) : null}
-      {overlay?.kind === "bulk" ? (
+      {overlay?.kind === "bulk" && overlay.filterKey === filterKey && !pendingText ? (
         <BulkDialog
           total={overlay.total}
           onApply={applyBulk}

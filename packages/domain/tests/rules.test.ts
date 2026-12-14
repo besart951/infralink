@@ -2,12 +2,23 @@ import { describe, expect, test } from "vite-plus/test";
 import type { ControllerCheckInput, FieldDevice, Finding, RuleId } from "../src/index.ts";
 import {
   blockingFindings,
+  isBlockingSeverity,
+  SEVERITIES,
   checkCabinetRules,
   checkControllerRules,
   checkPlantRules,
   expandFieldDevice,
 } from "../src/index.ts";
 import { aaaPueNN, aaaTemNN } from "./fixtures/templates.ts";
+
+test("FA-552: Fehlerfilter umfasst Sperren in beiden Phasen und beim Speichern", () => {
+  expect(SEVERITIES.filter(isBlockingSeverity)).toEqual([
+    "blocks-save",
+    "blocks-submit",
+    "blocks-submit-phase-3",
+    "blocks-submit-phase-5",
+  ]);
+});
 
 const name = {
   iws: { letter: "B", number: 15 },

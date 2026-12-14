@@ -11481,6 +11481,14 @@
             "schema": {}
           },
           {
+            "name": "errors",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "deviation",
             "required": false,
             "in": "query",

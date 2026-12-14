@@ -1,4 +1,4 @@
-import type { BacnetObjectType } from "@infralink/domain";
+import type { BacnetObjectType, Result } from "@infralink/domain";
 import { BACNET_OBJECT_TYPES } from "@infralink/domain";
 import { useMutation } from "@tanstack/react-query";
 import type { FormEvent } from "react";
@@ -157,7 +157,7 @@ export function BulkDialog({
   onClose,
 }: {
   readonly total: number;
-  readonly onApply: (change: BulkChange) => Promise<number>;
+  readonly onApply: (change: BulkChange) => Promise<Result<number, "changed">>;
   readonly onClose: () => void;
 }) {
   const [field, setField] = useState<BulkChange["field"]>("gmsVisible");
@@ -185,21 +185,26 @@ export function BulkDialog({
     }
   };
   const apply = useMutation({
-    mutationFn: async () => {
-      const next = change();
-      if (next === undefined) {
-        throw new Error("ungültig");
+    mutationFn: onApply,
+    onSuccess: (result) => {
+      if (result.ok) {
+        onClose();
+      } else {
+        setError(
+          "Die Treffer haben sich geändert. Bitte schliessen und die Auswahl erneut prüfen.",
+        );
       }
-      return onApply(next);
     },
-    onSuccess: onClose,
-    onError: (failed) =>
-      setError(
-        failed instanceof Error && failed.message === "ungültig"
-          ? "Bitte einen gültigen Wert eingeben (Meldeklasse 0–255 oder leer)."
-          : failure(failed),
-      ),
+    onError: (failed) => setError(failure(failed)),
   });
+  const confirmChange = () => {
+    const next = change();
+    if (next === undefined) {
+      setError("Bitte einen gültigen Wert eingeben (Meldeklasse 0–255 oder leer).");
+      return;
+    }
+    apply.mutate(next);
+  };
   return (
     <Dialog
       open
@@ -208,7 +213,7 @@ export function BulkDialog({
       footer={
         <>
           <Button onClick={onClose}>Abbrechen</Button>
-          <Button variant="primary" disabled={apply.isPending} onClick={() => apply.mutate()}>
+          <Button variant="primary" disabled={apply.isPending} onClick={confirmChange}>
             Für {total} Objekte setzen
           </Button>
         </>

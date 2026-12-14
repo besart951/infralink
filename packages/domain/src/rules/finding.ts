@@ -86,6 +86,11 @@ function blocks(severity: Severity, action: CheckAction): boolean {
   }
 }
 
+/** FA-552: Fehler blockieren mindestens eine Aktion, unabhängig von der aktuellen Phase. */
+export function isBlockingSeverity(severity: Severity): boolean {
+  return CHECK_ACTIONS.some((action) => blocks(severity, action));
+}
+
 /** Befunde, die eine Aktion verhindern; Einreichen nur ohne blockierende Fehler (FA-702). */
 export function blockingFindings(
   findings: ReadonlyArray<Finding>,

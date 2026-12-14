@@ -385,6 +385,18 @@ describe("Bearbeiten, Abweichungen, eigene Objekte (FA-504 bis FA-512)", () => {
       "B015_228_2111_BAA_R03Vtl32_AO01",
       "B015_228_2111_BAA_R03Vtl32_BV05",
     ]);
+    const combined = `/controllers/${ids.controllerB}/objects?deviation=true&type=AO&q=R03Vtl32&plantId=${ids.plant2111}`;
+    const one = objectPageSchema.parse((await h.call(planner, "get", combined)).body);
+    expect(one.total).toBe(1);
+    const role = one.rows[0]?.responsibility;
+    const selected = combined + "&responsibility=" + role;
+    expect(objectPageSchema.parse((await h.call(planner, "get", selected)).body).total).toBe(1);
+    expect(
+      objectPageSchema.parse(
+        (await h.call(planner, "get", combined + "&responsibility=" + (role === "P" ? "U" : "P")))
+          .body,
+      ).total,
+    ).toBe(0);
     const search = objectPageSchema.parse(
       (await h.call(planner, "get", `/controllers/${ids.controllerB}/objects?type=AI&q=Zul`)).body,
     );
@@ -649,10 +661,10 @@ describe("Leistung (NFA-102)", () => {
       "insert into controller_plant (tenant_id, controller_id, plant_id, control_cabinet_id) values ($1, $2, $3, $4)",
       [h.tenant, controllerC, ids.plant2111, ids.cabinet],
     );
-    // 2000 Feldgeräte A00Vtl01 … A20Vtl21 mit je 10 Objekten AI01 … AI10.
+    // 2000 Feldgeräte mit je 10 Objekten. Nur R03Vtl01 hat eine gültige B4-Kombination.
     await admin.query(
-      `insert into field_device (tenant_id, controller_id, plant_id, system_part, apparatus, position, catalog_version_id, template_pattern, template_version)
-       select fd.tenant_id, $2, fd.plant_id, 'A' || lpad((n / 99)::text, 2, '0'), 'Vtl', n % 99 + 1, fd.catalog_version_id, fd.template_pattern, fd.template_version
+      `insert into field_device (tenant_id, controller_id, plant_id, system_part, apparatus, position, catalog_version_id, template_pattern, template_version, room_number)
+       select fd.tenant_id, $2, fd.plant_id, case when n=0 then 'R03' else 'A' || lpad((n / 99)::text, 2, '0') end, 'Vtl', n % 99 + 1, fd.catalog_version_id, fd.template_pattern, fd.template_version, case when n=0 then fd.room_number end
        from field_device fd, generate_series(0, 1999) n where fd.id = $1`,
       [ids.valve32, controllerC],
     );
@@ -662,6 +674,11 @@ describe("Leistung (NFA-102)", () => {
               'B015_228_2111_CAA_' || fd.system_part || 'Vtl' || lpad(fd.position::text, 2, '0') || '_AI' || lpad(a::text, 2, '0'),
               'Anlageteil Ventil Messwert ' || a, 'Messwert ' || a
        from field_device fd, generate_series(1, 10) a where fd.controller_id = $1`,
+      [controllerC],
+    );
+    // PR-14 auf genau einem Objekt. Die Gerätekombination A17 ist zusätzlich ein PR-06-Fehler.
+    await admin.query(
+      "update bacnet_object set state_text = 'Nicht in B2' where controller_id=$1 and object_name like '%R03Vtl01_AI01'",
       [controllerC],
     );
     await admin.query("analyze field_device; analyze bacnet_object");
@@ -674,12 +691,21 @@ describe("Leistung (NFA-102)", () => {
     const firstPage = await timed(`/controllers/${controllerC}/objects?limit=500`);
     const search = await timed(`/controllers/${controllerC}/objects?q=A17Vtl&type=AI&limit=500`);
     const lastPage = await timed(`/controllers/${controllerC}/objects?offset=19500&limit=500`);
+    const errors = await timed(
+      `/controllers/${controllerC}/objects?errors=true&type=AI&q=A17Vtl&plantId=${ids.plant2111}&limit=50`,
+    );
+    const single = await timed(`/controllers/${controllerC}/objects?errors=true&q=R03Vtl01`);
+    expect(objectPageSchema.parse(single.body).rows.map((row) => row.objectName)).toEqual([
+      "B015_228_2111_CAA_R03Vtl01_AI01",
+    ]);
+    expect(objectPageSchema.parse(errors.body).total).toBe(990);
+    expect(objectPageSchema.parse(errors.body).rows).toHaveLength(50);
     const list = await timed(`/controllers/${controllerC}/field-devices`);
     expect(objectPageSchema.parse(firstPage.body).total).toBe(20_000);
     expect(objectPageSchema.parse(search.body).total).toBe(990);
     expect(objectPageSchema.parse(lastPage.body).rows).toHaveLength(500);
     expect(deviceListSchema.parse(list.body).devices).toHaveLength(2000);
-    for (const run of [firstPage, search, lastPage, list]) {
+    for (const run of [firstPage, search, lastPage, list, errors, single]) {
       expect(run.ms).toBeLessThan(1000);
     }
   });
