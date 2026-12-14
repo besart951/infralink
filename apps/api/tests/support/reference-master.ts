@@ -29,7 +29,11 @@ function definition(extended: boolean): Array<Array<string>> {
  * mit R01 Vtl und Zul Tem. `extended` ergänzt AaaVtlNN um BI01 (Vorlagen-Update, FA-405).
  */
 export function master(extended: boolean): Promise<Buffer> {
-  return masterWorkbook({
+  return masterWorkbook(referenceCatalog(extended));
+}
+
+export function referenceCatalog(extended: boolean): Parameters<typeof masterWorkbook>[0] {
+  return {
     definition: definition(extended),
     systemParts: [
       ["Aaa", "Anlageteil"],
@@ -46,5 +50,5 @@ export function master(extended: boolean): Promise<Buffer> {
       row({ B: "2111", C: "RNN", F: "Vtl" }),
       row({ B: "2111", C: "Zul", F: "Tem" }),
     ],
-  });
+  };
 }
