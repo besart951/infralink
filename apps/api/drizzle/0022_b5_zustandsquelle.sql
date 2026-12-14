@@ -1,0 +1,1 @@
+ALTER TABLE "bacnet_object" ADD COLUMN "b5_state_source" jsonb;

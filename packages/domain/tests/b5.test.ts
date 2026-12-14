@@ -2,6 +2,7 @@ import { describe, expect, test } from "vite-plus/test";
 import type { B5Controller, B5Device, B5Object, B5Row } from "../src/index.ts";
 import {
   b5ControllerRows,
+  b2ReferenceLookup,
   b5Csv,
   b5FileName,
   b5FromJson,
@@ -167,6 +168,20 @@ describe("B5-Export (Pflichtenheft 6.4)", () => {
     expect(at(rows, 8, "C")).toBe("10.14.147.111");
     expect(at(rows, 9, "C")).toBe("255.255.255.0");
     expect([at(rows, 15, "Q"), at(rows, 16, "Q"), at(rows, 17, "Q")]).toEqual(["B015", 228, 1111]);
+  });
+
+  test("PR-14, T-03: nur passende B2-Nummern, einschliesslich gleichlautender Einträge", () => {
+    const reference = b2ReferenceLookup([
+      { reference: 13, text: "Aus; Auto; Ein" },
+      { reference: 7, text: "Aus; Auto; Ein" },
+      { reference: 10, text: "Ein; Auto; Aus" },
+    ]);
+    expect(reference("Aus; Auto; Ein", 13)).toBe(13);
+    expect(reference("Aus; Auto; Ein", 7)).toBe(7);
+    expect(reference("Aus; Auto; Ein", 10)).toBe(7);
+    expect(reference("Aus; Auto; Ein", 99)).toBe(7);
+    expect(reference("Aus; Ein", 10)).toBeUndefined();
+    expect(reference(undefined, 10)).toBeUndefined();
   });
 
   test("Zeile 14 zählt Objekttypen und HW-Punkte", () => {

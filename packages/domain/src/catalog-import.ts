@@ -311,10 +311,11 @@ function readStateTexts(
       "P",
       "Q",
       "R",
-    ].flatMap((letters) => {
-      const text = cellOf(row, letters);
-      return text === "" || text === "-" ? [] : [text];
-    });
+    ].map((letters) => cellOf(row, letters) || "-");
+    // Nur Endpositionen entfernen. Ein fehlender Zwischenzustand darf die Folge nicht verschieben.
+    while (states.at(-1) === "-") {
+      states.pop();
+    }
     const text = states.length > 0 ? states.join("; ") : undefined;
     if (text === undefined) {
       // «-; -; …» steht für Objekte ohne Zustandstext; als Eintrag ohne Text braucht es ihn nicht.

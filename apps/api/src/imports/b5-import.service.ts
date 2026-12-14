@@ -13,6 +13,8 @@ import type {
   Role,
 } from "@infralink/domain";
 import {
+  b2ReferenceLookup,
+  b5StateLabel,
   b5CustomObject,
   b5FileValue,
   cabinetRole,
@@ -231,10 +233,25 @@ const OBJECT_FIELDS = [
   "responsibility",
 ] as const;
 
-function objectDifferences(file: B5ReadObject, own: BacnetObject): ReadonlyArray<FieldDifference> {
+function objectDifferences(
+  file: B5ReadObject,
+  own: BacnetObject,
+  reference: ReturnType<typeof b2ReferenceLookup>,
+): ReadonlyArray<FieldDifference> {
   return OBJECT_FIELDS.flatMap((field) => {
-    const left = field === "hwPoints" ? hwPointsText(file.hwPoints) : text(file[field]);
-    const right = field === "hwPoints" ? hwPointsText(own.hwPoints) : text(own[field]);
+    let left = text(file[field]);
+    let right = text(own[field]);
+    if (field === "hwPoints") {
+      left = hwPointsText(file.hwPoints);
+      right = hwPointsText(own.hwPoints);
+    } else if (field === "stateText") {
+      left = b5StateLabel(
+        file.stateText,
+        { reference: file.stateTextReference, blank: file.blankState },
+        reference,
+      );
+      right = b5StateLabel(own.stateText, own.stateSource, reference);
+    }
     return left === right
       ? []
       : [
@@ -481,6 +498,7 @@ export class B5ImportService {
     const plan = planB5Import(controllers, {
       scheme: await this.names.namingScheme(tx, context.tenantId),
       templates: content.templates,
+      stateTexts: content.stateTexts,
       combinations: content.combinations,
       systemParts: content.systemParts,
       apparatus: content.apparatus,
@@ -728,6 +746,7 @@ export class B5ImportService {
         ? "Objekt eines anderen Feldgeräts in der Datei"
         : undefined;
     };
+    const reference = b2ReferenceLookup(content.stateTexts);
     const deviceReports: Array<DeviceReport> = plan.devices.map((entry) => {
       const own = byName.get(entry.device.name);
       seen.add(entry.device.name);
@@ -775,7 +794,7 @@ export class B5ImportService {
             selectable: true,
           });
         } else {
-          differences.push(...objectDifferences(object, match));
+          differences.push(...objectDifferences(object, match, reference));
         }
       }
       const fileNames = new Set(entry.device.objects.map((object) => object.objectName));

@@ -25,6 +25,7 @@ import type {
   TemplateUpdatePlan,
 } from "@infralink/domain";
 import {
+  b2ReferenceLookup,
   blockingFindings,
   cabinetRole,
   canEdit,
@@ -129,7 +130,7 @@ function b5Device(
   names: ReadonlyMap<string, string>,
   byDevice: ReadonlyMap<string, ReadonlyArray<BacnetObjectRow>>,
   content: CatalogContent | undefined,
-  references: ReadonlyMap<string, number>,
+  references: ReturnType<typeof b2ReferenceLookup>,
 ): B5Device {
   // Die Bezeichnung aus der importierten Datei gilt vor B3 (Pflichtenheft 6.2, T-03).
   const systemPartText =
@@ -169,8 +170,8 @@ function b5Device(
           designation: value.designation,
           textFix: value.textFix,
           stateText: value.stateText,
-          stateTextReference:
-            value.stateText === undefined ? undefined : references.get(value.stateText),
+          blankState: value.stateSource?.blank,
+          stateTextReference: references(value.stateText, value.stateSource?.reference),
           notificationClass: value.notificationClass,
           bmk: value.bmk,
           gmsVisible: value.gmsVisible,
@@ -2028,9 +2029,7 @@ export class FieldDeviceService {
   ): Promise<ReadonlyArray<B5Controller>> {
     const { rows, names, gaCache } = await this.deviceNames(tx, scope);
     const objects = await this.devices.objectsOfController(tx, scope.controller.id);
-    const references = new Map(
-      (content?.stateTexts ?? []).map((entry) => [entry.text, entry.reference]),
-    );
+    const references = b2ReferenceLookup(content?.stateTexts ?? []);
     const byDevice = new Map<string, Array<BacnetObjectRow>>();
     for (const object of objects) {
       const list = byDevice.get(object.fieldDeviceId);

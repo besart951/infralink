@@ -163,6 +163,7 @@ export function deviceDesignationText(
 /** Bearbeitbare Werte eines Objekts; nicht genannte Felder kommen aus der Vorlage bzw. dem gespeicherten Stand. */
 export type ObjectValues = {
   readonly designation?: BacnetObject["designation"];
+  readonly stateSource?: BacnetObject["stateSource"];
   readonly textFix?: string;
   /** `null`: wie das Feldgerät (FA-505). */
   readonly textIndividual?: string | null;
@@ -288,6 +289,7 @@ export function materializeDevice(
     }
     const object: BacnetObject = {
       designation: edit.designation,
+      stateSource: edit.stateSource,
       type: base.type,
       address: base.address,
       objectName: objectName.value,
@@ -362,6 +364,7 @@ export function valuesOf(
 ): ObjectValues {
   return {
     designation: object.designation,
+    stateSource: object.stateSource,
     textFix: object.textFix,
     textIndividual:
       object.textIndividual === deviceTextIndividual ? null : (object.textIndividual ?? null),
@@ -492,6 +495,7 @@ export function editScopesOf(
       "textFix",
       "textIndividual",
       "stateText",
+      "stateSource",
       "notificationClass",
       "alarmDefinition",
       "refObject",
@@ -552,6 +556,7 @@ export function changedValues(
   // `undefined` heisst «aus der Vorlage» (materializeDevice).
   return {
     designation: now.designation,
+    stateSource: now.stateSource,
     textFix: differs("textFix") ? now.textFix : undefined,
     textIndividual: differs("textIndividual") ? now.textIndividual : undefined,
     stateText: differs("stateText") ? now.stateText : undefined,
@@ -588,6 +593,8 @@ export function normalizeCustomTexts(
     return {
       ...entry,
       designation: previous.designation,
+      stateSource: entry.stateSource ?? previous.stateSource,
+      stateText: entry.stateText === undefined ? previous.stateText : entry.stateText,
       textFix: entry.textFix ?? previous.textFix,
       textIndividual:
         entry.textIndividual === undefined ? previous.textIndividual : entry.textIndividual,
@@ -615,14 +622,18 @@ export function normalizeObjectValues(
   for (const [address, object] of byAddress) {
     if (
       object.origin === "template" &&
-      (object.designation !== undefined ||
+      (object.stateSource !== undefined ||
+        object.overrides.includes("stateText") ||
+        object.designation !== undefined ||
         object.textIndividual !== storedDeviceTextIndividual ||
         object.overrides.includes("textFix"))
     ) {
       result.set(address, {
         designation: object.designation,
+        stateSource: object.stateSource,
         textIndividual:
           object.textIndividual === storedDeviceTextIndividual ? undefined : object.textIndividual,
+        stateText: object.overrides.includes("stateText") ? (object.stateText ?? null) : undefined,
         textFix: object.overrides.includes("textFix") ? object.textFix : undefined,
       });
     }
@@ -645,6 +656,7 @@ export function normalizeObjectValues(
     result.set(address, {
       ...edit,
       designation: previous.designation,
+      stateSource: edit.stateSource ?? previous.stateSource,
       textFix: unchanged("textFix") ? undefined : (edit.textFix ?? saved?.textFix),
       textIndividual:
         edit.textIndividual === undefined
@@ -652,7 +664,12 @@ export function normalizeObjectValues(
           : inherited
             ? null
             : edit.textIndividual,
-      stateText: unchanged("stateText") ? undefined : edit.stateText,
+      stateText:
+        edit.stateText === undefined
+          ? saved?.stateText
+          : unchanged("stateText")
+            ? undefined
+            : edit.stateText,
       notificationClass: unchanged("notificationClass") ? undefined : edit.notificationClass,
       alarmDefinition: unchanged("alarmDefinition") ? undefined : edit.alarmDefinition,
       gmsVisible: unchanged("gmsVisible") ? undefined : edit.gmsVisible,

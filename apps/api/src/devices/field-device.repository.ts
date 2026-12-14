@@ -81,17 +81,22 @@ function updateAudit(
   after: BacnetObject,
 ): ReadonlyArray<ObjectAudit> {
   const changes = objectAuditChanges(snapshotOf(id, before), snapshotOf(id, after));
-  if (changes.length === 0) {
+  const oldState = JSON.stringify(before.stateSource ?? {});
+  const newState = JSON.stringify(after.stateSource ?? {});
+  if (changes.length === 0 && oldState === newState) {
     return [];
   }
-  return [
-    {
-      objectId: id,
-      operation: "update",
-      oldValues: Object.fromEntries(changes.map((change) => [change.field, change.from])),
-      newValues: Object.fromEntries(changes.map((change) => [change.field, change.to])),
-    },
-  ];
+  const oldValues: Record<string, string> = Object.fromEntries(
+    changes.map((change) => [change.field, change.from]),
+  );
+  const newValues: Record<string, string> = Object.fromEntries(
+    changes.map((change) => [change.field, change.to]),
+  );
+  if (oldState !== newState) {
+    oldValues["stateSource"] = oldState;
+    newValues["stateSource"] = newState;
+  }
+  return [{ objectId: id, operation: "update", oldValues, newValues }];
 }
 
 function createAudit(row: { readonly id: string; readonly objectName: string }): ObjectAudit {
@@ -114,6 +119,7 @@ function columns(object: MaterializedObject) {
     address: object.address,
     objectName: object.objectName,
     description: object.description,
+    stateSource: object.stateSource ?? null,
     designation: object.designation ?? null,
     textFix: object.textFix,
     textIndividual: object.textIndividual ?? null,
@@ -148,6 +154,7 @@ export function toBacnetObject(row: BacnetObjectRow): BacnetObject {
     address: row.address,
     objectName: row.objectName,
     description: row.description,
+    stateSource: optional(row.stateSource),
     designation: optional(row.designation),
     textFix: row.textFix,
     textIndividual: optional(row.textIndividual),
