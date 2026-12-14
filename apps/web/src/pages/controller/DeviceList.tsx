@@ -78,6 +78,19 @@ function focusLabel(node: HTMLLabelElement | null) {
     (node.control ?? node).focus();
   }
 }
+function isElement(target: EventTarget): target is Element {
+  return "nodeType" in target && target.nodeType === Node.ELEMENT_NODE;
+}
+
+// Scrollen und Textauswahl in der Objekttabelle brauchen keine Gerätesperre (FA-706).
+function isTableReading(target: EventTarget) {
+  return (
+    isElement(target) &&
+    target.closest(".app-object-scroll") !== null &&
+    target.closest("input, textarea, select, button, label") === null
+  );
+}
+
 function focusDevice(node: HTMLElement | null) {
   node?.focus();
 }
@@ -419,20 +432,21 @@ function DeviceBody({
     const { field, label } = EDIT_COLUMNS[column];
     const value = draft.value(key, entry.row, field);
     const invalid = field === "nc" && parseNc(value) === undefined;
+    const templateField = field === "nc" ? "notificationClass" : field;
+    const templateValue = data.templateValues[addressOf(entry.object)]?.[templateField];
+    const id = "object-" + key + "-" + field;
+    const hintId = templateValue === undefined ? undefined : id + "-template";
+    const errorId = invalid ? id + "-error" : undefined;
     const input = (
       <InlineInput
-        id={"object-" + key + "-" + field}
+        id={id}
         aria-label={`${label} ${row.name}`}
         value={value}
         dirty={draft.isDirty(key, field)}
         aria-invalid={invalid ? "true" : "false"}
-        aria-description={
-          invalid
-            ? "Meldeklasse leer lassen oder eine ganze Zahl von 0 bis 255 eingeben."
-            : undefined
-        }
+        aria-describedby={[hintId, errorId].filter(Boolean).join(" ") || undefined}
         inputMode={field === "nc" ? "numeric" : undefined}
-        size={field === "nc" ? 3 : Math.max(value.length, 12)}
+        size={field === "nc" ? 3 : 12}
         onPaste={(event) => {
           const text = event.clipboardData.getData("text/plain");
           if (!/[\t\r\n]/.test(text)) {
@@ -466,24 +480,24 @@ function DeviceBody({
         />
       );
     }
-    const templateField = field === "nc" ? "notificationClass" : field;
-    const templateValue = data.templateValues[addressOf(entry.object)]?.[templateField];
     const hint =
       templateValue === undefined ? null : (
-        <span className="il-field-hint app-template-value">
+        <span id={hintId} className="il-field-hint app-template-value">
           Vorlage: {templateValue === null || templateValue === "" ? "leer" : String(templateValue)}
         </span>
       );
     if (column !== "description") {
       return (
-        <span className="app-description-edit">
+        <span
+          className={column === "nc" ? "app-description-edit app-edit-nc" : "app-description-edit"}
+        >
           {input}
+          {hint}
           {invalid ? (
-            <span role="alert" className="il-field-error app-nc-error">
-              Meldeklasse leer lassen oder 0–255 eingeben (PR-14).
+            <span id={errorId} role="alert" className="il-field-error app-nc-error">
+              0–255 oder leer (PR-14).
             </span>
           ) : null}
-          {hint}
         </span>
       );
     }
@@ -497,8 +511,8 @@ function DeviceBody({
         ? (descriptionPrefix(entry.object, current) ?? saved)
         : saved;
     return (
-      <span className="app-description-edit">
-        <span className="il-td-meta">{prefix}</span>
+      <span className="app-description-edit app-edit-fix">
+        <span className="il-td-meta app-description-prefix">{prefix}</span>
         {input}
         {hint}
       </span>
@@ -577,7 +591,11 @@ function DeviceBody({
           body: event.currentTarget,
         };
         actions.onActive(device.id);
-        if (holder === undefined && event.target !== event.currentTarget) {
+        if (
+          holder === undefined &&
+          event.target !== event.currentTarget &&
+          !isTableReading(event.target)
+        ) {
           lock.handlers.onFocus(event);
         }
       }}
@@ -590,8 +608,16 @@ function DeviceBody({
         }
       }}
       onInput={holder === undefined ? lock.handlers.onInput : undefined}
-      onKeyDown={holder === undefined ? lock.handlers.onKeyDown : undefined}
-      onPointerDown={holder === undefined ? lock.handlers.onPointerDown : undefined}
+      onKeyDown={(event) => {
+        if (holder === undefined && !isTableReading(event.target)) {
+          lock.handlers.onKeyDown();
+        }
+      }}
+      onPointerDown={(event) => {
+        if (holder === undefined && !isTableReading(event.target)) {
+          lock.handlers.onPointerDown();
+        }
+      }}
     >
       <span
         className={holder ? "il-field-hint" : "il-visually-hidden"}
@@ -720,114 +746,123 @@ function DeviceBody({
           Objekt speichern oder rückgängig machen.
         </p>
       ) : null}
-      <ObjectTable
-        rows={rows}
-        renderDetail={(item) =>
-          editing && item.id === editing && selected?.object ? (
-            <ObjectFields
-              detail={data}
-              object={selected.object}
-              row={selected.row}
-              editable={canEditObject(data.canEdit, selected.object)}
-              focus={focusField}
-              blocked={
-                holder
-                  ? "Nur lesbar · " + holder.name + " bearbeitet das Feldgerät."
-                  : phaseLocked
-                    ? "Nur lesbar · Der Controller ist in dieser Phase gesperrt."
-                    : item.optional && !item.active
-                      ? "Nur lesbar · Option ausgeschaltet."
-                      : undefined
-              }
-              draft={draft}
-              onChange={(field, value) => actions.onEdit(data, editing, selected.row, field, value)}
-              onResolved={() => actions.onResolveVersion(device.id, data.device.version)}
-              onClose={() => {
-                setEditing(undefined);
-                document.getElementById("edit-" + editing)?.focus();
-              }}
-            />
-          ) : null
-        }
-        renderActions={(item) => {
-          const key = item.id;
-          const entry = key ? byKey.get(key) : undefined;
-          if (!entry?.object || !key) {
-            return null;
-          }
-          const conflict = OBJECT_FIELDS.some((field) => draft.isConflict(key, entry.row, field));
-          const changed = OBJECT_FIELDS.some((field) => draft.isDirty(key, field));
-          const own =
-            entry.object.overrides.length > 0 || entry.row.remark !== "" || entry.row.bmk !== "";
-          const label = conflict
-            ? "Konflikt lösen"
-            : changed
-              ? "Bearbeiten · geändert"
-              : own
-                ? "Bearbeiten · eigene Werte"
-                : "Objekt bearbeiten";
-          return (
-            <Button
-              size="sm"
-              variant={conflict ? "danger" : changed ? "accent" : "secondary"}
-              aria-label={label + " · Texte, GMS, Bemerkung und BMK " + item.name}
-              className="app-edit-object"
-              id={"edit-" + key}
-              aria-expanded={editing === key}
-              onClick={() => {
-                if (editing === key) {
+      <div
+        className="app-object-scroll"
+        role="region"
+        aria-label={"Objekte von " + device.name}
+        tabIndex={0}
+      >
+        <ObjectTable
+          rows={rows}
+          renderDetail={(item) =>
+            editing && item.id === editing && selected?.object ? (
+              <ObjectFields
+                detail={data}
+                object={selected.object}
+                row={selected.row}
+                editable={canEditObject(data.canEdit, selected.object)}
+                focus={focusField}
+                blocked={
+                  holder
+                    ? "Nur lesbar · " + holder.name + " bearbeitet das Feldgerät."
+                    : phaseLocked
+                      ? "Nur lesbar · Der Controller ist in dieser Phase gesperrt."
+                      : item.optional && !item.active
+                        ? "Nur lesbar · Option ausgeschaltet."
+                        : undefined
+                }
+                draft={draft}
+                onChange={(field, value) =>
+                  actions.onEdit(data, editing, selected.row, field, value)
+                }
+                onResolved={() => actions.onResolveVersion(device.id, data.device.version)}
+                onClose={() => {
                   setEditing(undefined);
-                } else {
-                  showObject(key, undefined);
-                }
-              }}
-            >
-              {label}
-            </Button>
-          );
-        }}
-        renderEdit={(row, column) => {
-          const cell = renderEdit(row, column);
-          if (focusId === undefined || row.id !== focusId || column !== focusColumn) {
-            return cell;
+                  document.getElementById("edit-" + editing)?.focus();
+                }}
+              />
+            ) : null
           }
-          return (
-            <span
-              ref={
-                focusPlaceholder ||
-                row.id === editing ||
-                (target && "objectId" in target && target.restored)
-                  ? undefined
-                  : focusObject
-              }
-              className="app-object-target"
-              tabIndex={-1}
-            >
-              {cell ??
-                (column === "description"
-                  ? row.description
-                  : column === "nc"
-                    ? (row.nc ?? "–")
-                    : (row.stateText ?? "–"))}
-            </span>
-          );
-        }}
-        onToggle={
-          data.canEdit.includes("p-object")
-            ? (row, active) => {
-                const entry = row.id === undefined ? undefined : byKey.get(row.id);
-                if (row.id !== undefined && entry !== undefined) {
-                  if (!active && entry.object && draft.changes.has(row.id)) {
-                    setBlockedOption(row.id);
-                    return;
+          renderNameAction={(item) => {
+            const key = item.id;
+            const entry = key ? byKey.get(key) : undefined;
+            if (!entry?.object || !key) {
+              return null;
+            }
+            const conflict = OBJECT_FIELDS.some((field) => draft.isConflict(key, entry.row, field));
+            const changed = OBJECT_FIELDS.some((field) => draft.isDirty(key, field));
+            const own =
+              entry.object.overrides.length > 0 || entry.row.remark !== "" || entry.row.bmk !== "";
+            const label = conflict
+              ? "Konflikt lösen"
+              : changed
+                ? "Bearbeiten · geändert"
+                : own
+                  ? "Bearbeiten · eigene Werte"
+                  : "Objekt bearbeiten";
+            return (
+              <Button
+                size="sm"
+                variant={conflict ? "danger" : changed ? "accent" : "secondary"}
+                aria-label={label + " · Texte, GMS, Bemerkung und BMK " + item.name}
+                className="app-edit-object"
+                id={"edit-" + key}
+                aria-expanded={editing === key}
+                onClick={() => {
+                  if (editing === key) {
+                    setEditing(undefined);
+                  } else {
+                    showObject(key, undefined);
                   }
-                  setBlockedOption(undefined);
-                  actions.onEdit(data, row.id, entry.row, "active", active ? "true" : "false");
+                }}
+              >
+                {label}
+              </Button>
+            );
+          }}
+          renderEdit={(row, column) => {
+            const cell = renderEdit(row, column);
+            if (focusId === undefined || row.id !== focusId || column !== focusColumn) {
+              return cell;
+            }
+            return (
+              <span
+                ref={
+                  focusPlaceholder ||
+                  row.id === editing ||
+                  (target && "objectId" in target && target.restored)
+                    ? undefined
+                    : focusObject
                 }
-              }
-            : undefined
-        }
-      />
+                className="app-object-target"
+                tabIndex={-1}
+              >
+                {cell ??
+                  (column === "description"
+                    ? row.description
+                    : column === "nc"
+                      ? (row.nc ?? "–")
+                      : (row.stateText ?? "–"))}
+              </span>
+            );
+          }}
+          onToggle={
+            data.canEdit.includes("p-object")
+              ? (row, active) => {
+                  const entry = row.id === undefined ? undefined : byKey.get(row.id);
+                  if (row.id !== undefined && entry !== undefined) {
+                    if (!active && entry.object && draft.changes.has(row.id)) {
+                      setBlockedOption(row.id);
+                      return;
+                    }
+                    setBlockedOption(undefined);
+                    actions.onEdit(data, row.id, entry.row, "active", active ? "true" : "false");
+                  }
+                }
+              : undefined
+          }
+        />
+      </div>
     </div>
   );
 }

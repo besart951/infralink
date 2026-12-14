@@ -656,11 +656,61 @@ body {
   margin: 0;
 }
 
+.app-main:has(.app-device-list) {
+  scrollbar-gutter: stable;
+}
+
+.app-object-scroll {
+  overflow-x: auto;
+  scroll-padding-inline: var(--space-2);
+}
+
+.app-object-scroll:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.app-object-scroll .il-table td {
+  vertical-align: top;
+}
+
 .app-description-edit {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: baseline;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: var(--size-control-sm) minmax(1lh, auto);
+  align-items: start;
   gap: var(--space-1);
+  inline-size: clamp(8rem, 14cqi, 16rem);
+}
+
+.app-description-edit .il-inline-input {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+  block-size: var(--size-control-sm);
+}
+
+.app-edit-fix {
+  inline-size: clamp(14rem, 23cqi, 24rem);
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+}
+
+.app-description-prefix {
+  grid-row: 1 / 3;
+  padding-block-start: var(--space-1);
+  overflow-wrap: anywhere;
+}
+
+.app-edit-nc {
+  inline-size: 24ch;
+}
+
+.app-edit-nc .il-inline-input {
+  scroll-margin-block-end: calc(2lh + 2 * var(--space-1));
+}
+
+.app-edit-nc:has(.app-template-value) {
+  grid-template-rows: var(--size-control-sm) auto minmax(1lh, auto);
 }
 
 .app-findings {
@@ -737,13 +787,11 @@ body {
   gap: var(--space-1);
 }
 
-.app-nc-error {
-  white-space: normal;
-  min-inline-size: 14ch;
-}
-
+.app-nc-error,
 .app-template-value {
-  flex-basis: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-inline-size: 0;
 }
 
 .app-conflict {
@@ -779,7 +827,10 @@ body {
 }
 
 .app-edit-object {
-  margin-inline-end: var(--space-2);
+  display: block;
+  min-inline-size: 25ch;
+  margin-block-start: var(--space-1);
+  font-family: var(--font-sans);
 }
 
 .app-gms-field {
