@@ -335,6 +335,14 @@ describe("Sperre pro Feldgerät (T-13, FA-706)", () => {
     };
     const refused = await h.call(planner, "put", `/field-devices/${ids.device}`, body);
     expect(refused.status).toBe(423);
+    const bulk = await h.call(planner, "post", `/controllers/${ids.controller}/objects/bulk`, {
+      ids: current.objects.map((row) => row.id),
+      // FA-514: Auch bei Versionskonflikt hat die fremde Sperre Vorrang.
+      versions: current.objects.map((row) => row.version + 1),
+      field: "gmsVisible",
+      value: false,
+    });
+    expect(bulk.status).toBe(423);
     expect(refused.body).toMatchObject({ code: "LOCKED" });
     // Nach 2 Minuten ohne Heartbeat ist das Gerät frei: Ablauf vorziehen statt warten.
     await h.database.admin.query(

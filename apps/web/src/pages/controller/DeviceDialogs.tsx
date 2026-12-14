@@ -152,14 +152,18 @@ const BULK_FIELDS = [
 
 /** Massenbearbeitung aller gefilterten Objekte in einem Schritt und einem Live-Ereignis (FA-514). */
 export function BulkDialog({
+  selected,
   total,
   onApply,
   onClose,
 }: {
   readonly total: number;
+  readonly selected: number | undefined;
   readonly onApply: (change: BulkChange) => Promise<Result<number, "changed">>;
   readonly onClose: () => void;
 }) {
+  const count = selected ?? total;
+  const scope = count === 1 ? "1 Objekt" : `${count} Objekte`;
   const [field, setField] = useState<BulkChange["field"]>("gmsVisible");
   const [value, setValue] = useState("true");
   const [error, setError] = useState<string>();
@@ -208,13 +212,13 @@ export function BulkDialog({
   return (
     <Dialog
       open
-      title={`${total} Objekte bearbeiten`}
+      title={`${scope} bearbeiten`}
       onClose={onClose}
       footer={
         <>
           <Button onClick={onClose}>Abbrechen</Button>
           <Button variant="primary" disabled={apply.isPending} onClick={confirmChange}>
-            Für {total} Objekte setzen
+            Für {scope} setzen
           </Button>
         </>
       }
@@ -222,6 +226,17 @@ export function BulkDialog({
       <div className="app-form">
         <p className="il-field-error app-form-alert" role="alert">
           {error ?? ""}
+        </p>
+        <p aria-live="polite">
+          {selected === undefined
+            ? `Alle ${total} Treffer`
+            : `Auswahl · ${selected} von ${total} Treffern`}{" "}
+          · {BULK_FIELDS.find((option) => option.value === field)?.label} →{" "}
+          {field === "gmsVisible"
+            ? value === "true"
+              ? "Ja"
+              : "Nein"
+            : value.trim() || "Entfernen"}
         </p>
         <Field
           label="Feld"
