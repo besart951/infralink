@@ -64,7 +64,7 @@ export function PasteDialog({
       const key = object ? objectKey(detail.device.id, object.id) : "";
       const optional =
         object && detail.optionals.some((entry) => entry.address === addressOf(object));
-      const row = object ? draftRowOf(object, !!optional, detail.device.textIndividual) : undefined;
+      const row = object ? draftRowOf(object, !!optional, detail) : undefined;
       const before = row && field ? draft.value(key, row, field) : undefined;
       function issue() {
         if (locked) {

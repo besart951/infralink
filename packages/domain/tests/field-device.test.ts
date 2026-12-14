@@ -7,6 +7,7 @@ import type {
 } from "../src/index.ts";
 import {
   cabinetRole,
+  validObjectBmk,
   changedValues,
   editScopesOf,
   normalizeObjectValues,
@@ -19,6 +20,17 @@ import {
   valuesOf,
 } from "../src/index.ts";
 import { aaaTemNN } from "./fixtures/templates.ts";
+
+test("FA-510: Nur bereits hardwarelose Importobjekte dürfen ihr altes BMK behalten", () => {
+  const hw = { hwPoints: { AO: 1 }, bmk: "Y1" };
+  const software = { hwPoints: {}, bmk: "Y1" };
+  expect(validObjectBmk(hw, undefined)).toBe(true);
+  expect(validObjectBmk(software, undefined)).toBe(false);
+  expect(validObjectBmk(software, hw)).toBe(false);
+  expect(validObjectBmk(software, software)).toBe(true);
+  expect(validObjectBmk({ ...software, bmk: "Y2" }, software)).toBe(false);
+  expect(validObjectBmk({ ...software, bmk: undefined }, hw)).toBe(true);
+});
 
 /** Vorlage AaaVtlNN, Auszug: Stellsignal und Rückmeldung (Referenzprojekt 228 1111 00, BAA). */
 const aaaVtlNN: ObjectDataTemplate = {
