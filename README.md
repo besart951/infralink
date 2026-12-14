@@ -1,8 +1,9 @@
 # InfraLink
 
-Mandantenfähige Webanwendung für die GA-Objektliste (Gebäudeautomation, BACnet). Ersetzt die Excel-Datei «Beilage B5 GA-Masterobjektliste FZAG».
+Mandantenfähige Webanwendung für die GA-Objektliste (Gebäudeautomation, BACnet). Ziel ist die Ablösung der Excel-Datei «Beilage B5 GA-Masterobjektliste FZAG».
 
 - Anforderungen: [`docs/pflichtenheft.md`](docs/pflichtenheft.md)
+- [Pilotprotokoll und Entscheid zur Excel-Ablösung](docs/pilotprotokoll.md)
 - Architektur: [`docs/adr/`](docs/adr/)
 - Regeln für Coding-Agents: [`AGENTS.md`](AGENTS.md)
 
