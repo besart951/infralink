@@ -27,6 +27,7 @@ import { useListDraft } from "../drafts/use-list-draft.ts";
 import { LoadError } from "../feedback/LoadError.tsx";
 import { useNotify } from "../feedback/toaster.tsx";
 import { expectOk } from "./catalog/shared.ts";
+import type { FormState } from "./controller/DeviceFormDialog.tsx";
 import { CreateDeviceDialog } from "./controller/CreateDeviceDialog.tsx";
 import type { DraftField } from "./controller/device-draft.ts";
 import { deviceOfKey, parseNc, saveBodyOf } from "./controller/device-draft.ts";
@@ -59,6 +60,7 @@ const BULK_PAGE = 500;
 type Overlay =
   | { readonly kind: "create" }
   | { readonly kind: "delete"; readonly device: DeviceSummaryDto }
+  | { readonly kind: "loadingSpec" }
   | { readonly kind: "spec"; readonly detail: DeviceDetailDto }
   | {
       readonly kind: "bulk";
@@ -118,6 +120,7 @@ function ControllerWorkspace() {
       setTarget(undefined);
     }
   };
+  const [formState, setFormState] = useState<FormState>();
   const [discardRequested, setDiscardRequested] = useState(false);
   const [overlay, setOverlay] = useState<Overlay>();
   const draft = useListDraft<DraftField>({ history: true });
@@ -327,11 +330,19 @@ function ControllerWorkspace() {
         );
       }, `${device.name} dupliziert`),
     onDelete: (device) => setOverlay({ kind: "delete", device }),
-    onSpec: (device) =>
+    onSpec: (device) => {
+      // Nur die letzte Anforderung darf einen Dialog öffnen (FA-554).
+      const request = { kind: "loadingSpec" } as const;
+      setOverlay(request);
       void detailOf(device.id).then(
-        (detail) => setOverlay({ kind: "spec", detail }),
-        (error: unknown) => notify(failureText(error), "bad"),
-      ),
+        (detail) =>
+          setOverlay((current) => (current === request ? { kind: "spec", detail } : current)),
+        (error: unknown) => {
+          setOverlay((current) => (current === request ? undefined : current));
+          notify(failureText(error), "bad");
+        },
+      );
+    },
     onTemplateUpdate: (detail) =>
       void run(async () => {
         unwrap(
@@ -620,11 +631,12 @@ function ControllerWorkspace() {
       </span>
       <UnsavedChangesGuard
         allowSamePathNavigation
-        dirty={draft.dirtyCount > 0}
+        dirty={draft.dirtyCount > 0 || formState?.dirty === true || formState?.saving === true}
         controllerDraft={{
           fields: draft.dirtyCount,
           devices: dirtyDevices.size,
-          saving: saveAll.isPending,
+          saving: saveAll.isPending || formState?.saving === true,
+          formDirty: formState?.dirty === true,
           discardRequested,
           onDismiss: () => setDiscardRequested(false),
         }}
@@ -910,6 +922,7 @@ function ControllerWorkspace() {
       )}
       {overlay?.kind === "create" && controllerId !== undefined ? (
         <CreateDeviceDialog
+          onStateChange={setFormState}
           tenantId={tenantId}
           controllerId={controllerId}
           onClose={() => setOverlay(undefined)}
@@ -939,6 +952,7 @@ function ControllerWorkspace() {
       ) : null}
       {overlay?.kind === "spec" ? (
         <SpecificationDialog
+          onStateChange={setFormState}
           detail={overlay.detail}
           editable={overlay.detail.canEdit.includes("execution-data")}
           onClose={() => setOverlay(undefined)}
@@ -957,6 +971,7 @@ function ControllerWorkspace() {
       ) : null}
       {overlay?.kind === "custom" ? (
         <CustomObjectDialog
+          onStateChange={setFormState}
           detail={overlay.detail}
           onClose={() => setOverlay(undefined)}
           onSave={async (object: CustomObject) => {
