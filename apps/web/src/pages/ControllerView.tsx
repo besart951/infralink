@@ -191,7 +191,7 @@ export function ControllerView() {
         try {
           const detail = await detailOf(deviceId);
           const base = bases.get(deviceId) ?? detail.device.version;
-          unwrap(
+          const written = unwrap(
             await api.PUT("/field-devices/{id}", {
               params: { path: { id: deviceId }, header: tenantHeader(tenantId) },
               body: saveBodyOf(detail, base, changes),
@@ -202,11 +202,8 @@ export function ControllerView() {
             sent.set(key, fields);
           }
           devices += 1;
-          setBases((current) => {
-            const updated = new Map(current);
-            updated.delete(deviceId);
-            return updated;
-          });
+          // Während des PUT können weitere Änderungen im Entwurf bleiben (FA-708).
+          setBases((current) => new Map(current).set(deviceId, written.version));
         } catch (error: unknown) {
           const problem = problemOf(error);
           if (problem?.status === 401) {
@@ -290,7 +287,7 @@ export function ControllerView() {
     onActive: setActiveDevice,
     onEdit: (detail, key, row, field, value) => {
       const deviceId = detail.device.id;
-      if (!bases.has(deviceId)) {
+      if (!dirtyDevices.has(deviceId) || !bases.has(deviceId)) {
         setBases((current) => new Map(current).set(deviceId, detail.device.version));
       }
       draft.set(key, row, field, value);
@@ -325,7 +322,7 @@ export function ControllerView() {
       }
       setOverlay({ kind: "custom", detail });
     },
-    onKeepOwn: (deviceId, version) => {
+    onResolveVersion: (deviceId, version) => {
       setBases((current) => new Map(current).set(deviceId, version));
       forget(deviceId);
     },

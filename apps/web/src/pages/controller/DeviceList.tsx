@@ -49,7 +49,7 @@ export type DeviceActions = {
   readonly onSpec: (device: DeviceSummaryDto) => void;
   readonly onTemplateUpdate: (detail: DeviceDetailDto) => void;
   readonly onAddObject: (detail: DeviceDetailDto) => void;
-  readonly onKeepOwn: (deviceId: string, version: number) => void;
+  readonly onResolveVersion: (deviceId: string, version: number) => void;
   readonly onDiscardDevice: (deviceId: string) => void;
   /** Anzahl ungelöster Konflikte eines Geräts (FA-708); «Alle speichern» wartet, bis alle gelöst sind. */
   readonly onConflicts: (deviceId: string, count: number) => void;
@@ -394,11 +394,9 @@ function DeviceBody({
           label={`${columnLabel(column)} ${row.name}`}
           mine={value}
           theirs={entry.row[field]}
-          onKeepMine={() => {
-            draft.keepMine(key, entry.row, field);
-            actions.onKeepOwn(device.id, data.device.version);
-          }}
+          onKeepMine={() => draft.keepMine(key, entry.row, field)}
           onTakeTheirs={() => draft.takeTheirs(key, field)}
+          onResolved={() => actions.onResolveVersion(device.id, data.device.version)}
         />
       );
     }
@@ -481,11 +479,9 @@ function DeviceBody({
           label={label}
           mine={draft.value(key, row, "active") === "true" ? "eingeschaltet" : "ausgeschaltet"}
           theirs={row.active === "true" ? "eingeschaltet" : "ausgeschaltet"}
-          onKeepMine={() => {
-            draft.keepMine(key, row, "active");
-            actions.onKeepOwn(device.id, data.device.version);
-          }}
+          onKeepMine={() => draft.keepMine(key, row, "active")}
           onTakeTheirs={() => draft.takeTheirs(key, "active")}
+          onResolved={() => actions.onResolveVersion(device.id, data.device.version)}
         />
       ))}
       {conflictCount === 0 ? null : (
@@ -497,7 +493,10 @@ function DeviceBody({
         <p className="il-field-error app-row-issue" role="alert">
           Das Feldgerät wurde inzwischen geändert. Ihre Änderungen sind noch da.
           <span className="app-row-actions">
-            <Button size="sm" onClick={() => actions.onKeepOwn(device.id, data.device.version)}>
+            <Button
+              size="sm"
+              onClick={() => actions.onResolveVersion(device.id, data.device.version)}
+            >
               Meine Änderungen behalten
             </Button>
             <Button size="sm" variant="ghost" onClick={() => actions.onDiscardDevice(device.id)}>
@@ -638,11 +637,9 @@ function DeviceFields({
         label={label}
         mine={draft.value(entryKey, entryRow, field)}
         theirs={entryRow[field]}
-        onKeepMine={() => {
-          draft.keepMine(entryKey, entryRow, field);
-          actions.onKeepOwn(id, detail.device.version);
-        }}
+        onKeepMine={() => draft.keepMine(entryKey, entryRow, field)}
         onTakeTheirs={() => draft.takeTheirs(entryKey, field)}
+        onResolved={() => actions.onResolveVersion(id, detail.device.version)}
       />
     ) : undefined;
   const focusBmk = target?.field === "bmk" && target.objectName === undefined;
@@ -797,12 +794,14 @@ function ConflictCell({
   theirs,
   onKeepMine,
   onTakeTheirs,
+  onResolved,
 }: {
   readonly label: string;
   readonly mine: string;
   readonly theirs: string;
   readonly onKeepMine: () => void;
   readonly onTakeTheirs: () => void;
+  readonly onResolved: () => void;
 }) {
   return (
     <span className="app-conflict" role="group" aria-label={`Konflikt ${label}`}>
@@ -815,10 +814,23 @@ function ConflictCell({
         </span>
       </span>
       <span className="app-row-actions">
-        <Button size="sm" onClick={onKeepMine}>
+        <Button
+          size="sm"
+          onClick={() => {
+            onKeepMine();
+            onResolved();
+          }}
+        >
           Meins behalten
         </Button>
-        <Button size="sm" variant="ghost" onClick={onTakeTheirs}>
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => {
+            onTakeTheirs();
+            onResolved();
+          }}
+        >
           Neuen übernehmen
         </Button>
       </span>
