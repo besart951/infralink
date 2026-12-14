@@ -532,6 +532,7 @@ describe("Gesendeter Gesamtstand (Review M7)", () => {
       alarmDefinition: "Alarm = High_Limit = 40°C",
       overrides: ["gmsVisible"],
     });
+    expect(filled.templateValues["AI01"]?.["alarmPattern"]).toBe("Alarm = High_Limit = ???");
     const valve = await deviceNamed("R01Vtl31");
     await h.call(
       planner,
@@ -618,6 +619,15 @@ describe("Gesendeter Gesamtstand (Review M7)", () => {
 
 describe("Rechte nach Status (Pflichtenheft 2.3, T-07)", () => {
   test("in Prüfung ist alles gesperrt; in Phase 5 bearbeitet der Unternehmer nur U-Objekte", async () => {
+    const original = await deviceNamed("ZulTem01");
+    const alarmPath = "/field-devices/" + original.device.id;
+    const changed = await h.call(
+      owner,
+      "put",
+      alarmPath,
+      saveBody(original, {}, { AI01: { alarmDefinition: "Alarm = High_Limit = 45°C" } }),
+    );
+    expect(changed.status).toBe(200);
     await h.database.admin.query(
       "update sps_controller set status = 'review-phase-3' where id = $1",
       [ids.controllerB],
@@ -640,6 +650,22 @@ describe("Rechte nach Status (Pflichtenheft 2.3, T-07)", () => {
     await h.database.admin.query("update project set phase = 'phase-5' where id = $1", [
       ids.project,
     ]);
+
+    // FA-506/508: Ein fremder P-Alarm bleibt auch beim Ausfüllen eines Platzhalters geschützt.
+    const protectedAlarm = await detail(original.device.id);
+    const inherited = { AI01: { gmsVisible: protectedAlarm.objects[0]?.gmsVisible ?? true } };
+    for (const limit of ["45°C", "50°C"]) {
+      const denied = await h.call(
+        contractor,
+        "put",
+        alarmPath,
+        saveBody(protectedAlarm, {
+          placeholderValues: { AI01: { alarmDefinition: [limit] } },
+          objectValues: inherited,
+        }),
+      );
+      expect(denied.status).toBe(403);
+    }
     const current = await detail(ids.valve32);
     const pObject = await h.call(
       contractor,
@@ -671,6 +697,13 @@ describe("Rechte nach Status (Pflichtenheft 2.3, T-07)", () => {
     await h.database.admin.query("update project set phase = 'phase-3' where id = $1", [
       ids.project,
     ]);
+    const reset = await h.call(
+      owner,
+      "put",
+      alarmPath,
+      saveBody(protectedAlarm, { objectValues: inherited }),
+    );
+    expect(reset.status).toBe(200);
   });
 });
 
