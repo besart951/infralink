@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ObjectQuery } from "../../api/device-queries.ts";
 import { objectPageQuery } from "../../api/device-queries.ts";
-import type { ObjectRow } from "../../design-system/index.ts";
+import type { ObjectColumn, ObjectRow } from "../../design-system/index.ts";
 import { Button, EmptyState, ObjectTable } from "../../design-system/index.ts";
 import { LoadError } from "../../feedback/LoadError.tsx";
 import { addressOf } from "./device-draft.ts";
@@ -21,6 +21,7 @@ export type BulkSelection = {
   readonly clear: () => void;
 };
 type Props = {
+  readonly columns?: ReadonlyArray<ObjectColumn> | undefined;
   readonly focusFrom?: HTMLInputElement | undefined;
   readonly hidden: boolean;
   readonly onOpen: (target: ObjectTarget) => void;
@@ -36,6 +37,7 @@ type Props = {
  * jede Seite nur 200 Zeilen.
  */
 export function ObjectList({
+  columns,
   tenantId,
   controllerId,
   filter,
@@ -215,10 +217,8 @@ export function ObjectList({
       <div className="app-table-scroll" tabIndex={0} role="region" aria-label="Gefilterte Objekte">
         <ObjectTable
           rows={rows}
-          renderEdit={(row, column) => {
-            if (column !== "description") {
-              return undefined;
-            }
+          columns={columns}
+          renderActions={(row) => {
             const object = row.id === undefined ? undefined : byId.get(row.id);
             if (!object) {
               return undefined;
@@ -264,7 +264,6 @@ export function ObjectList({
                     }}
                   />
                 ) : null}
-                {row.description}
               </>
             );
           }}

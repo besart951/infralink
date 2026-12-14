@@ -111,13 +111,15 @@ export type ObjectRow = {
 export type ObjectEditColumn = "description" | "stateText" | "nc";
 
 export type ObjectTableProps = {
+  columns?: ReadonlyArray<ObjectColumn> | undefined;
+  renderActions?: (row: ObjectRow) => ReactNode;
   rows: ReadonlyArray<ObjectRow>;
   onToggle?: (row: ObjectRow, active: boolean) => void;
   /** Bearbeitbare Zelle, z. B. ein `InlineInput` mit Entwurfsstand; `undefined` zeigt den Wert lesend. */
   renderEdit?: (row: ObjectRow, column: ObjectEditColumn) => ReactNode;
 };
 
-const COLUMNS = [
+export const OBJECT_COLUMNS = [
   "Typ",
   "Adr.",
   "BACnet Object Name",
@@ -126,17 +128,104 @@ const COLUMNS = [
   "NC",
   "Flags",
   "Aktiv",
-];
+] as const;
+export type ObjectColumn = (typeof OBJECT_COLUMNS)[number];
 
 /** InfraLink Design System: ObjectTable. Native Tabelle mit Spaltenköpfen; Bedienelemente per Tab erreichbar. */
-export function ObjectTable({ rows, onToggle, renderEdit }: ObjectTableProps) {
+export function ObjectTable({
+  rows,
+  onToggle,
+  renderEdit,
+  columns = OBJECT_COLUMNS,
+  renderActions,
+}: ObjectTableProps) {
   const cell = (row: ObjectRow, column: ObjectEditColumn, fallback: ReactNode) =>
     renderEdit?.(row, column) ?? fallback;
+  const hasDescription = columns.includes("Description");
+  function renderCell(row: ObjectRow, column: ObjectColumn): ReactNode {
+    switch (column) {
+      case "Typ":
+        return (
+          <td key={column}>
+            <TypeBadge type={row.type} />
+          </td>
+        );
+      case "Adr.":
+        return (
+          <td key={column} className="il-td-addr">
+            {row.address}
+          </td>
+        );
+      case "BACnet Object Name":
+        return (
+          <td key={column} className="il-td-name">
+            {hasDescription ? null : renderActions?.(row)}
+            {row.name}
+          </td>
+        );
+      case "Description":
+        return (
+          <td key={column}>
+            {renderActions?.(row)}
+            {cell(row, "description", row.description)}
+          </td>
+        );
+      case "Zustandstext":
+        return (
+          <td key={column} className="il-td-meta">
+            {cell(row, "stateText", row.stateText ?? "–")}
+          </td>
+        );
+      case "NC":
+        return (
+          <td key={column} className="il-td-addr">
+            {cell(row, "nc", row.nc ?? "–")}
+          </td>
+        );
+      case "Flags":
+        return (
+          <td key={column}>
+            <span className="il-td-flags">
+              {HW_POINT_TYPES.flatMap((point) => {
+                const count = row.hw?.[point] ?? 0;
+                return count > 0 ? [<Flag key={point} kind="hw">{`${point} ${count}`}</Flag>] : [];
+              })}
+              {row.alarm === true ? <Flag kind="alarm">ALM</Flag> : null}
+              {row.role === "U" ? <Flag kind="u">U</Flag> : null}
+              {row.deviation === true ? <Flag kind="deviation">Abw.</Flag> : null}
+            </span>
+          </td>
+        );
+      case "Aktiv":
+        return (
+          <td key={column}>
+            {row.optional === true ? (
+              <Toggle
+                label={`Optionales Objekt ${row.address}`}
+                checked={row.active === true}
+                readOnly={onToggle === undefined}
+                onChange={
+                  onToggle === undefined
+                    ? undefined
+                    : (event) => onToggle(row, event.target.checked)
+                }
+              />
+            ) : (
+              <span className="il-td-base">Basis</span>
+            )}
+          </td>
+        );
+      default: {
+        const unknown: never = column;
+        return unknown;
+      }
+    }
+  }
   return (
     <table className="il-table">
       <thead>
         <tr>
-          {COLUMNS.map((column) => (
+          {columns.map((column) => (
             <th key={column} scope="col">
               {column}
             </th>
@@ -148,43 +237,7 @@ export function ObjectTable({ rows, onToggle, renderEdit }: ObjectTableProps) {
           const on = row.optional !== true || row.active === true;
           return (
             <tr key={row.id ?? row.name} data-off={on ? undefined : "true"}>
-              <td>
-                <TypeBadge type={row.type} />
-              </td>
-              <td className="il-td-addr">{row.address}</td>
-              <td className="il-td-name">{row.name}</td>
-              <td>{cell(row, "description", row.description)}</td>
-              <td className="il-td-meta">{cell(row, "stateText", row.stateText ?? "–")}</td>
-              <td className="il-td-addr">{cell(row, "nc", row.nc ?? "–")}</td>
-              <td>
-                <span className="il-td-flags">
-                  {HW_POINT_TYPES.flatMap((point) => {
-                    const count = row.hw?.[point] ?? 0;
-                    return count > 0
-                      ? [<Flag key={point} kind="hw">{`${point} ${count}`}</Flag>]
-                      : [];
-                  })}
-                  {row.alarm === true ? <Flag kind="alarm">ALM</Flag> : null}
-                  {row.role === "U" ? <Flag kind="u">U</Flag> : null}
-                  {row.deviation === true ? <Flag kind="deviation">Abw.</Flag> : null}
-                </span>
-              </td>
-              <td>
-                {row.optional === true ? (
-                  <Toggle
-                    label={`Optionales Objekt ${row.address}`}
-                    checked={row.active === true}
-                    readOnly={onToggle === undefined}
-                    onChange={
-                      onToggle === undefined
-                        ? undefined
-                        : (event) => onToggle(row, event.target.checked)
-                    }
-                  />
-                ) : (
-                  <span className="il-td-base">Basis</span>
-                )}
-              </td>
+              {columns.map((column) => renderCell(row, column))}
             </tr>
           );
         })}
