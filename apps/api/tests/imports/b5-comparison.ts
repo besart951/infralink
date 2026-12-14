@@ -13,10 +13,9 @@ import {
   withoutLeadingZeros,
 } from "@infralink/domain";
 import readXlsxFile from "read-excel-file/node";
+import { auditAppendices } from "./b5-appendices.ts";
+import type { Cell, Row, Sheet } from "./b5-appendices.ts";
 
-type Cell = string | number | boolean | Date | null;
-type Row = ReadonlyArray<Cell>;
-type Sheet = { readonly sheet: string; readonly data: ReadonlyArray<Row> };
 const kinds = ["duplicate", "missing", "added", "value", "sheet"] as const;
 const sections = ["header", "plant", "name", "unnamed"] as const;
 type Section = (typeof sections)[number];
@@ -360,7 +359,14 @@ export function compareSheets(original: ReadonlyArray<Sheet>, exported: Readonly
     const key = category(diff);
     (categories[key] ??= []).push(index);
   }
-  return { counts, differences, b2, counters, categories };
+  return {
+    counts,
+    differences,
+    b2,
+    counters,
+    categories,
+    appendices: auditAppendices(original, exported),
+  };
 }
 
 export async function compareWorkbooks(original: Buffer, exported: Buffer) {

@@ -50,11 +50,11 @@ type Group = {
 /** T-02 zählt Geräte und Kombinationen, T-03 tatsächliche Wertwechsel auf Objektzeilen. */
 export function auditB4(
   sheets: ReadonlyArray<{ name: string; rows: Table }>,
-  sourceRows: Table,
-  masterRows: Table,
+  tables: { sourceRows: Table; masterRows: Table; exportedRows: Table },
   issues: ReadonlyArray<B5Issue>,
   differences: Differences,
 ) {
+  const { sourceRows, masterRows, exportedRows } = tables;
   const embedded = hierarchy(sourceRows);
   const project = hierarchy(masterRows);
   if (!embedded.ok || !project.ok) {
@@ -81,6 +81,7 @@ export function auditB4(
     ),
   );
   const groups = new Map<string, Group>();
+  const rangeChanges = [];
   let missingPlant = 0;
   let unknown = 0;
   let affected = 0;
@@ -91,7 +92,26 @@ export function auditB4(
       const { plant, apparatus } = device;
       const systemPart = canonicalSystemPart(device.systemPart);
       const missing = !/^\d{4}$/.test(device.name.split("_")[2] ?? "");
-      const known = findB4Combination(master.combinations, plant, systemPart, apparatus).ok;
+      const rangeFor = (catalog: typeof master) => {
+        const match = findB4Combination(catalog.combinations, plant, systemPart, apparatus);
+        if (!match.ok) {
+          return null;
+        }
+        const { from, to } = match.value.plantCodeRange;
+        return from + "-" + to;
+      };
+      const inMaster = rangeFor(master);
+      const inSource = rangeFor(source);
+      const known = inMaster !== null;
+      const inExport = exportedRows.flatMap(([from, to, part, , code]) =>
+        part === systemPart && code === apparatus && Number(from) <= plant && plant <= Number(to)
+          ? [from + "-" + to]
+          : [],
+      );
+      const exportedRange = inExport[0] ?? null;
+      if (inSource !== exportedRange || inMaster !== exportedRange || inExport.length > 1) {
+        rangeChanges.push({ sheet: name, line: device.row, inSource, inMaster, inExport });
+      }
       const flagged = reported.has(name + ":" + device.row);
       if (missing) {
         missingPlant++;
@@ -124,7 +144,7 @@ export function auditB4(
       if (flagged) {
         group.reported++;
       }
-      if (findB4Combination(source.combinations, plant, systemPart, apparatus).ok) {
+      if (inSource) {
         group.knownInSourceRange++;
       }
       for (const object of device.objects) {
@@ -141,6 +161,7 @@ export function auditB4(
     }
   }
   return {
+    rangeChanges,
     source: source.summary,
     master: master.summary,
     affected,
@@ -156,15 +177,22 @@ export function auditB4(
 export async function auditReference(
   original: Buffer,
   master: Buffer,
+  exported: Buffer,
   issues: ReadonlyArray<B5Issue>,
   differences: Differences,
 ) {
   const sheets = await readSheetsStartingWith(original, "Projekt Controller");
   const source = await readWorkbookSheet(original, CATALOG_SHEET_NAMES.hierarchy);
   const project = await readWorkbookSheet(master, CATALOG_SHEET_NAMES.hierarchy);
-  if (!sheets.ok || !source.ok || !project.ok) {
+  const target = await readWorkbookSheet(exported, CATALOG_SHEET_NAMES.designations);
+  if (!target.ok || !sheets.ok || !source.ok || !project.ok) {
     // Der B–BG-Bericht bleibt auch bei fehlender Beilage verfügbar. T-02 kann dann nicht bestehen.
     return null;
   }
-  return auditB4(sheets.value, source.value, project.value, issues, differences);
+  return auditB4(
+    sheets.value,
+    { sourceRows: source.value, masterRows: project.value, exportedRows: target.value },
+    issues,
+    differences,
+  );
 }

@@ -38,7 +38,9 @@ test("T-02, PR-06: globaler Treffer, unbekannte Kombination und fehlender Anlage
     ["", "2111-2299"],
     ["", "2111", "R01", "", "", "Tem", "", "", "R01Tem"],
   ];
-  expect(auditB4([], [["unlesbar"]], hierarchy, [], [])).toBeNull();
+  expect(
+    auditB4([], { sourceRows: [["unlesbar"]], masterRows: hierarchy, exportedRows: [] }, [], []),
+  ).toBeNull();
   const first = device.replace("R03", "R01");
   const other = first.replace("Vtl", "Tem");
   const rows = [
@@ -49,10 +51,34 @@ test("T-02, PR-06: globaler Treffer, unbekannte Kombination und fehlender Anlage
     b4Row(other.replace("2111", ""), "Tem"),
     b4Row(other + "_AI01", "Tem"),
   ];
+  const wider = auditB4(
+    [
+      {
+        name: sheet,
+        rows: [...rows.slice(0, 18), b4Row(other, "Tem"), b4Row(other + "_AO01", "Tem")],
+      },
+    ],
+    {
+      sourceRows: hierarchy,
+      masterRows: hierarchy,
+      exportedRows: [["2000", "2999", "R01", "Raum", "Tem", "Temperatur"]],
+    },
+    [],
+    [],
+  );
+  expect(wider?.rangeChanges).toEqual([
+    { sheet, line: 19, inSource: "2111-2299", inMaster: "2111-2299", inExport: ["2000-2999"] },
+  ]);
   const report = auditB4(
     [{ name: sheet, rows }],
-    hierarchy,
-    hierarchy,
+    {
+      sourceRows: hierarchy,
+      masterRows: hierarchy,
+      exportedRows: [
+        ["2111", "2299", "R01", "Raum", "Vtl", "Ventil"],
+        ["2000", "2999", "R01", "Raum", "Tem", "Temperatur"],
+      ],
+    },
     [
       { sheet, row: 19, severity: "warning", message: "Kombination fehlt (PR-06)" },
       { sheet, row: 22, severity: "error", message: "ohne Anlagecode (PR-06)" },
@@ -71,6 +97,9 @@ test("T-02, PR-06: globaler Treffer, unbekannte Kombination und fehlender Anlage
     ],
   );
   expect(report).toMatchObject({
+    rangeChanges: expect.arrayContaining([
+      { sheet, line: 19, inSource: null, inMaster: null, inExport: ["2111-2299"] },
+    ]),
     affected: 2,
     reported: 2,
     missingPlant: 1,
@@ -91,6 +120,59 @@ test("T-02, PR-06: globaler Treffer, unbekannte Kombination und fehlender Anlage
       },
     ],
   });
+});
+
+test("T-03: verwendete B3- und B4-Schlüssel auf beiden Seiten eindeutig auflösen", () => {
+  const row = b4Row(point, "Vtl");
+  row[columnIndex("N")] = "R03";
+  row[columnIndex("E")] = "0";
+  const b3 = "Beilage B3 | Meldeklassen";
+  const b4 = "Beilage B4 | Bezeichnung";
+  const original = [
+    ...example(row),
+    {
+      sheet: b3,
+      data: [
+        ["", "Test-\ngruppe"],
+        ["", "", "0", "", "Signal\nDetail"],
+        ["", "", "1", "", "Ungenutzt"],
+      ],
+    },
+    { sheet: b4, data: [["", "RNN", "Raum", "", "Vtl", "Ventil"]] },
+  ];
+  const combination = ["1111", "1399", "R01", "Raum", "Vtl", "Ventil"];
+  const exported = [
+    ...example(row),
+    { sheet: b3, data: [["0", "Signal", "Testgruppe"]] },
+    { sheet: b4, data: [combination, combination] },
+  ];
+  const nc = example(["", device + "_NC007"]);
+  expect(compareSheets(nc, nc).appendices.notificationClasses.differences).toEqual([
+    { key: "7", before: [], after: [] },
+  ]);
+  const blank = compareSheets(original, [
+    ...example(row),
+    { sheet: b4, data: [combination, ["2111", "2299", "R01", "Raum", "Vtl", ""]] },
+  ]);
+  expect(blank.appendices.apparatus.differences).toMatchObject([
+    { key: "Vtl", after: ["Ventil", ""] },
+  ]);
+  const report = compareSheets(original, exported).appendices;
+  for (const result of Object.values(report)) {
+    expect(result).toEqual({ used: 1, differences: [] });
+  }
+  const changed = compareSheets(original, [
+    ...example(row),
+    { sheet: b3, data: [["0", "Signal", "Andere"]] },
+    { sheet: b4, data: [combination, ["2111", "2299", "R01", "Zimmer"]] },
+  ]).appendices;
+  expect(changed.notificationClasses.differences).toMatchObject([{ key: "0" }]);
+  expect(changed.systemParts.differences).toMatchObject([
+    { key: "R01", after: ["Raum", "Zimmer"] },
+  ]);
+  expect(compareSheets(original, example(row)).appendices.apparatus.differences).toMatchObject([
+    { key: "Vtl", after: [] },
+  ]);
 });
 
 test("T-03, PR-14: AO auf beiden B2-Blättern auflösen und die Reihenfolge prüfen", () => {
@@ -336,8 +418,21 @@ async function roundTrip(h: Harness, master: Buffer, original: Buffer) {
     throw new Error("Genau ein Schaltschrank erwartet");
   }
   const exported = await exportCabinet(h, owner, cabinet);
+  const file = process.env.T03_XLSX;
+  if (file) {
+    if (!isAbsolute(file) || !file.endsWith(".xlsx")) {
+      throw new Error("Absoluter XLSX-Pfad für T03_XLSX erforderlich");
+    }
+    await writeFile(file, exported, { flag: "wx", mode: 0o600 });
+  }
   const comparison = await compareWorkbooks(original, exported);
-  const b4 = await auditReference(original, master, preview.issues, comparison.differences);
+  const b4 = await auditReference(
+    original,
+    master,
+    exported,
+    preview.issues,
+    comparison.differences,
+  );
   return { imported: imported.applied, catalogVersion: preview.catalogVersion, b4, ...comparison };
 }
 
@@ -374,6 +469,11 @@ if (process.env.T03_MASTER || process.env.T03_INPUT || process.env.T03_REPORT) {
       expect
         .soft(report.b2.exported.invalid, "PR-14: unpassende B2-Verweise im Export")
         .toEqual([]);
+      for (const [name, audit] of Object.entries(report.appendices)) {
+        expect.soft(audit.used, "T-03: verwendete Schlüssel " + name).toBeGreaterThan(0);
+        expect.soft(audit.differences.length, "T-03: Abweichungen " + name).toBe(0);
+      }
+      expect.soft(report.b4?.rangeChanges.length, "T-03: Bereichstreffer B4").toBe(0);
       expect.soft(report.b4?.unknown, "T-02: Geräte mit unbekannter Kombination").toBe(34);
       expect.soft(report.b4?.groups.length, "T-02: Kombinationen pro Anlageart-Bereich").toBe(23);
       expect.soft(report.b4?.missingPlant, "T-02: fehlender Anlagecode").toBe(1);
