@@ -81,6 +81,9 @@ Regeln, die für alle gelten:
 
 - Genau ein primärer Button pro Ansicht oder Dialog.
 - Inline-Bearbeitung in Listen mit Entwurfsstand, markierten Änderungen (`InlineInput dirty`) und «Alle speichern»; nie Speichern pro Feld.
+- Ein `InlineInput` ohne Änderung hat einen transparenten Rahmen. Beim Darüberfahren zeigt er einen Rahmen in `ink-muted`. Tastaturfokus bleibt als eigener 2px-Ring in `accent-ink` sichtbar. Schreibgeschützte Felder haben einen gepunkteten Rahmen und `bg-inset`.
+- `dirty` markiert den Entwurf mit Rahmen und Innenstrich in `warn`. Bei `aria-invalid="true"` hat der gestrichelte Rahmen in `bad` Vorrang. Innenstrich und Fokusring bleiben sichtbar. Die Meldung unter dem Feld über `aria-describedby` verknüpfen, ohne zweite Live-Ansage. Nach der Korrektur nur die Fehlerzuordnung entfernen.
+- Im Windows-Kontrastmodus ersetzt eine Doppellinie den Innenstrich. Beim Speicherversuch den Fokus zum Formatfehler führen. Bleibt der Fokus auf dem Feld oder meldet der Server einen Fehler, übernimmt die zentrale Meldungsregion die Ansage.
 - Zeilenaktionen erscheinen beim Darüberfahren, auf Touch-Geräten immer.
 - Grosse Objektlisten laden seitenweise oder virtualisiert.
 - Jedes Bedienelement ist per Tastatur erreichbar und hat einen sichtbaren Fokus (`accent`, 2px).

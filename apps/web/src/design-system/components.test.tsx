@@ -189,6 +189,36 @@ describe("Design System: Grundkomponenten (#31)", () => {
     expect(document.activeElement).toBe(trigger);
   });
 
+  test("FA-554: InlineInput trennt Entwurf, Fehler und Schreibschutz beim Fokuswechsel", async () => {
+    const user = userEvent.setup();
+    render(
+      <main>
+        <InlineInput
+          aria-label="Zustand"
+          dirty
+          aria-invalid="true"
+          aria-describedby="problem"
+          defaultValue="Test"
+        />
+        <span id="problem">In B2 fehlt dieser Wert.</span>
+        <InlineInput aria-label="Vorlage" readOnly value="Vorgabe" />
+      </main>,
+    );
+    const field = screen.getByRole("textbox", {
+      name: "Zustand",
+      description: "In B2 fehlt dieser Wert.",
+    });
+    await user.tab();
+    expect(document.activeElement).toBe(field);
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(field.getAttribute("data-dirty")).toBe("true");
+    const fixed = screen.getByRole("textbox", { name: "Vorlage" });
+    await user.click(fixed);
+    await user.keyboard("Test");
+    expect(screen.getByDisplayValue("Vorgabe")).toBe(fixed);
+    expect(fixed.hasAttribute("data-dirty")).toBe(false);
+  });
+
   test("Dialog nutzt natives <dialog> modal und meldet das Schliessen", async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();

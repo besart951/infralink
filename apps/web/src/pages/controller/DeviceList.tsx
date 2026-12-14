@@ -1,6 +1,6 @@
 import type { ReviewTarget } from "./ReviewFindings.tsx";
 import type { ObjectTarget } from "./ObjectList.tsx";
-import type { EditScope, LockHolder, Finding } from "@infralink/domain";
+import type { EditScope, LockHolder } from "@infralink/domain";
 import { BACNET_OBJECT_TYPES, isOneOf } from "@infralink/domain";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
@@ -38,15 +38,8 @@ import {
   placeholderRowOf,
   readOverride,
 } from "./device-draft.ts";
-
-export type DeviceIssue =
-  | { readonly kind: "conflict" }
-  | {
-      readonly kind: "error";
-      readonly message: string;
-      readonly invalidNc?: string;
-      readonly findings?: ReadonlyArray<Finding>;
-    };
+import type { DeviceIssue } from "./device-issue.ts";
+import { currentIssue, findingField, hasCellFinding } from "./device-issue.ts";
 
 export type DeviceActions = {
   readonly onPasteCells: (
@@ -244,7 +237,7 @@ function DeviceBody({
   controllerId,
   device,
   draft,
-  issue,
+  issue: reportedIssue,
   actions,
   lockedBy,
 }: {
@@ -318,6 +311,7 @@ function DeviceBody({
     return <p className="il-td-meta app-device-loading">Objekte werden geladen …</p>;
   }
   // Bearbeitet jemand anderes das Gerät, ist es hier nur lesend (FA-706); der Server prüft trotzdem.
+  const issue = currentIssue(reportedIssue, draft.changes, loaded);
   const data = holder === undefined ? loaded : { ...loaded, canEdit: [] };
   const reviewTarget = target && "objectName" in target ? target : undefined;
   const matches =
@@ -431,7 +425,19 @@ function DeviceBody({
     const key = row.id;
     const { field, label } = EDIT_COLUMNS[column];
     const value = draft.value(key, entry.row, field);
-    const invalid = field === "nc" && parseNc(value) === undefined;
+    const formatError = field === "nc" && parseNc(value) === undefined;
+    const messages =
+      issue?.kind === "error"
+        ? issue.findings
+            ?.filter(({ cell }) => cell?.key === key && cell.field === field)
+            .map(({ message, hint, rule }) => [message, hint, "(" + rule + ")"].join(" "))
+        : undefined;
+    const message = formatError
+      ? "0–255 oder leer (PR-14)."
+      : messages?.length
+        ? messages.join(" ")
+        : undefined;
+    const invalid = message !== undefined;
     const templateField = field === "nc" ? "notificationClass" : field;
     const templateValue = data.templateValues[addressOf(entry.object)]?.[templateField];
     const id = "object-" + key + "-" + field;
@@ -444,6 +450,7 @@ function DeviceBody({
         value={value}
         dirty={draft.isDirty(key, field)}
         aria-invalid={invalid ? "true" : "false"}
+        data-format-error={formatError || undefined}
         aria-describedby={[hintId, errorId].filter(Boolean).join(" ") || undefined}
         inputMode={field === "nc" ? "numeric" : undefined}
         size={field === "nc" ? 3 : 12}
@@ -486,6 +493,18 @@ function DeviceBody({
           Vorlage: {templateValue === null || templateValue === "" ? "leer" : String(templateValue)}
         </span>
       );
+    const feedback = invalid ? (
+      <span
+        id={errorId}
+        className={
+          field === "nc"
+            ? "il-field-error app-cell-error app-nc-error"
+            : "il-field-error app-cell-error"
+        }
+      >
+        {message}
+      </span>
+    ) : null;
     if (column !== "description") {
       return (
         <span
@@ -493,11 +512,7 @@ function DeviceBody({
         >
           {input}
           {hint}
-          {invalid ? (
-            <span id={errorId} role="alert" className="il-field-error app-nc-error">
-              0–255 oder leer (PR-14).
-            </span>
-          ) : null}
+          {feedback}
         </span>
       );
     }
@@ -515,6 +530,7 @@ function DeviceBody({
         <span className="il-td-meta app-description-prefix">{prefix}</span>
         {input}
         {hint}
+        {feedback}
       </span>
     );
   };
@@ -549,18 +565,11 @@ function DeviceBody({
           ) {
             return [];
           }
-          const targetField = finding?.target.field;
           const field =
             conflict ??
             (invalidNc
               ? "nc"
-              : targetField === "notificationClass"
-                ? "nc"
-                : targetField === "description"
-                  ? draft.isDirty(key, "textFix")
-                    ? "textFix"
-                    : "objectText"
-                  : (targetField ?? changed));
+              : (findingField(finding?.target.field, draft.isDirty(key, "textFix")) ?? changed));
           return [
             <Button
               key={key}
@@ -569,13 +578,18 @@ function DeviceBody({
                 const cell = document.getElementById("object-" + key + "-" + field);
                 if (cell) {
                   cell.focus();
+                  cell
+                    .closest(".app-description-edit")
+                    ?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
                   return;
                 }
                 showObject(key, field);
               }}
             >
               Prüfen · {addressOf(object)}
-              {finding ? " · " + finding.message : ""}
+              {finding && (!finding.cell || !canEditObject(data.canEdit, object) || conflict)
+                ? " · " + finding.message
+                : ""}
             </Button>,
           ];
         });
@@ -668,7 +682,10 @@ function DeviceBody({
         </p>
       ) : null}
       {issue?.kind === "error" ? (
-        <p className="il-field-error app-row-issue" role="alert">
+        <p
+          className="il-field-error app-row-issue"
+          role={hasCellFinding(issue) ? undefined : "alert"}
+        >
           {issue.message}
         </p>
       ) : null}

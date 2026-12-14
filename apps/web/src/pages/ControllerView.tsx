@@ -38,7 +38,9 @@ import {
   DeleteDeviceDialog,
   SpecificationDialog,
 } from "./controller/DeviceDialogs.tsx";
-import type { DeviceActions, DeviceIssue } from "./controller/DeviceList.tsx";
+import type { DeviceActions } from "./controller/DeviceList.tsx";
+import type { DeviceIssue } from "./controller/device-issue.ts";
+import { hasCellFinding, saveIssue } from "./controller/device-issue.ts";
 import { DeviceList } from "./controller/DeviceList.tsx";
 import type { BulkSelection, ObjectTarget } from "./controller/ObjectList.tsx";
 import { ObjectViews } from "./controller/ObjectViews.tsx";
@@ -56,6 +58,8 @@ import { usePresence } from "../realtime/RealtimeProvider.tsx";
 const controllerRoute = getRouteApi("/m/$tenantId/anlagen/$group/$cabinet/$controller");
 const URL_DELAY_MS = 250;
 const BULK_PAGE = 500;
+
+const NC_FORMAT_ERROR = "Meldeklasse leer lassen oder 0–255 eingeben (PR-14).";
 
 type Overlay =
   | { readonly kind: "create" }
@@ -130,6 +134,23 @@ function ControllerWorkspace() {
   );
   const dirtyDevices = new Set(bases.keys());
   const [issues, setIssues] = useState<ReadonlyMap<string, DeviceIssue>>(new Map());
+  const failedSaveCount = useRef(0);
+  // Eine Ansage nach dem Rendern, nur für Befunde, die zum aktuellen Entwurf passen.
+  useLayoutEffect(() => {
+    const count = failedSaveCount.current;
+    if (!count) {
+      return;
+    }
+    failedSaveCount.current = 0;
+    const first = saveButton.current
+      ?.closest(".app-view")
+      ?.querySelector<HTMLElement>(".app-cell-error");
+    const reason = first?.textContent || "Eingaben prüfen und erneut speichern.";
+    notify(
+      count + (count === 1 ? " Feldgerät" : " Feldgeräte") + " nicht gespeichert. " + reason,
+      "bad",
+    );
+  }, [issues, notify]);
   const [conflicts, setConflicts] = useState<ReadonlyMap<string, number>>(new Map());
   const conflictTotal = [...conflicts.values()].reduce((sum, count) => sum + count, 0);
   const session = useQuery(sessionQuery);
@@ -196,7 +217,7 @@ function ControllerWorkspace() {
           found.set(deviceId, {
             kind: "error",
             invalidNc: key,
-            message: "Meldeklasse leer lassen oder 0–255 eingeben (PR-14).",
+            message: NC_FORMAT_ERROR,
           });
         }
         const entries =
@@ -212,8 +233,9 @@ function ControllerWorkspace() {
       const saved: Array<string> = [];
       const sent = new Map<string, ReadonlyMap<DraftField, string>>();
       for (const [deviceId, changes] of byDevice) {
+        let detail: DeviceDetailDto | undefined;
         try {
-          const detail = await detailOf(deviceId);
+          detail = await detailOf(deviceId);
           const base = bases.get(deviceId) ?? detail.device.version;
           const written = unwrap(
             await api.PUT("/field-devices/{id}", {
@@ -232,16 +254,7 @@ function ControllerWorkspace() {
           if (problem?.status === 401) {
             throw error;
           }
-          found.set(
-            deviceId,
-            problem?.code === "VERSION_CONFLICT"
-              ? { kind: "conflict" }
-              : {
-                  kind: "error",
-                  findings: problem?.findings ?? [],
-                  message: problem?.message ?? "Keine Verbindung. Bitte erneut speichern.",
-                },
-          );
+          found.set(deviceId, saveIssue(problem, detail, changes));
         }
       }
       return { saved, sent, versions, issues: found };
@@ -254,16 +267,11 @@ function ControllerWorkspace() {
       if (devices > 0) {
         draft.rebaseRows((key) => versions.get(deviceOfKey(key)));
       }
+      failedSaveCount.current = found.size;
       setIssues(found);
       await invalidate();
       if (devices > 0) {
         notify(`${devices} Feldgerät${devices === 1 ? "" : "e"} gespeichert`, "ok");
-      }
-      if (found.size > 0) {
-        notify(
-          `${found.size} Feldgerät${found.size === 1 ? "" : "e"} nicht gespeichert, siehe Markierung`,
-          "bad",
-        );
       }
     },
     onError: () => notify("Speichern fehlgeschlagen. Ihre Änderungen sind noch da.", "bad"),
@@ -308,7 +316,8 @@ function ControllerWorkspace() {
 
   const editVersion = (detail: DeviceDetailDto) => {
     const id = detail.device.id;
-    if (issues.has(id) && (!dirtyDevices.has(id) || issues.get(id)?.kind === "error")) {
+    const issue = issues.get(id);
+    if (issue && (!dirtyDevices.has(id) || (issue.kind === "error" && !hasCellFinding(issue)))) {
       forget(id);
     }
     return bases.get(id) ?? detail.device.version;
@@ -491,7 +500,12 @@ function ControllerWorkspace() {
     }
     beforeSettle.current = document.activeElement;
     draft[direction]();
-    setIssues((current) => new Map([...current].filter(([, issue]) => issue.kind === "conflict")));
+    setIssues(
+      (current) =>
+        new Map(
+          [...current].filter(([, issue]) => issue.kind === "conflict" || hasCellFinding(issue)),
+        ),
+    );
   };
 
   return (
@@ -601,9 +615,13 @@ function ControllerWorkspace() {
                 }
                 const invalid = saveButton.current
                   ?.closest(".app-view")
-                  ?.querySelector<HTMLInputElement>(".app-device-body input[aria-invalid=true]");
+                  ?.querySelector<HTMLInputElement>(".app-device-body input[data-format-error]");
                 if (invalid) {
-                  invalid.focus();
+                  if (invalid === document.activeElement) {
+                    notify(NC_FORMAT_ERROR, "bad");
+                  } else {
+                    invalid.focus();
+                  }
                   // Auch eine bereits fokussierte Meldeklasse kann seitlich ausser Sicht sein.
                   invalid.scrollIntoView?.({ inline: "nearest", block: "nearest" });
                   return;
