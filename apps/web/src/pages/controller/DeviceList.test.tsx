@@ -6,6 +6,9 @@ import { deviceDetailQuery } from "../../api/device-queries.ts";
 import { useListDraft } from "../../drafts/use-list-draft.ts";
 import { DeviceList } from "./DeviceList.tsx";
 import type { DraftField } from "./device-draft.ts";
+import type { DeviceIssue } from "./device-issue.ts";
+import { saveIssue } from "./device-issue.ts";
+import { deviceKey, objectKey } from "./device-draft.ts";
 import { DEVICE, detail } from "./device.fixture.ts";
 
 const live = vi.hoisted(() => ({
@@ -27,7 +30,7 @@ beforeAll(() => {
 
 const input = () => screen.getByRole("textbox", { name: /Text fix .*AO01/ });
 
-function setup() {
+function setup(issues: ReadonlyMap<string, DeviceIssue> = new Map()) {
   const db = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
   const controllerId = detail.device.controllerId;
   const key = deviceDetailQuery("t", controllerId, DEVICE).queryKey;
@@ -63,7 +66,7 @@ function setup() {
         onBack={vi.fn()}
         canEdit={detail.canEdit}
         draft={draft}
-        issues={new Map()}
+        issues={issues}
         actions={{
           onActive: vi.fn(),
           onAddObject: vi.fn(),
@@ -146,13 +149,132 @@ test("FA-554/PR-14: Meldeklasse, Vorlagenwert und Fehler bleiben in der bearbeit
   fireEvent.change(field, { target: { value: "999" } });
   const error = screen.getByText(/0–255.*PR-14/);
   expect(cell?.contains(error)).toBe(true);
+  expect(error.closest('[role="alert"], [aria-live]')).toBeNull();
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+  expect(field.getAttribute("data-dirty")).toBe("true");
+  const other = screen.getByRole("textbox", { name: /Meldeklasse .*BV05/ });
+  fireEvent.change(other, { target: { value: "-1" } });
+  expect(other.getAttribute("aria-invalid")).toBe("true");
+  expect(other.getAttribute("aria-describedby")).not.toBe(error.id);
   expect(field.getAttribute("aria-describedby")?.split(" ")).toEqual([hint.id, error.id]);
   expect(document.activeElement).toBe(field);
   fireEvent.change(field, { target: { value: "124" } });
   expect(error.isConnected).toBe(false);
+  expect(field.getAttribute("aria-invalid")).toBe("false");
+  expect(other.getAttribute("aria-invalid")).toBe("true");
   expect(field.getAttribute("aria-describedby")).toBe(hint.id);
   expect(field.getAttribute("data-dirty")).toBe("true");
   expect(document.activeElement).toBe(field);
+});
+
+test("FA-554/PR-14: B2 und B3 markieren nur den jeweils abgelehnten Stand", () => {
+  const object = detail.objects[0];
+  if (!object) {
+    throw new Error("AO01 fehlt");
+  }
+  const fields = new Map<DraftField, string>([
+    ["nc", "124"],
+    ["stateText", "Falsch"],
+  ]);
+  const sent = new Map([[objectKey(DEVICE, object.id), fields]]);
+  const issue = saveIssue(
+    {
+      code: "RULES",
+      status: 422,
+      message: "Fehlt in B3.",
+      findings: [
+        {
+          rule: "PR-14",
+          severity: "blocks-save",
+          message: "Fehlt in B3.",
+          hint: "Aus B3 wählen.",
+          target: { objectName: object.objectName, field: "notificationClass" },
+        },
+        {
+          rule: "PR-14",
+          severity: "blocks-save",
+          message: "NC-Adresse stimmt nicht überein.",
+          hint: "Gleiche Klasse wählen.",
+          target: { objectName: object.objectName, field: "notificationClass" },
+        },
+        {
+          rule: "PR-14",
+          severity: "blocks-save",
+          message: "Fehlt in B2.",
+          hint: "Aus B2 wählen.",
+          target: { objectName: object.objectName, field: "stateText" },
+        },
+      ],
+    },
+    detail,
+    sent,
+  );
+  setup(new Map([[DEVICE, issue]]));
+  const nc = screen.getByRole("textbox", { name: /Meldeklasse .*AO01/ });
+  const state = screen.getByRole("textbox", { name: /Zustandstext .*AO01/ });
+  // Eine verspätete Antwort darf bereits korrigierte Felder nicht wieder als ungültig markieren.
+  fireEvent.change(nc, { target: { value: "98" } });
+  expect(nc.getAttribute("aria-invalid")).toBe("false");
+  fireEvent.change(nc, { target: { value: "124" } });
+  fireEvent.change(state, { target: { value: "Falsch" } });
+  expect(screen.getByText(/Fehlt in B3.*Aus B3 wählen.*Gleiche Klasse wählen/).id).toBe(
+    nc.getAttribute("aria-describedby"),
+  );
+  expect(screen.getByText(/Fehlt in B2.*Aus B2 wählen/).id).toBe(
+    state.getAttribute("aria-describedby"),
+  );
+  expect(screen.queryByRole("alert")).toBeNull();
+  fireEvent.change(nc, { target: { value: "0124" } });
+  expect(nc.getAttribute("aria-invalid")).toBe("true");
+  fireEvent.change(nc, { target: { value: "98" } });
+  expect(nc.hasAttribute("aria-describedby")).toBe(false);
+  expect(nc.getAttribute("data-dirty")).toBe("true");
+  expect(state.getAttribute("aria-invalid")).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: /Prüfen · AO01/ }));
+  expect(document.activeElement).toBe(state);
+  fireEvent.change(state, { target: { value: "" } });
+  expect(state.hasAttribute("data-dirty")).toBe(false);
+  expect(screen.queryByText(/Bitte markierte Eingaben/)).toBeNull();
+});
+
+test("PR-03: Text fix oder Text individuell können die Description korrigieren", () => {
+  const object = detail.objects[0];
+  if (!object) {
+    throw new Error("AO01 fehlt");
+  }
+  const long = "L".repeat(80);
+  const issue = saveIssue(
+    {
+      code: "PR-03",
+      status: 422,
+      message: "Description zu lang.",
+      findings: [
+        {
+          rule: "PR-03",
+          severity: "blocks-save",
+          message: "Description zu lang.",
+          hint: "Text individuell oder Text fix kürzen.",
+          target: { objectName: object.objectName, field: "description" },
+        },
+      ],
+    },
+    detail,
+    new Map([
+      [objectKey(DEVICE, object.id), new Map<DraftField, string>([["textFix", long]])],
+      [deviceKey(DEVICE), new Map<DraftField, string>([["textIndividual", long]])],
+    ]),
+  );
+  setup(new Map([[DEVICE, issue]]));
+  const deviceText = screen.getByRole("textbox", { name: /^Text individuell/ });
+  fireEvent.change(input(), { target: { value: long } });
+  fireEvent.change(deviceText, { target: { value: long } });
+  expect(input().getAttribute("aria-invalid")).toBe("true");
+  fireEvent.change(deviceText, { target: { value: "Kurz" } });
+  expect(input().getAttribute("aria-invalid")).toBe("false");
+  fireEvent.change(deviceText, { target: { value: long } });
+  expect(input().getAttribute("aria-invalid")).toBe("true");
+  fireEvent.change(input(), { target: { value: "Kurz" } });
+  expect(input().getAttribute("aria-invalid")).toBe("false");
 });
 
 const paste = (text: string) =>

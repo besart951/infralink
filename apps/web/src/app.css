@@ -787,7 +787,11 @@ body {
   gap: var(--space-1);
 }
 
-.app-nc-error,
+.app-edit-fix .app-cell-error {
+  grid-column: 2;
+}
+
+.app-cell-error,
 .app-template-value {
   white-space: normal;
   overflow-wrap: anywhere;
@@ -812,11 +816,6 @@ body {
 .app-view .il-btn[aria-disabled="true"] {
   opacity: 0.5;
   cursor: not-allowed;
-}
-
-.app-view .il-inline-input:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
 }
 
 .app-device-body {
