@@ -7,7 +7,7 @@ import { api, tenantHeader, unwrap } from "../api/client.ts";
 import type { DeviceDetailDto, DeviceSummaryDto } from "../api/device-queries.ts";
 import { deviceDetailQuery, deviceListQuery, objectPageQuery } from "../api/device-queries.ts";
 import { problemOf } from "../api/problem.ts";
-import { reviewStateQuery } from "../api/review-queries.ts";
+import { reviewKey, reviewStateQuery } from "../api/review-queries.ts";
 import { sessionQuery } from "../api/queries.ts";
 import { structureKey } from "../api/structure-queries.ts";
 import {
@@ -44,6 +44,7 @@ import { ObjectList } from "./controller/ObjectList.tsx";
 import { useController } from "./controller/use-controller.ts";
 import { PresenceLine } from "./controller/PresenceLine.tsx";
 import { ReviewBar } from "./controller/ReviewBar.tsx";
+import type { ReviewTarget } from "./controller/ReviewFindings.tsx";
 import { ReviewPanel } from "./controller/ReviewPanel.tsx";
 import { usePresence } from "../realtime/RealtimeProvider.tsx";
 
@@ -58,6 +59,9 @@ type Overlay =
   | { readonly kind: "bulk"; readonly total: number; readonly filterKey: string }
   | { readonly kind: "custom"; readonly detail: DeviceDetailDto };
 
+function focusReturn(button: HTMLElement | null) {
+  button?.focus();
+}
 function failureText(error: unknown): string {
   return problemOf(error)?.message ?? "Keine Verbindung. Bitte erneut versuchen.";
 }
@@ -75,7 +79,19 @@ export function ControllerView() {
   const notify = useNotify();
   const [text, setText] = useState(search.q ?? "");
   const [seenQuery, setSeenQuery] = useState(search.q);
-  const [target, setTarget] = useState<ObjectTarget>();
+  const [searchTarget, setTarget] = useState<ObjectTarget>();
+  const [reviewTarget, setReviewTarget] = useState<ReviewTarget>();
+  const target = reviewTarget ?? searchTarget;
+  const back = () => {
+    if (reviewTarget) {
+      if (searchTarget) {
+        setTarget({ ...searchTarget, restored: true });
+      }
+      setReviewTarget(undefined);
+    } else {
+      setTarget(undefined);
+    }
+  };
   const [overlay, setOverlay] = useState<Overlay>();
   const draft = useListDraft<DraftField>();
   const [bases, setBases] = useState<ReadonlyMap<string, number>>(new Map());
@@ -107,7 +123,7 @@ export function ControllerView() {
   }
 
   useEffect(() => {
-    if (text === (search.q ?? "")) {
+    if (reviewTarget || text === (search.q ?? "")) {
       return;
     }
     const timer = setTimeout(() => {
@@ -117,9 +133,15 @@ export function ControllerView() {
       });
     }, URL_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [text, search.q, navigate]);
+  }, [text, search.q, navigate, reviewTarget]);
 
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: structureKey(tenantId) });
+  const invalidate = async () => {
+    const updates = [queryClient.invalidateQueries({ queryKey: structureKey(tenantId) })];
+    if (controllerId !== undefined) {
+      updates.push(queryClient.invalidateQueries({ queryKey: reviewKey(tenantId, controllerId) }));
+    }
+    await Promise.all(updates);
+  };
   const forget = (deviceId: string) =>
     setIssues((current) => {
       const updated = new Map(current);
@@ -354,6 +376,7 @@ export function ControllerView() {
       setOverlay(undefined);
     }
     setTarget(undefined);
+    setReviewTarget(undefined);
   }
   const canCreate = data?.canEdit.includes("structure") === true;
   const counters = data?.counters;
@@ -422,13 +445,16 @@ export function ControllerView() {
           tenantId={tenantId}
           controllerId={controllerId}
           state={review.data}
-          panelOpen={reviewOpen}
+          panelOpen={reviewOpen && !reviewTarget}
           panelId="controller-review"
-          onTogglePanel={() => setReviewOpen((open) => !open)}
+          onTogglePanel={() => (reviewTarget ? back() : setReviewOpen((open) => !open))}
         />
       )}
       {reviewOpen && controllerId !== undefined && review.data !== undefined ? (
         <ReviewPanel
+          key={controllerId}
+          away={reviewTarget !== undefined}
+          onOpen={setReviewTarget}
           id="controller-review"
           tenantId={tenantId}
           controllerId={controllerId}
@@ -436,8 +462,20 @@ export function ControllerView() {
           devices={data?.devices ?? []}
         />
       ) : null}
+      {reviewTarget ? (
+        <div className="app-list-toolbar">
+          <Button ref={focusReturn} size="sm" onClick={back}>
+            Zurück zum Prüfbericht
+          </Button>
+          {data && !data.devices.some((device) => device.id === reviewTarget.deviceId) ? (
+            <span role="status" tabIndex={-1} ref={focusReturn}>
+              Feldgerät nicht mehr vorhanden.
+            </span>
+          ) : null}
+        </div>
+      ) : null}
       <PresenceLine entries={presence} userId={userId} devices={data?.devices ?? []} />
-      {counters === undefined ? null : (
+      {reviewTarget || counters === undefined ? null : (
         <>
           <MetaBar
             items={[
@@ -467,90 +505,92 @@ export function ControllerView() {
           />
         </>
       )}
-      <div className="app-filterbar" role="search">
-        <SearchInput
-          label="Objekte filtern"
-          placeholder="Object Name oder Description …"
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-        />
-        <div className="app-chips" role="group" aria-label="Objekttyp">
-          {BACNET_TYPES.map((type) => (
-            <Chip
-              key={type}
-              active={search.typ === type}
-              onClick={() =>
-                void navigate({
-                  search: (previous) => ({
-                    ...previous,
-                    typ: previous.typ === type ? undefined : type,
-                  }),
-                  replace: true,
-                })
-              }
-            >
-              {type}
-            </Chip>
-          ))}
-        </div>
-        <div className="app-object-filters">
-          <Field
-            label="Anlage"
-            value={search.plantId ?? ""}
-            options={[
-              { value: "", label: "Alle Anlagen" },
-              ...(search.plantId && !plants.has(search.plantId)
-                ? [{ value: search.plantId, label: "Anlage ohne Geräte" }]
-                : []),
-              ...[...plants]
-                .toSorted((a, b) => a[1] - b[1])
-                .map(([value, code]) => ({ value, label: String(code) })),
-            ]}
-            onChange={(event) => changeFilter({ plantId: event.target.value || undefined })}
+      {!reviewTarget ? (
+        <div className="app-filterbar" role="search">
+          <SearchInput
+            label="Objekte filtern"
+            placeholder="Object Name oder Description …"
+            value={text}
+            onChange={(event) => setText(event.target.value)}
           />
-          <Field
-            label="Zuständigkeit"
-            value={search.responsibility ?? ""}
-            options={[
-              { value: "", label: "Alle" },
-              { value: "P", label: "P · Planer" },
-              { value: "U", label: "U · Unternehmer" },
-            ]}
-            onChange={(event) => {
-              const value = event.target.value;
-              changeFilter({
-                responsibility: isOneOf(RESPONSIBILITIES, value) ? value : undefined,
-              });
-            }}
-          />
-          <div className="app-chips" role="group" aria-label="Weitere Objektfilter">
-            <Chip
-              active={search.deviation === true}
-              onClick={() => changeFilter({ deviation: search.deviation ? undefined : true })}
-            >
-              Abweichungen
-            </Chip>
-            <Chip
-              active={search.errors === true}
-              onClick={() => changeFilter({ errors: search.errors ? undefined : true })}
-            >
-              Fehler
-            </Chip>
+          <div className="app-chips" role="group" aria-label="Objekttyp">
+            {BACNET_TYPES.map((type) => (
+              <Chip
+                key={type}
+                active={search.typ === type}
+                onClick={() =>
+                  void navigate({
+                    search: (previous) => ({
+                      ...previous,
+                      typ: previous.typ === type ? undefined : type,
+                    }),
+                    replace: true,
+                  })
+                }
+              >
+                {type}
+              </Chip>
+            ))}
           </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={!filtered && !text}
-            onClick={() => {
-              setText("");
-              void navigate({ search: {}, replace: true });
-            }}
-          >
-            Filter zurücksetzen
-          </Button>
+          <div className="app-object-filters">
+            <Field
+              label="Anlage"
+              value={search.plantId ?? ""}
+              options={[
+                { value: "", label: "Alle Anlagen" },
+                ...(search.plantId && !plants.has(search.plantId)
+                  ? [{ value: search.plantId, label: "Anlage ohne Geräte" }]
+                  : []),
+                ...[...plants]
+                  .toSorted((a, b) => a[1] - b[1])
+                  .map(([value, code]) => ({ value, label: String(code) })),
+              ]}
+              onChange={(event) => changeFilter({ plantId: event.target.value || undefined })}
+            />
+            <Field
+              label="Zuständigkeit"
+              value={search.responsibility ?? ""}
+              options={[
+                { value: "", label: "Alle" },
+                { value: "P", label: "P · Planer" },
+                { value: "U", label: "U · Unternehmer" },
+              ]}
+              onChange={(event) => {
+                const value = event.target.value;
+                changeFilter({
+                  responsibility: isOneOf(RESPONSIBILITIES, value) ? value : undefined,
+                });
+              }}
+            />
+            <div className="app-chips" role="group" aria-label="Weitere Objektfilter">
+              <Chip
+                active={search.deviation === true}
+                onClick={() => changeFilter({ deviation: search.deviation ? undefined : true })}
+              >
+                Abweichungen
+              </Chip>
+              <Chip
+                active={search.errors === true}
+                onClick={() => changeFilter({ errors: search.errors ? undefined : true })}
+              >
+                Fehler
+              </Chip>
+            </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={!filtered && !text}
+              onClick={() => {
+                setText("");
+                void navigate({ search: {}, replace: true });
+              }}
+            >
+              Filter zurücksetzen
+            </Button>
+          </div>
         </div>
-      </div>
-      {search.errors ? (
+      ) : null}
+      {!reviewTarget && search.errors ? (
         <span className="il-td-meta">
           Fehler am Objekt oder Feldgerät, die Speichern oder Einreichen in Phase 3 oder 5
           blockieren.
@@ -568,7 +608,7 @@ export function ControllerView() {
         <>
           {filtered ? (
             <>
-              {target ? (
+              {target && !reviewTarget ? (
                 <div className="app-list-toolbar">
                   <Button size="sm" onClick={() => setTarget(undefined)}>
                     Zurück zu den Treffern
@@ -617,9 +657,9 @@ export function ControllerView() {
               tenantId={tenantId}
               controllerId={controllerId}
               target={target}
-              onBack={() => setTarget(undefined)}
+              onBack={back}
               devices={
-                filtered
+                filtered || reviewTarget
                   ? data.devices.filter(
                       (device) => device.id === target?.deviceId || dirtyDevices.has(device.id),
                     )

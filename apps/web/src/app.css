@@ -697,7 +697,7 @@ body {
   gap: var(--space-2);
 }
 
-.app-review {
+.app-review:not([hidden]) {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
