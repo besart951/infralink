@@ -111,8 +111,13 @@ const PATTERN_PART = /^[A-Za-z0-9]{3}$/;
  * Reine Einheit, z. B. °C, %, lux, m3/h, kWh (geklärt am 8.12.2026). Bereiche wie «0 - 100%» oder Sätze bleiben
  * Bemerkung, damit keine Information verloren geht.
  */
-const UNIT = /^(?:°[CF]|%(?: ?rF)?|[A-Za-zµ][A-Za-zµ0-9³²/·]{0,5})$/;
+const UNIT =
+  /^(?:°[CF]|%(?: ?rF)?|[kMmunµ]?(?:Wh?|VA?|A|Hz|J|Pa|bar|g|s|m[²³23]?|l|L|K|Ω|var|mol)(?:[·/](?:s|min|h|d|K|kg|m[²³23]?))?|lux|lx|ppm|ppb|min|h|d|rpm|[U1]\/min|dB|pH|°)$/;
 const ANALOG: ReadonlySet<BacnetObjectType> = new Set(["AI", "AO", "AV"]);
+
+export function isB5Unit(type: BacnetObjectType, text: string): boolean {
+  return ANALOG.has(type) && UNIT.test(text.trim());
+}
 
 function count(text: string): number {
   const parsed = Number(text);
@@ -224,7 +229,7 @@ function readTemplates(
     const responsibility: Responsibility = responsibilityText === "U" ? "U" : "P";
     const notification = Number(cellOf(row, "E"));
     const remarkText = value(cellOf(row, "AT"));
-    const isUnit = remarkText !== undefined && ANALOG.has(type) && UNIT.test(remarkText);
+    const isUnit = remarkText !== undefined && isB5Unit(type, remarkText);
     const optional = draft.groups > 1;
     draft.objects.push({
       type,

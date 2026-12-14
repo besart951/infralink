@@ -13,6 +13,7 @@ import type {
   Role,
 } from "@infralink/domain";
 import {
+  auditB5Counters,
   b2ReferenceLookup,
   b5StateLabel,
   b5CustomObject,
@@ -411,7 +412,23 @@ export class B5ImportService {
     if (apply !== undefined && apply.checksum !== checksum) {
       return err({ code: "CHECKSUM" });
     }
-    const read = sheets.value.map((sheet) => readB5ControllerSheet(sheet.name, sheet.rows));
+    const read = sheets.value.map((sheet) => {
+      const result = readB5ControllerSheet(sheet.name, sheet.rows);
+      const findings = auditB5Counters(sheet.rows).findings;
+      const checks = findings.map<B5Issue>(({ row, message, kind }) => ({
+        sheet: sheet.name,
+        row,
+        message,
+        severity: kind === "hardware" ? "error" : "warning",
+      }));
+      return {
+        controller: result.controller,
+        issues: [...result.issues, ...checks],
+        blockers: checks
+          .filter((check) => check.severity === "error")
+          .map((check) => check.sheet + " Zeile " + check.row + " " + check.message),
+      };
+    });
     return inTenantResult(
       this.database.db,
       context.tenantId,
@@ -422,6 +439,7 @@ export class B5ImportService {
           projectId,
           read.map((entry) => entry.controller),
           read.flatMap((entry) => entry.issues),
+          read.flatMap((entry) => entry.blockers),
           checksum,
         );
         if (!analysis.ok) {
@@ -445,6 +463,7 @@ export class B5ImportService {
     projectId: string,
     controllers: ReadonlyArray<B5ReadController>,
     readIssues: ReadonlyArray<B5Issue>,
+    blockers: Array<string>,
     checksum: string,
   ): Promise<Result<Analysis, B5ImportFailure>> {
     const project = await this.projects.find(tx, projectId);
@@ -460,7 +479,6 @@ export class B5ImportService {
     if (project.status !== "open" || !canEditStructure(context.member, assignments)) {
       return err({ code: "FORBIDDEN" });
     }
-    const blockers: Array<string> = [];
     const [first] = controllers;
     if (first === undefined) {
       return err({ code: "NO_CONTROLLER_SHEETS" });

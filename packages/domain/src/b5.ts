@@ -1,3 +1,4 @@
+import { isB5Unit } from "./catalog-import.ts";
 import type { CatalogContent } from "./catalog-diff.ts";
 import type { StateTextEntry } from "./catalog-import.ts";
 import type { B5StateSource, FieldDeviceSpecification, ObjectDesignation } from "./model.ts";
@@ -32,7 +33,7 @@ export const B5_LAST_COLUMN = columnIndex("BG");
 export const B5_FIRST_DATA_ROW = 19;
 
 /** Objekttypen in den Spalten W–AK, in dieser Reihenfolge. */
-const TYPE_COLUMNS: ReadonlyArray<readonly [BacnetObjectType, string]> = [
+export const TYPE_COLUMNS: ReadonlyArray<readonly [BacnetObjectType, string]> = [
   ["AI", "W"],
   ["AO", "X"],
   ["AV", "Y"],
@@ -51,7 +52,7 @@ const TYPE_COLUMNS: ReadonlyArray<readonly [BacnetObjectType, string]> = [
 ];
 
 /** HW-Punkte in den Spalten AP–AS (PR-20). */
-const HW_COLUMNS: ReadonlyArray<readonly [HwPoint, string]> = [
+export const HW_COLUMNS: ReadonlyArray<readonly [HwPoint, string]> = [
   ["DO", "AP"],
   ["AO", "AQ"],
   ["DI", "AR"],
@@ -244,7 +245,11 @@ function row(): RowBuilder {
   return new RowBuilder();
 }
 
-function headerRows(controller: B5Controller, counts: ReadonlyMap<string, number>): Array<B5Row> {
+function headerRows(
+  controller: B5Controller,
+  counts: ReadonlyMap<string, number>,
+  compact = false,
+): Array<B5Row> {
   const counters = row();
   for (const [, letters] of TYPE_COLUMNS) {
     counters.set(letters, counts.get(letters) ?? 0);
@@ -258,13 +263,24 @@ function headerRows(controller: B5Controller, counts: ReadonlyMap<string, number
   const titles = row()
     .set("B", "BACnet Object Name")
     .set("C", "Description")
-    .set("D", "State Text (B2)")
+    .set(
+      "D",
+      compact
+        ? "State Text (B2)"
+        : "State Text (Tabelle der Zustandstexte) / (B2) / \r\nState " +
+            Array.from({ length: 16 }, (_, i) => `[${i + 1}]`).join(";"),
+    )
     .set("E", "Notification")
     .set("F", "BMK")
     .set("G", "GMS Sichtbar")
-    .set("H", "Erstellen von Planer P Unternehmer U")
-    .set("I", "Doublettenkontrolle")
-    .set("N", "Anlageteil")
+    .set(
+      "H",
+      compact
+        ? "Erstellen von Planer P Unternehmer U"
+        : "Erstellen von\r\nPlaner P\r\nUnternehmer U",
+    )
+    .set("I", compact ? "Doublettenkontrolle" : "Doubletten-\r\nkontrolle")
+    .set("N", compact ? "Anlageteil" : "Anlage-teil")
     .set("O", "Apparat")
     .set("P", "/ (B4)")
     .set("Q", "Description - Bezeichnung")
@@ -286,7 +302,10 @@ function headerRows(controller: B5Controller, counts: ReadonlyMap<string, number
     .set("J", "Anlageteil")
     .set("K", "Apparat")
     .set("Q", "Text-Anlageteil und Apparat")
-    .set("R", "Text-Individuell (nur wenn nötig)")
+    .set(
+      "R",
+      compact ? "Text-Individuell (nur wenn nötig)" : "Text-Individuell\r\n(nur wenn nötig)",
+    )
     .set("S", "Text-Fix")
     .set("AO", "Ref. Nr.")
     .set("AW", "Spezifikation")
@@ -300,6 +319,7 @@ function headerRows(controller: B5Controller, counts: ReadonlyMap<string, number
   }
   return [
     row()
+      .set("B", b5SheetName(controller.gaDevice))
       .set("J", "GA Funktionen (Definition Individuell)")
       .set("AW", "GA Feldgeräte (Definition Individuell)")
       .build(),
@@ -495,8 +515,10 @@ export function b5Csv(controllers: ReadonlyArray<B5Controller>): string {
   for (const controller of controllers) {
     const rows = b5ControllerRows(controller);
     if (lines.length === 0) {
-      const titles = rows[11] ?? [];
-      const subtitles = rows[12] ?? [];
+      // Im CSV bleiben die Spaltenüberschriften einzeilig.
+      const compact = headerRows(controller, new Map(), true);
+      const titles = compact[11] ?? [];
+      const subtitles = compact[12] ?? [];
       const header = ["GA-Gerät"];
       for (let index = columnIndex("B"); index <= B5_LAST_COLUMN; index += 1) {
         const parts = [titles[index], subtitles[index]].filter(
@@ -687,10 +709,6 @@ function stateTextOf(value: string): string | undefined {
   return trimmed === "" || trimmed === "-" || trimmed === NOT_AVAILABLE ? undefined : trimmed;
 }
 
-/** Reine Einheit (°C, %, lux, m3/h …) bei analogen Objekten; wie beim Katalogimport (Pflichtenheft 6.3). */
-const UNIT = /^(?:°[CF]|%(?: ?rF)?|[A-Za-zµ][A-Za-zµ0-9³²/·]{0,5})$/;
-const ANALOG: ReadonlySet<BacnetObjectType> = new Set(["AI", "AO", "AV"]);
-
 function plantOfName(name: string): number | undefined {
   // B015_228_2111_BAA_R03Vtl14 → 2111
   const part = name.split("_")[2] ?? "";
@@ -714,10 +732,19 @@ function isDefined<T>(value: T | undefined): value is T {
   return value !== undefined;
 }
 
+/** PR-20 und Speichergrenze der einzelnen smallint-Spalte. */
+export function b5HwCount(raw: string): number | undefined {
+  if (!raw || raw === "-") {
+    return 0;
+  }
+  const amount = Number(raw);
+  return /^\d+(?:\.0+)?$/.test(raw) && amount <= 32_767 ? amount : undefined;
+}
+
 function hwPointsOf(row: ReadonlyArray<string>): HwPointCounts {
   const counts: Partial<Record<HwPoint, number>> = {};
   for (const [point, letters] of HW_COLUMNS) {
-    const value = numberOrUndefined(cell(row, letters));
+    const value = b5HwCount(cell(row, letters));
     if (value !== undefined && value > 0) {
       counts[point] = value;
     }
@@ -802,6 +829,10 @@ export function readB5ControllerSheet(
     issue(17, "error", "Anlageart/Laufnummer in Q17 fehlt");
   }
   const plantNames = new Map<number, string>();
+  const firstName = optional(cell(at(17), "R"));
+  if (firstName !== undefined && firstPlant !== 0) {
+    plantNames.set(firstPlant, firstName);
+  }
   const drafts: Array<DeviceDraft> = [];
   const byName = new Map<string, DeviceDraft>();
   let plant = firstPlant;
@@ -898,7 +929,7 @@ export function readB5ControllerSheet(
       issue(line, "warning", `Objekt ${name} steht unter ${owner.device.name}`);
     }
     const remark = optional(cell(data, "AT"));
-    const isUnit = remark !== undefined && ANALOG.has(type) && UNIT.test(remark);
+    const isUnit = remark !== undefined && isB5Unit(type, remark);
     const blankText = cell(data, "D") === "";
     const blankReference = cell(data, "AO") === "";
     const target = owner?.objects ?? waitingList(waiting, deviceName);
@@ -927,7 +958,7 @@ export function readB5ControllerSheet(
       alarmDefinition: optional(cell(data, "AN")),
       hwPoints: hwPointsOf(data),
       unit: isUnit ? remark : undefined,
-      remark: isUnit ? undefined : remark,
+      remark: isUnit || remark === undefined ? undefined : data[columnIndex("AT")],
       size: optional(cell(data, "BA")),
       changedAt: dateOrUndefined(cell(data, "AU")),
       changedBy: optional(cell(data, "AV")),

@@ -1,5 +1,5 @@
 import type { B5Controller, B5Device, B5Object } from "@infralink/domain";
-import { b5ControllerRows, b5SheetName } from "@infralink/domain";
+import { b5ControllerRows, b5SheetName, columnIndex } from "@infralink/domain";
 import type TestAgent from "supertest/lib/agent.js";
 import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
 import {
@@ -306,6 +306,32 @@ describe("B5-Import (6.2, T-02, ADR 0007)", () => {
     expect(report.blockers).toEqual([]);
     expect(report.objectCount).toBe(5);
     expect(report.applied).toBeNull();
+  });
+
+  test("PR-20: Ungültige HW-Anzahl sperrt die Übernahme trotz gültiger Prüfsumme", async () => {
+    const body = await writeWorkbook(
+      secondCabinet([secondValve("ABA", "R02", 29)]).map((entry) => {
+        const rows = b5ControllerRows(entry).map((row) => [...row]);
+        const row = rows.find((cells, index) => index >= 18 && cells[columnIndex("AL")]);
+        if (row) {
+          row[columnIndex("AR")] = 1.5;
+        }
+        return { name: b5SheetName(entry.gaDevice), rows, controller: true };
+      }),
+    );
+    const report = b5ImportReportSchema.parse(
+      (await h.upload(owner, "/projects/" + project + "/imports/b5/preview", body)).body,
+    );
+    expect(report.blockers).toContainEqual(expect.stringContaining("PR-20"));
+    expect(report.issues).toContainEqual(
+      expect.objectContaining({ severity: "error", message: expect.stringContaining("PR-20") }),
+    );
+    const blocked = await h.upload(
+      owner,
+      "/projects/" + project + "/imports/b5?checksum=" + report.checksum,
+      body,
+    );
+    expect(blocked.body).toMatchObject({ code: "BLOCKED" });
   });
 
   test("Planer darf Stammdaten nicht anlegen: Übernahme gesperrt", async () => {

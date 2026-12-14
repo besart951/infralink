@@ -59,6 +59,8 @@ vp test b5-comparison.test.ts
 
 Unter `b2` prüft der Bericht jede Objektzeile gegen das eigene B2-Blatt. `original.invalid` und `exported.invalid` listen unpassende oder fehlende Nummern auf. `changes` löst geänderte Nummern auf beiden Seiten auf und vergleicht die Reihenfolge. Die [Entscheidungsgrundlage zu D und AO](docs/b2-abgleich.md) beschreibt die verbleibenden Unterschiede.
 
+Unter `counters` stehen die Zähler und Befunde je Blatt für Original und Export. `categories` ordnet jeder Kategorie die nullbasierten Indizes in `differences` zu. Der [Restvergleich und die offenen Entscheide](docs/b5-restvergleich.md) erklären die Auswertung.
+
 Der Bericht enthält unter `b4` den lokalen [Abgleich für T-02 und T-03](docs/b4-abgleich.md) mit beiden Hierarchien. Die Katalogversion des Tests muss mit der Vorschau übereinstimmen. Ohne die eingebettete Hierarchie bleibt `b4` leer und die T-02-Prüfung schlägt fehl.
 
 Der Bericht wird vor den Abnahmeprüfungen geschrieben. Ein vorhandener Bericht wird nicht überschrieben. Der Test schlägt bei Abweichungen oder falschen Objektzahlen fehl. Erwartet sind AAA 663, BAA 820 und CAA 407. Ohne die Umgebungsvariablen laufen nur die synthetischen Fälle.
