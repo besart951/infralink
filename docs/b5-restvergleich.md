@@ -37,3 +37,17 @@ AT hat keine verbleibende Wertabweichung. Bei Analogobjekten werden bekannte Ein
 2. Entscheid mit Regel, Zuständigkeit und Datum im zugehörigen Issue festhalten. Für jede freigegebene Regel einen anonymisierten Test ergänzen.
 3. Zähler und AT in `packages/domain/tests/b5.test.ts`, die Übernahmesperre in `apps/api/tests/imports/b5-import.test.ts` und Identität sowie Zellvergleich in `apps/api/tests/imports/b5-comparison.test.ts` erneut prüfen.
 4. Den lokalen Lauf wiederholen. Derzeit zählt der Test alle Befunde einschliesslich korrigierter Vorlagenfehler. Die Einordnung allein schaltet keine Differenz frei.
+
+## Beilagen und Excel-Prüfung zu #127
+
+**T-03 bleibt offen.** Am 14.12.2026 den Stand `edca572` mit der unveränderten Referenz, der Anlagedatenbank und Master V2.2.3 als Testkatalog `T-03` geprüft. Der isolierte Lauf verwendet die Namensauswahl aus dem Entwicklungstest. Keine manuelle Korrektur zwischen Import und Export. 1890 Objekte übernommen, keines übersprungen. AAA 663, BAA 820 und CAA 407. Der Controller-Vergleich B–BG meldet weiterhin die oben aufgeschlüsselten 362 Befunde. T-02 bleibt bei 33 statt 34 unbekannten Gerätekombinationen.
+
+| Prüfung | Ergebnis |
+| --- | --- |
+| B2 | Je 571 Verweise. Ein ungültiger Eintrag im Original, keiner im Export. Die 15 Befunde zu den Zuständen im Controller-Vergleich bleiben offen (#125). |
+| B3 | 14 verwendete Meldeklassen einschliesslich NC-Adressen geprüft. Name und Kategorie stimmen nach Auflösung der Zeilenumbrüche überein. Geprüft ist die erste Namenszeile gemäss Katalogimport. |
+| B4 | 18 verwendete Anlageteile stimmen überein. Von 38 Apparatekürzeln haben 36 eine eindeutige, übereinstimmende Bezeichnung. Bei einem weicht der Text ab, bei einem weiteren stehen drei Bezeichnungen im Original einer im Export gegenüber. |
+| B4-Bereiche | Für die Geräte der Referenz keine abweichenden Bereichsgrenzen zwischen eingebetteter Hierarchie, Master und Export. Die unterschiedliche Interpretation der globalen Suche in Excel bleibt offen (#124). |
+| Excel | Genau den geprüften XLSX-Export lokal schreibgeschützt in Microsoft Excel 16.0 geöffnet und ohne Speichern geschlossen. Sieben Blätter lesbar, davon drei Controller mit jeweils 58 Spalten. Keine Formeln in den verwendeten Bereichen und kein VBA-Projekt. Dies prüft die technische Lesbarkeit. Die fachliche Sichtprüfung im Pilot bleibt offen. |
+
+Die zwei Befunde zu den Bezeichnungen zählen separat zu den 362 Controller-Befunden. MTE muss die verbindlichen Bezeichnungen und den Umgang mit mehreren Texten pro Kürzel klären. Dazu intern `appendices.apparatus.differences` prüfen. Nach den Entscheiden zu #121–#126 den [gesamten Lauf](../README.md#b5-rückvergleich-t-03) wiederholen und die Nachweise in #97 und #98 aktualisieren.

@@ -57,6 +57,10 @@ $env:T03_REPORT = Join-Path $env:TEMP ("T03-" + [guid]::NewGuid() + ".json")
 vp test b5-comparison.test.ts
 ```
 
+Optional vor dem Lauf `$env:T03_XLSX = [IO.Path]::ChangeExtension($env:T03_REPORT, ".xlsx")` setzen. Der Test legt dann genau den geprüften Export für die lokale Excel-Prüfung ab. Nur einen neuen absoluten Pfad ausserhalb des Repositorys verwenden. Die Datei enthält Projektdaten und darf wie der Bericht nicht veröffentlicht werden.
+
+Unter `appendices` stehen die verwendeten Meldeklassen (E und NC-Adresse), Anlageteile (N) und Apparate (O) beider Stände mit fehlenden, mehrdeutigen oder geänderten Bezeichnungen. `b4.rangeChanges` vergleicht die für die Geräte der Referenz passenden Bereiche in Original, Master und Export. Siehe [Abnahmelauf zu #127](docs/b5-restvergleich.md#beilagen-und-excel-prüfung-zu-127).
+
 Unter `b2` prüft der Bericht jede Objektzeile gegen das eigene B2-Blatt. `original.invalid` und `exported.invalid` listen unpassende oder fehlende Nummern auf. `changes` löst geänderte Nummern auf beiden Seiten auf und vergleicht die Reihenfolge. Die [Entscheidungsgrundlage zu D und AO](docs/b2-abgleich.md) beschreibt die verbleibenden Unterschiede.
 
 Unter `counters` stehen die Zähler und Befunde je Blatt für Original und Export. `categories` ordnet jeder Kategorie die nullbasierten Indizes in `differences` zu. Der [Restvergleich und die offenen Entscheide](docs/b5-restvergleich.md) erklären die Auswertung.
