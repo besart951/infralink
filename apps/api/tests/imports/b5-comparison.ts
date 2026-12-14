@@ -1,5 +1,9 @@
 import {
   BACNET_OBJECT_TYPES,
+  auditB5Counters,
+  isB5Unit,
+  TYPE_COLUMNS,
+  HW_COLUMNS,
   CATALOG_SHEET_NAMES,
   addressWidth,
   isOneOf,
@@ -163,9 +167,84 @@ function auditStates(sheets: ReadonlyArray<Sheet>, index: ReadonlyMap<number, st
   return { references, invalid };
 }
 
+/** Ein Index pro Befund. Keine Ausnahme bei unbestätigten Identitäten oder Formatabweichungen. */
+function category(diff: Difference): string {
+  if (diff.kind === "sheet") {
+    return "sheet";
+  }
+  if (diff.kind !== "value") {
+    if (diff.key.startsWith("plant:")) {
+      return "plantBlock";
+    }
+    if (diff.key.startsWith("unnamed:")) {
+      return "unnamed";
+    }
+    return diff.kind === "duplicate" ? "duplicate" : "identity";
+  }
+  const column = diff.column;
+  if (diff.edgeWhitespace) {
+    return "edgeWhitespace";
+  }
+  if (diff.originalLine === 14 && TYPE_COLUMNS.some(([, letters]) => letters === column)) {
+    return "typeTotal";
+  }
+  if (diff.key.startsWith("header:")) {
+    if (diff.originalLine === 17 && column === "R") {
+      return "plantName";
+    }
+    if (diff.originalLine === 12 || diff.originalLine === 13) {
+      return "heading";
+    }
+    if (column === "I" && diff.originalLine === 1) {
+      return "revisionDate";
+    }
+  }
+  if (column === "AU") {
+    return "timestamp";
+  }
+  if (column === "AV") {
+    return "author";
+  }
+  if (diff.key.startsWith("plant:") && column === "R") {
+    return "plantName";
+  }
+  if (HW_COLUMNS.some(([, letters]) => letters === column)) {
+    return "hardware";
+  }
+  if (diff.key.startsWith("header:")) {
+    return "header";
+  }
+  if (!isObjectName(diff.key)) {
+    return column === "L" || column === "M" ? "deviceLabel" : "unclassified";
+  }
+  if (TYPE_COLUMNS.some(([, letters]) => letters === column)) {
+    return "typeMarker";
+  }
+  if (column === "AT") {
+    const type = diff.key.split("_").at(-1)?.slice(0, 2);
+    return type &&
+      isOneOf(BACNET_OBJECT_TYPES, type) &&
+      [diff.original, diff.exported].some((value) => isB5Unit(type, String(value ?? "")))
+      ? "unit"
+      : "remark";
+  }
+  switch (column) {
+    case "AO":
+    case "D":
+      return "state";
+    case "M":
+      return "b4";
+    case "T":
+      return "descriptionLength";
+    default:
+      return "unclassified";
+  }
+}
+
 export function compareSheets(original: ReadonlyArray<Sheet>, exported: ReadonlyArray<Sheet>) {
   const differences: Array<Difference> = [];
   const counts: Array<{ sheet: string; original: number; exported: number }> = [];
+  const counters = [];
   const names = new Set([...original, ...exported].map((item) => item.sheet));
   for (const sheet of names) {
     if (!sheet.startsWith("Projekt Controller ")) {
@@ -173,6 +252,11 @@ export function compareSheets(original: ReadonlyArray<Sheet>, exported: Readonly
     }
     const a = original.find((item) => item.sheet === sheet);
     const b = exported.find((item) => item.sheet === sheet);
+    counters.push({
+      sheet,
+      original: auditB5Counters(a?.data ?? []),
+      exported: auditB5Counters(b?.data ?? []),
+    });
     const left = indexRows(a?.data ?? []);
     const right = indexRows(b?.data ?? []);
     counts.push({ sheet, original: left.objects, exported: right.objects });
@@ -191,9 +275,16 @@ export function compareSheets(original: ReadonlyArray<Sheet>, exported: Readonly
     for (const key of new Set([...left.entries.keys(), ...right.entries.keys()])) {
       const before = left.entries.get(key) ?? [];
       const after = right.entries.get(key) ?? [];
-      for (let i = 0; i < Math.max(before.length, after.length); i++) {
+      // Mehrdeutige Namen und leere Zeilen niemals nach Reihenfolge paaren.
+      const ambiguous =
+        key.startsWith("unnamed:") ||
+        (key.startsWith("name:") && Math.max(before.length, after.length) > 1);
+      const length = ambiguous
+        ? before.length + after.length
+        : Math.max(before.length, after.length);
+      for (let i = 0; i < length; i++) {
         const old = before[i];
-        const current = after[i];
+        const current = after[ambiguous ? i - before.length : i];
         const location = {
           sheet,
           key,
@@ -208,7 +299,7 @@ export function compareSheets(original: ReadonlyArray<Sheet>, exported: Readonly
           original: old?.cells[identityColumn] ?? null,
           exported: current?.cells[identityColumn] ?? null,
         };
-        if (i > 0 && section === "name") {
+        if (section === "name" && (old ? i : i - before.length) > 0) {
           differences.push({ ...identity, kind: "duplicate" });
         }
         if (!old || !current) {
@@ -264,7 +355,12 @@ export function compareSheets(original: ReadonlyArray<Sheet>, exported: Readonly
     exported: auditStates(exported, target),
     changes,
   };
-  return { counts, differences, b2 };
+  const categories: Record<string, Array<number>> = {};
+  for (const [index, diff] of differences.entries()) {
+    const key = category(diff);
+    (categories[key] ??= []).push(index);
+  }
+  return { counts, differences, b2, counters, categories };
 }
 
 export async function compareWorkbooks(original: Buffer, exported: Buffer) {

@@ -126,6 +126,47 @@ test("T-03, PR-14: AO auf beiden B2-Blättern auflösen und die Reihenfolge prü
   expect(reversed.b2.exported.invalid).toMatchObject([{ reference: "45", line: 19 }]);
 });
 
+test("T-03: ungeklärte Namen bleiben getrennt, AT, AU und AV werden einzeln ausgewiesen", () => {
+  const before = ["", point];
+  const after = ["", point];
+  for (const [column, left, right] of [
+    ["AT", "°C", "°F"],
+    ["AU", "2026-01-01", "2026-01-02"],
+    ["AV", "AB", "CD"],
+  ] as const) {
+    before[columnIndex(column)] = left;
+    after[columnIndex(column)] = right;
+  }
+  const original = example(before, ["", device + "_BI01"]);
+  const exported = example(after, ["", device + "_BI02"]);
+  const report = compareSheets(original, exported);
+  expect(report.categories).toEqual({ unit: [0], timestamp: [1], author: [2], identity: [3, 4] });
+  expect(report.differences.slice(3).map((entry) => entry.kind)).toEqual(["missing", "added"]);
+  before[columnIndex("AT")] = " Bereich";
+  after[columnIndex("AT")] = "Bereich";
+  expect(compareSheets(original, exported).categories).toMatchObject({ edgeWhitespace: [0] });
+  before[columnIndex("AT")] = "Bereich A";
+  expect(compareSheets(original, exported).categories).toMatchObject({ remark: [0] });
+});
+
+test("FA-553: die Markierungen und Summen beider Dateien separat auswerten", () => {
+  const row = ["", point];
+  row[columnIndex("AL")] = "AO01";
+  row[columnIndex("X")] = "1";
+  row[columnIndex("Z")] = "1";
+  row[columnIndex("AR")] = "3";
+  const corrected = row.slice();
+  corrected[columnIndex("Z")] = "-";
+  const report = compareSheets(example(row), example(corrected));
+  const audit = report.counters[0];
+  expect(audit?.original.totals.hw.DI).toBe(3);
+  expect(audit?.original.findings).toContainEqual(
+    expect.objectContaining({ row: 19, column: "Z", kind: "marking" }),
+  );
+  expect(audit?.exported.findings.some((item) => item.kind === "marking")).toBe(false);
+  expect(report.categories).toEqual({ typeMarker: [0] });
+});
+
 test("T-03: Ein Wert in BG, Zeilenverschiebung und Optional-Kopfzeile", () => {
   const row = ["", point, "Optionaler Messwert"];
   row[columnIndex("BG")] = "vorher";
@@ -155,7 +196,22 @@ test("T-03: Doppelte, fehlende und neue Namen bleiben sichtbar", () => {
     example(["", point], ["", point, "Alt"], ["", device]),
     example(["", point], ["", point, "Neu"], ["", device + "X"]),
   );
-  expect(report.differences.map((d) => d.kind)).toEqual(["duplicate", "value", "missing", "added"]);
+  expect(report.differences.map((d) => d.kind)).toEqual([
+    "missing",
+    "duplicate",
+    "missing",
+    "added",
+    "duplicate",
+    "added",
+    "missing",
+    "added",
+  ]);
+  expect(report.differences.every((d) => d.originalLine === null || d.exportedLine === null)).toBe(
+    true,
+  );
+  expect(compareSheets(example(["", "", "Alt"]), example(["", "", "Neu"])).categories).toEqual({
+    unnamed: [0, 1],
+  });
   expect(
     compareSheets(example(["", point]), [
       { sheet: b5SheetName("BAA"), data: example(["", point])[0]?.data ?? [] },
@@ -298,6 +354,13 @@ if (process.env.T03_MASTER || process.env.T03_INPUT || process.env.T03_REPORT) {
       expect(report.imported?.objects).toBe(1890);
       expect(report.imported?.skipped.length).toBe(0);
       expect(report.counts).toHaveLength(3);
+      for (const audit of report.counters) {
+        expect.soft(audit.exported.findings, audit.sheet + " FA-553").toEqual([]);
+        expect.soft(audit.exported.totals, audit.sheet + " Zähler").toEqual(audit.original.totals);
+      }
+      expect
+        .soft(report.categories["unclassified"] ?? [], "T-03: nicht klassifizierte Restdifferenzen")
+        .toEqual([]);
       for (const [controller, count] of [
         ["AAA", 663],
         ["BAA", 820],

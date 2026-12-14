@@ -186,7 +186,8 @@ export async function readSheetsStartingWith(
     return err({ code: "NOT_A_WORKBOOK" });
   }
   try {
-    const sheets = await readXlsxFile<string>(file, { parseNumber: (value) => value, trim: true });
+    // B5 trimmt je Feld. Freitext in AT behält auch Rand-Leerzeichen.
+    const sheets = await readXlsxFile<string>(file, { parseNumber: (value) => value, trim: false });
     return ok(
       sheets
         .filter((sheet) => sheet.sheet.trim().startsWith(prefix))
