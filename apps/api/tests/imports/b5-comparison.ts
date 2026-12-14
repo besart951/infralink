@@ -1,5 +1,6 @@
 import {
   BACNET_OBJECT_TYPES,
+  CATALOG_SHEET_NAMES,
   addressWidth,
   isOneOf,
   B5_FIRST_DATA_ROW,
@@ -98,6 +99,70 @@ function indexRows(rows: ReadonlyArray<Row>) {
   return { entries, objects };
 }
 
+/** T-03: B2 der Masterliste (B, C–R) und der InfraLink-Beilage (A, B) unabhängig vom Import auflösen. */
+function stateIndex(sheets: ReadonlyArray<Sheet>) {
+  const rows = sheets.find((sheet) => sheet.sheet === CATALOG_SHEET_NAMES.stateTexts)?.data ?? [];
+  const compact = rows.some((row) => row[0] === "Ref. Nummer");
+  const result = new Map<number, string>();
+  for (const row of rows) {
+    const key = row[compact ? 0 : 1];
+    if (!/^\d+$/.test(String(key))) {
+      continue;
+    }
+    const states = compact
+      ? String(row[1] ?? "")
+          .split(";")
+          .map((state) => state.trim())
+      : row.slice(2, 18).map((state) => String(state ?? "").trim() || "-");
+    while (states.at(-1) === "-") {
+      states.pop();
+    }
+    if (states.length > 0) {
+      result.set(Number(key), states.join("; "));
+    }
+  }
+  return result;
+}
+
+function auditStates(sheets: ReadonlyArray<Sheet>, index: ReadonlyMap<number, string>) {
+  let references = 0;
+  const invalid: Array<{
+    sheet: string;
+    line: number;
+    reference: Cell;
+    text: string;
+    resolved?: string;
+  }> = [];
+  for (const { sheet, data } of sheets) {
+    if (!sheet.startsWith("Projekt Controller ")) {
+      continue;
+    }
+    for (const [i, row] of data.entries()) {
+      if (i + 1 < B5_FIRST_DATA_ROW || !isObjectName(String(row[1] ?? ""))) {
+        continue;
+      }
+      const reference = row[columnIndex("AO")] ?? null;
+      const text = String(row[columnIndex("D")] ?? "")
+        .split(";")
+        .map((state) => state.trim())
+        .join("; ")
+        .replace(/(?:; -)+$/, "");
+      if (reference === null || reference === "-" || reference === "") {
+        if (text && text !== "-") {
+          invalid.push({ sheet, line: i + 1, reference, text });
+        }
+        continue;
+      }
+      references++;
+      const resolved = index.get(Number(reference));
+      if (resolved !== text) {
+        invalid.push({ sheet, line: i + 1, reference, text, resolved });
+      }
+    }
+  }
+  return { references, invalid };
+}
+
 export function compareSheets(original: ReadonlyArray<Sheet>, exported: ReadonlyArray<Sheet>) {
   const differences: Array<Difference> = [];
   const counts: Array<{ sheet: string; original: number; exported: number }> = [];
@@ -174,7 +239,32 @@ export function compareSheets(original: ReadonlyArray<Sheet>, exported: Readonly
       }
     }
   }
-  return { counts, differences };
+  const source = stateIndex(original);
+  const target = stateIndex(exported);
+  const changes = differences.flatMap((diff) => {
+    if (diff.kind !== "value" || diff.column !== "AO" || !isObjectName(diff.key)) {
+      return [];
+    }
+    const before = source.get(Number(diff.original));
+    const after = target.get(Number(diff.exported));
+    return [
+      {
+        sheet: diff.sheet,
+        line: diff.originalLine,
+        original: diff.original,
+        exported: diff.exported,
+        before,
+        after,
+        sameSequence: before !== undefined && before === after,
+      },
+    ];
+  });
+  const b2 = {
+    original: auditStates(original, source),
+    exported: auditStates(exported, target),
+    changes,
+  };
+  return { counts, differences, b2 };
 }
 
 export async function compareWorkbooks(original: Buffer, exported: Buffer) {

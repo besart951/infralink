@@ -9,6 +9,7 @@ import {
   cabinetRole,
   changedValues,
   editScopesOf,
+  normalizeCustomTexts,
   normalizeObjectValues,
   designationText,
   deviceDesignationText,
@@ -272,6 +273,33 @@ describe("Feldgerät materialisieren (FA-503 bis FA-511, T-04)", () => {
 });
 
 describe("Gesendeten Stand bereinigen (FA-505, FA-508)", () => {
+  test("T-03, PR-14: Teiländerung nur der Einheit behält die B2-Zuordnung des Vorlagenobjekts", () => {
+    const state = { stateSource: { reference: 1099 }, stateText: "Aus; Ein" };
+    const stored = room({ objectValues: { AO01: state } });
+    if (!stored.ok) {
+      throw new Error("erwartet ok");
+    }
+    const edits = normalizeObjectValues({ AO01: { unit: "V" } }, stored.value.objects, "1-146");
+    const saved = room({ objectValues: Object.fromEntries(edits) });
+    expect(saved.ok && saved.value.objects[0]).toMatchObject({ ...state, unit: "V" });
+  });
+
+  test("T-03, PR-14: eigene Objekte behalten bei einer Teiländerung Zustandstext und B2-Nummer", () => {
+    const state = { stateSource: { reference: 1099 }, stateText: "Aus; Ein" };
+    const stored = room({ customObjects: [{ type: "BI", address: 51, ...state }] });
+    if (!stored.ok) {
+      throw new Error("erwartet ok");
+    }
+    const customObjects = normalizeCustomTexts(
+      [{ type: "BI", address: 51, remark: "Test" }],
+      stored.value.objects,
+    );
+    const saved = room({ customObjects });
+    expect(
+      saved.ok && saved.value.objects.find((entry) => entry.origin === "custom"),
+    ).toMatchObject({ ...state, remark: "Test" });
+  });
+
   test("T-03, FA-505: Teiländerung behält leeres R, eigenes S und Objektbezeichnung", () => {
     const designation = { systemPartText: "Zone", apparatusText: "Regler", prefix: "Raum Klappe" };
     const stored = room({

@@ -1,6 +1,7 @@
 import { canonicalSystemPart, findB4Combination } from "./b4.ts";
 import type { B5Issue, B5Object, B5ReadController, B5ReadDevice, B5ReadObject } from "./b5.ts";
-import type { CatalogTemplate } from "./catalog-import.ts";
+import { b2ReferenceLookup, NO_STATE_TEXT } from "./b5.ts";
+import type { CatalogTemplate, StateTextEntry } from "./catalog-import.ts";
 import type { CustomObjectValues, DeviceInput, ObjectValues } from "./field-device.ts";
 import { materializeDevice, templateCandidates } from "./field-device.ts";
 import type { B4Combination, IwsCode, TemplateObject } from "./model.ts";
@@ -20,6 +21,7 @@ import { HW_POINTS } from "./values.ts";
 export type B5ImportCatalog = {
   readonly scheme?: NamingScheme;
   readonly templates: ReadonlyArray<CatalogTemplate>;
+  readonly stateTexts: ReadonlyArray<StateTextEntry>;
   readonly combinations: ReadonlyArray<B4Combination>;
   /** Bezeichnungen aus B3; weicht die Datei ab, behält das Gerät ihre Bezeichnung (6.2, T-03). */
   readonly systemParts: ReadonlyArray<{ readonly code: string; readonly name: string }>;
@@ -303,6 +305,24 @@ function ownText(
   return own === "" || own === catalog ? null : own;
 }
 
+/** D und AO gemeinsam zur Auswahl stellen, auch wenn nur die gültige Nummer wechselt. */
+export function b5StateLabel(
+  text: string | undefined,
+  source: ObjectValues["stateSource"],
+  reference: ReturnType<typeof b2ReferenceLookup>,
+): string {
+  const d = text ?? (source?.blank?.text ? "(leer)" : NO_STATE_TEXT);
+  const ao = reference(text, source?.reference) ?? (source?.blank?.reference ? "(leer)" : "-");
+  return `${d} · AO ${ao}`;
+}
+
+function stateSource(object: B5Object): ObjectValues["stateSource"] {
+  if (object.blankState === undefined && object.stateTextReference === undefined) {
+    return undefined;
+  }
+  return { reference: object.stateTextReference, blank: object.blankState };
+}
+
 /**
  * Werte der Datei, die von der Vorlage abweichen: das Gerät wird aus der Vorlage gebaut und Objekt für Objekt mit
  * der Datei verglichen (FA-506, PR-18).
@@ -372,6 +392,10 @@ function planObjectValues(
       // Die Description der Datei lässt den Text-Individuell des Geräts weg (z. B. «(Multistate)»).
       change.textIndividual = "";
     }
+    const source = stateSource(object);
+    if (source !== undefined) {
+      change.stateSource = source;
+    }
     if (differs(object.stateText, base.stateText)) {
       change.stateText = object.stateText ?? null;
     }
@@ -421,6 +445,7 @@ export function planB5Import(
   controllers: ReadonlyArray<B5ReadController>,
   catalog: B5ImportCatalog,
 ): B5ImportPlan {
+  const reference = b2ReferenceLookup(catalog.stateTexts);
   const devices: Array<Omit<B5PlannedDevice, "nameCollision">> = [];
   const variants = new Map<string, B5PlannedVariant & { devices: Array<string> }>();
   const issues: Array<B5Issue> = [];
@@ -438,6 +463,25 @@ export function planB5Import(
       gaDevice: controller.gaDevice,
     };
     for (const device of controller.devices) {
+      for (const object of device.objects) {
+        const original = object.stateTextReference;
+        const target = reference(object.stateText, original);
+        if (object.stateText !== undefined && target === undefined) {
+          issue(
+            controller.sheet,
+            object.row,
+            "warning",
+            `${object.objectName}: Zustandstext fehlt in B2 des Projektkatalogs. Kein gültiger Verweis in AO (PR-14)`,
+          );
+        } else if (original !== undefined && original !== target) {
+          issue(
+            controller.sheet,
+            object.row,
+            "warning",
+            `${object.objectName}: B2-Verweis ${original} passt im Projektkatalog nicht zum Zustandstext. Export in AO: ${target ?? "kein Verweis"} (PR-14)`,
+          );
+        }
+      }
       const combination = findB4Combination(
         catalog.combinations,
         device.plant,
@@ -665,7 +709,7 @@ export function b5FileValue(
           object.textIndividual === deviceTextIndividual ? null : object.textIndividual,
       };
     case "stateText":
-      return { stateText: object.stateText ?? null };
+      return { stateText: object.stateText ?? null, stateSource: stateSource(object) ?? {} };
     case "notificationClass":
       return { notificationClass: object.notificationClass ?? null };
     case "alarmDefinition":

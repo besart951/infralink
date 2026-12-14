@@ -93,6 +93,39 @@ test("T-02, PR-06: globaler Treffer, unbekannte Kombination und fehlender Anlage
   });
 });
 
+test("T-03, PR-14: AO auf beiden B2-Blättern auflösen und die Reihenfolge prüfen", () => {
+  const row = ["", point, "", "Aus; Auto; Ein"];
+  row[columnIndex("AO")] = "25";
+  const changed = row.slice();
+  changed[columnIndex("AO")] = "45";
+  const sheet = "Beilage B2 | Zustandtexte";
+  const original = [...example(row), { sheet, data: [["", "25", "Aus", "Auto", "Ein", "-"]] }];
+  const equal = compareSheets(original, [
+    ...example(changed),
+    {
+      sheet,
+      data: [
+        ["Ref. Nummer", "Zustandstext"],
+        ["45", "Aus; Auto; Ein"],
+      ],
+    },
+  ]);
+  expect(equal.b2.changes).toMatchObject([{ sameSequence: true }]);
+  expect(equal.b2.exported.invalid).toEqual([]);
+  const reversed = compareSheets(original, [
+    ...example(changed),
+    {
+      sheet,
+      data: [
+        ["Ref. Nummer", "Zustandstext"],
+        ["45", "Ein; Auto; Aus"],
+      ],
+    },
+  ]);
+  expect(reversed.b2.changes).toMatchObject([{ sameSequence: false }]);
+  expect(reversed.b2.exported.invalid).toMatchObject([{ reference: "45", line: 19 }]);
+});
+
 test("T-03: Ein Wert in BG, Zeilenverschiebung und Optional-Kopfzeile", () => {
   const row = ["", point, "Optionaler Messwert"];
   row[columnIndex("BG")] = "vorher";
@@ -275,6 +308,9 @@ if (process.env.T03_MASTER || process.env.T03_INPUT || process.env.T03_REPORT) {
           exported: count,
         });
       }
+      expect
+        .soft(report.b2.exported.invalid, "PR-14: unpassende B2-Verweise im Export")
+        .toEqual([]);
       expect.soft(report.b4?.unknown, "T-02: Geräte mit unbekannter Kombination").toBe(34);
       expect.soft(report.b4?.groups.length, "T-02: Kombinationen pro Anlageart-Bereich").toBe(23);
       expect.soft(report.b4?.missingPlant, "T-02: fehlender Anlagecode").toBe(1);

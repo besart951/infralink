@@ -1,5 +1,6 @@
 import type { CatalogContent } from "./catalog-diff.ts";
-import type { FieldDeviceSpecification, ObjectDesignation } from "./model.ts";
+import type { StateTextEntry } from "./catalog-import.ts";
+import type { B5StateSource, FieldDeviceSpecification, ObjectDesignation } from "./model.ts";
 import { csvCell } from "./csv.ts";
 import type { CabinetNumber } from "./formats.ts";
 import { cabinetFileNumber } from "./formats.ts";
@@ -77,7 +78,26 @@ const SPECIFICATION_COLUMNS: ReadonlyArray<
 /** «Kein Zustandstext» wie in der Mastervorlage: 16 Zustände mit «-». */
 export const NO_STATE_TEXT = Array.from({ length: 16 }, () => "-").join("; ");
 
+/** PR-14: Nur Nummern mit identischer Zustandsfolge aus dem Zielkatalog ausgeben. */
+export function b2ReferenceLookup(entries: ReadonlyArray<StateTextEntry>) {
+  const byNumber = new Map<number, string>();
+  const lowest = new Map<string, number>();
+  for (const { reference, text } of entries) {
+    byNumber.set(reference, text);
+    lowest.set(text, Math.min(reference, lowest.get(text) ?? reference));
+  }
+  return (text: string | undefined, preferred?: number) => {
+    if (!text) {
+      return undefined;
+    }
+    return preferred !== undefined && byNumber.get(preferred) === text
+      ? preferred
+      : lowest.get(text);
+  };
+}
+
 export type B5Object = {
+  readonly blankState?: B5StateSource["blank"];
   readonly designation?: ObjectDesignation;
   readonly objectName: string;
   readonly description: string;
@@ -350,7 +370,7 @@ function objectRow(device: B5Device, object: B5Object): B5Row {
   const builder = row()
     .set("B", object.objectName)
     .set("C", object.description)
-    .set("D", object.stateText ?? NO_STATE_TEXT)
+    .set("D", object.stateText ?? (object.blankState?.text ? null : NO_STATE_TEXT))
     // Leere Angaben stehen in der Vorlage als «-» (T-03: Import und Export ergeben dieselben Werte).
     .set("E", object.notificationClass ?? EMPTY)
     .set("F", object.bmk)
@@ -376,7 +396,7 @@ function objectRow(device: B5Device, object: B5Object): B5Row {
     .set("AL", objectAddress(object.type, object.address))
     .set("AM", object.refObject)
     .set("AN", object.alarmDefinition)
-    .set("AO", object.stateTextReference ?? EMPTY)
+    .set("AO", object.stateTextReference ?? (object.blankState?.reference ? null : EMPTY))
     .set("AT", remarkCell(object))
     .set("AU", object.changedAt)
     .set("AV", object.changedBy)
@@ -879,6 +899,8 @@ export function readB5ControllerSheet(
     }
     const remark = optional(cell(data, "AT"));
     const isUnit = remark !== undefined && ANALOG.has(type) && UNIT.test(remark);
+    const blankText = cell(data, "D") === "";
+    const blankReference = cell(data, "AO") === "";
     const target = owner?.objects ?? waitingList(waiting, deviceName);
     target.push({
       row: line,
@@ -893,6 +915,8 @@ export function readB5ControllerSheet(
       address: Number(suffix[2]),
       textIndividual: cell(data, "R"),
       textFix: cell(data, "S"),
+      blankState:
+        blankText || blankReference ? { text: blankText, reference: blankReference } : undefined,
       stateText: stateTextOf(cell(data, "D")),
       stateTextReference: numberOrUndefined(cell(data, "AO")),
       notificationClass: numberOrUndefined(cell(data, "E")),

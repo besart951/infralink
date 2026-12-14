@@ -121,6 +121,7 @@ const AaaVtlNN: CatalogTemplate = {
 
 const catalog: B5ImportCatalog = {
   templates: [AaaVtlNN],
+  stateTexts: [],
   combinations: [
     {
       plantCodeRange: { from: 2111, to: 2199 },

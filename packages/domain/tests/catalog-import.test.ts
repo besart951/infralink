@@ -178,6 +178,17 @@ describe("Mastervorlage lesen (Pflichtenheft 6.3, FA-401, FA-408)", () => {
     expect(output?.stateText).toBeUndefined();
   });
 
+  test("PR-14: B2 behält die Position einer Lücke zwischen Zuständen", () => {
+    const result = parseCatalog({
+      ...SHEETS,
+      stateTexts: [...SHEETS.stateTexts, row({ B: "1250", C: "Aus", D: "-", E: "Ein", F: "-" })],
+    });
+    expect(result.ok && result.value.stateTexts).toContainEqual({
+      reference: 1250,
+      text: "Aus; -; Ein",
+    });
+  });
+
   test("Zustandstexte, Meldeklassen, Bezeichnungen, Bereiche und Kombinationen", () => {
     const catalog = parsed();
     expect(catalog.stateTexts).toEqual([{ reference: 1001, text: "Aus; Stufe 1" }]);

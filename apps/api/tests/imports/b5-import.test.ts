@@ -240,6 +240,11 @@ async function publish(label: string) {
   if (report.version === null) {
     throw new Error("kein Entwurf");
   }
+  // Eine zweite gültige Nummer für dieselbe geordnete Liste (T-03).
+  await h.database.admin.query(
+    "insert into state_text (tenant_id, catalog_version_id, reference, text) values ($1,$2,1099,'Aus; Ein')",
+    [h.tenant, report.version.id],
+  );
   return catalogVersionSchema.parse(
     (
       await h.call(owner, "post", `/catalog-versions/${report.version.id}/publish`, {
@@ -508,6 +513,111 @@ describe("B5-Import (6.2, T-02, ADR 0007)", () => {
         (d) =>
           [base.name, target].includes(d.key.slice(5)) &&
           (d.kind !== "value" || ["C", "J", "K", "Q", "R", "S", "T"].includes(d.column)),
+      ),
+    ).toEqual([]);
+  });
+
+  test("PR-14, T-03: leere D/AO, gültige Zweitnummer und widersprüchliche Nummer im XLSX", async () => {
+    const blank = secondValve("ABA", "R02", 26);
+    const alias = secondValve("ABA", "R02", 27);
+    const mismatch = secondValve("ABA", "R02", 28);
+    const original = await workbook(
+      secondCabinet([
+        {
+          ...blank,
+          objects: blank.objects.map((item) => ({
+            ...item,
+            blankState: { text: true, reference: true },
+          })),
+        },
+        {
+          ...alias,
+          objects: alias.objects.map((item) => ({
+            ...item,
+            stateText: "Aus; Ein",
+            stateTextReference: 1099,
+          })),
+        },
+        {
+          ...mismatch,
+          objects: mismatch.objects.map((item) => ({
+            ...item,
+            stateText: "Aus; Ein",
+            stateTextReference: 1002,
+          })),
+        },
+      ]),
+    );
+    const preview = await previewOf(original);
+    expect(preview.issues.filter((issue) => issue.message.includes("PR-14"))).toMatchObject([
+      { message: expect.stringContaining("1002") },
+    ]);
+    expect(
+      await applyChoices(owner, original, preview, { default: "infralink", fields: {} }),
+    ).toMatchObject({ devices: 3, skipped: [] });
+    const edited = await workbook(
+      secondCabinet([
+        {
+          ...alias,
+          objects: alias.objects.map((item) => ({
+            ...item,
+            unit: "%",
+            stateText: "Aus; Ein",
+            stateTextReference: 1099,
+          })),
+        },
+      ]),
+    );
+    expect(
+      await applyChoices(owner, edited, await previewOf(edited), { default: "file", fields: {} }),
+    ).toMatchObject({ updated: 1, skipped: [] });
+    const result = await h.database.admin.query<{ id: string }>(
+      "select c.control_cabinet_id as id from sps_controller c join bacnet_object o on o.controller_id = c.id where o.object_name = $1",
+      [blank.name + "_AO01"],
+    );
+    const report = await compareWorkbooks(
+      original,
+      await exportCabinet(h, owner, result.rows[0]?.id ?? ""),
+    );
+    const targets = [blank, alias, mismatch].map((item) => "name:" + item.name + "_AO01");
+    expect(
+      report.differences.filter(
+        (d) =>
+          targets.includes(d.key) && (d.kind !== "value" || d.column === "D" || d.column === "AO"),
+      ),
+    ).toMatchObject([{ key: targets[2], column: "AO", original: 1002, exported: 1001 }]);
+    expect(report.b2.exported.invalid).toEqual([]);
+
+    const repeat = await workbook(
+      secondCabinet([
+        blank,
+        {
+          ...alias,
+          objects: alias.objects.map((item) => ({
+            ...item,
+            unit: "%",
+            stateText: "Aus; Ein",
+            stateTextReference: 1001,
+          })),
+        },
+      ]),
+    );
+    const retry = await previewOf(repeat);
+    expect(
+      retry.devices
+        .flatMap((entry) => entry.differences)
+        .filter((difference) => difference.field === "stateText"),
+    ).toHaveLength(2);
+    expect(await applyChoices(owner, repeat, retry, { default: "file", fields: {} })).toMatchObject(
+      { updated: 2, skipped: [] },
+    );
+    const after = await compareWorkbooks(
+      repeat,
+      await exportCabinet(h, owner, result.rows[0]?.id ?? ""),
+    );
+    expect(
+      after.differences.filter(
+        (diff) => targets.slice(0, 2).includes(diff.key) && ["D", "AO"].includes(diff.column),
       ),
     ).toEqual([]);
   });
