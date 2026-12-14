@@ -118,6 +118,7 @@ function ControllerWorkspace() {
       setTarget(undefined);
     }
   };
+  const [discardRequested, setDiscardRequested] = useState(false);
   const [overlay, setOverlay] = useState<Overlay>();
   const draft = useListDraft<DraftField>({ history: true });
   // FA-708: Die Geräteversion gehört zum jeweiligen Entwurfsstand, auch nach Wiederholen.
@@ -351,7 +352,7 @@ function ControllerWorkspace() {
       draft.rebaseRows((key) => (deviceOfKey(key) === deviceId ? version : undefined));
       forget(deviceId);
     },
-    onDiscardDevice: discardDevice,
+    onDiscardDevice: saveAll.isPending ? undefined : discardDevice,
   };
 
   const filter = {
@@ -562,12 +563,8 @@ function ControllerWorkspace() {
             {draft.dirtyCount > 0 ? (
               <Button
                 variant="ghost"
-                onClick={() => {
-                  saveButton.current?.focus();
-                  draft.discard();
-
-                  setIssues(new Map());
-                }}
+                disabled={saveAll.isPending}
+                onClick={() => setDiscardRequested(true)}
               >
                 Verwerfen
               </Button>
@@ -624,8 +621,18 @@ function ControllerWorkspace() {
       <UnsavedChangesGuard
         allowSamePathNavigation
         dirty={draft.dirtyCount > 0}
+        controllerDraft={{
+          fields: draft.dirtyCount,
+          devices: dirtyDevices.size,
+          saving: saveAll.isPending,
+          discardRequested,
+          onDismiss: () => setDiscardRequested(false),
+        }}
         onDiscard={() => {
+          setDiscardRequested(false);
           draft.discard();
+          setIssues(new Map());
+          saveButton.current?.focus();
         }}
       />
       <Breadcrumb
