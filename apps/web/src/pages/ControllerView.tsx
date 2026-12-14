@@ -39,7 +39,7 @@ import {
 } from "./controller/DeviceDialogs.tsx";
 import type { DeviceActions, DeviceIssue } from "./controller/DeviceList.tsx";
 import { DeviceList } from "./controller/DeviceList.tsx";
-import type { ObjectTarget } from "./controller/ObjectList.tsx";
+import type { BulkSelection, ObjectTarget } from "./controller/ObjectList.tsx";
 import { ObjectList } from "./controller/ObjectList.tsx";
 import { useController } from "./controller/use-controller.ts";
 import { PresenceLine } from "./controller/PresenceLine.tsx";
@@ -56,7 +56,13 @@ type Overlay =
   | { readonly kind: "create" }
   | { readonly kind: "delete"; readonly device: DeviceSummaryDto }
   | { readonly kind: "spec"; readonly detail: DeviceDetailDto }
-  | { readonly kind: "bulk"; readonly total: number; readonly filterKey: string }
+  | {
+      readonly kind: "bulk";
+      readonly selection: BulkSelection | undefined;
+      readonly snapshot: Promise<Result<ReadonlyMap<string, number>, "changed">>;
+      readonly total: number;
+      readonly filterKey: string;
+    }
   | { readonly kind: "custom"; readonly detail: DeviceDetailDto };
 
 function focusReturn(button: HTMLElement | null) {
@@ -337,40 +343,76 @@ export function ControllerView() {
     deviation: search.deviation,
     errors: search.errors,
   };
-  const filterKey = JSON.stringify([controllerId, filter]);
+  const filterKey = JSON.stringify([tenantId, controllerId, filter]);
   const pendingText = text !== (search.q ?? "");
   const changeFilter = (patch: typeof search) =>
     void navigate({ search: (previous) => ({ ...previous, ...patch }), replace: true });
-  const applyBulk = async (change: BulkChange): Promise<Result<number, "changed">> => {
-    if (overlay?.kind !== "bulk" || overlay.filterKey !== filterKey || pendingText) {
-      return err("changed");
-    }
-    const id = controllerId ?? "";
-    const ids: Array<string> = [];
-    for (let offset = 0; ; offset += BULK_PAGE) {
+  // Alle Treffer beim Öffnen festhalten. Eine gleich grosse Ersatzmenge darf nie mitgeschrieben werden.
+  const readBulk = async (
+    total: number,
+    selection?: BulkSelection,
+  ): Promise<Result<ReadonlyMap<string, number>, "changed">> => {
+    const entries = new Map<string, number>();
+    const limit = selection?.limit ?? BULK_PAGE;
+    for (let offset = selection?.offset ?? 0; ; offset += limit) {
       const page = await queryClient.fetchQuery({
-        ...objectPageQuery(tenantId, id, { ...filter, offset, limit: BULK_PAGE }),
+        ...objectPageQuery(tenantId, controllerId ?? "", { ...filter, offset, limit }),
         staleTime: 0,
       });
-      if (page.total !== overlay.total) {
+      if (page.total !== total) {
         return err("changed");
       }
-      ids.push(...page.rows.map((row) => row.id));
-      if (offset + BULK_PAGE >= page.total) {
+      for (const row of page.rows) {
+        if (!selection || selection.entries.has(row.id)) {
+          entries.set(row.id, row.version);
+        }
+      }
+      if (selection || offset + limit >= total) {
         break;
       }
     }
-    if (ids.length !== overlay.total || new Set(ids).size !== ids.length) {
+    return entries.size === (selection?.entries.size ?? total) ? ok(entries) : err("changed");
+  };
+  const openBulk = (total: number, selection?: BulkSelection) => {
+    const snapshot = selection
+      ? Promise.resolve(ok(selection.entries))
+      : readBulk(total).catch((error: unknown) => {
+          notify(failureText(error), "bad");
+          return err("changed" as const);
+        });
+    setOverlay({ kind: "bulk", total, filterKey, selection, snapshot });
+  };
+  const applyBulk = async (change: BulkChange): Promise<Result<number, "changed">> => {
+    if (
+      overlay?.kind !== "bulk" ||
+      overlay.filterKey !== filterKey ||
+      pendingText ||
+      draft.changes.size > 0
+    ) {
       return err("changed");
     }
+    const id = controllerId ?? "";
+    const { selection } = overlay;
+    const snapshot = await overlay.snapshot;
+    const current = await readBulk(overlay.total, selection);
+    if (
+      !snapshot.ok ||
+      !current.ok ||
+      [...current.value].some(([key, version]) => snapshot.value.get(key) !== version)
+    ) {
+      return err("changed");
+    }
+    const ids = [...current.value.keys()];
+    const versions = [...current.value.values()];
     const result = unwrap(
       await api.POST("/controllers/{id}/objects/bulk", {
         params: { path: { id }, header: tenantHeader(tenantId) },
-        body: { ids, ...change },
+        body: { ids, versions, ...change },
       }),
     );
     await invalidate();
-    notify(`${result.updated} Objekte geändert`, "ok");
+    selection?.clear();
+    notify(result.updated === 1 ? "1 Objekt geändert" : `${result.updated} Objekte geändert`, "ok");
     return ok(result.updated);
   };
 
@@ -702,6 +744,9 @@ export function ControllerView() {
                   ) : null}
                 </div>
               ) : null}
+              {dirtyDevices.size > 0 ? (
+                <p>Für Massenänderungen zuerst Entwürfe speichern oder verwerfen.</p>
+              ) : null}
               <ObjectList
                 focusFrom={pendingText ? undefined : focusFrom}
                 hidden={target !== undefined}
@@ -711,8 +756,9 @@ export function ControllerView() {
                 filter={filter}
                 onBulk={
                   !pendingText &&
+                  dirtyDevices.size === 0 &&
                   (data.canEdit.includes("p-object") || data.canEdit.includes("u-object"))
-                    ? (total) => setOverlay({ kind: "bulk", total, filterKey })
+                    ? openBulk
                     : undefined
                 }
               />
@@ -827,6 +873,7 @@ export function ControllerView() {
       {overlay?.kind === "bulk" && overlay.filterKey === filterKey && !pendingText ? (
         <BulkDialog
           total={overlay.total}
+          selected={overlay.selection?.entries.size}
           onApply={applyBulk}
           onClose={() => setOverlay(undefined)}
         />

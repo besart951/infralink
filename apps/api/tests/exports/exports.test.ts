@@ -292,19 +292,27 @@ describe("Exporte (Pflichtenheft Kapitel 6)", () => {
         )
       ).body,
     ).id;
-    const objects = await h.database.admin.query<{ id: string; field_device_id: string }>(
-      "select id, field_device_id from bacnet_object where field_device_id = any($1::uuid[])",
+    const objects = await h.database.admin.query<{
+      id: string;
+      field_device_id: string;
+      version: number;
+    }>(
+      "select id, field_device_id,version from bacnet_object where field_device_id = any($1::uuid[])",
       [[valve, second]],
     );
     const valveObjects = objects.rows.filter((row) => row.field_device_id === valve);
     const first = await h.call(planner, "post", `/controllers/${ids.controllerB}/objects/bulk`, {
       ids: valveObjects.map((row) => row.id),
+      versions: valveObjects.map((row) => row.version),
       field: "unit",
       value: "K",
     });
     expect(first.status).toBe(200);
     const all = await h.call(longAgent, "post", `/controllers/${ids.controllerB}/objects/bulk`, {
       ids: objects.rows.map((row) => row.id),
+      versions: objects.rows.map((row) =>
+        row.field_device_id === valve ? row.version + 1 : row.version,
+      ),
       field: "unit",
       value: "K",
     });

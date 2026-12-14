@@ -610,6 +610,12 @@ body {
   margin: 0;
 }
 
+.app-object-select {
+  vertical-align: middle;
+  width: 24px;
+  height: 24px;
+  margin: 0 var(--space-2) 0 0;
+}
 .app-list-toolbar,
 .app-pager {
   display: flex;

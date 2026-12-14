@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vite-plus/test";
 import { devicesKey } from "../../api/device-queries.ts";
 import { ObjectList } from "./ObjectList.tsx";
@@ -132,4 +133,97 @@ test("FA-552: Letzter Treffer entfällt im Detail, die leere Suche erhält bei R
   result.rerender(view(false));
   expect(screen.getByText("Keine Objekte")).toBeDefined();
   expect(document.activeElement).toBe(screen.getByRole("region", { name: "Suchergebnisse" }));
+});
+
+function setup(total = 4) {
+  const db = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  const rows = [1, 2, 3, 4].map((address) => ({
+    id: String(address),
+    version: address,
+    type: "AV",
+    address,
+    objectName: "Test" + address,
+    description: "Ventil",
+    overrides: [],
+    hwPoints: {},
+  }));
+  const bulk = vi.fn();
+  const view = (q: string, edit = true) => {
+    for (const offset of [0, 200]) {
+      db.setQueryData([...devicesKey("t", "c"), "objects", { q, offset, limit: 200 }], {
+        total,
+        rows,
+      });
+    }
+    return (
+      <QueryClientProvider client={db}>
+        <ObjectList
+          hidden={false}
+          onOpen={vi.fn()}
+          tenantId="t"
+          controllerId="c"
+          filter={{ q }}
+          onBulk={edit ? bulk : undefined}
+        />
+      </QueryClientProvider>
+    );
+  };
+  const { rerender } = render(view("a"));
+  return {
+    refresh: () =>
+      db.setQueryData([...devicesKey("t", "c"), "objects", { q: "a", offset: 0, limit: 200 }], {
+        total,
+        rows: rows.map((row) => ({ ...row, version: row.version + 1 })),
+      }),
+    user: userEvent.setup(),
+    bulk,
+    filter: (q: string, edit = true) => rerender(view(q, edit)),
+  };
+}
+const box = (n: number) => screen.getByRole("checkbox", { name: "Auswählen Test" + n });
+test("FA-514: Bereiche mit Maus und Tastatur markieren, nur die Auswahl übergeben", async () => {
+  const { user, bulk } = setup();
+  await user.click(box(1));
+  await user.keyboard("{Shift>}");
+  await user.click(box(3));
+  await user.keyboard("{/Shift}");
+  expect(screen.getAllByRole("checkbox", { checked: true })).toHaveLength(3);
+  await user.click(screen.getByRole("button", { name: "Auswahl löschen" }));
+  box(3).focus();
+  await user.keyboard("[Space]");
+  box(4).focus();
+  await user.keyboard("{Shift>}[Space]{/Shift}");
+  await user.click(screen.getByRole("button", { name: /Auswahl bearbeiten/ }));
+  expect(bulk).toHaveBeenCalledWith(
+    4,
+    expect.objectContaining({
+      entries: new Map([
+        ["3", 3],
+        ["4", 4],
+      ]),
+    }),
+  );
+});
+test("FA-514: Live-Änderungen sperren die Auswahl bis zur erneuten Markierung", async () => {
+  const { user, refresh, bulk } = setup();
+  await user.click(box(2));
+  refresh();
+  await screen.findByRole("alert");
+  await user.click(screen.getByRole("button", { name: /Auswahl bearbeiten/ }));
+  expect(bulk).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Auswahl löschen" }));
+  await user.click(box(2));
+  await user.click(screen.getByRole("button", { name: /Auswahl bearbeiten/ }));
+  expect(bulk).toHaveBeenCalledWith(4, expect.objectContaining({ entries: new Map([["2", 3]]) }));
+});
+test("FA-514: Filter und Seite leeren die Auswahl, Leser sehen keine Auswahl", async () => {
+  const { user, filter } = setup(204);
+  await user.click(box(2));
+  await user.click(screen.getByRole("button", { name: "Weiter" }));
+  expect(screen.queryAllByRole("checkbox", { checked: true })).toHaveLength(0);
+  await user.click(box(3));
+  filter("b");
+  expect(screen.queryAllByRole("checkbox", { checked: true })).toHaveLength(0);
+  filter("b", false);
+  expect(screen.queryByRole("checkbox")).toBeNull();
 });

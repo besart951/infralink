@@ -509,8 +509,15 @@ export class FieldDeviceController {
     @Param("id", ParseUUIDPipe) id: string,
     @Body({ schema: bulkBody }) body: BulkBody,
   ): Promise<Dto<typeof bulkResultSchema>> {
-    const { ids, ...change } = body;
-    return unwrap(await this.devices.bulk(context, id, ids, change));
+    const { ids, versions, ...change } = body;
+    if (ids.length !== versions.length) {
+      throw apiError(400, "VALIDATION", "Zu jeder Objekt-ID wird eine Version benötigt.");
+    }
+    const selection = ids.map((objectId, index) => ({
+      id: objectId,
+      version: versions[index] ?? 0,
+    }));
+    return unwrap(await this.devices.bulk(context, id, selection, change));
   }
 
   @Get("field-devices/:id")
