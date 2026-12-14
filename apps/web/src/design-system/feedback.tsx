@@ -21,6 +21,7 @@ export type DialogProps = {
 export function Dialog({ open, title, wide, inline, onClose, footer, children }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const trigger = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     const dialog = ref.current;
@@ -28,6 +29,7 @@ export function Dialog({ open, title, wide, inline, onClose, footer, children }:
       return;
     }
     if (open && !dialog.open) {
+      trigger.current = document.querySelector<HTMLElement>(":focus");
       if (inline === true) {
         dialog.show();
       } else {
@@ -39,6 +41,19 @@ export function Dialog({ open, title, wide, inline, onClose, footer, children }:
     } else if (!open && dialog.open) {
       dialog.close();
     }
+    // Abbrechen kann den Dialog ohne natives close() aushängen. Auch nach StrictMode-Neustart.
+    return () => {
+      const origin = trigger.current;
+      if (
+        open &&
+        !inline &&
+        !dialog.isConnected &&
+        origin?.isConnected &&
+        document.activeElement === document.body
+      ) {
+        origin.focus();
+      }
+    };
   }, [open, inline]);
 
   return (

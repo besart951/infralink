@@ -22,14 +22,32 @@ test("FA-552: Treffer auf Seite zwei öffnet das richtige Objekt und erhält Fok
           overrides: [],
           hwPoints: {},
         },
+        ...(offset
+          ? []
+          : [
+              {
+                id: "extra",
+                fieldDeviceId: "d0",
+                objectName: "B015_228_2111_BAA_R03Vtl12_AI01",
+                type: "AI",
+                address: 2,
+                description: "Messwert",
+                overrides: [],
+                hwPoints: {},
+              },
+            ]),
       ],
     });
   }
+  const source = document.createElement("input");
+  document.body.append(source);
+  source.focus();
   const open = vi.fn();
   const view = (hidden: boolean) => (
     <QueryClientProvider client={client}>
       <main className="app-main">
         <ObjectList
+          focusFrom={source}
           filter={{ q: "Vtl" }}
           tenantId="t"
           controllerId="c"
@@ -41,6 +59,15 @@ test("FA-552: Treffer auf Seite zwei öffnet das richtige Objekt und erhält Fok
     </QueryClientProvider>
   );
   const result = render(view(false));
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: /Öffnen .*Vtl13_AI01/ }));
+  const first = document.activeElement;
+  const another = screen.getByRole("button", { name: /Öffnen .*Vtl12_AI01/ });
+  fireEvent.click(another);
+  result.rerender(view(true));
+  source.focus();
+  result.rerender(view(false));
+  expect(document.activeElement).toBe(first);
+  source.remove();
   fireEvent.click(screen.getByRole("button", { name: "Weiter" }));
   const button = screen.getByRole("button", { name: /Öffnen .*Vtl14_AI01/ });
   const main = screen.getByRole("main");

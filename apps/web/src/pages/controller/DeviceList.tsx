@@ -4,7 +4,7 @@ import type { EditScope, LockHolder } from "@infralink/domain";
 import { BACNET_OBJECT_TYPES, isOneOf } from "@infralink/domain";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DeviceDetailDto, DeviceSummaryDto, ObjectRowDto } from "../../api/device-queries.ts";
 import { deviceDetailQuery } from "../../api/device-queries.ts";
 import type { ObjectEditColumn, ObjectRow } from "../../design-system/index.ts";
@@ -231,6 +231,39 @@ function DeviceBody({
     serverHolderId: device.lockedBy?.userId,
   });
   const holder = lockedBy ?? lock.deniedBy;
+  const lastFocus = useRef<{
+    field: HTMLElement;
+    cell: HTMLElement | null;
+    body: HTMLElement;
+  } | null>(null);
+  // Eine Sperre oder ein Konflikt kann das fokussierte Eingabefeld ersetzen (FA-706, FA-708).
+  useLayoutEffect(() => {
+    const last = lastFocus.current;
+    if (!last) {
+      return;
+    }
+    if (
+      !holder &&
+      last.field === document.activeElement &&
+      last.field.hasAttribute("data-lock-status")
+    ) {
+      last.body.focus();
+      return;
+    }
+    if (last.field.isConnected) {
+      return;
+    }
+    lastFocus.current = null;
+    if (document.activeElement !== document.body || !last.body.isConnected) {
+      return;
+    }
+    const next =
+      last.body.querySelector<HTMLElement>("[data-lock-holder]") ??
+      last.cell?.querySelector<HTMLElement>("input:enabled,button:enabled") ??
+      last.body.querySelector<HTMLElement>(".app-conflict button") ??
+      last.body;
+    next.focus();
+  });
   const conflicts = detail.data === undefined ? [] : conflictsOf(detail.data, draft);
   const conflictCount = conflicts.length;
   const { onConflicts } = actions;
@@ -345,6 +378,11 @@ function DeviceBody({
         value={value}
         dirty={draft.isDirty(key, field)}
         aria-invalid={invalid ? "true" : "false"}
+        aria-description={
+          invalid
+            ? "Meldeklasse leer lassen oder eine ganze Zahl von 0 bis 255 eingeben."
+            : undefined
+        }
         inputMode={field === "nc" ? "numeric" : undefined}
         size={field === "nc" ? 3 : Math.max(value.length, 12)}
         onChange={(event) => actions.onEdit(data, key, entry.row, field, event.target.value)}
@@ -373,11 +411,14 @@ function DeviceBody({
         </span>
       );
     if (column !== "description") {
-      return hint === null ? (
-        input
-      ) : (
+      return (
         <span className="app-description-edit">
           {input}
+          {invalid ? (
+            <span role="alert" className="il-field-error app-nc-error">
+              Meldeklasse leer lassen oder 0–255 eingeben (PR-14).
+            </span>
+          ) : null}
           {hint}
         </span>
       );
@@ -399,22 +440,41 @@ function DeviceBody({
   return (
     <div
       className="app-device-body"
+      tabIndex={-1}
       onFocus={(event) => {
+        lastFocus.current = {
+          field: event.target,
+          cell: event.target.closest("td,.app-device-field"),
+          body: event.currentTarget,
+        };
         actions.onActive(device.id);
-        if (holder === undefined) {
+        if (holder === undefined && event.target !== event.currentTarget) {
           lock.handlers.onFocus(event);
         }
       }}
-      onBlur={holder === undefined ? lock.handlers.onBlur : undefined}
+      onBlur={(event) => {
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
+          lastFocus.current = null;
+        }
+        if (holder === undefined) {
+          lock.handlers.onBlur(event);
+        }
+      }}
       onInput={holder === undefined ? lock.handlers.onInput : undefined}
       onKeyDown={holder === undefined ? lock.handlers.onKeyDown : undefined}
       onPointerDown={holder === undefined ? lock.handlers.onPointerDown : undefined}
     >
-      {holder === undefined ? null : (
-        <p className="il-field-hint" role="status">
-          {`Wird bearbeitet von ${holder.name}. Das Feldgerät ist bis dahin nur lesend.`}
-        </p>
-      )}
+      <span
+        className={holder ? "il-field-hint" : "il-visually-hidden"}
+        role="status"
+        tabIndex={-1}
+        data-lock-status=""
+        data-lock-holder={holder ? "true" : undefined}
+      >
+        {holder
+          ? `${device.name} wird bearbeitet von ${holder.name}. Das Feldgerät ist bis dahin nur lesend.`
+          : ""}
+      </span>
       {activeConflicts(data, draft).map(({ key, row, label }) => (
         <ConflictCell
           key={key}

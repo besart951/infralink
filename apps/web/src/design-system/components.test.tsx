@@ -1,6 +1,6 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { StrictMode, useState } from "react";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vite-plus/test";
 import { expectAccessible } from "../test/accessibility.ts";
 import {
@@ -68,6 +68,20 @@ const rows = [
     active: false,
   },
 ] as const;
+
+function View() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>Alle 4 bearbeiten</Button>
+      {open ? (
+        <Dialog open title="Objekte bearbeiten">
+          <Button onClick={() => setOpen(false)}>Abbrechen</Button>
+        </Dialog>
+      ) : null}
+    </>
+  );
+}
 
 describe("Design System: Grundkomponenten (#31)", () => {
   test("alle Komponenten zusammen ohne Verstösse gegen WCAG 2.1 AA (#36)", async () => {
@@ -160,6 +174,19 @@ describe("Design System: Grundkomponenten (#31)", () => {
     await user.keyboard("{Enter}");
     expect(screen.getByText("Objekte")).toBeDefined();
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  test("FA-554: Abbrechen beim Aushängen gibt den Fokus an den Auslöser zurück", async () => {
+    const user = userEvent.setup();
+    render(
+      <StrictMode>
+        <View />
+      </StrictMode>,
+    );
+    const trigger = screen.getByRole("button", { name: "Alle 4 bearbeiten" });
+    await user.click(trigger);
+    await user.click(screen.getByRole("button", { name: "Abbrechen" }));
+    expect(document.activeElement).toBe(trigger);
   });
 
   test("Dialog nutzt natives <dialog> modal und meldet das Schliessen", async () => {
