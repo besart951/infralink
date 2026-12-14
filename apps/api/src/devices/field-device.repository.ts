@@ -55,6 +55,10 @@ export type ObjectFilter = {
   readonly plantId: string | undefined;
   readonly responsibility: Responsibility | undefined;
   readonly deviation: boolean | undefined;
+  readonly failures?: {
+    readonly deviceIds: ReadonlyArray<string>;
+    readonly objectNames: ReadonlyArray<string>;
+  };
   readonly fieldDeviceIds: ReadonlyArray<string> | undefined;
   readonly query: string | undefined;
 };
@@ -556,6 +560,12 @@ export class FieldDeviceRepository {
       filter.deviation === true
         ? or(eq(bacnetObjects.origin, "custom"), sql`cardinality(${bacnetObjects.overrides}) > 0`)
         : undefined,
+      filter.failures === undefined
+        ? undefined
+        : or(
+            inArray(bacnetObjects.fieldDeviceId, [...filter.failures.deviceIds]),
+            inArray(bacnetObjects.objectName, [...filter.failures.objectNames]),
+          ),
       filter.fieldDeviceIds === undefined
         ? undefined
         : inArray(

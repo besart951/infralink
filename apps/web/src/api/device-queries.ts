@@ -75,6 +75,8 @@ export const deviceOptionsQuery = (
   });
 
 export type ObjectQuery = {
+  readonly plantId?: string;
+  readonly errors?: boolean;
   readonly type?: string;
   readonly q?: string;
   readonly deviation?: boolean;

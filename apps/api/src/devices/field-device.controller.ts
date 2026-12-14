@@ -463,6 +463,7 @@ export class FieldDeviceController {
   @ApiQuery({ name: "plantId", required: false })
   @ApiQuery({ name: "responsibility", required: false })
   @ApiQuery({ name: "deviation", required: false })
+  @ApiQuery({ name: "errors", required: false, type: Boolean })
   @ApiQuery({ name: "fieldDeviceId", required: false })
   @ApiQuery({ name: "q", required: false })
   @ApiQuery({ name: "offset", required: false })
@@ -475,6 +476,7 @@ export class FieldDeviceController {
     @Query("plantId", optionalUuid) plantId: string | undefined,
     @Query("responsibility") responsibility: string | undefined,
     @Query("deviation") deviation: string | undefined,
+    @Query("errors") errors: string | undefined,
     @Query("fieldDeviceId", optionalUuid) fieldDeviceId: string | undefined,
     @Query("q") query: string | undefined,
     @Query("offset", new ParseIntPipe({ optional: true })) offset: number | undefined,
@@ -485,6 +487,7 @@ export class FieldDeviceController {
       plantId,
       responsibility: responsibilityParam(responsibility),
       deviation: deviation === "true" ? true : undefined,
+      errors: errors === "true",
       fieldDeviceIds: fieldDeviceId === undefined ? undefined : [fieldDeviceId],
       query,
     };

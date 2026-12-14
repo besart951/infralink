@@ -26,6 +26,7 @@ import type {
 } from "@infralink/domain";
 import {
   blockingFindings,
+  isBlockingSeverity,
   cabinetRole,
   canEdit,
   canonicalSystemPart,
@@ -1601,7 +1602,7 @@ export class FieldDeviceService {
   async objects(
     context: TenantContext,
     controllerId: string,
-    filter: ObjectFilter,
+    filter: ObjectFilter & { readonly errors: boolean },
     page: { readonly offset: number; readonly limit: number },
   ): Promise<
     Result<
@@ -1614,7 +1615,34 @@ export class FieldDeviceService {
       if (!scope.ok) {
         return scope;
       }
-      return ok(await this.devices.objectPage(tx, controllerId, filter, page));
+      if (!filter.errors) {
+        return ok(await this.devices.objectPage(tx, controllerId, filter, page));
+      }
+      const report = await this.controllerFindings(tx, scope.value);
+      // Ein Gerätefehler betrifft alle zugehörigen Objekte. Kopfmeldungen bleiben im Prüfbericht.
+      const objectNames = new Set<string>();
+      const deviceNames = new Set<string>();
+      for (const { severity, target } of report.findings) {
+        if (!isBlockingSeverity(severity)) {
+          continue;
+        }
+        if (target.objectName !== undefined) {
+          objectNames.add(target.objectName);
+        } else if (target.fieldDevice !== undefined) {
+          deviceNames.add(target.fieldDevice);
+        }
+      }
+      const deviceIds = [...report.names].flatMap(([id, name]) =>
+        deviceNames.has(name) ? [id] : [],
+      );
+      return ok(
+        await this.devices.objectPage(
+          tx,
+          controllerId,
+          { ...filter, failures: { deviceIds, objectNames: [...objectNames] } },
+          page,
+        ),
+      );
     });
   }
 
