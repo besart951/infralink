@@ -16,6 +16,7 @@ import {
 import { insertId } from "../db/database.fixture.ts";
 import type { Harness, JsonBody } from "../support/harness.ts";
 import { startHarness } from "../support/harness.ts";
+import { checkObjectTimes } from "../support/nfa102.ts";
 import { master } from "../support/reference-master.ts";
 
 /**
@@ -27,7 +28,15 @@ let h: Harness;
 let owner: TestAgent;
 let planner: TestAgent;
 let contractor: TestAgent;
-const ids = { controllerB: "", plant2111: "", project: "", device: "", valve32: "", cabinet: "" };
+const ids = {
+  controllerB: "",
+  plant2111: "",
+  project: "",
+  device: "",
+  valve32: "",
+  cabinet: "",
+  catalog: "",
+};
 
 async function publish(label: string, extended: boolean) {
   const report = catalogImportReportSchema.parse(
@@ -128,7 +137,7 @@ beforeAll(async () => {
   owner = await h.signIn("mte@fzag.example");
   planner = await h.signIn("planer@planer.example");
   contractor = await h.signIn("unternehmer@bau.example");
-  await publish("Master V2.2.3", false);
+  ids.catalog = (await publish("Master V2.2.3", false)).id;
 
   const admin = h.database.admin;
   const tenant = h.tenant;
@@ -388,6 +397,10 @@ describe("Bearbeiten, Abweichungen, eigene Objekte (FA-504 bis FA-512)", () => {
     const combined = `/controllers/${ids.controllerB}/objects?deviation=true&type=AO&q=R03Vtl32&plantId=${ids.plant2111}`;
     const one = objectPageSchema.parse((await h.call(planner, "get", combined)).body);
     expect(one.total).toBe(1);
+    // Der letzte Treffer kann während des Blätterns wegfallen (NFA-102).
+    expect(
+      objectPageSchema.parse((await h.call(planner, "get", combined + "&offset=1")).body),
+    ).toEqual({ total: 1, rows: [] });
     const role = one.rows[0]?.responsibility;
     const selected = combined + "&responsibility=" + role;
     expect(objectPageSchema.parse((await h.call(planner, "get", selected)).body).total).toBe(1);
@@ -664,9 +677,9 @@ describe("Leistung (NFA-102)", () => {
     // 2000 Feldgeräte mit je 10 Objekten. Nur R03Vtl01 hat eine gültige B4-Kombination.
     await admin.query(
       `insert into field_device (tenant_id, controller_id, plant_id, system_part, apparatus, position, catalog_version_id, template_pattern, template_version, room_number)
-       select fd.tenant_id, $2, fd.plant_id, case when n=0 then 'R03' else 'A' || lpad((n / 99)::text, 2, '0') end, 'Vtl', n % 99 + 1, fd.catalog_version_id, fd.template_pattern, fd.template_version, case when n=0 then fd.room_number end
-       from field_device fd, generate_series(0, 1999) n where fd.id = $1`,
-      [ids.valve32, controllerC],
+       select $1, $2, $3, case when n=0 then 'R03' else 'A' || lpad((n / 99)::text, 2, '0') end, 'Vtl', n % 99 + 1, $4, 'AaaVtlNN', 1, case when n=0 then '1-146' end
+       from generate_series(0, 1999) n`,
+      [h.tenant, controllerC, ids.plant2111, ids.catalog],
     );
     await admin.query(
       `insert into bacnet_object (tenant_id, field_device_id, controller_id, type, address, object_name, description, text_fix)
@@ -679,6 +692,11 @@ describe("Leistung (NFA-102)", () => {
     // PR-14 auf genau einem Objekt. Die Gerätekombination A17 ist zusätzlich ein PR-06-Fehler.
     await admin.query(
       "update bacnet_object set state_text = 'Nicht in B2' where controller_id=$1 and object_name like '%R03Vtl01_AI01'",
+      [controllerC],
+    );
+    // PR-13: Das Referenzziel liegt ausserhalb der Suche, aber im selben Gerät.
+    await admin.query(
+      "update bacnet_object set ref_object = 'AI02' where controller_id=$1 and object_name like '%R03Vtl01_AI03'",
       [controllerC],
     );
     await admin.query("analyze field_device; analyze bacnet_object");
@@ -705,8 +723,18 @@ describe("Leistung (NFA-102)", () => {
     expect(objectPageSchema.parse(search.body).total).toBe(990);
     expect(objectPageSchema.parse(lastPage.body).rows).toHaveLength(500);
     expect(deviceListSchema.parse(list.body).devices).toHaveLength(2000);
-    for (const run of [firstPage, search, lastPage, list, errors, single]) {
-      expect(run.ms).toBeLessThan(1000);
-    }
+    const reference = await timed(
+      `/controllers/${controllerC}/objects?errors=true&q=R03Vtl01_AI03`,
+    );
+    expect(objectPageSchema.parse(reference.body)).toEqual({ total: 0, rows: [] });
+    checkObjectTimes("Feldgeräte", {
+      firstPage,
+      search,
+      lastPage,
+      list,
+      errors,
+      single,
+      reference,
+    });
   });
 });
