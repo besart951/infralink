@@ -1,18 +1,29 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet, getRouteApi, useNavigate, useRouter } from "@tanstack/react-router";
-import { useCallback, useId, useRef, useState } from "react";
+import { useId, useRef } from "react";
 import { sessionQuery, tenantsQuery } from "../api/queries.ts";
 import { authClient } from "../auth/auth-client.ts";
-import { Flag, Icon, IconButton } from "../design-system/index.ts";
+import { Button, Flag, Icon, IconButton } from "../design-system/index.ts";
 import { ColorSchemeSetting } from "../theme/ColorSchemeSetting.tsx";
 import { AccountCodeSetting } from "./AccountCodeSetting.tsx";
 import { CatalogPanel } from "./CatalogPanel.tsx";
-import { Drawer } from "./Drawer.tsx";
+import { Drawer, usePanel } from "./Drawer.tsx";
 import { Explorer } from "./Explorer.tsx";
 import { RealtimeProvider, useLiveStatus } from "../realtime/RealtimeProvider.tsx";
 
 const tenantRoute = getRouteApi("/m/$tenantId");
 
+/** Bei vergrössertem Text kann die Kopfzeile umbrechen. */
+function measureHeader(header: HTMLElement | null) {
+  if (!header) {
+    return;
+  }
+  const observer = new ResizeObserver(() => {
+    header.parentElement?.style.setProperty("--header-height", `${header.offsetHeight}px`);
+  });
+  observer.observe(header);
+  return () => observer.disconnect();
+}
 function hide(menu: HTMLElement | null) {
   if (menu !== null && typeof menu.hidePopover === "function" && menu.matches(":popover-open")) {
     menu.hidePopover();
@@ -29,10 +40,8 @@ export function AppShell() {
   const session = useQuery(sessionQuery);
   const tenants = useQuery(tenantsQuery);
   const current = tenants.data?.find((tenant) => tenant.tenantId === tenantId);
-  const [explorerOpen, setExplorerOpen] = useState(false);
-  const [catalogOpen, setCatalogOpen] = useState(false);
-  const explorerTrigger = useRef<HTMLButtonElement>(null);
-  const catalogTrigger = useRef<HTMLButtonElement>(null);
+  const explorer = usePanel("(width < 1000px)");
+  const catalog = usePanel("(width < 1280px)");
   const tenantMenu = useRef<HTMLDivElement>(null);
   const userMenu = useRef<HTMLDivElement>(null);
   const userMenuId = useId();
@@ -40,9 +49,6 @@ export function AppShell() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const router = useRouter();
-  const closeExplorer = useCallback(() => setExplorerOpen(false), []);
-  const closeCatalog = useCallback(() => setCatalogOpen(false), []);
-
   /** Erst wegnavigieren (die Rückfrage bei ungespeicherten Änderungen kann das abbrechen), dann abmelden. */
   async function signOut() {
     hide(userMenu.current);
@@ -57,16 +63,21 @@ export function AppShell() {
 
   return (
     <RealtimeProvider key={tenantId} tenantId={tenantId}>
-      <div className="app-shell" data-explorer-open={explorerOpen} data-catalog-open={catalogOpen}>
-        <header className="app-header">
+      <div
+        className="app-shell"
+        data-explorer-open={explorer.open}
+        data-catalog-open={catalog.open}
+      >
+        <header ref={measureHeader} className="app-header">
           <IconButton
-            ref={explorerTrigger}
-            className="app-drawer-toggle app-drawer-toggle-explorer"
+            ref={explorer.trigger}
             icon="menu"
-            label="Anlagen-Explorer"
-            aria-expanded={explorerOpen}
+            label={
+              explorer.open ? "Ausblenden von Anlagen-Explorer" : "Einblenden von Anlagen-Explorer"
+            }
+            aria-expanded={explorer.open}
             aria-controls="app-explorer"
-            onClick={() => setExplorerOpen(!explorerOpen)}
+            onClick={explorer.toggle}
           />
           <Link to="/m/$tenantId" params={{ tenantId }} className="app-brand">
             <span className="app-brand-mark" aria-hidden="true">
@@ -124,17 +135,19 @@ export function AppShell() {
             </Link>
           </nav>
           <div className="app-header-end">
-            <button
-              ref={catalogTrigger}
-              type="button"
-              className="il-btn il-btn-accent app-drawer-toggle app-drawer-toggle-catalog"
-              aria-expanded={catalogOpen}
+            <Button
+              ref={catalog.trigger}
+              variant="accent"
+              icon="catalog"
+              aria-label={
+                catalog.open ? "Ausblenden von AT Funktionen" : "Einblenden von AT Funktionen"
+              }
+              aria-expanded={catalog.open}
               aria-controls="app-catalog"
-              onClick={() => setCatalogOpen(!catalogOpen)}
+              onClick={catalog.toggle}
             >
-              <Icon name="catalog" />
               <span className="app-header-text">AT Funktionen</span>
-            </button>
+            </Button>
             <button
               type="button"
               className="il-btn il-btn-ghost"
@@ -172,11 +185,9 @@ export function AppShell() {
           className="app-explorer"
           label="Anlagen-Explorer"
           element="nav"
-          open={explorerOpen}
-          onClose={closeExplorer}
-          trigger={explorerTrigger}
+          {...explorer.drawer}
         >
-          <Explorer tenantId={tenantId} onNavigate={closeExplorer} />
+          <Explorer tenantId={tenantId} onNavigate={explorer.onNavigate} />
         </Drawer>
         <main className="app-main">
           <Outlet key={tenantId} />
@@ -186,9 +197,7 @@ export function AppShell() {
           className="app-catalog"
           label="AT Funktionen"
           element="aside"
-          open={catalogOpen}
-          onClose={closeCatalog}
-          trigger={catalogTrigger}
+          {...catalog.drawer}
         >
           <CatalogPanel tenantId={tenantId} />
         </Drawer>
