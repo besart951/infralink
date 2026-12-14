@@ -13,7 +13,7 @@ import {
   csvExportSchema,
   reviewStateSchema,
 } from "../../src/review/review.schemas.ts";
-import { download, finished } from "../support/export-job.ts";
+import { download, exportCabinet, finished } from "../support/export-job.ts";
 import { insertId } from "../db/database.fixture.ts";
 import type { Harness, JsonBody } from "../support/harness.ts";
 import { startHarness } from "../support/harness.ts";
@@ -39,6 +39,11 @@ async function publish(label: string, extended: boolean) {
   if (draft === null) {
     throw new Error("kein Entwurf");
   }
+  // Zusätzlicher Bereich für den Export eines Altbestands mit auslaufender Kombination (PR-07).
+  await h.database.admin.query(
+    "insert into b4_combination (tenant_id,catalog_version_id,from_code,to_code,system_part,apparatus,status,origin) values ($1,$2,1111,1399,'R01','Vtl','retiring','master')",
+    [h.tenant, draft.id],
+  );
   const published = await h.call(owner, "post", `/catalog-versions/${draft.id}/publish`, {
     version: draft.version,
   });
@@ -210,9 +215,32 @@ describe("Exporte (Pflichtenheft Kapitel 6)", () => {
     expect(cellAt(rows, device - 1, "Q")).toBe("2111");
     expect(cellAt(rows, device, "C")).toBe("Raum Ventil  - R03 | Vtl");
     expect(cellAt(rows, device + 1, "B")).toBe("B015_228_2111_BAA_R03Vtl14_AO01");
+    expect(cellAt(rows, device + 1, "M")).toBe("true");
     expect(cellAt(rows, device + 1, "X")).toBe("1");
     expect(cellAt(rows, device + 1, "AV")).toBe("SPAU0027");
     expect(cellAt(rows, 14, "X")).toBe("1");
+  });
+
+  test("T-03: Spalte M bleibt bei PR-07 wahr und wird im fremden Bereich falsch (PR-06)", async () => {
+    // Dieselbe Gerätekombination in zwei anderen Anlageart-Bereichen exportieren.
+    const admin = h.database.admin;
+    const changePlant = (code: number) =>
+      admin.query("update plant set code = $1 where id = $2", [code, ids.plant2111]);
+    try {
+      for (const [code, expected] of [
+        [1112, "true"],
+        [4211, "false"],
+      ] as const) {
+        await changePlant(code);
+        const file = await exportCabinet(h, planner, ids.cabinet);
+        const rows = await readSheet(file, "Projekt Controller BAA");
+        const line = rows.findIndex((row) => row[1] === "B015_228_2111_BAA_R03Vtl14_AO01") + 1;
+        expect(line).toBeGreaterThan(19);
+        expect(cellAt(rows, line, "M")).toBe(expected);
+      }
+    } finally {
+      await changePlant(2111);
+    }
   });
 
   test("nur der Ersteller sieht Auftrag und Datei; ohne Zugriff kein Export", async () => {

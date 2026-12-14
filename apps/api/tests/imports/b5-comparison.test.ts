@@ -10,6 +10,7 @@ import { insertId } from "../db/database.fixture.ts";
 import { exportCabinet } from "../support/export-job.ts";
 import type { Harness } from "../support/harness.ts";
 import { startHarness } from "../support/harness.ts";
+import { auditB4, auditReference } from "./b4-audit.ts";
 import { compareSheets, compareWorkbooks } from "./b5-comparison.ts";
 
 const sheet = b5SheetName("AAA");
@@ -19,6 +20,78 @@ const point = device + "_AO01";
 function example(...rows: Array<Array<string>>) {
   return [{ sheet, data: [...Array.from({ length: 18 }, () => [""]), ...rows] }];
 }
+
+const b4Row = (name: string, apparatus: string) => {
+  const cells = ["", name];
+  cells[columnIndex("L")] = "R01" + apparatus;
+  cells[columnIndex("N")] = "R01";
+  cells[columnIndex("O")] = apparatus;
+  cells[columnIndex("P")] = "01";
+  return cells;
+};
+
+test("T-02, PR-06: globaler Treffer, unbekannte Kombination und fehlender Anlagecode getrennt", () => {
+  const hierarchy = [
+    ...Array.from({ length: 5 }, () => [""]),
+    ["", "1111-1399"],
+    ["", "1111", "R01", "", "", "Vtl", "", "", "R01Vtl"],
+    ["", "2111-2299"],
+    ["", "2111", "R01", "", "", "Tem", "", "", "R01Tem"],
+  ];
+  expect(auditB4([], [["unlesbar"]], hierarchy, [], [])).toBeNull();
+  const first = device.replace("R03", "R01");
+  const other = first.replace("Vtl", "Tem");
+  const rows = [
+    ...Array.from({ length: 18 }, () => [""]),
+    b4Row(first, "Vtl"),
+    b4Row(first + "_AO01", "Vtl"),
+    b4Row(first + "_AI01", "Vtl"),
+    b4Row(other.replace("2111", ""), "Tem"),
+    b4Row(other + "_AI01", "Tem"),
+  ];
+  const report = auditB4(
+    [{ name: sheet, rows }],
+    hierarchy,
+    hierarchy,
+    [
+      { sheet, row: 19, severity: "warning", message: "Kombination fehlt (PR-06)" },
+      { sheet, row: 22, severity: "error", message: "ohne Anlagecode (PR-06)" },
+    ],
+    [
+      {
+        sheet,
+        key: "name:" + first + "_AO01",
+        kind: "value",
+        column: "M",
+        originalLine: 20,
+        exportedLine: 30,
+        original: true,
+        exported: false,
+      },
+    ],
+  );
+  expect(report).toMatchObject({
+    affected: 2,
+    reported: 2,
+    missingPlant: 1,
+    unknown: 1,
+    unmatched: 0,
+    trueToFalse: 1,
+    groups: [
+      {
+        range: "2111-2299",
+        systemPart: "R01",
+        apparatus: "Vtl",
+        devices: 1,
+        reported: 1,
+        objects: 2,
+        trueToFalse: 1,
+        globalMatches: 2,
+        knownInSourceRange: 0,
+      },
+    ],
+  });
+});
 
 test("T-03: Ein Wert in BG, Zeilenverschiebung und Optional-Kopfzeile", () => {
   const row = ["", point, "Optionaler Messwert"];
@@ -155,6 +228,7 @@ async function roundTrip(h: Harness, master: Buffer, original: Buffer) {
     (await h.upload(owner, path + "/preview", original)).body,
   );
   expect(preview.blockers.length).toBe(0);
+  expect(preview.catalogVersion.id).toBe(version.id);
   const imported = b5ImportReportSchema.parse(
     (
       await h.upload(owner, path + "?checksum=" + preview.checksum, original).field(
@@ -173,7 +247,9 @@ async function roundTrip(h: Harness, master: Buffer, original: Buffer) {
     throw new Error("Genau ein Schaltschrank erwartet");
   }
   const exported = await exportCabinet(h, owner, cabinet);
-  return { imported: imported.applied, ...(await compareWorkbooks(original, exported)) };
+  const comparison = await compareWorkbooks(original, exported);
+  const b4 = await auditReference(original, master, preview.issues, comparison.differences);
+  return { imported: imported.applied, catalogVersion: preview.catalogVersion, b4, ...comparison };
 }
 
 if (process.env.T03_MASTER || process.env.T03_INPUT || process.env.T03_REPORT) {
@@ -199,6 +275,11 @@ if (process.env.T03_MASTER || process.env.T03_INPUT || process.env.T03_REPORT) {
           exported: count,
         });
       }
+      expect.soft(report.b4?.unknown, "T-02: Geräte mit unbekannter Kombination").toBe(34);
+      expect.soft(report.b4?.groups.length, "T-02: Kombinationen pro Anlageart-Bereich").toBe(23);
+      expect.soft(report.b4?.missingPlant, "T-02: fehlender Anlagecode").toBe(1);
+      expect.soft(report.b4?.unmatched, "T-02: Abweichungen vom Importbericht").toBe(0);
+      expect.soft(report.b4?.reported, "T-02: gemeldete Geräte").toBe(report.b4?.affected);
       expect(report.differences.length, "T-03: Abweichungen im lokalen Bericht").toBe(0);
     } finally {
       await h.stop();

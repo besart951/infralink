@@ -236,6 +236,29 @@ describe("B5-Import planen (Pflichtenheft 6.2, T-02)", () => {
     expect(plan.devices[0]?.objectValues).toEqual({ AO01: { unit: "V", notificationClass: 98 } });
   });
 
+  test("PR-06, PR-07: auslaufend ist bekannt, eine Kombination nur im fremden Bereich nicht", () => {
+    const controller = controllerWith([valve(14, true)]);
+    const retiring = planB5Import([controller], {
+      ...catalog,
+      combinations: catalog.combinations.map((entry) => ({ ...entry, status: "retiring" })),
+    });
+    expect(retiring.devices[0]?.b4Known).toBe(true);
+    expect(retiring.issues.map((issue) => issue.message)).toEqual([
+      expect.stringContaining("PR-07"),
+    ]);
+    const elsewhere = planB5Import([controller], {
+      ...catalog,
+      combinations: catalog.combinations.map((entry) => ({
+        ...entry,
+        plantCodeRange: { from: 1111, to: 1399 },
+      })),
+    });
+    expect(elsewhere.devices[0]?.b4Known).toBe(false);
+    expect(elsewhere.issues.map((issue) => issue.message)).toEqual([
+      expect.stringContaining("PR-06"),
+    ]);
+  });
+
   test("neuer Apparat ohne Vorlage: Projektvorlage mit B4-Antrag, PR-06 im Bericht (FA-411)", () => {
     const device = valve(14, true);
     const ulh: B5ReadDevice = {

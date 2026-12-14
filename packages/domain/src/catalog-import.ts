@@ -414,7 +414,7 @@ function readDesignations(
 }
 
 /** «Abgleich_Hierarchie B4»: Bereichszeilen «1111-1399» mit Namen, darunter Kombinationen (C = Anlageteil, F = Apparat). */
-function readHierarchy(
+export function readB4Hierarchy(
   table: Table,
   issues: Array<CatalogIssue>,
 ): Result<
@@ -522,7 +522,7 @@ export function parseCatalog(sheets: CatalogSheets): Result<ParsedCatalog, Catal
   if (!designations.ok) {
     return designations;
   }
-  const hierarchy = readHierarchy(sheets.hierarchy, issues);
+  const hierarchy = readB4Hierarchy(sheets.hierarchy, issues);
   if (!hierarchy.ok) {
     return hierarchy;
   }

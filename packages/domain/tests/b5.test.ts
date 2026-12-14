@@ -192,6 +192,21 @@ describe("B5-Export (Pflichtenheft 6.4)", () => {
     expect(at(rows, 25, "AX")).toBe("Honeywell");
   });
 
+  test("PR-06, T-03: Spalte M unterscheidet bekannt, unbekannt und fehlenden Katalog", () => {
+    for (const value of [true, false, undefined]) {
+      const sheet = b5ControllerRows({
+        ...controller,
+        plants: controller.plants.map((plant) => ({
+          ...plant,
+          devices: plant.devices.map((device) => ({ ...device, b4Known: value })),
+        })),
+      });
+      expect(at(sheet, 20, "M")).toBe(value ?? null);
+      expect(at(sheet, 26, "M")).toBe(value ?? null);
+      expect(at(sheet, 25, "M")).toBeNull();
+    }
+  });
+
   test("Objektzeile: Typ als 1, sonst «-», GMS «Nein», Einheit in AT, ohne Zustandstext 16 «-»", () => {
     expect(at(rows, 26, "AL")).toBe("AO01");
     expect(at(rows, 26, "X")).toBe(1);
