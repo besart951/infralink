@@ -91,7 +91,7 @@ import type {
   FieldDeviceValues,
   ObjectFilter,
 } from "./field-device.repository.ts";
-import { FieldDeviceRepository, toBacnetObject } from "./field-device.repository.ts";
+import { FieldDeviceRepository, hwPointsOf, toBacnetObject } from "./field-device.repository.ts";
 
 export type FieldDeviceError =
   | { readonly code: "FORBIDDEN"; readonly scope?: EditScope }
@@ -1072,8 +1072,8 @@ export class FieldDeviceService {
         tx,
         rows.map((row) => row.id),
       );
-      const objects = await this.devices.objectsOfController(tx, controllerId);
-      const byDevice = new Map<string, Array<BacnetObjectRow>>();
+      const objects = await this.devices.counterRows(tx, controllerId);
+      const byDevice = new Map<string, typeof objects>();
       for (const object of objects) {
         const list = byDevice.get(object.fieldDeviceId);
         if (list === undefined) {
@@ -1155,7 +1155,12 @@ export class FieldDeviceService {
       }
       return ok({
         devices,
-        counters: countController(objects.map(toBacnetObject)),
+        counters: countController(
+          objects.map((row) => ({
+            type: row.type,
+            hwPoints: hwPointsOf(row),
+          })),
+        ),
         canEdit: editableScopes(scope.value),
       });
     });
@@ -1618,7 +1623,7 @@ export class FieldDeviceService {
       if (!filter.errors) {
         return ok(await this.devices.objectPage(tx, controllerId, filter, page));
       }
-      const report = await this.controllerFindings(tx, scope.value);
+      const report = await this.controllerFindings(tx, scope.value, { candidates: filter });
       // Ein Gerätefehler betrifft alle zugehörigen Objekte. Kopfmeldungen bleiben im Prüfbericht.
       const objectNames = new Set<string>();
       const deviceNames = new Set<string>();
@@ -1789,7 +1794,7 @@ export class FieldDeviceService {
     scope: ControllerScope,
     deviceId: string,
   ): Promise<ReadonlyArray<Finding>> {
-    const result = await this.controllerFindings(tx, scope, deviceId);
+    const result = await this.controllerFindings(tx, scope, { onlyDevice: deviceId });
     const name = result.names.get(deviceId);
     return name === undefined
       ? []
@@ -1836,12 +1841,16 @@ export class FieldDeviceService {
 
   /**
    * Prüfregeln über den ganzen Controller, je MS/TP-Gerät eine Liste (Kapitel 5). Mit `onlyDevice` nur die
-   * Liste dieses Geräts, damit Speichern schnell bleibt.
+   * Liste dieses Geräts, damit Speichern schnell bleibt. Nur bei der Fehlersuche mit
+   * `candidates` können Objekte unbeteiligter Geräte fehlen.
    */
   private async controllerFindings(
     tx: TenantTx,
     scope: ControllerScope,
-    onlyDevice?: string,
+    {
+      onlyDevice,
+      candidates,
+    }: { readonly onlyDevice?: string; readonly candidates?: ObjectFilter } = {},
   ): Promise<{
     readonly findings: ReadonlyArray<Finding>;
     readonly names: ReadonlyMap<string, string>;
@@ -1849,7 +1858,7 @@ export class FieldDeviceService {
     readonly objects: ReadonlyArray<BacnetObjectRow>;
   }> {
     const { rows, names, gaCache } = await this.deviceNames(tx, scope);
-    const objects = await this.devices.objectsOfController(tx, scope.controller.id);
+    const objects = await this.devices.objectsOfController(tx, scope.controller.id, candidates);
     const target = onlyDevice === undefined ? undefined : rows.find((row) => row.id === onlyDevice);
     if (scope.iws === undefined || (onlyDevice !== undefined && target === undefined)) {
       return { findings: [], names, rows, objects };
