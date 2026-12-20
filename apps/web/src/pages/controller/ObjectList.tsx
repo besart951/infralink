@@ -9,7 +9,11 @@ import { addressOf } from "./device-draft.ts";
 
 const PAGE_SIZE = 200;
 
-export type ObjectTarget = { readonly deviceId: string; readonly objectId: string };
+export type ObjectTarget = {
+  readonly deviceId: string;
+  readonly objectId: string;
+  readonly restored?: boolean;
+};
 type Props = {
   readonly hidden: boolean;
   readonly onOpen: (target: ObjectTarget) => void;

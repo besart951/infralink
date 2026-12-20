@@ -1,3 +1,4 @@
+import type { ReviewTarget } from "./ReviewFindings.tsx";
 import type { ObjectTarget } from "./ObjectList.tsx";
 import type { EditScope, LockHolder } from "@infralink/domain";
 import { BACNET_OBJECT_TYPES, isOneOf } from "@infralink/domain";
@@ -56,6 +57,14 @@ export type DeviceActions = {
   readonly onActive: (deviceId: string) => void;
 };
 
+function focusLabel(node: HTMLLabelElement | null) {
+  if (node) {
+    (node.control ?? node).focus();
+  }
+}
+function focusDevice(node: HTMLElement | null) {
+  node?.focus();
+}
 function focusObject(node: HTMLSpanElement | null) {
   if (node) {
     (node.querySelector<HTMLElement>("input:enabled,button:enabled") ?? node).focus();
@@ -63,7 +72,7 @@ function focusObject(node: HTMLSpanElement | null) {
 }
 
 type Props = {
-  readonly target: ObjectTarget | undefined;
+  readonly target: ObjectTarget | ReviewTarget | undefined;
   readonly onBack: () => void;
   readonly tenantId: string;
   readonly controllerId: string;
@@ -166,9 +175,7 @@ export function DeviceList({
           >
             <DeviceFlags device={device} userId={userId} />
             <DeviceBody
-              focusId={
-                target?.deviceId === device.id ? objectKey(device.id, target.objectId) : undefined
-              }
+              target={target?.deviceId === device.id ? target : undefined}
               lockedBy={
                 device.lockedBy !== null && device.lockedBy.userId !== userId
                   ? device.lockedBy
@@ -199,7 +206,7 @@ function canEditObject(
 }
 
 function DeviceBody({
-  focusId,
+  target,
   tenantId,
   controllerId,
   device,
@@ -215,7 +222,7 @@ function DeviceBody({
   readonly issue: DeviceIssue | undefined;
   readonly actions: DeviceActions;
   readonly lockedBy: LockHolder | undefined;
-  readonly focusId: string | undefined;
+  readonly target: ObjectTarget | ReviewTarget | undefined;
 }) {
   const detail = useQuery(deviceDetailQuery(tenantId, controllerId, device.id));
   const lock = useDeviceLock(device.id, {
@@ -240,6 +247,35 @@ function DeviceBody({
   }
   // Bearbeitet jemand anderes das Gerät, ist es hier nur lesend (FA-706); der Server prüft trotzdem.
   const data = holder === undefined ? loaded : { ...loaded, canEdit: [] };
+  const reviewTarget = target && "objectName" in target ? target : undefined;
+  const matches =
+    reviewTarget?.objectName === undefined
+      ? []
+      : data.objects.filter((entry) => entry.objectName === reviewTarget.objectName);
+  const matched = matches.length === 1 ? matches[0] : undefined;
+  const focusObjectId = target && "objectId" in target ? target.objectId : matched?.id;
+  const focusId = focusObjectId === undefined ? undefined : objectKey(device.id, focusObjectId);
+  const focusColumn =
+    reviewTarget?.field === "notificationClass"
+      ? "nc"
+      : reviewTarget?.field === "stateText"
+        ? "stateText"
+        : "description";
+  const placeholder =
+    reviewTarget && (reviewTarget.field === "alarmDefinition" || reviewTarget.field === "remark")
+      ? matched
+      : undefined;
+  const placeholderAddress = placeholder ? addressOf(placeholder) : undefined;
+  const focusPlaceholder =
+    placeholderAddress &&
+    (data.openPlaceholders.some(
+      (entry) => entry.address === placeholderAddress && entry.field === reviewTarget?.field,
+    ) ||
+      data.device.placeholderValues[placeholderAddress]?.[
+        reviewTarget?.field === "remark" ? "remark" : "alarmDefinition"
+      ] !== undefined)
+      ? placeholderAddress
+      : undefined;
   const optionalAddresses = new Set(data.optionals.map((optional) => optional.address));
   const byKey = new Map<
     string,
@@ -449,20 +485,44 @@ function DeviceBody({
           ) : null}
         </p>
       )}
-      <DeviceFields detail={data} draft={draft} actions={actions} />
-      {focusId !== undefined && !byKey.has(focusId) ? (
-        <p role="status">Das gesuchte Objekt ist nicht mehr vorhanden.</p>
+      <DeviceFields
+        focusPlaceholder={focusPlaceholder}
+        target={reviewTarget}
+        detail={data}
+        draft={draft}
+        actions={actions}
+      />
+      {(focusId !== undefined && !byKey.has(focusId)) ||
+      (reviewTarget?.objectName !== undefined && !focusId) ? (
+        <p role="status" tabIndex={-1} ref={reviewTarget ? focusDevice : undefined}>
+          {matches.length > 1
+            ? "Der Objektname ist nicht eindeutig."
+            : "Das gesuchte Objekt ist nicht mehr vorhanden."}
+        </p>
       ) : null}
       <ObjectTable
         rows={rows}
         renderEdit={(row, column) => {
           const cell = renderEdit(row, column);
-          if (focusId === undefined || row.id !== focusId || column !== "description") {
+          if (focusId === undefined || row.id !== focusId || column !== focusColumn) {
             return cell;
           }
           return (
-            <span ref={focusObject} className="app-object-target" tabIndex={-1}>
-              {cell ?? row.description}
+            <span
+              ref={
+                focusPlaceholder || (target && "objectId" in target && target.restored)
+                  ? undefined
+                  : focusObject
+              }
+              className="app-object-target"
+              tabIndex={-1}
+            >
+              {cell ??
+                (column === "description"
+                  ? row.description
+                  : column === "nc"
+                    ? (row.nc ?? "–")
+                    : (row.stateText ?? "–"))}
             </span>
           );
         }}
@@ -483,10 +543,14 @@ function DeviceBody({
 
 /** Text individuell, BMK und Platzhalterwerte im selben Entwurf wie die Objekte (FA-505, FA-508, FA-511). */
 function DeviceFields({
+  focusPlaceholder,
+  target,
   detail,
   draft,
   actions,
 }: {
+  readonly focusPlaceholder: string | undefined;
+  readonly target: ReviewTarget | undefined;
   readonly detail: DeviceDetailDto;
   readonly draft: ListDraft<DraftField>;
   readonly actions: DeviceActions;
@@ -521,8 +585,13 @@ function DeviceFields({
         onTakeTheirs={() => draft.takeTheirs(entryKey, field)}
       />
     ) : undefined;
+  const focusBmk = target?.field === "bmk" && target.objectName === undefined;
   const text = (field: "textIndividual" | "bmk", label: string, editable: boolean) => (
-    <label className="app-device-field">
+    <label
+      className="app-device-field"
+      tabIndex={focusBmk && field === "bmk" ? -1 : undefined}
+      ref={focusBmk && field === "bmk" ? focusLabel : undefined}
+    >
       <span className="il-meta-label">{label}:</span>
       {resolve(key, row, field, label) ??
         (editable ? (
@@ -538,7 +607,11 @@ function DeviceFields({
     </label>
   );
   return (
-    <div className="app-device-fields">
+    <div
+      className="app-device-fields"
+      tabIndex={target && !target.objectName ? -1 : undefined}
+      ref={target && !target.objectName && !focusBmk ? focusDevice : undefined}
+    >
       {text("textIndividual", "Text individuell", structure)}
       {text("bmk", "BMK", execution)}
       {placeholders.map(({ address, field }) => {
@@ -546,7 +619,12 @@ function DeviceFields({
         const entryRow = placeholderRowOf(detail, address, field);
         const pending = open.get(`${address}:${field}`);
         return (
-          <label key={entryKey} className="app-device-field">
+          <label
+            key={entryKey}
+            className="app-device-field"
+            tabIndex={focusPlaceholder === address && target?.field === field ? -1 : undefined}
+            ref={focusPlaceholder === address && target?.field === field ? focusLabel : undefined}
+          >
             <span className="il-meta-label">
               {address} {field === "alarmDefinition" ? "Alarm" : "Bemerkung"} «???»:
             </span>

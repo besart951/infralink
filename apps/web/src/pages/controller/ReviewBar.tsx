@@ -1,6 +1,7 @@
 import type { ControllerAction } from "@infralink/domain";
 import { blockingFindings, suggestRevisionName } from "@infralink/domain";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { useState } from "react";
 import { api, tenantHeader, unwrap } from "../../api/client.ts";
 import { problemOf } from "../../api/problem.ts";
@@ -37,7 +38,13 @@ function findingRows(
 }
 
 /** Befunde als Liste mit Regel, Ort und Hinweis (Prüfbericht, FA-702). */
-export function FindingList({ findings }: { readonly findings: ReadonlyArray<FindingDto> }) {
+export function FindingList({
+  findings,
+  actions,
+}: {
+  readonly findings: ReadonlyArray<FindingDto>;
+  readonly actions?: (finding: FindingDto) => ReactNode;
+}) {
   return (
     <ul className="app-review-findings">
       {findingRows(findings).map(({ key, finding }) => (
@@ -51,6 +58,7 @@ export function FindingList({ findings }: { readonly findings: ReadonlyArray<Fin
               {finding.target.objectName ?? finding.target.fieldDevice}
             </span>
           )}
+          {actions?.(finding)}
           <span className="app-review-hint">{finding.hint}</span>
         </li>
       ))}
