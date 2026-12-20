@@ -18,6 +18,7 @@ import { b5ImportReportSchema } from "../../src/imports/imports.schemas.ts";
 import { insertId } from "../db/database.fixture.ts";
 import type { Harness, JsonBody } from "../support/harness.ts";
 import { startHarness, WEB_ORIGIN } from "../support/harness.ts";
+import { checkObjectTimes } from "../support/nfa102.ts";
 import { master } from "../support/reference-master.ts";
 
 /**
@@ -202,15 +203,18 @@ describe("Lasttest mit synthetischem Projekt (T-11)", () => {
     const path = `/controllers/${ids.bigController}/objects`;
     const firstPage = await timed(planner, `${path}?limit=500`);
     const search = await timed(planner, `${path}?q=A17Vtl&type=AI&limit=500`);
-    const lastPage = await timed(planner, `${path}?offset=19500&limit=500`);
+    // Zusätzlich zu den 20'000 erzeugten Objekten gibt es das Vorlagenventil.
+    const total = objectPageSchema.parse(firstPage.body).total;
+    expect(total).toBeGreaterThan(20_000);
+    const fullPage = await timed(planner, `${path}?offset=19500&limit=500`);
+    const lastOffset = Math.floor((total - 1) / 500) * 500;
+    const lastPage = await timed(planner, `${path}?offset=${lastOffset}&limit=500`);
     const list = await timed(planner, `/controllers/${ids.bigController}/field-devices`);
-    expect(objectPageSchema.parse(firstPage.body).total).toBeGreaterThanOrEqual(20_000);
     expect(objectPageSchema.parse(search.body).total).toBe(990);
-    expect(objectPageSchema.parse(lastPage.body).rows).toHaveLength(500);
+    expect(objectPageSchema.parse(fullPage.body).rows).toHaveLength(500);
+    expect(objectPageSchema.parse(lastPage.body).rows).toHaveLength(total - lastOffset);
     expect(deviceListSchema.parse(list.body).devices).toHaveLength(BIG_DEVICES + 1);
-    for (const run of [firstPage, search, lastPage, list]) {
-      expect(run.ms).toBeLessThan(1000);
-    }
+    checkObjectTimes("T-11", { firstPage, search, fullPage, lastPage, list });
   });
 
   test("NFA-103: Feldgerät aus Vorlage anlegen inklusive Prüfregeln unter 2 s", async () => {

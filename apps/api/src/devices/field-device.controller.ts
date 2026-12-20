@@ -21,6 +21,7 @@ import { TenantHeader, ZodResponse } from "../http/openapi.ts";
 import type { TenantContext } from "../tenancy/tenant-context.ts";
 import { CurrentTenant, TenantGuard } from "../tenancy/tenant-context.ts";
 import type { BacnetObjectRow, FieldDeviceRow } from "./field-device.repository.ts";
+import { hwPointsOf } from "./field-device.repository.ts";
 import {
   bulkBody,
   bulkResultSchema,
@@ -193,7 +194,7 @@ function toObject(row: BacnetObjectRow): Dto<typeof objectPageSchema>["rows"][nu
     notificationClass: row.notificationClass,
     alarmDefinition: row.alarmDefinition,
     refObject: row.refObject,
-    hwPoints: { DO: row.hwDo, AO: row.hwAo, DI: row.hwDi, AI: row.hwAi },
+    hwPoints: hwPointsOf(row),
     gmsVisible: row.gmsVisible,
     bmk: row.bmk,
     unit: row.unit,
