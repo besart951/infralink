@@ -85,9 +85,43 @@ export function auditB4(
   let missingPlant = 0;
   let unknown = 0;
   let affected = 0;
+  let unknownRows = 0;
+  let affectedRows = 0;
   let unmatched = 0;
   for (const { name, rows } of sheets) {
     const { controller } = readB5ControllerSheet(name, rows);
+    // Unabhängig vom Zusammenführen im Parser auch die Quellzeilen jeder Kombination zählen.
+    const heads = new Map(controller.devices.map((d) => [d.name, d]));
+    const affectedNames = new Set<string>();
+    const unknownNames = new Set<string>();
+    for (const [index, data] of rows.entries()) {
+      const key = (data[1] ?? "").trim();
+      const head = heads.get(key);
+      if (index < 18 || !head || /^Optional\b/.test((data[2] ?? "").trim())) {
+        continue;
+      }
+      const unknownHere = !findB4Combination(
+        master.combinations,
+        head.plant,
+        (data[columnIndex("N")] ?? "").trim(),
+        (data[columnIndex("O")] ?? "").trim(),
+      ).ok;
+      if (unknownHere) {
+        unknownRows++;
+        unknownNames.add(key);
+      }
+      const expected =
+        unknownHere || (index + 1 === head.row && !/^\d{4}$/.test(key.split("_")[2] ?? ""));
+      if (expected) {
+        affectedRows++;
+        affectedNames.add(key);
+      }
+      if (expected !== reported.has(name + ":" + (index + 1))) {
+        unmatched++;
+      }
+    }
+    affected += affectedNames.size;
+    unknown += unknownNames.size;
     for (const device of controller.devices) {
       const { plant, apparatus } = device;
       const systemPart = canonicalSystemPart(device.systemPart);
@@ -116,16 +150,9 @@ export function auditB4(
       if (missing) {
         missingPlant++;
       }
-      if (!known || missing) {
-        affected++;
-      }
-      if ((!known || missing) !== flagged) {
-        unmatched++;
-      }
       if (known) {
         continue;
       }
-      unknown++;
       const block = master.ranges.find(({ from, to }) => from <= plant && plant <= to);
       const range = block ? block.from + "-" + block.to : String(plant);
       const key = [range, systemPart, apparatus].join("|");
@@ -165,6 +192,8 @@ export function auditB4(
     source: source.summary,
     master: master.summary,
     affected,
+    affectedRows,
+    unknownRows,
     unknown,
     missingPlant,
     reported: reported.size,

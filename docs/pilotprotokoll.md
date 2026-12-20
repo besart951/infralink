@@ -43,9 +43,9 @@ Rückmeldung an die Quelle ___ · Freigabe durch IH und MTE mit Datum ___.
    Bei ungeklärten Abweichungen vor der Übernahme anhalten. Gültige Zeilen können trotz
    anderer fehlerhafter Zeilen übernommen werden.
 2. Nach Übernahme die Zuordnung B15 zur Gebäudegruppe 228, Schrank 228 1111 00,
-   Raum 1-125 und diese 18 Anlagen einzeln vergleichen.
+   Raum 1-125 und diese 21 Anlagen einzeln vergleichen.
 
-   `1111 1116 1811 2111 2112 2113 3611 3612 3613 3614 4211 4212 4511 4512 5411 5412 5711 5712`
+   `1111 1116 1721 1722 1723 1724 1725 1726 1727 1728 1729 1731 1741 1811 2111 3611 3612 3613 3614 4211 5712`
 
 3. Identischen Stand erneut einlesen. Keine neuen oder geänderten Anlagen erwarten.
    Dieselben IDs, Versionen, Räume und Schrankzuordnungen prüfen.
@@ -71,9 +71,9 @@ mit synthetischer XLSX und PostgreSQL ausführen.
 vp test apps/api/tests/structure/plant-database-import.test.ts
 ```
 
-Die Wiederholungsdatei enthält 18 Anlagen des Referenzschranks und eine Anlage des zweiten
-Schranks. Der Test erwartet deshalb 19 unveränderte Anlagen in der Datei. Der Abgleich der
-18 Referenzanlagen erfolgt separat. Reale Quellstände und fachliche Zuständigkeiten sind offen.
+Die Wiederholungsdatei enthält 21 Anlagen des Referenzschranks und eine Anlage des zweiten
+Schranks. Der Test erwartet deshalb 22 unveränderte Anlagen in der Datei. Der Abgleich der
+21 Referenzanlagen erfolgt separat. Reale Quellstände und fachliche Zuständigkeiten sind offen.
 
 ## 2 · Durchlauf pro Controller (#146)
 

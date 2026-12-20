@@ -83,11 +83,8 @@ import type { TenantContext } from "../tenancy/tenant-context.ts";
 import { B5ImportRepository } from "./b5-import.repository.ts";
 import type { ExistingDevice } from "./b5-import.repository.ts";
 import { readSheetsStartingWith } from "./workbook.ts";
+import type { InputSheets } from "./workbook.ts";
 
-type InputSheets = ReadonlyArray<{
-  readonly name: string;
-  readonly rows: ReadonlyArray<ReadonlyArray<string>>;
-}>;
 const CONTROLLER_SHEET = "Projekt Controller";
 
 export type B5ImportFailure =
@@ -156,6 +153,7 @@ type StructureItem = {
 };
 
 export type B5ImportReport = {
+  readonly b4: B5ImportPlan["b4"];
   readonly checksum: string;
   readonly catalogVersion: { readonly id: string; readonly label: string };
   readonly cabinet: string;
@@ -672,13 +670,38 @@ export class B5ImportService {
     }
     const controllerReports: Array<B5ImportReport["controllers"][number]> = [];
     const newInstances = new Set<number>();
-    const knownDevices = new Set(existing.devices.map((device) => device.name));
+    const byName = new Map(existing.devices.map((device) => [device.name, device]));
+    // Fehlender Anlagecode in der Gerätezeile. Nur ein kompletter, unveränderter Satz von
+    // Objektnamen belegt beim Wiederimport die Zugehörigkeit. Keine Schreibfreigabe daraus ableiten.
+    const matches = new Map<B5PlannedDevice, ExistingDevice>();
+    for (const entry of plan.devices) {
+      const name = entry.device.name;
+      const own = byName.get(name);
+      if (own) {
+        matches.set(entry, own);
+        continue;
+      }
+      if (entry.nameCollision || !name.includes("__") || !entry.objectNames.length) {
+        continue;
+      }
+      const candidate = byName.get(name.replace("__", "_" + entry.device.plant + "_"));
+      const names = new Set(entry.objectNames.map((o) => o.source));
+      if (
+        candidate &&
+        names.size === entry.objectNames.length &&
+        names.size === candidate.objects.length &&
+        entry.objectNames.every((o) => o.source === o.target) &&
+        candidate.objects.every((o) => names.has(o.objectName))
+      ) {
+        matches.set(entry, candidate);
+      }
+    }
     for (const controller of controllers) {
       const letter = controller.gaDevice.charAt(0);
       const mstpLetter = controller.gaDevice.charAt(1);
       const own = existing.controllers.find((entry) => entry.letter === letter);
       const changes = plan.devices.some(
-        (entry) => entry.gaDevice === controller.gaDevice && !knownDevices.has(entry.device.name),
+        (entry) => entry.gaDevice === controller.gaDevice && !matches.has(entry),
       );
       if (own !== undefined && changes && !canEdit(role, own.status, "structure")) {
         blockers.push(
@@ -792,11 +815,13 @@ export class B5ImportService {
       const holder = holders.get(id);
       return holder === undefined || holder.userId === context.userId ? undefined : holder.name;
     };
-    const byName = new Map(existing.devices.map((device) => [device.name, device]));
     const seen = new Set<string>();
     const nameCount = new Map<string, number>();
     for (const entry of plan.devices) {
-      nameCount.set(entry.device.name, (nameCount.get(entry.device.name) ?? 0) + 1);
+      nameCount.set(
+        entry.device.name,
+        (nameCount.get(entry.device.name) ?? 0) + 1 + (entry.device.additionalHeaders?.length ?? 0),
+      );
     }
     // Abgleich nur, wenn die Datei das Gerät eindeutig beschreibt: kein doppelter Gerätename, jedes Objekt
     // einmal und unter dem richtigen Gerät (sonst ist offen, welcher Wert gemeint ist).
@@ -814,8 +839,8 @@ export class B5ImportService {
     };
     const reference = b2ReferenceLookup(content.stateTexts);
     const deviceReports: Array<DeviceReport> = plan.devices.map((entry) => {
-      const own = byName.get(entry.device.name);
-      seen.add(entry.device.name);
+      const own = matches.get(entry);
+      seen.add(own?.name ?? entry.device.name);
       const template =
         entry.template.kind === "catalog"
           ? entry.template.pattern
@@ -845,6 +870,15 @@ export class B5ImportService {
           note,
           differences,
         };
+      }
+      if (own.name !== entry.device.name) {
+        differences.push({
+          key: nameChangeKey(entry.device.name, own.name),
+          field: "deviceName",
+          file: entry.device.name,
+          infralink: own.name,
+          selectable: false,
+        });
       }
       const labels = {
         systemPartText: own.systemPartText ?? designationName(content.systemParts, own.systemPart),
@@ -890,12 +924,14 @@ export class B5ImportService {
       const note =
         differences.length === 0
           ? undefined
-          : (ambiguity(entry.device) ??
-            (entry.nameCollision
-              ? COLLISION
-              : differences.some((item) => item.field === "objectName")
-                ? "Objektname weicht vom Zielnamen ab"
-                : undefined));
+          : own.name !== entry.device.name
+            ? "Anlagecode fehlt. Zuordnung über die Objektnamen, kein Abgleich."
+            : (ambiguity(entry.device) ??
+              (entry.nameCollision
+                ? COLLISION
+                : differences.some((item) => item.field === "objectName")
+                  ? "Objektname weicht vom Zielnamen ab"
+                  : undefined));
       return {
         name: entry.device.name,
         gaDevice: entry.gaDevice,
@@ -926,6 +962,7 @@ export class B5ImportService {
     }
     const report: Omit<B5ImportReport, "applied"> = {
       checksum,
+      b4: plan.b4,
       catalogVersion: { id: version.id, label: version.label },
       cabinet: cabinetLabel,
       structure,
@@ -1152,9 +1189,8 @@ export class B5ImportService {
     }
 
     // Neue Feldgeräte: nur sie verknüpfen Anlagen und legen Räume an (ADR 0007, erster Schritt).
-    const known = new Set(existing.devices.map((device) => device.name));
-    const fresh = plan.devices.filter((entry) => {
-      if (known.has(entry.device.name)) {
+    const fresh = plan.devices.filter((entry, index) => {
+      if (analysis.report.devices[index]?.status !== "new") {
         return false;
       }
       if (entry.nameCollision) {
@@ -1335,6 +1371,7 @@ export class B5ImportService {
             targets,
             states.ok ? states.value : [],
             equipment,
+            input.sourceRow,
           ),
         });
       }

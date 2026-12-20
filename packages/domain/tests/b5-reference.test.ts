@@ -97,3 +97,16 @@ test("T-03 #122 – neue oder gelöschte Objekte ändern die Gruppierung ohne al
   const rows = referenceRows([...current.slice(0, 18), row({ B: name + "neu" })], reference());
   expect(rows.slice(18).map((r) => r[1])).toEqual([name + "neu"]);
 });
+
+test("T-03 #122 #212 – beide BMK der Dublette und die leere Trennzeile bleiben typgetreu als Herkunft erhalten", () => {
+  const duplicate = row({ B: name, F: "02", M: true, BG: 12 });
+  const raw = [...source, duplicate.map((v) => String(v ?? ""))];
+  const saved = captureB5Reference(raw, current, new Map(), [], [], (line) =>
+    line === 22 ? duplicate : line === 19 ? row({ B: name, F: "01" }) : row({ AV: "CD" }),
+  );
+  expect(saved.sourceRows?.map((entry) => entry.line)).toEqual([19, 21, 22]);
+  expect(saved.sourceRows?.map((entry) => entry.cells[4])).toEqual(["01", null, "02"]);
+  expect(saved.sourceRows?.[2]?.cells[11]).toBe(true);
+  expect(saved.sourceRows?.[2]?.cells[57]).toBe(12);
+  expect(referenceRows(current, saved).filter((r) => r[1] === name)).toHaveLength(1);
+});

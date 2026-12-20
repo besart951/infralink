@@ -24,10 +24,20 @@ test("T-03: Beide Namen vor der Übernahme anzeigen und Bestätigung bei neuer V
   HTMLDialogElement.prototype.close ??= close;
   const report = {
     checksum: "abc",
+    b4: { unknownRows: 34, unknownDevices: 33, missingPlant: 1 },
     cabinet: "228 1111 00",
     catalogVersion: { label: "V1" },
     controllers: [],
-    variants: [],
+    variants: [
+      {
+        label: "Variante",
+        pattern: "AaaVtlNN",
+        exists: true,
+        newApparatus: true,
+        deviceCount: 1,
+        objectCount: 1,
+      },
+    ],
     structure: [],
     issues: [],
     blockers: [],
@@ -72,6 +82,10 @@ test("T-03: Beide Namen vor der Übernahme anzeigen und Bestätigung bei neuer V
   fireEvent.change(input, { target: { files: [new File(["test"], "a.xlsx")] } });
   fireEvent.click(check);
   const group = await screen.findByRole("group", { name: /Abweichende Objektnamen/ });
+  expect(screen.getByText("34 Excel-Zeilen · 33 Feldgeräte")).toBeDefined();
+  expect(screen.getByText("Ohne Anlagecode:")).toBeDefined();
+  expect(screen.getByText("0 neu · 1 ohne Basisvorlage")).toBeDefined();
+  expect(screen.getByText("vorhanden, ohne Basisvorlage")).toBeDefined();
   expect(within(group).getByText(fileName)).toBeDefined();
   expect(within(group).getByText(targetName)).toBeDefined();
   const apply = screen.getByRole<HTMLButtonElement>("button", { name: "Übernehmen" });

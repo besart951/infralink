@@ -1,6 +1,6 @@
 # B4 in Spalte M – Entscheidungsgrundlage für MTE
 
-Stand 14.12.2026 · #124 · T-02, T-03, T-05, PR-06, PR-07 · Fachentscheid offen
+Stand 20.12.2026 · #124 · T-02, T-03, T-05, PR-06, PR-07
 
 ## Was die 104 Wertwechsel erklären kann
 
@@ -11,11 +11,12 @@ PR-06 prüft zusätzlich den Anlageart-Bereich. Für alle 23 betroffenen Kombina
 | Sicht | Befund |
 | --- | --- |
 | Objektzeilen | 104 von 1’890 wechseln von wahr auf falsch. Auf AAA entfallen 98, auf BAA 4 und auf CAA 2. |
+| Excel-Zeilen | 34 der 357 benannten Gerätezeilen haben eine unbekannte Kombination. Ein betroffener Gerätename kommt zweimal vor. |
 | Feldgeräte | 33 haben eine unbekannte Kombination. Ein weiteres hat keinen Anlagecode im Gerätenamen. Die Zuordnung über seine Objekte ergibt eine bekannte Kombination. |
-| Importbericht | 34 unterschiedliche Geräte mit PR-06, davon 33 mit Kombinationswarnung und eines mit fehlendem Code. Keine Differenz zwischen den betroffenen Gerätezeilen und der Vorschau. |
+| Importbericht | 35 betroffene Quellzeilen für 34 unterschiedliche Geräte. Die Vorschau trennt die 34 B4-Zeilen für 33 Geräte vom einen fehlenden Anlagecode. |
 | Kombinationen | 23 Gruppen aus Anlageart-Bereich, kanonischem Anlageteil und Apparat, verteilt auf sechs Bereiche. |
 
-**T-02 bleibt offen.** Der Wortlaut fordert 34 Geräte mit unbekannter Kombination und ein Gerät ohne Anlagecode. Die gemessenen 34 Meldungen enthalten das Gerät ohne Code bereits. Die separate Prüfung auf 34 unbekannte Kombinationen auf Geräteebene bleibt deshalb rot.
+**T-02 ist nachgewiesen.** Die bisherige Auswertung fasste doppelte Gerätenamen schon vor der Prüfung zusammen. PR-06 prüft jetzt jeden Gerätekopf anhand seiner eigenen Werte in N und O. Der Import legt weiterhin nur ein Gerät pro eindeutigem Namen an.
 
 ## Nachvollziehen
 
@@ -23,11 +24,8 @@ Den [lokalen Rückvergleich](../README.md#b5-rückvergleich-t-03) ausführen. Di
 
 Für jede Gruppe in `b4.groups` die Anzahl Geräte (`devices`) mit den Meldungen (`reported`) vergleichen. `objects` zählt alle zugeordneten Objekte und `trueToFalse` die tatsächlichen Wechsel in M. `globalMatches` zählt Treffer in der gemeinsamen Suchmenge der eingelesenen Kürzel. `knownInSourceRange` zählt Geräte, die mit der eingebetteten Hierarchie im eigenen Bereich zulässig wären. Der Test liest gespeicherte Zellwerte. Die Formeln und ihre Grenzen wurden für diese Referenz separat geprüft und sind bei einem Dateiwechsel erneut zu prüfen.
 
-## Entscheidungen vor der Abnahme
+## Entscheid vom 20.12.2026
 
-- [ ] MTE bestätigt, ob PR-06 für M massgebend bleibt. Empfehlung ist die Prüfung je Bereich gemäss T-05. Für gewünschte zusätzliche Freigaben die betroffenen Gruppen einzeln als B4-Anträge behandeln. Ein globaler Treffer allein erteilt keine Freigabe.
-- [ ] MTE klärt die Sollzahl in T-02 oder benennt das zusätzlich erwartete Gerät. Die fehlende Anlagenummer separat berichtigen.
-- [x] Für unveränderte Zeilen erhält die [B5-Referenzausgabe](b5-restvergleich.md) die ursprünglichen Prüfwerte. Der Arbeitsstand prüft weiterhin die gebundene Katalogversion.
-- [ ] Entscheider, Datum und betroffene Katalogversion in #124 festhalten und T-02 sowie T-03 wiederholen.
+Die Referenz bestimmt die Zählweise in T-02. In der [B5-Referenzausgabe](b5-restvergleich.md) bleiben bei unveränderten Daten die gespeicherten Prüfwerte erhalten. Im Arbeitsstand gilt weiterhin PR-06 je Anlageart-Bereich des gebundenen Katalogs. Der fehlende Anlagecode bleibt als Quellbefund sichtbar. Die Prüfung mit Master V2.2.3 und die Wiederholung über den Browser ergaben dieselben Zahlen.
 
 Auslaufende Kombinationen sind gemäss PR-07 bekannt und erhalten eine Warnung. Für neue Geräte bleiben sie von der Auswahl ausgeschlossen.

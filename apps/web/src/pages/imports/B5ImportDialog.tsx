@@ -329,6 +329,8 @@ function B5Report({ report, merge }: { readonly report: Report; readonly merge: 
     filter === "all" ? report.devices : report.devices.filter((entry) => entry.status === filter);
   const errors = count(report.issues, (issue) => issue.severity === "error");
   const warnings = report.issues.length - errors;
+  const { unknownRows, unknownDevices, missingPlant } = report.b4;
+  const withoutBase = count(report.variants, (variant) => variant.newApparatus);
   return (
     <section className="app-report" aria-labelledby="b5-report-title">
       <h3 id="b5-report-title" className="app-section-title">
@@ -349,8 +351,18 @@ function B5Report({ report, merge }: { readonly report: Report; readonly merge: 
           },
           { label: "Objekte", value: String(report.objectCount) },
           {
+            label: "B4 unbekannt",
+            value: `${unknownRows} ${unknownRows === 1 ? "Excel-Zeile" : "Excel-Zeilen"} · ${unknownDevices} ${unknownDevices === 1 ? "Feldgerät" : "Feldgeräte"}`,
+            tone: unknownRows > 0 ? "accent" : "ok",
+          },
+          {
+            label: "Ohne Anlagecode",
+            value: String(missingPlant),
+            tone: missingPlant > 0 ? "bad" : "ok",
+          },
+          {
             label: "Varianten",
-            value: `${count(report.variants, (variant) => !variant.exists)} neu · ${count(report.variants, (variant) => variant.newApparatus)} neuer Apparat`,
+            value: `${count(report.variants, (variant) => !variant.exists)} neu · ${withoutBase} ohne Basisvorlage`,
           },
           {
             label: "Befunde",
@@ -437,7 +449,11 @@ function B5Report({ report, merge }: { readonly report: Report; readonly merge: 
                     <td>{variant.objectCount}</td>
                     <td>
                       {variant.newApparatus ? (
-                        <Flag kind="deviation">neuer Apparat, B4-Antrag</Flag>
+                        <Flag kind="deviation">
+                          {variant.exists
+                            ? "vorhanden, ohne Basisvorlage"
+                            : "neuer Apparat, B4-Antrag"}
+                        </Flag>
                       ) : (
                         <Tag>{variant.exists ? "vorhanden" : "neu"}</Tag>
                       )}
@@ -452,7 +468,11 @@ function B5Report({ report, merge }: { readonly report: Report; readonly merge: 
 
       <details open>
         <summary>Feldgeräte ({report.devices.length})</summary>
-        <div className="app-actions" role="group" aria-label="Feldgeräte filtern">
+        <div
+          className="app-actions app-device-filters"
+          role="group"
+          aria-label="Feldgeräte filtern"
+        >
           {(["all", "new", "different", "same", "only-infralink"] as const).map((status) => (
             <Chip key={status} active={filter === status} onClick={() => setFilter(status)}>
               {status === "all" ? "Alle" : STATUS_LABEL[status]} (
@@ -464,7 +484,7 @@ function B5Report({ report, merge }: { readonly report: Report; readonly merge: 
           ))}
         </div>
         <TableScroll label="Feldgeräte">
-          <table className="il-table app-table">
+          <table className="il-table app-table app-b5-devices">
             <thead>
               <tr>
                 <th scope="col">Feldgerät</th>
@@ -478,17 +498,23 @@ function B5Report({ report, merge }: { readonly report: Report; readonly merge: 
               {devices.slice(0, LIST_LIMIT).map((entry, index) => (
                 // Die Datei kann einen Namen doppelt enthalten (PR-01).
                 <tr key={`${entry.name}-${index}`}>
-                  <td className="il-mono">{entry.name}</td>
-                  <td className="il-mono">{entry.gaDevice}</td>
-                  <td className="il-mono app-nowrap">{entry.template}</td>
-                  <td>
+                  <th scope="row" className="il-mono">
+                    {entry.name}
+                  </th>
+                  <td data-label="GA-Gerät" className="il-mono">
+                    {entry.gaDevice}
+                  </td>
+                  <td data-label="Vorlage" className="il-mono">
+                    {entry.template}
+                  </td>
+                  <td data-label="Stand">
                     <Tag>{STATUS_LABEL[entry.status]}</Tag>
                     {entry.note === null ? null : <Flag kind="deviation">{entry.note}</Flag>}
                     {entry.lockedBy === null ? null : (
                       <Flag kind="deviation">wird bearbeitet von {entry.lockedBy}</Flag>
                     )}
                   </td>
-                  <td>
+                  <td data-label="Abweichungen">
                     {entry.differences.length === 0 ? null : (
                       <details>
                         <summary>
@@ -642,11 +668,11 @@ function DifferenceItem({
   readonly blocked: string | undefined;
 }) {
   const name = useId();
-  if (difference.field === "objectName") {
+  if (difference.field === "objectName" || difference.field === "deviceName") {
     return (
       <li>
-        Objektname aus Datei <code>{difference.file}</code> · Ziel{" "}
-        <code>{difference.infralink}</code>
+        {difference.field === "deviceName" ? "Gerätename" : "Objektname"} aus Datei{" "}
+        <code>{difference.file}</code> · InfraLink <code>{difference.infralink}</code>
         {blocked === undefined ? null : ` (${blocked})`}
       </li>
     );

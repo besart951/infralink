@@ -2,6 +2,7 @@ import type { CatalogContent } from "./catalog-diff.ts";
 import { CATALOG_SHEET_NAMES } from "./catalog-import.ts";
 import {
   B5_FIRST_DATA_ROW,
+  B5_LAST_COLUMN,
   TYPE_COLUMNS,
   columnIndex,
   b5ControllerRows,
@@ -28,6 +29,11 @@ export type B5Reference = {
   readonly header: ReadonlyArray<readonly [number, Patch]>;
   readonly order: ReadonlyArray<Position>;
   readonly notes: ReadonlyArray<Note>;
+  /** Ab ADR 0008, bei älteren Referenzen nicht rekonstruierbar. B–BG ohne Makros oder Formeln. */
+  readonly sourceRows?: ReadonlyArray<{
+    readonly line: number;
+    readonly cells: ReadonlyArray<Stored | null | { readonly date: string }>;
+  }>;
 };
 
 function cell(row: Raw, key: string) {
@@ -91,6 +97,7 @@ export function captureB5Reference(
   targets: ReadonlyMap<number, string>,
   states: ReadonlyArray<{ readonly reference: number; readonly text: string }> = [],
   equipment: ReadonlyArray<Raw> = [],
+  sourceRow?: (line: number) => B5Row,
 ): B5Reference {
   const header: Array<[number, Patch]> = [];
   const order: Array<Position> = [];
@@ -179,6 +186,21 @@ export function captureB5Reference(
     header,
     order,
     notes,
+    sourceRows:
+      sourceRow === undefined
+        ? []
+        : [...new Set(notes.map(([line]) => line))]
+            .toSorted((a, b) => a - b)
+            .map((line) => ({
+              line,
+              cells: sourceRow(line)
+                .slice(1, B5_LAST_COLUMN + 1)
+                .map((value) =>
+                  typeof value === "object" && value !== null
+                    ? { date: value.toISOString() }
+                    : value,
+                ),
+            })),
     blocks: plantBlocks(live),
     states: states.flatMap((s) =>
       references.has(s.reference) ? [[s.reference, s.text] as const] : [],
@@ -284,6 +306,7 @@ export function b5WorkbookSheets(
       "Name im Importstand",
     ],
   ];
+  const originals: Array<B5Row> = [];
   const aliases = new Map<number, string>();
   const names = new Map<string, Set<string>>();
   const controllerSheets = sheets.map((sheet) => {
@@ -298,6 +321,12 @@ export function b5WorkbookSheets(
         const labels = names.get(code) ?? new Set<string>();
         labels.add(label);
         names.set(code, labels);
+      }
+      for (const entry of reference.sourceRows ?? []) {
+        const cells = entry.cells.map((value) =>
+          typeof value === "object" && value !== null ? new Date(value.date) : value,
+        );
+        originals.push([sheet.gaDevice + " / " + entry.line, ...cells]);
       }
       for (const note of reference.notes) {
         notes.push([sheet.gaDevice, ...note.map((value) => value ?? null)]);
@@ -316,6 +345,14 @@ export function b5WorkbookSheets(
       if (labels.size > 1) {
         notes.push([null, null, "Mehrere B4-Bezeichnungen", code, [...labels].join(" / ")]);
       }
+    }
+    if (originals.length > 0) {
+      const headings = controllerSheets[0]?.rows[11]?.slice(1, B5_LAST_COLUMN + 1) ?? [];
+      controllerSheets.unshift({
+        name: "Quellzeilen",
+        rows: [["GA / Excel-Zeile", ...headings], ...originals],
+        controller: false,
+      });
     }
     controllerSheets.unshift({ name: "Referenzausgabe", rows: notes, controller: false });
   }

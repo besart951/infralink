@@ -1,4 +1,5 @@
 import "reflect-metadata";
+import { REFERENCE_PLANTS } from "../support/reference-plants.ts";
 import type { INestApplication } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import request from "supertest";
@@ -32,11 +33,6 @@ const HEADER = [
   "Bemerkung",
   "Bemerkung_AN",
   "HWDP_SK",
-];
-/** Anlagen von 228 1111 00 laut T-01: 18 Anlagen von 1111 bis 5712. */
-const REFERENCE_PLANTS = [
-  1111, 1116, 1811, 2111, 2112, 2113, 3611, 3612, 3613, 3614, 4211, 4212, 4511, 4512, 5411, 5412,
-  5711, 5712,
 ];
 
 class RecordingMailer implements Mailer {
@@ -226,18 +222,18 @@ describe("Import der Anlagedatenbank (FA-202, Pflichtenheft 6.1)", () => {
       buildingGroups: 2,
       iwsCodes: 2,
       cabinets: { create: 4, update: 0, unchanged: 0 },
-      plants: { create: 20, update: 0, unchanged: 0, conflict: 0 },
+      plants: { create: 23, update: 0, unchanged: 0, conflict: 0 },
       marked: 1,
       errors: 1,
     });
     expect(report.errors).toEqual([
-      { row: 24, message: "Schaltschrank-Nr. «SK ohne Nummer» ist nicht lesbar" },
+      { row: 27, message: "Schaltschrank-Nr. «SK ohne Nummer» ist nicht lesbar" },
     ]);
     const { rows } = await database.admin.query("select id from control_cabinet");
     expect(rows).toHaveLength(0);
   });
 
-  test("Übernahme: 228 1111 00 mit 18 Anlagen und Raum 1-125, B15 an 228, alles bestätigt (T-01)", async () => {
+  test("Übernahme: 228 1111 00 mit 21 Anlagen und Raum 1-125, B15 an 228, alles bestätigt (T-01)", async () => {
     const file = await workbook(referenceRows((code) => `Anlage ${code}`));
     const report = importReportSchema.parse(
       (await upload(owner, "/imports/plant-database", file)).body,
@@ -300,7 +296,7 @@ describe("Import der Anlagedatenbank (FA-202, Pflichtenheft 6.1)", () => {
     expect(report.summary).toMatchObject({
       buildingGroups: 0,
       cabinets: { create: 0, update: 0, unchanged: 3 },
-      plants: { create: 0, update: 2, unchanged: 17 },
+      plants: { create: 0, update: 2, unchanged: 20 },
     });
     expect(report.plants.map((plant) => [plant.number, plant.changes])).toEqual([
       ["228 1116", ["name"]],
@@ -346,7 +342,7 @@ describe("Import der Anlagedatenbank (FA-202, Pflichtenheft 6.1)", () => {
     );
   });
 
-  test("T-01, FA-202: Wiederholung und Schrankkonflikt erhalten die 18 Anlagen", async () => {
+  test("T-01, FA-202: Wiederholung und Schrankkonflikt erhalten die 21 Anlagen", async () => {
     const path = "/imports/plant-database";
     const cabinet = HEADER.indexOf("Schaltschrank_Nr");
     const plant = HEADER.indexOf("Anlage_Nr");
@@ -365,7 +361,7 @@ describe("Import der Anlagedatenbank (FA-202, Pflichtenheft 6.1)", () => {
     expect(repeat.summary).toMatchObject({
       errors: 0,
       cabinets: { create: 0, update: 0, unchanged: 2 },
-      plants: { create: 0, update: 0, unchanged: 19, conflict: 0 },
+      plants: { create: 0, update: 0, unchanged: 22, conflict: 0 },
     });
     expect(await referencePlants()).toEqual(initial);
 
@@ -391,7 +387,7 @@ describe("Import der Anlagedatenbank (FA-202, Pflichtenheft 6.1)", () => {
       expect(report.applied).toBe(endpoint === path);
       expect(report.summary.plants.conflict).toBe(1);
       expect(report.errors).toEqual([
-        { row: 6, message: "Anlage 228 2111 liegt in InfraLink unter Schaltschrank 228 1111 00" },
+        { row: 17, message: "Anlage 228 2111 liegt in InfraLink unter Schaltschrank 228 1111 00" },
       ]);
       expect(await referencePlants()).toEqual(initial);
     }

@@ -454,6 +454,31 @@ describe("B5-Import (6.2, T-02, ADR 0007)", () => {
     expect(report.variants.every((variant) => variant.exists)).toBe(true);
   });
 
+  test("T-02 #122: fehlender Anlagecode bei eindeutigen Objekten führt zu keinem zweiten Gerät oder Schreibzugriff", async () => {
+    const sourceName = valve.name.replace("_2111_", "__");
+    const input = await workbook([
+      {
+        ...controller,
+        plants: controller.plants.map((plant) => ({
+          ...plant,
+          devices: [{ ...valve, name: sourceName }],
+        })),
+      },
+    ]);
+    const report = await previewOf(input);
+    expect(report.devices.find((d) => d.name === sourceName)).toMatchObject({
+      status: "different",
+      note: expect.stringContaining("Anlagecode"),
+    });
+    expect(report.devices.some((d) => d.name === valve.name)).toBe(false);
+    expect(
+      report.devices.find((d) => d.name === sourceName)?.differences.every((d) => !d.selectable),
+    ).toBe(true);
+    expect(await applyChoices(owner, input, report, { default: "file", fields: {} })).toMatchObject(
+      { devices: 0, objects: 0, skipped: [], updated: 0 },
+    );
+  });
+
   test("Gebäudegruppe vorhanden, Schaltschrank neu, mit MS/TP-Gerät (Review B5-Import)", async () => {
     const response = await applyAs(owner, await workbook(secondCabinet([])));
     expect(response.status).toBe(200);

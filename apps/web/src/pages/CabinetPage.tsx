@@ -215,7 +215,7 @@ export function CabinetPage() {
       {detail.remark === null ? null : <p className="app-note">Bemerkung: {detail.remark}</p>}
 
       <div className="app-section-head">
-        <h2 className="il-panel-label">Anlagen</h2>
+        <h2 className="il-panel-label">Anlagen ({detail.plants.length})</h2>
         {detail.canEdit ? (
           <Button icon="plus" onClick={() => setPlantOpen(true)}>
             Anlage

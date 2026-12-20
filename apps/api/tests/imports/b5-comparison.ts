@@ -240,6 +240,145 @@ function category(diff: Difference): string {
   }
 }
 
+function sameCells(a: Row, b: Row) {
+  for (let col = 1; col <= B5_LAST_COLUMN; col++) {
+    if (
+      comparable(a[col] ?? null, B5_FIRST_DATA_ROW, col) !==
+      comparable(b[col] ?? null, B5_FIRST_DATA_ROW, col)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** Zweiter Nachweis neben dem unveränderten Rohvergleich. Jeder Verweis braucht genau eine Quellzeile.
+ * Die Arbeitszeile wird ebenfalls in B–BG geprüft, bei Dubletten gegen den ersten Gerätekopf. */
+function sourceProof(
+  original: ReadonlyArray<Sheet>,
+  exported: ReadonlyArray<Sheet>,
+  differences: ReadonlyArray<Difference>,
+) {
+  const notes = exported.find((s) => s.sheet === "Referenzausgabe")?.data ?? [];
+  const sourceRows = exported.find((s) => s.sheet === "Quellzeilen")?.data.slice(1) ?? [];
+  const unresolved = new Set(differences.keys());
+  const verified = new Set<string>();
+  const paired = new Set<number>();
+  if (sourceRows.length) {
+    for (const [index, diff] of differences.entries()) {
+      if (diff.kind !== "missing" || diff.originalLine === null) {
+        continue;
+      }
+      const line = diff.originalLine;
+      const ga = diff.sheet.split(" ").at(-1);
+      const key = ga + " / " + line;
+      const rows = original.find((s) => s.sheet === diff.sheet)?.data ?? [];
+      const row = rows[line - 1];
+      const evidence = sourceRows.filter((r) => r[0] === key);
+      const links = notes.filter((n) => n[0] === ga && n[1] === line);
+      const link = links[0];
+      if (
+        !row ||
+        !link ||
+        links.length !== 1 ||
+        evidence.length !== 1 ||
+        !evidence[0] ||
+        !sameCells(row, evidence[0]) ||
+        (link[3] ?? "") !== (row[1] ?? "")
+      ) {
+        continue;
+      }
+      if (link[2] === "Ohne Namen" && diff.key.startsWith("unnamed:")) {
+        verified.add(key);
+        unresolved.delete(index);
+        continue;
+      }
+      const duplicate = link[2] === "Doppelter Name";
+      const target = duplicate ? row[1] : link[6];
+      if (typeof target !== "string" || (!duplicate && link[2] !== "Abweichender Quellname")) {
+        continue;
+      }
+      const positions = differences.flatMap((d, i) =>
+        d.sheet === diff.sheet && d.kind === "added" && d.exported === target ? [i] : [],
+      );
+      const position = positions[0];
+      if (position === undefined || positions.length !== 1) {
+        continue;
+      }
+      const current = exported.find((s) => s.sheet === diff.sheet)?.data[
+        (differences[position]?.exportedLine ?? 0) - 1
+      ];
+      if (!current) {
+        continue;
+      }
+      const expected = [...row];
+      if (duplicate) {
+        if (isObjectName(target)) {
+          continue;
+        }
+        const group = rows
+          .slice(B5_FIRST_DATA_ROW - 1)
+          .filter((r) => r[1] === target && !/^Optional\b/.test(String(r[2] ?? "")));
+        if (group.length < 2 || !group[0] || !sameCells(group[0], current)) {
+          continue;
+        }
+      } else {
+        if (paired.has(position)) {
+          continue;
+        }
+        const name = String(row[1]);
+        if (name.includes("__")) {
+          const parts = target.split("_");
+          const plant = parts[2] ?? "";
+          if (
+            !/^\d{4}$/.test(plant) ||
+            name.replace("__", "_" + plant + "_") !== target ||
+            !rows.some((r) => String(r[1]).startsWith(target + "_") && isObjectName(String(r[1])))
+          ) {
+            continue;
+          }
+        } else {
+          // Das betroffene Objekt muss tatsächlich unter dem angegebenen Zielgerät stehen.
+          const owner = rows
+            .slice(B5_FIRST_DATA_ROW - 1, line - 1)
+            .findLast(
+              (r) => r[1] && !isObjectName(String(r[1])) && !/^Optional\b/.test(String(r[2] ?? "")),
+            );
+          if (!owner || !isObjectName(name) || target !== owner[1] + "_" + name.split("_").at(-1)) {
+            continue;
+          }
+          expected[columnIndex("N")] = owner[columnIndex("N")] ?? null;
+          expected[columnIndex("L")] =
+            String(owner[columnIndex("N")]) + String(owner[columnIndex("O")]);
+        }
+        expected[1] = target;
+        if (!sameCells(expected, current)) {
+          continue;
+        }
+      }
+      paired.add(position);
+      verified.add(key);
+      unresolved.delete(index);
+      unresolved.delete(position);
+      for (const [i, d] of differences.entries()) {
+        if (
+          duplicate &&
+          d.kind === "duplicate" &&
+          d.sheet === diff.sheet &&
+          d.originalLine === line
+        ) {
+          unresolved.delete(i);
+        }
+      }
+    }
+  }
+  return {
+    verifiedRows: verified.size,
+    unresolved: [...unresolved],
+    unmatchedEvidence: sourceRows.length - verified.size,
+  };
+}
+
 export function compareSheets(original: ReadonlyArray<Sheet>, exported: ReadonlyArray<Sheet>) {
   const differences: Array<Difference> = [];
   const counts: Array<{ sheet: string; original: number; exported: number }> = [];
@@ -361,6 +500,7 @@ export function compareSheets(original: ReadonlyArray<Sheet>, exported: Readonly
   }
   return {
     counts,
+    proof: sourceProof(original, exported, differences),
     differences,
     b2,
     counters,

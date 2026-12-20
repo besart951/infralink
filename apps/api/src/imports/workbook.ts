@@ -1,4 +1,4 @@
-import type { Result } from "@infralink/domain";
+import type { B5Row, Result } from "@infralink/domain";
 import { err, ok } from "@infralink/domain";
 import readXlsxFile, { readSheet } from "read-excel-file/node";
 
@@ -165,30 +165,49 @@ export function fromSwissWallClock(wall: Date): Date {
   return new Date(rounded - zurichOffset(guess));
 }
 
-/** Zelle als Text; Datumszellen mit Uhrzeit als ISO-Text des Zeitpunkts in Zürich (z. B. AU im B5, ADR 0005). */
-function cellTextWithTime(value: string | number | boolean | Date | null): string {
+type NumericCell = { readonly numeric: string };
+type FileCell = string | NumericCell | boolean | Date | null;
+/** Datumszellen als ISO-Text des Zeitpunkts in Zürich (z. B. AU im B5, ADR 0005). */
+function cellTextWithTime(value: FileCell): string {
+  if (typeof value === "object" && value !== null && "numeric" in value) {
+    return value.numeric;
+  }
   return typeof value === "object" && value !== null
     ? fromSwissWallClock(value).toISOString()
     : cellText(value);
 }
+
+/** Zahlen bleiben bis zum fachlichen Einlesen als Originaltext verfügbar. Nur die Herkunft braucht den Zelltyp. */
+function typedCell(value: FileCell) {
+  if (value === null || typeof value !== "object") {
+    return value;
+  }
+  if ("numeric" in value) {
+    return Number(value.numeric);
+  }
+  return fromSwissWallClock(value);
+}
+export type InputSheets = ReadonlyArray<{
+  readonly name: string;
+  readonly rows: ReadonlyArray<ReadonlyArray<string>>;
+  readonly sourceRow: (line: number) => B5Row;
+}>;
 
 /** Alle Blätter, deren Name mit `prefix` beginnt, z. B. «Projekt Controller» einer B5-Datei (6.2). */
 export async function readSheetsStartingWith(
   file: Buffer,
   prefix: string,
   include: ReadonlyArray<string> = [],
-): Promise<
-  Result<
-    ReadonlyArray<{ readonly name: string; readonly rows: ReadonlyArray<ReadonlyArray<string>> }>,
-    WorkbookError
-  >
-> {
+): Promise<Result<InputSheets, WorkbookError>> {
   if (!safeToUnpack(file)) {
     return err({ code: "NOT_A_WORKBOOK" });
   }
   try {
     // B5 trimmt je Feld. Freitext in AT behält auch Rand-Leerzeichen.
-    const sheets = await readXlsxFile<string>(file, { parseNumber: (value) => value, trim: false });
+    const sheets = await readXlsxFile<NumericCell>(file, {
+      parseNumber: (numeric) => ({ numeric }),
+      trim: false,
+    });
     return ok(
       sheets
         .filter(
@@ -197,6 +216,7 @@ export async function readSheetsStartingWith(
         .map((sheet) => ({
           name: sheet.sheet.trim(),
           rows: sheet.data.map((row) => row.map(cellTextWithTime)),
+          sourceRow: (line: number) => (sheet.data[line - 1] ?? []).map(typedCell),
         })),
     );
   } catch {

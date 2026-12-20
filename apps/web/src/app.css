@@ -1102,6 +1102,68 @@ body {
   gap: var(--space-1);
 }
 
+/* T-02, T-03 – auch lange Hinweise lassen die Abweichungen im Dialog erreichbar. */
+.app-device-filters {
+  flex-wrap: wrap;
+  margin-block: var(--space-2);
+}
+.app-table-scroll:has(> .app-b5-devices) {
+  container-type: inline-size;
+}
+.app-b5-devices tbody th,
+.app-b5-devices td,
+.app-b5-devices .il-flag {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
+.app-b5-devices tbody th {
+  text-transform: none;
+  letter-spacing: normal;
+  color: var(--ink);
+  font-size: inherit;
+}
+.app-b5-devices .il-flag {
+  display: block;
+  margin-block-start: var(--space-1);
+}
+.app-b5-devices .app-plain-list {
+  min-inline-size: 0;
+  margin-block-start: var(--space-2);
+}
+@container (width < 40rem) {
+  .app-b5-devices thead,
+  .app-b5-devices td:empty {
+    display: none;
+  }
+  .app-b5-devices,
+  .app-b5-devices tbody,
+  .app-b5-devices tr,
+  .app-b5-devices tbody th,
+  .app-b5-devices td {
+    display: block;
+  }
+  .app-b5-devices tbody th:first-child {
+    background: var(--bg-inset);
+    padding-inline-start: var(--space-2);
+  }
+  .app-b5-devices td {
+    border: 0;
+    padding-block: var(--space-1);
+  }
+  .app-b5-devices td::before {
+    content: attr(data-label) " ";
+    color: var(--ink-muted);
+    margin-inline-end: var(--space-2);
+  }
+  .app-b5-devices td > details {
+    display: inline;
+  }
+  .app-b5-devices tr {
+    padding-block-end: var(--space-2);
+  }
+}
+
 /* Abgleich im B5-Import: Grundwahl und Wahl pro Feld (Pflichtenheft 6.2, ADR 0007). */
 .app-merge {
   display: flex;

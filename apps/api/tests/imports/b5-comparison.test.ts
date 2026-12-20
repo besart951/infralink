@@ -12,6 +12,8 @@ import { insertId } from "../db/database.fixture.ts";
 import { exportCabinet } from "../support/export-job.ts";
 import type { Harness } from "../support/harness.ts";
 import { startHarness } from "../support/harness.ts";
+import { REFERENCE_PLANTS } from "../support/reference-plants.ts";
+import type { Sheet } from "./b5-appendices.ts";
 import { auditB4, auditReference } from "./b4-audit.ts";
 import { compareSheets, compareWorkbooks } from "./b5-comparison.ts";
 
@@ -103,6 +105,8 @@ test("T-02, PR-06: globaler Treffer, unbekannte Kombination und fehlender Anlage
       { sheet, line: 19, inSource: null, inMaster: null, inExport: ["2111-2299"] },
     ]),
     affected: 2,
+    affectedRows: 2,
+    unknownRows: 1,
     reported: 2,
     missingPlant: 1,
     unknown: 1,
@@ -303,6 +307,38 @@ test("T-03: Doppelte, fehlende und neue Namen bleiben sichtbar", () => {
   ).toEqual(["sheet", "missing", "sheet", "added"]);
 });
 
+test("T-03 #122 #212: Herkunft beweist alle Zellen. Eine andere BMK, ein fehlendes Ziel oder eine kopierte Quellzeile fallen auf", () => {
+  const a = ["", device, "Ventil", "", "", "01"],
+    b = ["", device, "Zweites Ventil", "", "", "02"];
+  const empty = ["", "", "Stempel"];
+  const source = example(a, b, empty);
+  const notes = {
+    sheet: "Referenzausgabe",
+    data: [
+      ["AAA", 19, "Doppelter Name", device],
+      ["AAA", 20, "Doppelter Name", device],
+      ["AAA", 21, "Ohne Namen", ""],
+    ],
+  };
+  const originals = [
+    ["Kopf"],
+    ["AAA / 19", ...a.slice(1)],
+    ["AAA / 20", ...b.slice(1)],
+    ["AAA / 21", ...empty.slice(1)],
+  ];
+  const check = (details = originals, live = [a]) =>
+    compareSheets(source, [...example(...live), notes, { sheet: "Quellzeilen", data: details }]);
+  expect(check().differences).toHaveLength(5);
+  expect(check().proof).toMatchObject({ verifiedRows: 3, unresolved: [] });
+  expect(
+    check(originals.map((row) => row.map((value) => (value === "02" ? "03" : value)))).proof
+      .unresolved.length,
+  ).toBeGreaterThan(0);
+  expect(check(originals, []).proof.unresolved.length).toBeGreaterThan(0);
+  expect(check([...originals, originals[1] ?? []]).proof.unresolved.length).toBeGreaterThan(0);
+  expect(check(originals, [b]).proof.unresolved.length).toBeGreaterThan(0);
+});
+
 test("T-03: Nur IP-Kopfwerte normalisieren, Geräte und Leerzeichen prüfen", () => {
   const a = example(["", device, "Ventil "]);
   const b = example(["", device, "Ventil"]);
@@ -429,12 +465,9 @@ async function roundTrip(h: Harness, master: Buffer, original: Buffer) {
     throw new Error("Genau ein Schaltschrank erwartet");
   }
   const afterB5 = await plantCodes();
-  const exported = await exportCabinet(
-    h,
-    owner,
-    cabinet,
-    process.env.T03_REFERENCE === "1" ? "b5-reference" : "b5-xlsx",
-  );
+  const regular = await exportCabinet(h, owner, cabinet);
+  const historical = await exportCabinet(h, owner, cabinet, "b5-reference");
+  const exported = process.env.T03_REFERENCE === "1" ? historical : regular;
   const repeated = b5ImportReportSchema.parse(
     (await h.upload(owner, path + "/preview", original)).body,
   );
@@ -448,6 +481,9 @@ async function roundTrip(h: Harness, master: Buffer, original: Buffer) {
     added: afterB5.filter((code) => !beforeB5.includes(code)),
     afterRepeat,
     repeatStatus: repeat.status,
+    repeatNew: repeated.devices.filter((d) => d.status === "new").length,
+    repeatOnly: repeated.devices.filter((d) => d.status === "only-infralink").length,
+    repeatApplied: b5ImportReportSchema.parse(repeat.body).applied,
   };
   const file = process.env.T03_XLSX;
   if (file) {
@@ -456,7 +492,13 @@ async function roundTrip(h: Harness, master: Buffer, original: Buffer) {
     }
     await writeFile(file, exported, { flag: "wx", mode: 0o600 });
   }
-  const comparison = await compareWorkbooks(original, exported);
+  const pair = comparePair(
+    await readXlsxFile(original, { trim: false }),
+    await readXlsxFile(historical, { trim: false }),
+    await readXlsxFile(regular, { trim: false }),
+  );
+  const { ref, live } = pair;
+  const comparison = process.env.T03_REFERENCE === "1" ? ref : live;
   const b4 = await auditReference(
     original,
     master,
@@ -464,13 +506,110 @@ async function roundTrip(h: Harness, master: Buffer, original: Buffer) {
     preview.issues,
     comparison.differences,
   );
-  return {
+  const report = {
     structure,
     imported: imported.applied,
+    previewB4: preview.b4,
+    reference: { raw: ref.differences.length, ...ref.proof },
+    working: { raw: live.differences.length, counters: live.counters, b2: live.b2 },
     catalogVersion: preview.catalogVersion,
     b4,
     ...comparison,
   };
+  return { report, pair };
+}
+
+function comparePair(
+  original: ReadonlyArray<Sheet>,
+  historical: ReadonlyArray<Sheet>,
+  regular: ReadonlyArray<Sheet>,
+) {
+  return {
+    original,
+    historical,
+    regular,
+    ref: compareSheets(original, historical),
+    live: compareSheets(original, regular),
+  };
+}
+
+function verifyPair({ original, historical, regular, ref, live }: ReturnType<typeof comparePair>) {
+  const notes = historical[0];
+  expect(notes?.sheet).toBe("Referenzausgabe");
+  expect(regular.some((s) => s.sheet === "Referenzausgabe")).toBe(false);
+  expect(ref.counts).toEqual(live.counts);
+  const plantCodes = new Set(
+    original.flatMap((s) =>
+      s.sheet.startsWith("Projekt Controller ")
+        ? s.data.flatMap((r) =>
+            r[columnIndex("N")] === "Anlageart/Laufnummer:" ? [Number(r[columnIndex("Q")])] : [],
+          )
+        : [],
+    ),
+  );
+  expect([...plantCodes].toSorted((a, b) => a - b)).toEqual(REFERENCE_PLANTS);
+  expect(ref.proof).toEqual({ verifiedRows: 17, unresolved: [], unmatchedEvidence: 0 });
+  expect(ref.counts.reduce((sum, row) => sum + row.exported, 0)).toBe(1890);
+  for (const row of ref.counts) {
+    expect(row.exported).toBe(row.original);
+  }
+  expect(live.b2.exported.invalid).toHaveLength(0);
+  for (const audit of live.counters) {
+    expect(audit.exported.findings).toHaveLength(0);
+  }
+  expect(ref.b2.exported.invalid.map(({ line, ...entry }) => entry)).toEqual(
+    ref.b2.original.invalid.map(({ line, ...entry }) => entry),
+  );
+  for (const audit of ref.counters) {
+    expect(audit.exported.findings.map(({ row, ...entry }) => entry)).toEqual(
+      audit.original.findings.map(({ row, ...entry }) => entry),
+    );
+  }
+  // Keine Ausnahme für Wertdifferenzen. Für Mehrdeutigkeiten beide Seiten einzeln über die Herkunft nachweisen.
+  expect(ref.differences.some((d) => d.kind === "value" || d.kind === "sheet")).toBe(false);
+  for (const diff of ref.differences) {
+    const ga = diff.sheet.split(" ").at(-1);
+    const found = notes?.data.some((row) => {
+      if (row[0] !== ga || typeof row[1] !== "number") {
+        return false;
+      }
+      if (diff.originalLine !== null) {
+        const source = original.find((s) => s.sheet === diff.sheet)?.data[diff.originalLine - 1];
+        const stamp = source?.[columnIndex("AU")];
+        return (
+          row[1] === diff.originalLine &&
+          (row[3] ?? "") === (diff.original ?? "") &&
+          (row[5] ?? "") === (source?.[columnIndex("AV")] ?? "") &&
+          (typeof stamp !== "object" ||
+            stamp === null ||
+            row[4] === fromSwissWallClock(stamp).toISOString())
+        );
+      }
+      return (
+        diff.kind === "added" &&
+        (row[6] === diff.exported || (row[2] === "Doppelter Name" && row[3] === diff.exported))
+      );
+    });
+    expect(
+      found,
+      "Herkunft für " + ga + " Zeile " + String(diff.originalLine ?? diff.exportedLine),
+    ).toBe(true);
+  }
+  for (const item of ref.appendices.apparatus.differences) {
+    expect(item.before.length).toBeGreaterThan(1);
+    expect(
+      notes?.data.some((row) => row[3] === item.key && row[4] === item.before.join(" / ")),
+    ).toBe(true);
+  }
+  expect(ref.appendices.systemParts.differences).toHaveLength(0);
+  expect(ref.appendices.notificationClasses.differences).toHaveLength(0);
+
+  expect(ref.differences).toHaveLength(23);
+  expect(ref.appendices.apparatus.differences).toHaveLength(1);
+  expect(regular.some((s) => s.sheet === "Quellzeilen")).toBe(false);
+  for (const audit of ref.counters) {
+    expect(audit.exported.totals).toEqual(audit.original.totals);
+  }
 }
 
 // Zusätzliche Abnahme der beiden Browserdownloads. Die strenge Prüfung unten bleibt unverändert.
@@ -494,64 +633,7 @@ if (process.env.T03_UI_REFERENCE) {
     if (!original || !historical || !regular) {
       throw new Error("Drei Dateien erforderlich");
     }
-    const notes = historical[0];
-    expect(notes?.sheet).toBe("Referenzausgabe");
-    expect(regular.some((s) => s.sheet === "Referenzausgabe")).toBe(false);
-    const ref = compareSheets(original, historical);
-    const live = compareSheets(original, regular);
-    expect(ref.counts).toEqual(live.counts);
-    expect(ref.counts.reduce((sum, row) => sum + row.exported, 0)).toBe(1890);
-    for (const row of ref.counts) {
-      expect(row.exported).toBe(row.original);
-    }
-    expect(live.b2.exported.invalid).toHaveLength(0);
-    for (const audit of live.counters) {
-      expect(audit.exported.findings).toHaveLength(0);
-    }
-    expect(ref.b2.exported.invalid.map((x) => x.reference)).toEqual(
-      ref.b2.original.invalid.map((x) => x.reference),
-    );
-    for (const audit of ref.counters) {
-      expect(audit.exported.findings.length).toBe(audit.original.findings.length);
-    }
-    // Keine Ausnahme für Wertdifferenzen. Für Mehrdeutigkeiten beide Seiten einzeln über die Herkunft nachweisen.
-    expect(ref.differences.some((d) => d.kind === "value" || d.kind === "sheet")).toBe(false);
-    for (const diff of ref.differences) {
-      const ga = diff.sheet.split(" ").at(-1);
-      const found = notes?.data.some((row) => {
-        if (row[0] !== ga || typeof row[1] !== "number") {
-          return false;
-        }
-        if (diff.originalLine !== null) {
-          const source = original.find((s) => s.sheet === diff.sheet)?.data[diff.originalLine - 1];
-          const stamp = source?.[columnIndex("AU")];
-          return (
-            row[1] === diff.originalLine &&
-            (row[3] ?? "") === (diff.original ?? "") &&
-            (row[5] ?? "") === (source?.[columnIndex("AV")] ?? "") &&
-            (typeof stamp !== "object" ||
-              stamp === null ||
-              row[4] === fromSwissWallClock(stamp).toISOString())
-          );
-        }
-        return (
-          diff.kind === "added" &&
-          (row[6] === diff.exported || (row[2] === "Doppelter Name" && row[3] === diff.exported))
-        );
-      });
-      expect(
-        found,
-        "Herkunft für " + ga + " Zeile " + String(diff.originalLine ?? diff.exportedLine),
-      ).toBe(true);
-    }
-    for (const item of ref.appendices.apparatus.differences) {
-      expect(item.before.length).toBeGreaterThan(1);
-      expect(
-        notes?.data.some((row) => row[3] === item.key && row[4] === item.before.join(" / ")),
-      ).toBe(true);
-    }
-    expect(ref.appendices.systemParts.differences).toHaveLength(0);
-    expect(ref.appendices.notificationClasses.differences).toHaveLength(0);
+    verifyPair(comparePair(original, historical, regular));
   }, 60_000);
 }
 
@@ -563,19 +645,34 @@ if (process.env.T03_MASTER || process.env.T03_INPUT || process.env.T03_REPORT) {
     }
     const h = await startHarness();
     try {
-      const report = await roundTrip(h, await readFile(master), await readFile(input));
+      const { report, pair } = await roundTrip(h, await readFile(master), await readFile(input));
       await writeFile(output, JSON.stringify(report, null, 2), { flag: "wx", mode: 0o600 });
+      verifyPair(pair);
       expect.soft(report.structure.repeatStatus, "T-02: erneuter Import").toBeLessThan(300);
       expect
         .soft(report.structure.afterRepeat, "FA-202: stabile Zuordnungen")
         .toEqual(report.structure.afterB5);
       if (process.env.T03_PLANTS) {
-        expect.soft(report.structure.beforeB5, "T-01: Anlagen vor B5").toHaveLength(18);
+        expect(report.structure.beforeB5, "T-01: Anlagen vor B5").toEqual(REFERENCE_PLANTS);
+        expect(report.structure.added).toEqual([]);
       }
+      expect(report.structure).toMatchObject({
+        repeatNew: 0,
+        repeatOnly: 0,
+        repeatApplied: {
+          devices: 0,
+          objects: 0,
+          structure: 0,
+          variants: 0,
+          updated: 0,
+          skipped: [],
+        },
+      });
+      expect(report.imported?.devices).toBe(355);
       expect(report.imported?.objects).toBe(1890);
       expect(report.imported?.skipped.length).toBe(0);
       expect(report.counts).toHaveLength(3);
-      for (const audit of report.counters) {
+      for (const audit of report.working.counters) {
         expect.soft(audit.exported.findings, audit.sheet + " FA-553").toEqual([]);
         expect.soft(audit.exported.totals, audit.sheet + " Zähler").toEqual(audit.original.totals);
       }
@@ -593,19 +690,33 @@ if (process.env.T03_MASTER || process.env.T03_INPUT || process.env.T03_REPORT) {
         });
       }
       expect
-        .soft(report.b2.exported.invalid, "PR-14: unpassende B2-Verweise im Export")
+        .soft(report.working.b2.exported.invalid, "PR-14: unpassende B2-Verweise im Export")
         .toEqual([]);
       for (const [name, audit] of Object.entries(report.appendices)) {
         expect.soft(audit.used, "T-03: verwendete Schlüssel " + name).toBeGreaterThan(0);
-        expect.soft(audit.differences.length, "T-03: Abweichungen " + name).toBe(0);
+        // Eindeutige Bezeichnungen und das mehrdeutige Kürzel prüft verifyPair im Herkunftsblatt.
       }
       expect.soft(report.b4?.rangeChanges.length, "T-03: Bereichstreffer B4").toBe(0);
-      expect.soft(report.b4?.unknown, "T-02: Geräte mit unbekannter Kombination").toBe(34);
+      expect
+        .soft(report.b4?.unknown, "T-02: eindeutige Geräte mit unbekannter Kombination")
+        .toBe(33);
+      expect
+        .soft(report.b4?.unknownRows, "T-02: Excel-Zeilen mit unbekannter Kombination")
+        .toBe(34);
+      expect(report.b4?.affected).toBe(34);
+      expect(report.b4?.affectedRows).toBe(35);
       expect.soft(report.b4?.groups.length, "T-02: Kombinationen pro Anlageart-Bereich").toBe(23);
       expect.soft(report.b4?.missingPlant, "T-02: fehlender Anlagecode").toBe(1);
       expect.soft(report.b4?.unmatched, "T-02: Abweichungen vom Importbericht").toBe(0);
-      expect.soft(report.b4?.reported, "T-02: gemeldete Geräte").toBe(report.b4?.affected);
-      expect(report.differences.length, "T-03: Abweichungen im lokalen Bericht").toBe(0);
+      expect
+        .soft(report.b4?.reported, "T-02: gemeldete Excel-Zeilen")
+        .toBe(report.b4?.affectedRows);
+      expect(report.previewB4).toEqual({
+        unknownRows: report.b4?.unknownRows,
+        unknownDevices: report.b4?.unknown,
+        missingPlant: report.b4?.missingPlant,
+      });
+      expect(report.reference.unresolved, "T-03: unbelegte Abweichungen B–BG").toEqual([]);
     } finally {
       await h.stop();
     }

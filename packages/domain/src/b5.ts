@@ -662,6 +662,7 @@ export type B5ReadObject = B5Object & { readonly row: number };
 
 export type B5ReadDevice = Omit<B5Device, "objects"> & {
   readonly row: number;
+  readonly additionalHeaders?: ReadonlyArray<DeviceHeader>;
   /** Anlagecode aus dem Namen; fehlt er, die Anlage des Blocks (mit Befund). */
   readonly plant: number;
   readonly objects: ReadonlyArray<B5ReadObject>;
@@ -709,7 +710,7 @@ function stateTextOf(value: string): string | undefined {
   return trimmed === "" || trimmed === "-" || trimmed === NOT_AVAILABLE ? undefined : trimmed;
 }
 
-function plantOfName(name: string): number | undefined {
+export function plantOfName(name: string): number | undefined {
   // B015_228_2111_BAA_R03Vtl14 → 2111
   const part = name.split("_")[2] ?? "";
   return /^\d{4}$/.test(part) ? Number(part) : undefined;
@@ -804,7 +805,13 @@ function withObjectDesignation(
   };
 }
 
+type DeviceHeader = {
+  readonly row: number;
+  readonly systemPart: string;
+  readonly apparatus: string;
+};
 type DeviceDraft = {
+  additionalHeaders: Array<DeviceHeader>;
   device: Omit<B5ReadDevice, "objects">;
   objects: Array<B5ReadObject>;
 };
@@ -880,6 +887,11 @@ export function readB5ControllerSheet(
       if (existing !== undefined) {
         // Gleicher Name ohne «Optional»: Doublette, die Objekte gehören zum ersten Feldgerät.
         issue(line, "warning", `Feldgerät ${name} kommt doppelt vor (PR-01)`);
+        existing.additionalHeaders.push({
+          row: line,
+          systemPart: cell(data, "N"),
+          apparatus: cell(data, "O"),
+        });
         current = existing;
         continue;
       }
@@ -888,6 +900,7 @@ export function readB5ControllerSheet(
         issue(line, "error", `Feldgerät ${name} ohne Anlagecode im Namen (PR-06)`);
       }
       const draft: DeviceDraft = {
+        additionalHeaders: [],
         device: {
           row: line,
           name,
@@ -988,6 +1001,7 @@ export function readB5ControllerSheet(
       plantNames,
       devices: drafts.map((draft) => ({
         ...draft.device,
+        additionalHeaders: draft.additionalHeaders,
         // Ohne Anlagecode im Namen: zuerst die Anlage aus den Objektnamen, sonst die des Blocks.
         plant:
           plantOfName(draft.device.name) ??

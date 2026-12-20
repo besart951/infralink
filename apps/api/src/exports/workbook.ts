@@ -70,9 +70,11 @@ export async function writeWorkbook(
       data: sheet.rows.map((row) => row.map(cellOf)),
       columns: sheet.controller
         ? CONTROLLER_COLUMNS
-        : sheet.name === "Referenzausgabe"
-          ? [16, 16, 34, 48, 30, 22, 48].map((width) => ({ width }))
-          : undefined,
+        : sheet.name === "Quellzeilen"
+          ? [{ width: 22 }, ...CONTROLLER_COLUMNS.slice(1)]
+          : sheet.name === "Referenzausgabe"
+            ? [16, 16, 34, 48, 30, 22, 48].map((width) => ({ width }))
+            : undefined,
       stickyRowsCount: sheet.controller ? 18 : 1,
     })),
   ).toBuffer();

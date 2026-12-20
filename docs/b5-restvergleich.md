@@ -2,7 +2,7 @@
 
 ## Stand nach dem Referenzexport vom 20.12.2026
 
-Die 362 Befunde betreffen 17 Kategorien aus den Controllerblättern B–BG. Ein Befund kann eine einzelne Zelle, eine ganze Zeile oder einen doppelten Namen bezeichnen. Im lokalen Vergleich wurden alle 1’890 BACnet-Objekte übernommen. Die Referenzausgabe hat 339 Abweichungen weniger. Bei allen eindeutig zugeordneten Zeilen stimmen die verglichenen Werte überein. Die 23 verbleibenden Befunde bleiben im strengen Vergleich sichtbar.
+Die 362 Befunde betreffen 17 Kategorien aus den Controllerblättern B–BG. Ein Befund kann eine einzelne Zelle, eine ganze Zeile oder einen doppelten Namen bezeichnen. Im lokalen Vergleich wurden alle 1’890 BACnet-Objekte übernommen. Die Referenzausgabe hat 339 Abweichungen weniger. Bei allen eindeutig zugeordneten Zeilen stimmen die verglichenen Werte überein. Der direkte Vergleich meldet weiterhin 23 Unterschiede. Für alle 23 ist die Herkunft vollständig nachgewiesen.
 
 | Issue | Kategorie | Arbeitsstand | Referenzausgabe |
 | --- | --- | ---: | ---: |
@@ -17,13 +17,13 @@ Die 362 Befunde betreffen 17 Kategorien aus den Controllerblättern B–BG. Ein 
 | #122 | Identität 10, Doppelungen 2 | 12 | 12 |
 | **Gesamt** | **Controllerblätter** | **362** | **23** |
 
-Die 23 Meldungen ergeben sich aus 17 Quellzeilen. Elf Trennzeilen tragen nur AU und AV. Vier Zeilen betreffen zwei doppelt verwendete Gerätenamen, zwei weitere einen fehlenden Anlagecode und einen abweichenden Raumcode. Der Vergleich zählt bei Mehrdeutigkeit auch die Gegenseite und die Doppelungen. Das erste Blatt «Referenzausgabe» führt die ursprünglichen Zeilennummern, Namen und Stempel auf. Bei abweichenden Namen steht das Importziel daneben. Die Auswahl von Zielnamen im isolierten Test ist keine fachliche Freigabe.
+Die 23 Meldungen ergeben sich aus 17 Quellzeilen. Elf Trennzeilen tragen nur AU und AV. Vier Zeilen betreffen zwei doppelt verwendete Gerätenamen, zwei weitere einen fehlenden Anlagecode und einen abweichenden Raumcode. Der Vergleich zählt bei Mehrdeutigkeit auch die Gegenseite und die Doppelungen. Das erste Blatt «Referenzausgabe» führt die ursprünglichen Zeilennummern, Namen und Stempel auf. Bei abweichenden Namen steht das Importziel daneben. Das Blatt «Quellzeilen» enthält die 17 Zeilen mit allen ursprünglichen Werten in B–BG. Die Prüfung verlangt pro Zeile genau einen vollständigen Nachweis und kontrolliert die Zuordnung in den Controllerblättern. Ein fehlender oder doppelter Beleg, ein geänderter Wert oder ein unpassendes Ziel lässt die Prüfung scheitern. Die Auswahl von Zielnamen im isolierten Test ist keine fachliche Freigabe.
 
-**Beilagen und Fachprüfung.** Von zwei separat gezählten Abweichungen bei Apparatebezeichnungen bleibt ein mehrdeutiges Kürzel. Alle drei Quellbezeichnungen stehen im Herkunftsblatt. Die Referenzausgabe ergänzt fehlende B2-Nummern aus der Quelle. Ein ungültiger Quellverweis sowie 15 fehlerhafte Typmarkierungen und Summen sind wie vereinbart reproduzierbar. Der reguläre Export hat keine dieser Prüfverletzungen. T-01 (21 statt 18 Anlagen) und T-02 (33 unbekannte Kombinationen plus ein fehlender Anlagecode) bleiben getrennt offen.
+**Beilagen und Fachprüfung.** Von zwei separat gezählten Abweichungen bei Apparatebezeichnungen bleibt ein mehrdeutiges Kürzel. Alle drei Quellbezeichnungen stehen im Herkunftsblatt. Die Referenzausgabe ergänzt fehlende B2-Nummern aus der Quelle. Ein ungültiger Quellverweis sowie 15 fehlerhafte Typmarkierungen und Summen sind wie vereinbart reproduzierbar. Der reguläre Export hat keine dieser Prüfverletzungen. T-01 bestätigt die 21 Anlagecodes der Anlagedatenbank und der B5-Anlageblöcke. T-02 bestätigt [34 B4-Quellzeilen für 33 Geräte](b4-abgleich.md) und separat ein Gerät ohne Anlagecode.
 
 ## Bedienung und Nachweis
 
-Nach Migration 0023 und vollständigem Erstimport im Schrank «B5 exportieren» für den Arbeitsstand oder «B5-Referenz» für den historischen Vergleich wählen. Ein bestehender Import ohne Herkunftsdaten lässt sich durch die Migration allein nicht rekonstruieren. Für den Nachweis die Quelldatei in eine getrennte, leere Testumgebung importieren. Ein selektiver Folgeimport ersetzt die erste Referenz nicht. Spätere Ergänzungen erscheinen mit ihren aktuellen Werten.
+Nach Migration 0023 und vollständigem Erstimport im Schrank «B5 exportieren» für den Arbeitsstand oder «B5-Referenz» für den historischen Vergleich wählen. Ältere Importe ohne vollständige Quellzeilen lassen sich durch die Migration allein nicht rekonstruieren. Für den Nachweis die Quelldatei in eine getrennte, leere Testumgebung importieren. Ein selektiver Folgeimport ersetzt die erste Referenz nicht. Spätere Ergänzungen erscheinen mit ihren aktuellen Werten.
 
 In der [lokalen Prüfung](../README.md#b5-rückvergleich-t-03) wählt `$env:T03_REFERENCE = '1'` den zusätzlichen Auftrag. Die Prüfung bleibt absichtlich streng. Sie meldet auch die bewahrten Fehler. Die folgende ergänzende Prüfung liest die tatsächlich heruntergeladenen Arbeitsmappen in einer eigenen PowerShell-Sitzung. Sie prüft die Herkunft jeder nicht paarbaren Zeile und die Trennung der Fachprüfung.
 
@@ -36,7 +36,7 @@ vp test apps/api/tests/imports/b5-comparison.test.ts
 
 ## Ausgangsstand am 14.12.2026
 
-Lokaler Lauf vom 14.12.2026 gemäss [README](../README.md#b5-rückvergleich-t-03). Alle 1890 Objekte wurden im isolierten Test übernommen. Die Testauswahl für Namenswechsel ist keine fachliche Bestätigung. T-02 bleibt bei 33 statt 34 unbekannten Kombinationen und einem zusätzlich fehlenden Anlagecode. T-03 zählt 362 Befunde. Ein Befund kann eine ganze Zeile, einen doppelten Namen oder eine einzelne Zelle betreffen.
+Historischer Stand vom 14.12.2026 vor Einführung des Referenzexports gemäss [README](../README.md#b5-rückvergleich-t-03). Alle 1890 Objekte wurden im isolierten Test übernommen. Die Testauswahl für Namenswechsel ist keine fachliche Bestätigung. Die damalige T-02-Auswertung zählte 33 eindeutige Geräte mit unbekannter Kombination und eines ohne Anlagecode. T-03 zählt 362 Befunde. Ein Befund kann eine ganze Zeile, einen doppelten Namen oder eine einzelne Zelle betreffen.
 
 ## Zähler gemäss FA-553 und PR-20
 
@@ -76,7 +76,7 @@ AT hat keine verbleibende Wertabweichung. Bei Analogobjekten werden bekannte Ein
 
 ## Beilagen und Excel-Prüfung zu #127
 
-**T-03 bleibt offen.** Am 14.12.2026 den Stand `edca572` mit der unveränderten Referenz, der Anlagedatenbank und Master V2.2.3 als Testkatalog `T-03` geprüft. Der isolierte Lauf verwendet die Namensauswahl aus dem Entwicklungstest. Keine manuelle Korrektur zwischen Import und Export. 1890 Objekte übernommen, keines übersprungen. AAA 663, BAA 820 und CAA 407. Der Controller-Vergleich B–BG meldet weiterhin die oben aufgeschlüsselten 362 Befunde. T-02 bleibt bei 33 statt 34 unbekannten Gerätekombinationen.
+**Historischer Lauf vor der Referenzausgabe.** Am 14.12.2026 den Stand `edca572` mit der unveränderten Referenz, der Anlagedatenbank und Master V2.2.3 als Testkatalog `T-03` geprüft. Der isolierte Lauf verwendet die Namensauswahl aus dem Entwicklungstest. Keine manuelle Korrektur zwischen Import und Export. 1890 Objekte übernommen, keines übersprungen. AAA 663, BAA 820 und CAA 407. Der Controller-Vergleich B–BG meldet weiterhin die oben aufgeschlüsselten 362 Befunde. Der damalige T-02-Vergleich berücksichtigte die doppelte Quellzeile noch nicht.
 
 | Prüfung | Ergebnis |
 | --- | --- |

@@ -68,7 +68,7 @@ Das Referenzprojekt zeigt Fehler, die eine Tabelle nicht verhindert:
 
 - Ein Feldgerät ohne Anlagecode (`B015_228__AAA_R01Tem01`)
 - «Optional»-Kopfzeilen mit falschem Anlagecode (128-mal)
-- 34 von 359 Feldgeräten mit Kombinationen, die B4 nicht kennt
+- 34 von 357 Gerätezeilen mit unbekannter B4-Kombination. Die Zeilen betreffen 33 der 355 eindeutigen Feldgeräte.
 - Uneinheitliche IP-Formate (`010.014.147.110` neben `10.14.147.112`)
 - `#N/A` in den Objektnamen der Mastervorlage
 
@@ -235,7 +235,7 @@ Priorität: **M** = Muss (MVP), **S** = Soll (nach MVP), **K** = Kann. Jede Anfo
 | ID | Anforderung | Prio | Akzeptanzkriterium |
 | --- | --- | --- | --- |
 | FA-201 | Gebäudegruppen mit n:m zugeordneten IWS-Codes verwalten | M | Gebäudegruppe 228 ist IWS B15 zugeordnet; A20 umfasst 131, 132, 133 |
-| FA-202 | Schaltschränke und Anlagen aus der Anlagedatenbank importieren | M | Siehe FA-601; 228 1111 00 erscheint mit 18 Anlagen und Raum-Nr. 1-125 |
+| FA-202 | Schaltschränke und Anlagen aus der Anlagedatenbank importieren | M | Siehe FA-601; 228 1111 00 erscheint mit 21 Anlagen und Raum-Nr. 1-125 |
 | FA-203 | Neue Schaltschrank- und Anlagenummern vorschlagen | M | Nächste freie Nummer pro Gebäudegruppe und Anlageart, z. B. 228 1112; gezählt wird innerhalb des Anlageart-Bereichs ohne Ziffer 0 (1111, 1112 … 1119, 1121). Die Nummer wird standardmässig automatisch vergeben, eigene Eingabe nur als Ausnahme; der Server vergibt sie beim Speichern, damit zwei gleichzeitige Anlagen nicht dieselbe erhalten (geklärt am 9.12.2026). Status «provisorisch» bis zur Bestätigung |
 | FA-204 | Provisorische Nummern bestätigen oder ändern | M | Bestätigen setzt Status «bestätigt»; eine Änderung benennt alle abhängigen Objektnamen um und protokolliert das. Ändert sich die Nummer der ersten Anlage oder die Schaltschrank-Nr., fragt InfraLink, ob die andere Nummer den neuen Wert übernimmt (geklärt am 8.12.2026). Erhält eine Anlage im Schrank eine tiefere Nummer als die bisherige erste Anlage, fragt InfraLink ebenso, ob die Schaltschrank-Nr. sie übernimmt. Die Schaltschrank-Nr. bleibt eindeutig; ist sie vergeben, zählt der Vorschlag zur nächsten freien Nummer hoch (geklärt am 9.12.2026). Den IWS-Code eines Schaltschranks dürfen auch Planer in Phase 3 ändern |
 | FA-205 | SPS-Controller im Schaltschrank anlegen, Buchstabe automatisch | M | Dritter Controller in 228 1111 00 erhält «C»; Device Name `B015_228_1111_CAA` |
@@ -401,7 +401,7 @@ Regeln beim Lesen (Entscheid 8.12.2026):
 
 ### 6.4 Export B5-Excel
 
-Für importierte Schränke gibt es zusätzlich eine ausdrücklich gekennzeichnete **B5-Referenzausgabe** (T-03, ADR 0008). Sie bewahrt bei unveränderten Daten die ursprünglichen Beschriftungen, Anlageblöcke, Stempel, Rand-Leerzeichen, Typmarkierungen und Summen sowie B4-Prüfergebnisse und B2-Verweise der Excel-Quelle. Das gilt auch bei widersprüchlichen Formelergebnissen. Quellnamen mit Mehrdeutigkeiten und Zeilen ohne Namen bleiben als Herkunft mit Blatt und Zeilennummer nachvollziehbar. Sie lösen keine automatische fachliche Umbenennung aus. Die Ausgabe enthält keine Makros. Arbeitsstand, Prüfung, regulärer Export, CSV und Revisionen verwenden weiterhin die Fachregeln. Geänderte Daten haben Vorrang vor historischen Werten.
+Für importierte Schränke gibt es zusätzlich eine ausdrücklich gekennzeichnete **B5-Referenzausgabe** (T-03, ADR 0008). Sie bewahrt bei unveränderten Daten die ursprünglichen Beschriftungen, Anlageblöcke, Stempel, Rand-Leerzeichen, Typmarkierungen und Summen sowie B4-Prüfergebnisse und B2-Verweise der Excel-Quelle. Das gilt auch bei widersprüchlichen Formelergebnissen. Quellnamen mit Mehrdeutigkeiten und Zeilen ohne Namen bleiben als Herkunft mit Blatt und Zeilennummer nachvollziehbar. Sie lösen keine automatische fachliche Umbenennung aus. Das zusätzliche Blatt «Quellzeilen» sichert für diese Fälle die Werte B–BG mit Excel-Zeilennummer und GA-Gerät, einschliesslich beider Vorkommen einer Dublette. Der Abgleich prüft die Herkunft jeder betroffenen Zeile und die zugeordnete Arbeitszeile getrennt. Der direkte Vergleich der Controllerblätter bleibt als Rohbefund sichtbar. Die Ausgabe enthält keine Makros. Arbeitsstand, Prüfung, regulärer Export, CSV und Revisionen verwenden weiterhin die Fachregeln. Geänderte Daten haben Vorrang vor historischen Werten.
 
 Eine Datei pro Schaltschrank, ein Blatt pro SPS-Controller (bzw. MS/TP-Gerät), dazu die verwendeten Beilagen B2, B3, B4 und die Vorlagen der gebundenen Katalogversion. Im MVP als .xlsx ohne Makros. Später optional als .xlsm mit dem Makro-Paket der Mastervorlage, falls das ohne grossen Aufwand geht. Dateiname nach Nummerierungskatalog aus der Schaltschrank-Nr. (bei Medienschränken mit Zusatz, z. B. E_228_6500.01_42_…), Dokumentart 42: `E_228_1111_42_GA-Objektliste_2026_12_07.xlsx`.
 
@@ -511,9 +511,9 @@ Referenz für alle Tests ist Schaltschrank 228 1111 00 «Klimazentrale Busgate S
 
 | Test | Ablauf | Erwartetes Ergebnis | Deckt |
 | --- | --- | --- | --- |
-| T-01 | Anlagedatenbank importieren | 228 1111 00 mit Raum-Nr. 1-125 und 18 Anlagen (1111 bis 5712); B15 ist Gebäudegruppe 228 zugeordnet | FA-201, FA-202 |
-| T-02 | Fertige Objektliste B015 importieren | 3 Controller (AAA, BAA, CAA), 1'890 BACnet-Objekte; Prüfbericht nennt 34 Feldgeräte mit unbekannter B4-Kombination (23 Kombinationen pro Anlageart-Bereich, u. a. Anl + Sol in 4211) und 1 Feldgerät ohne Anlagecode; «Optional»-Kopfzeilen zählen nicht als Feldgerät | Kapitel 6.2, PR-02, PR-06 |
-| T-03 | Import, dann B5-Export | Spalten B–BG inhaltlich gleich wie Original, ausser IP-Format, Optional-Kopfzeilen und Datumsformat | Kapitel 6.4 |
+| T-01 | Anlagedatenbank importieren | 228 1111 00 mit Raum-Nr. 1-125 und genau 21 Anlagen (1111, 1116, 1721–1729, 1731, 1741, 1811, 2111, 3611–3614, 4211, 5712); B15 ist Gebäudegruppe 228 zugeordnet | FA-201, FA-202 |
+| T-02 | Fertige Objektliste B015 importieren | 3 Controller (AAA, BAA, CAA), 1'890 BACnet-Objekte; Prüfbericht nennt 34 Excel-Quellzeilen für 33 eindeutige Feldgeräte mit unbekannter B4-Kombination (23 Kombinationen pro Anlageart-Bereich, u. a. Anl + Sol in 4211) und separat 1 Feldgerät ohne Anlagecode. Gleiche Gerätenamen erzeugen kein zweites Feldgerät. Bei fehlendem Anlagecode und vollständig übereinstimmenden Objektnamen wird der Bestand beim Wiederimport nur lesend zugeordnet. «Optional»-Kopfzeilen zählen nicht als Feldgerät | Kapitel 6.2, PR-02, PR-06 |
+| T-03 | Import, dann B5-Export | B5-Referenzausgabe gemäss 6.4. Spalten B–BG inhaltlich gleich wie Original, ausser IP-Format, Optional-Kopfzeilen und Datumsformat. Bei nicht eindeutigen Namen sind alle betroffenen Quellzeilen vollständig und die Zuordnungen zum Arbeitsstand getrennt nachzuweisen | Kapitel 6.4 |
 | T-04 | Neues Ventil in Anlage 2111, Raum R03, Controller BAA anlegen | Vorschlag Position 32 (höchste vorhandene: R07Vtl31); Name `B015_228_2111_BAA_R03Vtl32_AO01` | FA-501, FA-502 |
 | T-05 | In Anlage 4211 Anlageteil Anl + Apparat Sol wählen | Nicht wählbar; Antrag möglich; nach Freigabe wählbar, neue B4-Version vorhanden | FA-406, FA-407, PR-06 |
 | T-06 | Zwei Feldgeräte mit gleichem Namen anlegen | Zweites Speichern blockiert mit Hinweis auf das erste | PR-01 |

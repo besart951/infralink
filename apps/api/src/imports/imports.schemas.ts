@@ -52,6 +52,7 @@ export const b5ChoicesSchema = z.object({
 
 /** Prüfbericht des B5-Imports mit Abgleich (Pflichtenheft 6.2, ADR 0007). */
 export const b5ImportReportSchema = z.object({
+  b4: z.object({ unknownRows: z.int(), unknownDevices: z.int(), missingPlant: z.int() }),
   checksum: z.string(),
   catalogVersion: z.object({ id: z.uuid(), label: z.string() }),
   cabinet: z.string(),

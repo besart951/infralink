@@ -6318,6 +6318,32 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "b4": {
+                      "type": "object",
+                      "properties": {
+                        "unknownRows": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "unknownDevices": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "missingPlant": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "unknownRows",
+                        "unknownDevices",
+                        "missingPlant"
+                      ],
+                      "additionalProperties": false
+                    },
                     "checksum": {
                       "type": "string"
                     },
@@ -6658,6 +6684,7 @@
                     }
                   },
                   "required": [
+                    "b4",
                     "checksum",
                     "catalogVersion",
                     "cabinet",
@@ -6747,6 +6774,32 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "b4": {
+                      "type": "object",
+                      "properties": {
+                        "unknownRows": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "unknownDevices": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "missingPlant": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "unknownRows",
+                        "unknownDevices",
+                        "missingPlant"
+                      ],
+                      "additionalProperties": false
+                    },
                     "checksum": {
                       "type": "string"
                     },
@@ -7087,6 +7140,7 @@
                     }
                   },
                   "required": [
+                    "b4",
                     "checksum",
                     "catalogVersion",
                     "cabinet",

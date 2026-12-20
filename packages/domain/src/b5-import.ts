@@ -1,6 +1,6 @@
 import { canonicalSystemPart, findB4Combination } from "./b4.ts";
 import type { B5Issue, B5Object, B5ReadController, B5ReadDevice, B5ReadObject } from "./b5.ts";
-import { b2ReferenceLookup, NO_STATE_TEXT } from "./b5.ts";
+import { b2ReferenceLookup, NO_STATE_TEXT, plantOfName } from "./b5.ts";
 import type { CatalogTemplate, StateTextEntry } from "./catalog-import.ts";
 import type { CustomObjectValues, DeviceInput, ObjectValues } from "./field-device.ts";
 import { materializeDevice, templateCandidates } from "./field-device.ts";
@@ -86,6 +86,11 @@ export type B5PlannedVariant = {
 };
 
 export type B5ImportPlan = {
+  readonly b4: {
+    readonly unknownRows: number;
+    readonly unknownDevices: number;
+    readonly missingPlant: number;
+  };
   readonly devices: ReadonlyArray<B5PlannedDevice>;
   readonly variants: ReadonlyArray<B5PlannedVariant>;
   readonly issues: ReadonlyArray<B5Issue>;
@@ -449,6 +454,7 @@ export function planB5Import(
   const devices: Array<Omit<B5PlannedDevice, "nameCollision">> = [];
   const variants = new Map<string, B5PlannedVariant & { devices: Array<string> }>();
   const issues: Array<B5Issue> = [];
+  const b4 = { unknownRows: 0, unknownDevices: 0, missingPlant: 0 };
   const issue = (sheet: string, row: number, severity: B5Issue["severity"], message: string) =>
     issues.push({ sheet, row, severity, message });
   for (const controller of controllers) {
@@ -489,14 +495,42 @@ export function planB5Import(
         device.apparatus,
       );
       const b4Known = combination.ok;
-      if (!combination.ok) {
-        issue(
-          controller.sheet,
-          device.row,
-          "warning",
-          `${device.name}: ${device.systemPart} + ${device.apparatus} ist in B4 für Anlage ${device.plant} nicht bekannt (PR-06)`,
-        );
-      } else if (combination.value.status === "retiring") {
+      if (plantOfName(device.name) === undefined) {
+        b4.missingPlant++;
+      }
+      // PR-06 prüft jede Quellzeile, auch wenn der Import die Objekte unter einem Namen bündelt.
+      const unknownBefore = b4.unknownRows;
+      for (const header of [device, ...(device.additionalHeaders ?? [])]) {
+        const known =
+          header === device
+            ? b4Known
+            : findB4Combination(
+                catalog.combinations,
+                device.plant,
+                header.systemPart,
+                header.apparatus,
+              ).ok;
+        if (!known) {
+          b4.unknownRows++;
+          issue(
+            controller.sheet,
+            header.row,
+            "warning",
+            device.name +
+              ": " +
+              header.systemPart +
+              " + " +
+              header.apparatus +
+              " ist in B4 für Anlage " +
+              device.plant +
+              " nicht bekannt (PR-06)",
+          );
+        }
+      }
+      if (b4.unknownRows > unknownBefore) {
+        b4.unknownDevices++;
+      }
+      if (combination.ok && combination.value.status === "retiring") {
         issue(
           controller.sheet,
           device.row,
@@ -664,7 +698,7 @@ export function planB5Import(
     }
     return { ...device, nameCollision };
   });
-  return { devices: plannedDevices, variants: [...variants.values()], issues };
+  return { b4, devices: plannedDevices, variants: [...variants.values()], issues };
 }
 
 // ── Abgleich vorhandener Feldgeräte (Pflichtenheft 6.2, ADR 0007, zweiter Schritt) ─────────────
