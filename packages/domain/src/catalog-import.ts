@@ -283,7 +283,7 @@ function optionalNumber<K extends string>(key: K, number: number): Partial<Recor
 }
 
 /** B2: Ref. Nummer in B, Zusammenfassung in S, z. B. 1001 «Aus; Stufe 1». */
-function readStateTexts(
+export function readStateTexts(
   table: Table,
   issues: Array<CatalogIssue>,
 ): Result<ReadonlyArray<StateTextEntry>, CatalogReadError> {

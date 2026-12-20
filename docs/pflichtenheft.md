@@ -401,6 +401,8 @@ Regeln beim Lesen (Entscheid 8.12.2026):
 
 ### 6.4 Export B5-Excel
 
+Für importierte Schränke gibt es zusätzlich eine ausdrücklich gekennzeichnete **B5-Referenzausgabe** (T-03, ADR 0008). Sie bewahrt bei unveränderten Daten die ursprünglichen Beschriftungen, Anlageblöcke, Stempel, Rand-Leerzeichen, Typmarkierungen und Summen sowie B4-Prüfergebnisse und B2-Verweise der Excel-Quelle. Das gilt auch bei widersprüchlichen Formelergebnissen. Quellnamen mit Mehrdeutigkeiten und Zeilen ohne Namen bleiben als Herkunft mit Blatt und Zeilennummer nachvollziehbar. Sie lösen keine automatische fachliche Umbenennung aus. Die Ausgabe enthält keine Makros. Arbeitsstand, Prüfung, regulärer Export, CSV und Revisionen verwenden weiterhin die Fachregeln. Geänderte Daten haben Vorrang vor historischen Werten.
+
 Eine Datei pro Schaltschrank, ein Blatt pro SPS-Controller (bzw. MS/TP-Gerät), dazu die verwendeten Beilagen B2, B3, B4 und die Vorlagen der gebundenen Katalogversion. Im MVP als .xlsx ohne Makros. Später optional als .xlsm mit dem Makro-Paket der Mastervorlage, falls das ohne grossen Aufwand geht. Dateiname nach Nummerierungskatalog aus der Schaltschrank-Nr. (bei Medienschränken mit Zusatz, z. B. E_228_6500.01_42_…), Dokumentart 42: `E_228_1111_42_GA-Objektliste_2026_12_07.xlsx`.
 
 | Spalten | Inhalt |
