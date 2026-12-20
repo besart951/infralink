@@ -5,6 +5,7 @@ Mandantenfähige Webanwendung für die GA-Objektliste (Gebäudeautomation, BACne
 - Anforderungen: [`docs/pflichtenheft.md`](docs/pflichtenheft.md)
 - [Pilotprotokoll und Entscheid zur Excel-Ablösung](docs/pilotprotokoll.md)
 - Architektur: [`docs/adr/`](docs/adr/)
+- [GMS-Abnahme und Prüffall für Controller AAA](docs/gms-abnahme.md)
 - Regeln für Coding-Agents: [`AGENTS.md`](AGENTS.md)
 
 ## Aufbau
