@@ -273,7 +273,7 @@ export function CreateDeviceDialog({
               Erneut versuchen
             </Button>
           </div>
-        ) : options.isPending || options.isPlaceholderData ? (
+        ) : options.isPending || (options.isPlaceholderData && systemPart === NONE) ? (
           <p role="status">Auswahl wird geladen …</p>
         ) : plantId === NONE ? null : plant === undefined ? (
           <p role="alert">
@@ -306,7 +306,9 @@ export function CreateDeviceDialog({
             Fehlende B4-Kombination beantragen
           </Button>
         ) : null}
-        {systemPart === NONE || options.isPlaceholderData || options.isError ? null : (
+        {systemPart === NONE ||
+        (options.isPlaceholderData && apparatus === NONE) ||
+        options.isError ? null : (
           <Field
             label="Apparat"
             value={apparatus}
@@ -323,6 +325,9 @@ export function CreateDeviceDialog({
             }}
           />
         )}
+        {options.isPlaceholderData && systemPart !== NONE ? (
+          <p role="status">Auswahl wird geladen …</p>
+        ) : null}
         {apparatus === NONE ||
         data === undefined ||
         options.isPlaceholderData ||

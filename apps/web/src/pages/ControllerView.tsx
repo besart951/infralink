@@ -765,9 +765,12 @@ function ControllerWorkspace() {
         <>
           <MetaBar
             items={[
-              { label: "Feldgeräte", value: String(data?.devices.length ?? 0) },
               {
-                label: "Objekte",
+                label: filtered ? "Feldgeräte am Controller" : "Feldgeräte",
+                value: String(data?.devices.length ?? 0),
+              },
+              {
+                label: filtered ? "Objekte am Controller" : "Objekte",
                 value: String(Object.values(counters.types).reduce((sum, count) => sum + count, 0)),
               },
               ...(["DO", "AO", "DI", "AI"] as const).map((point) => ({
@@ -1023,6 +1026,12 @@ function ControllerWorkspace() {
               }),
             );
             discardDevice(overlay.device.id);
+            if (searchTarget?.deviceId === overlay.device.id) {
+              setTarget(undefined);
+            }
+            if (reviewTarget?.deviceId === overlay.device.id) {
+              setReviewTarget(undefined);
+            }
             await invalidate();
             notify(`${overlay.device.name} gelöscht`, "ok");
           }}

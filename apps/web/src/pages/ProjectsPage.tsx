@@ -507,7 +507,7 @@ function CatalogBinding({
     onError: (failure) => notify(message(failure), "bad"),
   });
   if (!editable || published.length === 0) {
-    return <>{bound?.label ?? "neueste"}</>;
+    return <>{bound?.label ?? published[0]?.label ?? "Neueste veröffentlichte Version"}</>;
   }
   return (
     <>
