@@ -47,6 +47,7 @@ function reviewView(review: ReviewStateDto, client: QueryClient, panelOpen = tru
     <QueryClientProvider client={client}>
       <Toaster>
         <ReviewBar
+          gaDevice="BAA"
           tenantId="t1"
           controllerId="c1"
           state={review}
@@ -67,6 +68,25 @@ function show(review: ReviewStateDto) {
 }
 
 describe("Status und Übergänge (FA-701, FA-702)", () => {
+  test("6.6 / T-12 – Zweck und Grenzen der EDE-Prüfausgabe vor dem Start erklären", async () => {
+    const { container } = show(state());
+    const trigger = screen.getByRole("button", { name: "EDE-Prüfausgabe" });
+    trigger.focus();
+    fireEvent.click(trigger);
+    const modal = screen.getByRole("dialog", { name: "EDE-Prüfausgabe für BAA" });
+    expect(modal.textContent).toContain("vier CSV-Dateien");
+    expect(modal.textContent).toContain("gespeicherten Stand");
+    expect(modal.textContent).toContain("Vorschläge");
+    expect(modal.textContent).toContain("GMS");
+    const cancel = screen.getByRole("button", { name: "Abbrechen" });
+    expect(document.activeElement).toBe(cancel);
+    expect(screen.getByRole("button", { name: "ZIP erstellen" })).toBeDefined();
+    await expectAccessible(container);
+    fireEvent.click(cancel);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    expect(screen.getByRole("button", { name: "CSV exportieren" })).toBeDefined();
+  });
   test("Einreichen mit blockierendem Fehler zeigt den Prüfbericht ohne Bestätigen", async () => {
     const { container } = show(
       state({

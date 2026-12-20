@@ -4,6 +4,27 @@
 Protokoll trennt die Vereinbarung des Dateiformats von der technischen Gegenprüfung.
 Grundlage ist das [Pflichtenheft, Kapitel 6.6 und 8](pflichtenheft.md).
 
+## Lokale Prüfausgabe vom 20.12.2026 (#88, #97)
+
+In der Controlleransicht «EDE-Prüfausgabe» wählen und das Ziel im Dialog prüfen. «ZIP erstellen» nimmt den gespeicherten Stand des gesamten Controllers einschliesslich MS/TP. Filter und offene Entwürfe schränken ihn nicht ein. Die Anwendung prüft den Projektzugriff beim Start, beim Ausführen und vor dem Download. Die Dateien sind wie andere Exporte nur für das eigene Konto verfügbar.
+
+Die [BIG-EU-Vorlage 2.3](https://www.big-eu.org/wp-content/uploads/sites/6/2022/08/big_ede_2_3.zip) bestimmt das lokale Format. Je Controller entstehen vier Dateien `AAA_EDE.csv`, `AAA_ObjTypes.csv`, `AAA_StateTexts.csv` und `AAA_Units.csv` mit entsprechendem Controllerkürzel. UTF-8 ohne BOM, Semikolon, CRLF, Dezimalpunkt. Eingebettete Trennzeichen und Anführungszeichen werden maskiert. Der EDE-Kopf benennt die Prüfausgabe und die Zahl der Instanzvorschläge.
+
+- Keyname entspricht dem Object Name. Die Device Instance kommt vom Controller. Die Arbeitsdaten haben Vorrang vor den historischen Excel-Fehlerwerten. Zu jeder verwendeten Typ-, B2- und Einheitennummer steht ein Eintrag in der Begleittabelle.
+- Vorhandene Objektinstanzen bleiben unverändert. B5 liefert keine eigenen Objektinstanzen. Die Prüfausgabe schlägt dafür je Typ in Namensreihenfolge freie Nummern vor. Nach Umbenennungen, Ergänzungen oder Löschungen können diese Vorschläge anders ausfallen. **Keine dauerhafte GMS-Identität.** Kein automatisches Zurückschreiben.
+- Numerische High_Limit und Low_Limit werden aus AN übernommen. Grenzen mit Platzhaltern bleiben leer. Leere Einheitenfelder werden bei eindeutigen Einheitenangaben in AN ergänzt. Unbekannte Einheiten in AT, Widersprüche zwischen AT und AN, ungültige oder doppelte Nummern und nicht auflösbare B2-Verweise verhindern ein unvollständiges Paket.
+
+Der [lokale Rückvergleich](../README.md#b5-rückvergleich-t-03) fordert die drei Pakete an und prüft Tabellenbreiten, Referenzmengen und Eindeutigkeit. Ein separater CSV-Leser hat ausserdem die drei in Chrome per Tastatur heruntergeladenen ZIPs gegen den lokalen Datenbankstand geprüft. Die Object Names, Beschreibungen, Geräteinstanzen, Typen, Meldeklassen, geordneten Zustände und numerischen Grenzen stimmten überein. Es blieb keine Objektinstanz im Arbeitsstand zurück. Die Zahlen sind Objektzeilen mit dem jeweiligen Feld.
+
+| Controller | Objekte | Instanzvorschläge | Zustandstext | Einheit | Grenzwertpaar |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| AAA | 663 | 663 | 261 | 175 | 15 |
+| BAA | 820 | 820 | 214 | 394 | 21 |
+| CAA | 407 | 407 | 96 | 199 | 8 |
+| Gesamt | 1’890 | 1’890 | 571 | 768 | 44 |
+
+Die technische Prüfung ist lokal wiederholbar. Für den echten T-12 bleiben die verbindliche Zieldefinition und ein unabhängiger Export des importierten Bestands erforderlich.
+
 ## 1 · Übergabe mit dem Integrator vereinbaren (#142)
 
 Zielsystem und Version ___ · Importmodul und Version ___ · zuständige Rollen ___ ·

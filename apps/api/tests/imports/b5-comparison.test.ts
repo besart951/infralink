@@ -9,6 +9,7 @@ import { fromSwissWallClock } from "../../src/imports/workbook.ts";
 import { developmentNameChoices } from "../../src/imports/development-b5-choices.ts";
 import { b5ImportReportSchema } from "../../src/imports/imports.schemas.ts";
 import { insertId } from "../db/database.fixture.ts";
+import { auditEdeExports } from "../exports/ede-audit.ts";
 import { exportCabinet } from "../support/export-job.ts";
 import type { Harness } from "../support/harness.ts";
 import { startHarness } from "../support/harness.ts";
@@ -467,6 +468,7 @@ async function roundTrip(h: Harness, master: Buffer, original: Buffer) {
   const afterB5 = await plantCodes();
   const regular = await exportCabinet(h, owner, cabinet);
   const historical = await exportCabinet(h, owner, cabinet, "b5-reference");
+  const ede = await auditEdeExports(h, owner, cabinet);
   const exported = process.env.T03_REFERENCE === "1" ? historical : regular;
   const repeated = b5ImportReportSchema.parse(
     (await h.upload(owner, path + "/preview", original)).body,
@@ -508,6 +510,7 @@ async function roundTrip(h: Harness, master: Buffer, original: Buffer) {
   );
   const report = {
     structure,
+    ede,
     imported: imported.applied,
     previewB4: preview.b4,
     reference: { raw: ref.differences.length, ...ref.proof },
@@ -672,6 +675,11 @@ if (process.env.T03_MASTER || process.env.T03_INPUT || process.env.T03_REPORT) {
       expect(report.imported?.objects).toBe(1890);
       expect(report.imported?.skipped.length).toBe(0);
       expect(report.counts).toHaveLength(3);
+      expect(report.ede, "T-12: lokale Prüfausgabe aller drei Controller").toEqual([
+        { controller: "AAA", objects: 663, states: 261, units: 175, limits: 15 },
+        { controller: "BAA", objects: 820, states: 214, units: 394, limits: 21 },
+        { controller: "CAA", objects: 407, states: 96, units: 199, limits: 8 },
+      ]);
       for (const audit of report.working.counters) {
         expect.soft(audit.exported.findings, audit.sheet + " FA-553").toEqual([]);
         expect.soft(audit.exported.totals, audit.sheet + " Zähler").toEqual(audit.original.totals);

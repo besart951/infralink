@@ -15976,6 +15976,7 @@
                         "b5-xlsx",
                         "b5-reference",
                         "controller-csv",
+                        "controller-ede",
                         "tenant-json"
                       ]
                     },
@@ -16077,7 +16078,8 @@
                   "kind": {
                     "type": "string",
                     "enum": [
-                      "controller-csv"
+                      "controller-csv",
+                      "controller-ede"
                     ]
                   }
                 },
@@ -16108,6 +16110,7 @@
                         "b5-xlsx",
                         "b5-reference",
                         "controller-csv",
+                        "controller-ede",
                         "tenant-json"
                       ]
                     },
@@ -16241,6 +16244,7 @@
                         "b5-xlsx",
                         "b5-reference",
                         "controller-csv",
+                        "controller-ede",
                         "tenant-json"
                       ]
                     },
@@ -16343,6 +16347,7 @@
                         "b5-xlsx",
                         "b5-reference",
                         "controller-csv",
+                        "controller-ede",
                         "tenant-json"
                       ]
                     },
@@ -16447,6 +16452,7 @@
                           "b5-xlsx",
                           "b5-reference",
                           "controller-csv",
+                          "controller-ede",
                           "tenant-json"
                         ]
                       },
@@ -16558,6 +16564,7 @@
                         "b5-xlsx",
                         "b5-reference",
                         "controller-csv",
+                        "controller-ede",
                         "tenant-json"
                       ]
                     },

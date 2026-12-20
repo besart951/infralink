@@ -104,6 +104,8 @@ export type B5Object = {
   readonly description: string;
   readonly type: BacnetObjectType;
   readonly address: number;
+  /** BACnet-Instanz im Arbeitsstand, unabhängig von der B5-Adresse (PR-12). */
+  readonly instanceNumber?: number | undefined;
   readonly textIndividual: string;
   readonly textFix: string;
   /** Zustandstext als Kurzform aus B2, z. B. «Aus; Ein». */

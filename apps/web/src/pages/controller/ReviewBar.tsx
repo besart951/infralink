@@ -73,6 +73,7 @@ export function FindingList({
 export function ReviewBar({
   tenantId,
   controllerId,
+  gaDevice,
   state,
   panelOpen,
   panelId,
@@ -80,6 +81,7 @@ export function ReviewBar({
 }: {
   readonly tenantId: string;
   readonly controllerId: string;
+  readonly gaDevice: string;
   readonly state: ReviewStateDto;
   readonly panelOpen: boolean;
   /** `id` der Prüfansicht für `aria-controls`. */
@@ -116,6 +118,35 @@ export function ReviewBar({
               await api.POST("/controllers/{id}/exports", {
                 params: { path: { id: controllerId }, header: tenantHeader(tenantId) },
                 body: { kind: "controller-csv" },
+              }),
+            )
+          }
+        />
+        <ExportButton
+          tenantId={tenantId}
+          label="EDE-Prüfausgabe"
+          variant="ghost"
+          confirmation={{
+            title: "EDE-Prüfausgabe für " + gaDevice,
+            action: "ZIP erstellen",
+            content: (
+              <>
+                <div>
+                  Die ZIP-Datei enthält vier CSV-Dateien zum gespeicherten Stand des gesamten
+                  Controllers. Ungespeicherte Änderungen bleiben im Entwurf.
+                </div>
+                <div>Fehlende Instanznummern erscheinen nur in dieser Datei als Vorschläge.</div>
+                <div className="app-note">
+                  <strong>Nur zur Prüfung.</strong> Die Freigabe für das Ziel-GMS steht noch aus.
+                </div>
+              </>
+            ),
+          }}
+          request={async () =>
+            unwrap(
+              await api.POST("/controllers/{id}/exports", {
+                params: { path: { id: controllerId }, header: tenantHeader(tenantId) },
+                body: { kind: "controller-ede" },
               }),
             )
           }

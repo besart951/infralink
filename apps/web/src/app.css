@@ -965,6 +965,27 @@ body {
   gap: var(--space-2);
 }
 
+.app-review-bar > .app-actions,
+.app-view > .il-rail {
+  flex-wrap: wrap;
+  min-inline-size: 0;
+}
+.app-view > .il-rail {
+  block-size: auto;
+}
+.app-view > .il-rail > .il-rail-seg {
+  min-inline-size: max-content;
+  min-block-size: var(--size-control-sm);
+}
+
+@media (pointer: coarse) {
+  .app-review-bar > .app-actions .il-btn,
+  .app-view > .il-rail > .il-rail-seg {
+    min-block-size: calc(var(--space-indent) + var(--space-1));
+    padding-inline: var(--space-3);
+  }
+}
+
 .app-review:not([hidden]) {
   display: flex;
   flex-direction: column;

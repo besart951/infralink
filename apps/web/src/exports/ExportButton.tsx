@@ -1,8 +1,9 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { api, tenantHeader, unwrap } from "../api/client.ts";
 import { problemOf } from "../api/problem.ts";
-import { Button } from "../design-system/index.ts";
+import { Button, Dialog } from "../design-system/index.ts";
 import { useNotify } from "../feedback/toaster.tsx";
 
 type Job = Awaited<ReturnType<typeof fetchJob>>;
@@ -45,15 +46,22 @@ export function ExportButton({
   request,
   variant,
   accessibleName,
+  confirmation,
 }: {
   readonly tenantId: string;
   readonly label: string;
   /** Name für Screenreader, wenn der sichtbare Text allein nicht reicht (z. B. in Tabellenzeilen). */
   readonly accessibleName?: string;
+  readonly confirmation?: {
+    readonly title: string;
+    readonly action: string;
+    readonly content: ReactNode;
+  };
   readonly request: () => Promise<Job>;
   readonly variant?: "primary" | "secondary" | "ghost";
 }) {
   const notify = useNotify();
+  const [confirming, setConfirming] = useState(false);
   const [jobId, setJobId] = useState<string>();
   const handled = useRef<string>(undefined);
   const start = useMutation({
@@ -110,11 +118,17 @@ export function ExportButton({
     <>
       <Button
         variant={variant}
+        aria-haspopup={confirmation ? "dialog" : undefined}
         // aria-disabled statt disabled: der Fokus bleibt auf dem Knopf, während der Auftrag läuft.
         aria-disabled={running}
         aria-label={running ? undefined : accessibleName}
         onClick={() => {
-          if (!running) {
+          if (running) {
+            return;
+          }
+          if (confirmation) {
+            setConfirming(true);
+          } else {
             start.mutate();
           }
         }}
@@ -124,6 +138,31 @@ export function ExportButton({
       <span className="il-visually-hidden" role="status">
         {announcement}
       </span>
+      {confirming && confirmation ? (
+        <Dialog
+          open
+          title={confirmation.title}
+          onClose={() => setConfirming(false)}
+          footer={
+            <>
+              <Button data-autofocus onClick={() => setConfirming(false)}>
+                Abbrechen
+              </Button>
+              <Button
+                variant="primary"
+                onClick={() => {
+                  setConfirming(false);
+                  start.mutate();
+                }}
+              >
+                {confirmation.action}
+              </Button>
+            </>
+          }
+        >
+          {confirmation.content}
+        </Dialog>
+      ) : null}
     </>
   );
 }

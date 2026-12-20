@@ -175,6 +175,7 @@ function b5Device(
           textIndividual: resolveTextIndividual(textIndividual, value.textIndividual),
           designation: value.designation,
           textFix: value.textFix,
+          instanceNumber: value.instanceNumber,
           stateText: value.stateText,
           blankState: value.stateSource?.blank,
           stateTextReference: references(value.stateText, value.stateSource?.reference),

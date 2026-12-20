@@ -1,3 +1,4 @@
+import { unzipSync } from "fflate";
 import type TestAgent from "supertest/lib/agent.js";
 import readXlsxFile, { readSheet } from "read-excel-file/node";
 import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
@@ -18,6 +19,7 @@ import { insertId } from "../db/database.fixture.ts";
 import type { Harness, JsonBody } from "../support/harness.ts";
 import { startHarness } from "../support/harness.ts";
 import { master } from "../support/reference-master.ts";
+import { auditEde } from "./ede-audit.ts";
 
 /**
  * Exporte am Referenzprojekt 228 1111 00 (Pflichtenheft Kapitel 6, NFA-104, ADR 0005): B5-Excel als
@@ -219,6 +221,76 @@ describe("Exporte (Pflichtenheft Kapitel 6)", () => {
     expect(cellAt(rows, device + 1, "X")).toBe("1");
     expect(cellAt(rows, device + 1, "AV")).toBe("SPAU0027");
     expect(cellAt(rows, 14, "X")).toBe("1");
+  });
+
+  test("6.6 / T-12 – vier CSV im EDE-Prüfpaket, Rechte und unveränderte Nummern (PR-12)", async () => {
+    const path = "/controllers/" + ids.controllerB + "/exports";
+    const body = { kind: "controller-ede" };
+    const request = async () => finished(h, planner, await requestJob(planner, path, body));
+    expect((await h.call(outsider, "post", path, body)).status).toBe(404);
+    expect(
+      (await h.call(planner, "post", "/cabinets/" + ids.cabinet + "/exports", body)).status,
+    ).toBe(400);
+    expect(
+      (await h.call(planner, "post", "/revisions/" + ids.controllerB + "/exports", body)).status,
+    ).toBe(400);
+    const admin = h.database.admin;
+    const update = async (instance: number | null, unit: string) =>
+      admin.query(
+        "update bacnet_object set instance_number=$1,unit=$2 where field_device_id=$3 and type='AO'",
+        [instance, unit, valve],
+      );
+    try {
+      await update(0, "%");
+      const job = await request();
+      expect(job).toMatchObject({ kind: "controller-ede", status: "done", error: null });
+      expect(job.fileName).toMatch(/^EDE_Pruefausgabe_BAA_\d{4}_\d{2}_\d{2}_0_Vorschlaege\.zip$/);
+      expect((await h.call(contractor, "get", "/export-jobs/" + job.id + "/file")).status).toBe(
+        404,
+      );
+      const file = await download(h, planner, job);
+      expect(file.type).toBe("application/zip");
+      expect(auditEde(file.content, "BAA")).toEqual({
+        controller: "BAA",
+        objects: 1,
+        states: 0,
+        units: 1,
+        limits: 0,
+      });
+      const files = unzipSync(file.content);
+      expect(Object.keys(files).sort()).toEqual([
+        "BAA_EDE.csv",
+        "BAA_ObjTypes.csv",
+        "BAA_StateTexts.csv",
+        "BAA_Units.csv",
+      ]);
+      expect(new TextDecoder("utf-8", { fatal: true }).decode(files["BAA_EDE.csv"])).toContain(
+        ";1501228;B015_228_2111_BAA_R03Vtl14_AO01;1;0;Raum Ventil Stellsignal",
+      );
+      expect(new TextDecoder().decode(files["BAA_Units.csv"])).toContain("98;percent\r\n");
+      await update(null, "unbekannt");
+      const failed = await request();
+      expect(failed).toMatchObject({
+        status: "failed",
+        fileName: null,
+        error: expect.stringContaining("BACnet-Einheit"),
+      });
+      expect((await h.call(planner, "get", "/export-jobs/" + failed.id + "/file")).status).toBe(
+        409,
+      );
+    } finally {
+      await update(null, "%");
+    }
+    const proposed = await request();
+    expect(proposed.fileName).toContain("_1_Vorschlaege.zip");
+    expect(
+      (
+        await admin.query(
+          "select instance_number from bacnet_object where field_device_id=$1 and type='AO'",
+          [valve],
+        )
+      ).rows,
+    ).toEqual([{ instance_number: null }]);
   });
 
   test("FA-505/506: Objekttext und Alarm einzeln speichern, in B5 prüfen und zurücksetzen", async () => {

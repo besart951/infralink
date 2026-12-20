@@ -723,6 +723,7 @@ function ControllerWorkspace() {
       />
       {controllerId === undefined || review.data === undefined ? null : (
         <ReviewBar
+          gaDevice={gaDevice}
           tenantId={tenantId}
           controllerId={controllerId}
           state={review.data}

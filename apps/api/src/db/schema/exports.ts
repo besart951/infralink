@@ -16,7 +16,13 @@ import { tenantColumns, tenantPolicy } from "./columns.ts";
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
 
 /** Art eines Exportauftrags (ADR 0005). */
-export const EXPORT_KINDS = ["b5-xlsx", "b5-reference", "controller-csv", "tenant-json"] as const;
+export const EXPORT_KINDS = [
+  "b5-xlsx",
+  "b5-reference",
+  "controller-csv",
+  "controller-ede",
+  "tenant-json",
+] as const;
 export type ExportKind = (typeof EXPORT_KINDS)[number];
 
 export const EXPORT_STATUSES = ["queued", "running", "done", "failed"] as const;
