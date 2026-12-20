@@ -517,6 +517,10 @@ function Comments({
       </div>
       {comments.isError ? (
         <LoadError error={comments.error} onRetry={() => void comments.refetch()} />
+      ) : comments.isPending || (comments.isFetching && list.length === 0) ? (
+        <p className="app-note" role="status">
+          Kommentare werden geladen …
+        </p>
       ) : list.length === 0 ? (
         <EmptyState title={onlyOpen ? "Keine offenen Kommentare" : "Keine Kommentare"} />
       ) : (

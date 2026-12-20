@@ -1,10 +1,15 @@
 import type { ReviewTarget } from "./ReviewFindings.tsx";
 import type { ObjectTarget } from "./ObjectList.tsx";
 import type { EditScope, LockHolder } from "@infralink/domain";
-import { BACNET_OBJECT_TYPES, isOneOf } from "@infralink/domain";
+import {
+  BACNET_OBJECT_TYPES,
+  countPlaceholders,
+  fillPlaceholders,
+  isOneOf,
+} from "@infralink/domain";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { DeviceDetailDto, DeviceSummaryDto, ObjectRowDto } from "../../api/device-queries.ts";
 import { deviceDetailQuery } from "../../api/device-queries.ts";
 import type { ObjectEditColumn, ObjectRow } from "../../design-system/index.ts";
@@ -261,10 +266,15 @@ function DeviceBody({
   const [focusField, setFocusField] = useState<{ field: string | undefined }>();
   const [blockedOption, setBlockedOption] = useState<string>();
   const [paste, setPaste] = useState<PasteSource>();
-  const detail = useQuery(deviceDetailQuery(tenantId, controllerId, device.id));
+  const detail = useQuery({
+    ...deviceDetailQuery(tenantId, controllerId, device.id),
+    refetchOnMount: (query) =>
+      query.state.data && query.state.data.device.version < device.version ? "always" : true,
+  });
+  const hasDraft = [...draft.changes.keys()].some((key) => key.startsWith(`${device.id}/`));
   const lock = useDeviceLock(device.id, {
     enabled: (detail.data?.canEdit.length ?? 0) > 0,
-    keep: [...draft.changes.keys()].some((key) => key.startsWith(`${device.id}/`)),
+    keep: hasDraft,
     serverHolderId: device.lockedBy?.userId,
   });
   const holder = lockedBy ?? lock.deniedBy;
@@ -312,8 +322,23 @@ function DeviceBody({
     return <LoadError error={detail.error} onRetry={() => void detail.refetch()} />;
   }
   const loaded = detail.data;
-  if (loaded === undefined) {
-    return <p className="il-td-meta app-device-loading">Objekte werden geladen …</p>;
+  // FA-708: Beim Aufklappen kann die Liste nach einer Änderung (z. B. Spezifikation)
+  // bereits aktueller sein als das zwischengespeicherte Detail. Bestehende Entwürfe
+  // bleiben mit ihrer ursprünglichen Version für die Konfliktauflösung sichtbar.
+  if (loaded === undefined || (!hasDraft && loaded.device.version < device.version)) {
+    if (loaded && detail.isFetchedAfterMount && !detail.isFetching) {
+      return (
+        <p role="alert">
+          Die Objektliste ist veraltet.{" "}
+          <Button onClick={() => void detail.refetch()}>Erneut laden</Button>
+        </p>
+      );
+    }
+    return (
+      <p role="status" className="il-td-meta app-device-loading">
+        Objekte werden geladen …
+      </p>
+    );
   }
   // Bearbeitet jemand anderes das Gerät, ist es hier nur lesend (FA-706); der Server prüft trotzdem.
   const issue = currentIssue(reportedIssue, draft.changes, loaded);
@@ -926,6 +951,7 @@ function DeviceFields({
   readonly draft: ListDraft<DraftField>;
   readonly actions: DeviceActions;
 }) {
+  const placeholderPrefix = useId();
   const id = detail.device.id;
   const key = deviceKey(id);
   const row = deviceRowOf(detail);
@@ -1005,38 +1031,53 @@ function DeviceFields({
             ) : null;
           }
         }
+        const value = draft.value(entryKey, entryRow, "placeholder");
+        const template = detail.templateValues[address];
+        const source = template?.[field === "remark" ? "remarkPattern" : "alarmPattern"];
+        const pattern = typeof source === "string" ? source : pending?.text;
+        const count = pattern ? countPlaceholders(pattern) : 0;
+        const fieldId = placeholderPrefix + address + "-" + field;
+        const helpId = fieldId + "-hint";
+        const conflict = resolve(entryKey, entryRow, "placeholder", `${address} «???»`);
+        const editable = execution && !conflict;
         return (
-          <label
-            key={entryKey}
-            className="app-device-field"
-            tabIndex={focusPlaceholder === address && target?.field === field ? -1 : undefined}
-            ref={focusPlaceholder === address && target?.field === field ? focusLabel : undefined}
-          >
-            <span className="il-meta-label">
-              {address} {field === "alarmDefinition" ? "Alarm" : "Bemerkung"} «???»:
-            </span>
-            {resolve(entryKey, entryRow, "placeholder", `${address} «???»`) ??
-              (execution ? (
-                <InlineInput
-                  value={draft.value(entryKey, entryRow, "placeholder")}
-                  dirty={draft.isDirty(entryKey, "placeholder")}
-                  placeholder={
-                    pending === undefined
-                      ? undefined
-                      : `${pending.open} Wert${pending.open === 1 ? "" : "e"}`
-                  }
-                  title={pending?.text}
-                  size={Math.max(draft.value(entryKey, entryRow, "placeholder").length, 10)}
-                  onChange={(event) =>
-                    actions.onEdit(detail, entryKey, entryRow, "placeholder", event.target.value)
-                  }
-                />
-              ) : (
-                <span className="il-meta-value">
-                  {entryRow.placeholder === "" ? "offen" : entryRow.placeholder}
-                </span>
-              ))}
-          </label>
+          <div key={entryKey} className="app-placeholder">
+            <label
+              className="app-device-field"
+              htmlFor={editable ? fieldId : undefined}
+              tabIndex={focusPlaceholder === address && target?.field === field ? -1 : undefined}
+              ref={focusPlaceholder === address && target?.field === field ? focusLabel : undefined}
+            >
+              <span className="il-meta-label">
+                {address} {field === "alarmDefinition" ? "Alarm" : "Bemerkung"} «???»:
+              </span>
+              {conflict ??
+                (execution ? (
+                  <InlineInput
+                    id={fieldId}
+                    name={fieldId}
+                    aria-describedby={pattern ? helpId : undefined}
+                    value={value}
+                    dirty={draft.isDirty(entryKey, "placeholder")}
+                    placeholder={count > 1 ? count + " Werte" : "1 Wert"}
+                    size={Math.max(value.length, 10)}
+                    onChange={(event) =>
+                      actions.onEdit(detail, entryKey, entryRow, "placeholder", event.target.value)
+                    }
+                  />
+                ) : (
+                  <span className="il-meta-value">
+                    {entryRow.placeholder === "" ? "offen" : entryRow.placeholder}
+                  </span>
+                ))}
+            </label>
+            {editable && pattern ? (
+              <div className="app-note" id={helpId}>
+                {count > 1 ? count + " Werte mit Strichpunkt (;) trennen. " : null}
+                <span className="il-mono">{fillPlaceholders(pattern, value.split(";"))}</span>
+              </div>
+            ) : null}
+          </div>
         );
       })}
       {structure ? (

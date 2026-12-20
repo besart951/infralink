@@ -30,7 +30,10 @@ beforeAll(() => {
 
 const input = () => screen.getByRole("textbox", { name: /Text fix .*AO01/ });
 
-function setup(issues: ReadonlyMap<string, DeviceIssue> = new Map()) {
+function setup(
+  issues: ReadonlyMap<string, DeviceIssue> = new Map(),
+  summaryVersion = detail.device.version,
+) {
   const db = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
   const controllerId = detail.device.controllerId;
   const key = deviceDetailQuery("t", controllerId, DEVICE).queryKey;
@@ -49,6 +52,7 @@ function setup(issues: ReadonlyMap<string, DeviceIssue> = new Map()) {
         devices={[
           {
             ...detail.device,
+            version: summaryVersion,
             latestTemplateVersion: null,
             templateLabel: "Ventil",
             objectCount: 2,
@@ -101,6 +105,49 @@ function setup(issues: ReadonlyMap<string, DeviceIssue> = new Map()) {
       ),
   };
 }
+
+test("FA-554, FA-708 – nach Speichern der Spezifikation keinen Entwurf mit älterer Cache-Version starten", async () => {
+  const { db, key } = setup(new Map(), detail.device.version + 1);
+  expect(screen.queryByRole("textbox", { name: /Text fix .*AO01/ })).toBeNull();
+  expect(screen.getByText("Objekte werden geladen …")).toBeDefined();
+  act(() => {
+    db.setQueryData(key, {
+      ...detail,
+      device: { ...detail.device, version: detail.device.version + 1 },
+    });
+  });
+  expect(await screen.findByRole("textbox", { name: /Text fix .*AO01/ })).toBeDefined();
+});
+
+test("FA-508, PR-15 – auch bei teils gefülltem Alarm die ganze Vorlage und die Reihenfolge zeigen", async () => {
+  const { db, key } = setup();
+  const alarmPattern = "Alarm = High_Limit = ???, Low_Limit = ???";
+  act(() => {
+    db.setQueryData(key, {
+      ...detail,
+      canEdit: ["execution-data"],
+      device: { ...detail.device, placeholderValues: { AO01: { alarmDefinition: ["30, 5"] } } },
+      objects: [object({ alarmDefinition: "Alarm = High_Limit = 30, 5, Low_Limit = ???" })],
+      templateValues: { AO01: { alarmPattern } },
+      openPlaceholders: [
+        {
+          address: "AO01",
+          field: "alarmDefinition",
+          open: 1,
+          text: "Alarm = High_Limit = 30, 5, Low_Limit = ???",
+        },
+      ],
+    });
+  });
+  const input = await screen.findByRole("textbox", { name: /AO01 Alarm/ });
+  const hint = document.getElementById(input.getAttribute("aria-describedby") ?? "");
+  expect(hint?.textContent).toContain("2 Werte mit Strichpunkt");
+  expect(hint?.textContent).toContain("Low_Limit = ???");
+  fireEvent.change(input, { target: { value: "30,5; 5" } });
+  expect(hint?.textContent).toContain("High_Limit = 30,5, Low_Limit = 5");
+  fireEvent.change(input, { target: { value: "; 0" } });
+  expect(hint?.textContent).toContain("High_Limit = ???, Low_Limit = 0");
+});
 
 test("FA-506, FA-706: Kennzeichen erklären, ohne das Gerät zu sperren", async () => {
   const { db, key } = setup();

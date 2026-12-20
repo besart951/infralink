@@ -87,6 +87,13 @@ describe("Status und Übergänge (FA-701, FA-702)", () => {
     expect(document.activeElement).toBe(trigger);
     expect(screen.getByRole("button", { name: "CSV exportieren" })).toBeDefined();
   });
+  test("FA-705 – beim Öffnen der Kommentare keine falsche Leermeldung zeigen", () => {
+    const client = new QueryClient({ defaultOptions: { queries: { enabled: false } } });
+    render(reviewView(state({ openComments: 1 }), client));
+    fireEvent.click(screen.getByRole("button", { name: "Kommentare (1 offen)" }));
+    expect(screen.queryByText("Keine offenen Kommentare")).toBeNull();
+    expect(screen.getByText("Kommentare werden geladen …")).toBeDefined();
+  });
   test("Einreichen mit blockierendem Fehler zeigt den Prüfbericht ohne Bestätigen", async () => {
     const { container } = show(
       state({
