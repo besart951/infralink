@@ -15,7 +15,10 @@ import {
   InlineInput,
   ObjectTable,
 } from "../../design-system/index.ts";
-import type { ListDraft } from "../../drafts/use-list-draft.ts";
+import { PasteDialog } from "./PasteDialog.tsx";
+import type { PasteSource } from "./PasteDialog.tsx";
+import { EDIT_COLUMNS, parseCells } from "./paste.ts";
+import type { DraftEdit, ListDraft } from "../../drafts/use-list-draft.ts";
 import { LoadError } from "../../feedback/LoadError.tsx";
 import { useDeviceLock } from "../../realtime/use-device-lock.ts";
 import type { DraftField, DraftRow } from "./device-draft.ts";
@@ -37,6 +40,10 @@ export type DeviceIssue =
   | { readonly kind: "error"; readonly message: string };
 
 export type DeviceActions = {
+  readonly onPasteCells: (
+    detail: DeviceDetailDto,
+    cells: ReadonlyArray<DraftEdit<DraftField>>,
+  ) => void;
   readonly onEdit: (
     detail: DeviceDetailDto,
     key: string,
@@ -224,6 +231,7 @@ function DeviceBody({
   readonly lockedBy: LockHolder | undefined;
   readonly target: ObjectTarget | ReviewTarget | undefined;
 }) {
+  const [paste, setPaste] = useState<PasteSource>();
   const detail = useQuery(deviceDetailQuery(tenantId, controllerId, device.id));
   const lock = useDeviceLock(device.id, {
     enabled: (detail.data?.canEdit.length ?? 0) > 0,
@@ -369,12 +377,12 @@ function DeviceBody({
       return undefined;
     }
     const key = row.id;
-    const field: DraftField = column === "description" ? "textFix" : column;
+    const { field, label } = EDIT_COLUMNS[column];
     const value = draft.value(key, entry.row, field);
     const invalid = field === "nc" && parseNc(value) === undefined;
     const input = (
       <InlineInput
-        aria-label={`${columnLabel(column)} ${row.name}`}
+        aria-label={`${label} ${row.name}`}
         value={value}
         dirty={draft.isDirty(key, field)}
         aria-invalid={invalid ? "true" : "false"}
@@ -385,13 +393,31 @@ function DeviceBody({
         }
         inputMode={field === "nc" ? "numeric" : undefined}
         size={field === "nc" ? 3 : Math.max(value.length, 12)}
+        onPaste={(event) => {
+          const text = event.clipboardData.getData("text/plain");
+          if (!/[\t\r\n]/.test(text)) {
+            return;
+          }
+          event.preventDefault();
+          const cells = parseCells(text);
+          const start = data.objects.findIndex((object) => object.id === entry.object?.id);
+          setPaste({
+            cells,
+            start,
+            column,
+            version: data.device.version,
+            targets: data.objects
+              .slice(start, start + (cells.ok ? cells.value.length : 0))
+              .map(({ id, version }) => ({ id, version })),
+          });
+        }}
         onChange={(event) => actions.onEdit(data, key, entry.row, field, event.target.value)}
       />
     );
     if (draft.isConflict(key, entry.row, field)) {
       return (
         <ConflictCell
-          label={`${columnLabel(column)} ${row.name}`}
+          label={`${label} ${row.name}`}
           mine={value}
           theirs={entry.row[field]}
           onKeepMine={() => draft.keepMine(key, entry.row, field)}
@@ -558,6 +584,23 @@ function DeviceBody({
             ? "Der Objektname ist nicht eindeutig."
             : "Das gesuchte Objekt ist nicht mehr vorhanden."}
         </p>
+      ) : null}
+      {data.objects.some((object) => canEditObject(data.canEdit, object)) ? (
+        <span className="il-field-hint">
+          Mehrere Excel-Zellen ab dem gewünschten Eingabefeld einfügen und vor der Übernahme prüfen.
+        </span>
+      ) : null}
+      {paste ? (
+        <PasteDialog
+          tenantId={tenantId}
+          source={paste}
+          detail={data}
+          draft={draft}
+          locked={holder !== undefined}
+          editable={(object) => canEditObject(data.canEdit, object)}
+          onApply={(cells) => actions.onPasteCells(data, cells)}
+          onClose={() => setPaste(undefined)}
+        />
       ) : null}
       <ObjectTable
         rows={rows}
@@ -836,21 +879,6 @@ function ConflictCell({
       </span>
     </span>
   );
-}
-
-function columnLabel(column: ObjectEditColumn): string {
-  switch (column) {
-    case "description":
-      return "Text fix";
-    case "stateText":
-      return "Zustandstext";
-    case "nc":
-      return "Meldeklasse";
-    default: {
-      const unknown: never = column;
-      return unknown;
-    }
-  }
 }
 
 function changeLabel(kind: "added" | "removed" | "changed"): string {
