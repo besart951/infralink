@@ -446,8 +446,41 @@ export type DeviceState = {
 /** Ausführungsdaten am Objekt: BMK, Bemerkung, Instanznummer (EditScope «execution-data»). */
 const EXECUTION_FIELDS = ["bmk", "remark", "instanceNumber", "size"] as const;
 
-function sameJson(left: unknown, right: unknown): boolean {
-  return JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
+// FA-104: PostgreSQL (jsonb) und die Eingabeprüfung können Felder unterschiedlich
+// anordnen. Listen wie High_Limit und Low_Limit bleiben dagegen positionsabhängig.
+type FieldRecord = { readonly [key: string]: FieldValue };
+type FieldValue =
+  | null
+  | undefined
+  | boolean
+  | number
+  | string
+  | ReadonlyArray<FieldValue>
+  | FieldRecord;
+
+function isFieldRecord(value: FieldValue): value is FieldRecord {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function orderedKeys(_key: string, value: FieldValue): FieldValue {
+  return isFieldRecord(value)
+    ? Object.fromEntries(
+        Object.keys(value)
+          .toSorted()
+          .map((key) => [key, value[key]]),
+      )
+    : value;
+}
+
+function sameJson(left: FieldValue, right: FieldValue): boolean {
+  if ((left ?? null) === (right ?? null)) {
+    return true;
+  }
+  return (
+    typeof left === "object" &&
+    typeof right === "object" &&
+    JSON.stringify(left, orderedKeys) === JSON.stringify(right, orderedKeys)
+  );
 }
 
 /**

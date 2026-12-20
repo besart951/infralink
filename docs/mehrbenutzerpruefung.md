@@ -90,3 +90,21 @@ Am 20.12.2026 in zwei getrennten Chrome-Sitzungen mit der lokalen Pilotdatenbank
 - Nach Verlassen der Zeile wurden die elf Felder im offenen Dialog wieder bearbeitbar. Beim Abbruch mit Rückfrage blieb der Testwert nach «Weiter bearbeiten» erhalten. Nach «Eingaben verwerfen» war die Sperre frei.
 - Bei geöffneter Zeile sperrte auch «Eigenes Objekt» im Feld «Adresse». Die passive Zeile gab diese Sperre nicht frei. Nach dem Schliessen und Wechsel zur Suche waren keine Sperren mehr vorhanden.
 - Bei 1920 × 1080 einen Text ändern, mit Tab zum Zustandstext wechseln und die Schaltflächen «Rückgängig» und «Wiederholen» benutzen. Solange die Zeile einen Entwurf hatte, verlangte der Dialog zuerst das Speichern oder Verwerfen. «Weiter bearbeiten» bewahrte die Änderung, «Alle Änderungen verwerfen» stellte den Ausgangswert wieder her.
+
+## T-13 bis T-15 am 21.12.2026
+
+Zwei getrennte Chrome-Profile mit der lokalen Pilotdatenbank und dem gebauten Frontend. Die Planung änderte den P-Text von AV01 an R03Vtl14 in BAA. In beiden Läufen blieb der Tab offen. Die Sperrfrist lief in Echtzeit ab.
+
+| Messung | Meins behalten | Neuen übernehmen |
+| --- | ---: | ---: |
+| Fokus bis zur schreibgeschützten Anzeige im zweiten Profil | 242 ms | 295 ms |
+| Fokus bis zur Freigabe nach Inaktivität | 120,216 s | 120,241 s |
+
+Nach der Freigabe änderte die Bauherrschaft denselben Text. Bei der Planung erschien genau ein Konflikt. «Alle speichern» sendete vor der Entscheidung keine Änderung.
+
+- «Meins behalten» liess den eigenen Entwurf stehen. Ein PUT mit der aktuellen Version erhielt HTTP 200. Das zweite Profil zeigte den Text ohne Neuladen an.
+- «Neuen übernehmen» zeigte den neuen Wert der Bauherrschaft ohne PUT an. Die nächste Änderung der Planung stellte den Ausgangstext wieder her. Sie erhielt HTTP 200 und erschien ebenfalls im anderen Profil. In beiden Fällen blieben keine überholten Meldungen stehen.
+
+Beim ersten Versuch wurde der reine Planungstext mit HTTP 403 abgewiesen. PostgreSQL lieferte die Schlüssel der unveränderten Spezifikation in einer anderen Reihenfolge. Der [Vergleich](../packages/domain/src/field-device.ts) wertet die Reihenfolge von Objektschlüsseln jetzt als unerheblich. Die Reihenfolge von Listen bleibt relevant. Der [API-Test](../apps/api/tests/devices/field-devices.test.ts) prüft die erlaubte Textänderung und die weiterhin geschützte Spezifikation.
+
+Mit einem um 750 ms verzögerten Detailabruf blieb nach einer fremden Änderung der Fokus auf der zuletzt gewählten Schaltfläche. Zuvor aktivierte das nachgeladene Detail das bereits verlassene Eingabefeld und konnte das Gerät erneut sperren. Der [Komponententest](../apps/web/src/pages/controller/DeviceList.test.tsx) deckt Suche, Meldeklasse, BMK und Detailfelder ab.

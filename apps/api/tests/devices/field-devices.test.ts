@@ -602,6 +602,57 @@ async function deviceNamed(suffix: string) {
   return detail(found.id);
 }
 describe("Gesendeter Gesamtstand (Review M7)", () => {
+  test("FA-104, FA-708, T-07: Planungstext mit unveränderter JSONB-Spezifikation speichern", async () => {
+    const response = await h.call(
+      planner,
+      "post",
+      `/controllers/${ids.controllerB}/field-devices`,
+      body({ position: 44 }),
+    );
+    const created = createdDeviceSchema.parse(response.body);
+    const before = await detail(created.id);
+    const url = `/field-devices/${before.device.id}`;
+    try {
+      const specification = {
+        make: "Fabrikat",
+        model: "Modell",
+        kind: "Ventil",
+        mountingLocation: "R01",
+        phases: "1",
+        currentType: "AC",
+        power: "10 W",
+      };
+      const initial = await h.call(owner, "put", url, saveBody(before, { specification }));
+      expect(initial.status).toBe(200);
+      const loaded = await detail(before.device.id);
+      expect(loaded.device.specification).toEqual(specification);
+      const edited = await h.call(
+        planner,
+        "put",
+        url,
+        saveBody(loaded, {}, { AO01: { textFix: "Stellung Planer" } }),
+      );
+      expect(edited.status).toBe(200);
+      const saved = await detail(before.device.id);
+      expect(saved.objects[0]?.textFix).toBe("Stellung Planer");
+      expect(saved.device.specification).toEqual(specification);
+      for (const changed of [{ ...specification, make: "Anderes Fabrikat" }, {}]) {
+        const forbidden = await h.call(
+          planner,
+          "put",
+          url,
+          saveBody(saved, { specification: changed }),
+        );
+        expect(forbidden.status).toBe(403);
+      }
+      expect(await detail(before.device.id)).toEqual(saved);
+    } finally {
+      const current = await detail(created.id);
+      const removed = await h.call(owner, "delete", `${url}?version=${current.device.version}`);
+      expect(removed.status).toBe(204);
+    }
+  });
+
   test("Platzhalter ausfüllen und neuer Text individuell wirken, ohne Abweichung (FA-505, FA-508)", async () => {
     const tem = await deviceNamed("ZulTem01");
     const saved = await h.call(

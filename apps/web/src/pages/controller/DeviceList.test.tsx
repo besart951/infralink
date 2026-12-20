@@ -1,3 +1,4 @@
+import type { ComponentProps } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeAll, expect, test, vi } from "vite-plus/test";
@@ -34,6 +35,7 @@ function setup(
   issues: ReadonlyMap<string, DeviceIssue> = new Map(),
   summaryVersion = detail.device.version,
   saving = false,
+  target?: ComponentProps<typeof DeviceList>["target"],
 ) {
   const db = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
   const controllerId = detail.device.controllerId;
@@ -44,7 +46,13 @@ function setup(
     stateTexts: [],
   });
   const resolve = vi.fn();
-  function View({ locked = false }: { readonly locked?: boolean }) {
+  function View({
+    locked = false,
+    version = summaryVersion,
+  }: {
+    readonly locked?: boolean;
+    readonly version?: number;
+  }) {
     const draft = useListDraft<DraftField>();
     return (
       <DeviceList
@@ -54,7 +62,7 @@ function setup(
         devices={[
           {
             ...detail.device,
-            version: summaryVersion,
+            version,
             latestTemplateVersion: null,
             templateLabel: "Ventil",
             objectCount: 2,
@@ -68,7 +76,7 @@ function setup(
           },
         ]}
         userId="u"
-        target={undefined}
+        target={target}
         onBack={vi.fn()}
         canEdit={detail.canEdit}
         draft={draft}
@@ -94,11 +102,19 @@ function setup(
       <View />
     </QueryClientProvider>,
   );
-  fireEvent.click(screen.getByText("R03Vtl32"));
+  if (!target) {
+    fireEvent.click(screen.getByText("R03Vtl32"));
+  }
   return {
     db,
     key,
     resolve,
+    announceVersion: () =>
+      rerender(
+        <QueryClientProvider client={db}>
+          <View version={summaryVersion + 1} />
+        </QueryClientProvider>,
+      ),
     lock: () =>
       rerender(
         <QueryClientProvider client={db}>
@@ -107,6 +123,39 @@ function setup(
       ),
   };
 }
+
+test.each([
+  { label: "Suchtreffer", target: { deviceId: DEVICE, objectId: object({}).id } },
+  {
+    label: "Meldeklasse",
+    target: { deviceId: DEVICE, objectName: object({}).objectName, field: "notificationClass" },
+  },
+  { label: "Geräte-BMK", target: { deviceId: DEVICE, objectName: undefined, field: "bmk" } },
+  {
+    label: "Objektdetails",
+    target: { deviceId: DEVICE, objectName: object({}).objectName, field: "remark" },
+  },
+])(
+  "FA-706, FA-707: $label zieht beim verspäteten Detail den Fokus nicht erneut ins Gerät",
+  async ({ target }) => {
+    const { db, key, announceVersion } = setup(new Map(), detail.device.version, false, target);
+    expect(document.activeElement?.closest(".app-device-body")).not.toBeNull();
+    const outside = screen.getByRole("button", { name: "Spezifikation R03Vtl32" });
+    outside.focus();
+    live.send.mockClear();
+    announceVersion();
+    expect(screen.queryByRole("textbox", { name: /Text fix .*AO01/ })).toBeNull();
+    act(() => {
+      db.setQueryData(key, {
+        ...detail,
+        device: { ...detail.device, version: detail.device.version + 1 },
+      });
+    });
+    await screen.findByRole("textbox", { name: /Text fix .*AO01/ });
+    expect(document.activeElement).toBe(outside);
+    expect(live.send).not.toHaveBeenCalledWith(expect.objectContaining({ type: "lock" }));
+  },
+);
 
 test("FA-554, #179 – während des PUT weitertippen, direkte Geräteaktionen bleiben gesperrt", () => {
   setup(new Map(), detail.device.version, true);

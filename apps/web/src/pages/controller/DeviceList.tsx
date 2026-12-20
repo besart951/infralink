@@ -10,7 +10,7 @@ import {
 } from "@infralink/domain";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { DeviceDetailDto, DeviceSummaryDto, ObjectRowDto } from "../../api/device-queries.ts";
 import { deviceDetailQuery } from "../../api/device-queries.ts";
 import type { ObjectEditColumn, ObjectRow } from "../../design-system/index.ts";
@@ -74,11 +74,6 @@ export type DeviceActions = {
   readonly onActive: (deviceId: string) => void;
 };
 
-function focusLabel(node: HTMLLabelElement | null) {
-  if (node) {
-    (node.control ?? node).focus();
-  }
-}
 function isElement(target: EventTarget): target is Element {
   return "nodeType" in target && target.nodeType === Node.ELEMENT_NODE;
 }
@@ -93,13 +88,25 @@ function isTableReading(target: EventTarget) {
   );
 }
 
-function focusDevice(node: HTMLElement | null) {
-  node?.focus();
-}
-function focusObject(node: HTMLSpanElement | null) {
-  if (node) {
-    (node.querySelector<HTMLElement>("input:enabled,button:enabled") ?? node).focus();
-  }
+// FA-706/707: Der Klick oder Tastendruck gibt das Ziel genau einmal vor. Beim
+// Nachladen kann dasselbe Feld nochmals montiert werden. Es darf dann weder
+// den aktuellen Fokus übernehmen noch eine neue Sperre auslösen.
+type FocusRequest = ObjectTarget | ReviewTarget | { readonly field: string | undefined };
+function useRequestedFocus(request: FocusRequest | undefined) {
+  const handled = useRef<FocusRequest | undefined>(undefined);
+  return useCallback(
+    (element: HTMLElement | null) => {
+      if (!element || !request || handled.current === request) {
+        return;
+      }
+      handled.current = request;
+      const input = element.matches("label,.app-object-target")
+        ? element.querySelector<HTMLElement>("input:enabled,select:enabled,button:enabled")
+        : undefined;
+      (input ?? element).focus();
+    },
+    [request],
+  );
 }
 
 type Props = {
@@ -272,6 +279,8 @@ function DeviceBody({
   const [seenTarget, setSeenTarget] = useState<ObjectTarget | ReviewTarget>();
   const [editing, setEditing] = useState<string>();
   const [focusField, setFocusField] = useState<{ field: string | undefined }>();
+  const focusTarget = useRequestedFocus(target);
+  const focusDetail = useRequestedFocus(focusField);
   const [blockedOption, setBlockedOption] = useState<string>();
   const [paste, setPaste] = useState<PasteSource>();
   const detail = useQuery({
@@ -784,6 +793,7 @@ function DeviceBody({
         </p>
       )}
       <DeviceFields
+        focusTarget={focusTarget}
         saving={saving}
         onOpen={showObject}
         focusPlaceholder={focusPlaceholder}
@@ -794,7 +804,7 @@ function DeviceBody({
       />
       {(focusId !== undefined && !byKey.has(focusId)) ||
       (reviewTarget?.objectName !== undefined && !focusId) ? (
-        <p role="status" tabIndex={-1} ref={reviewTarget ? focusDevice : undefined}>
+        <p role="status" tabIndex={-1} ref={reviewTarget ? focusTarget : undefined}>
           {matches.length > 1
             ? "Der Objektname ist nicht eindeutig."
             : "Das gesuchte Objekt ist nicht mehr vorhanden."}
@@ -847,6 +857,7 @@ function DeviceBody({
                 row={selected.row}
                 editable={canEditObject(data.canEdit, selected.object)}
                 focus={focusField}
+                onFocusReady={focusDetail}
                 blocked={
                   holder
                     ? "Nur lesbar · " + holder.name + " bearbeitet das Feldgerät."
@@ -917,7 +928,7 @@ function DeviceBody({
                   row.id === editing ||
                   (target && "objectId" in target && target.restored)
                     ? undefined
-                    : focusObject
+                    : focusTarget
                 }
                 className="app-object-target"
                 tabIndex={-1}
@@ -954,6 +965,7 @@ function DeviceBody({
 
 /** Text individuell, BMK und Platzhalterwerte im selben Entwurf wie die Objekte (FA-505, FA-508, FA-511). */
 function DeviceFields({
+  focusTarget,
   saving,
   onOpen,
   focusPlaceholder,
@@ -962,6 +974,7 @@ function DeviceFields({
   draft,
   actions,
 }: {
+  readonly focusTarget: (node: HTMLElement | null) => void;
   readonly onOpen: (key: string, field: string) => void;
   readonly saving: boolean;
   readonly focusPlaceholder: string | undefined;
@@ -1010,7 +1023,7 @@ function DeviceFields({
     <label
       className="app-device-field"
       tabIndex={focusBmk && field === "bmk" ? -1 : undefined}
-      ref={focusBmk && field === "bmk" ? focusLabel : undefined}
+      ref={focusBmk && field === "bmk" ? focusTarget : undefined}
     >
       <span className="il-meta-label">{label}:</span>
       {resolve(key, row, field, label) ??
@@ -1030,7 +1043,7 @@ function DeviceFields({
     <div
       className="app-device-fields"
       tabIndex={target && !target.objectName ? -1 : undefined}
-      ref={target && !target.objectName && !focusBmk ? focusDevice : undefined}
+      ref={target && !target.objectName && !focusBmk ? focusTarget : undefined}
     >
       {text("textIndividual", "Text individuell", structure)}
       {text("bmk", "Geräte-BMK", execution)}
@@ -1065,7 +1078,9 @@ function DeviceFields({
               className="app-device-field"
               htmlFor={editable ? fieldId : undefined}
               tabIndex={focusPlaceholder === address && target?.field === field ? -1 : undefined}
-              ref={focusPlaceholder === address && target?.field === field ? focusLabel : undefined}
+              ref={
+                focusPlaceholder === address && target?.field === field ? focusTarget : undefined
+              }
             >
               <span className="il-meta-label">
                 {address} {field === "alarmDefinition" ? "Alarm" : "Bemerkung"} «???»:

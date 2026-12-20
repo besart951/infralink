@@ -410,6 +410,53 @@ describe("Rechte am Feldgerät (Pflichtenheft 2.3)", () => {
     expect(cabinetRole({ ...planner, companyType: "owner" }, [])).toBe("owner");
   });
 
+  test("FA-104, T-07: JSON-Schlüssel in beliebiger Reihenfolge, Alarmwerte bleiben geordnet", () => {
+    const state = {
+      plantId: "p",
+      systemPart: "R03",
+      apparatus: "Vtl",
+      position: 14,
+      roomNumber: "1-146",
+      textIndividual: "1-146",
+      responsibility: "P" as const,
+      enabledOptionals: [],
+      bmk: undefined,
+      specification: { kind: "Ventil", make: "Test", model: "V1" },
+      placeholderValues: {
+        AO01: { remark: ["A"], alarmDefinition: ["30", "5"] },
+        BO01: { remark: ["B"] },
+      },
+    };
+    const fromApi = {
+      ...state,
+      specification: { make: "Test", model: "V1", kind: "Ventil" },
+      placeholderValues: {
+        BO01: { remark: ["B"] },
+        AO01: { alarmDefinition: ["30", "5"], remark: ["A"] },
+      },
+    };
+    expect([...editScopesOf(state, fromApi, [], [])]).toEqual([]);
+    const swapped = {
+      ...fromApi,
+      placeholderValues: {
+        ...fromApi.placeholderValues,
+        AO01: { alarmDefinition: ["5", "30"], remark: ["A"] },
+      },
+    };
+    expect([...editScopesOf(state, swapped, [], [])]).toEqual(["execution-data"]);
+    expect([
+      ...editScopesOf(
+        state,
+        { ...fromApi, specification: { ...fromApi.specification, make: "" } },
+        [],
+        [],
+      ),
+    ]).toEqual(["execution-data"]);
+    expect([...editScopesOf(state, { ...fromApi, placeholderValues: {} }, [], [])]).toEqual([
+      "execution-data",
+    ]);
+  });
+
   test("Platzhalter ausfüllen ist Ausführungsdaten, eine überschriebene Alarmdefinition ein P-Objekt", () => {
     const alarmTemplate: ObjectDataTemplate = {
       ...aaaVtlNN,

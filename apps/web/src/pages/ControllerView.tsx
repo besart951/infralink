@@ -129,12 +129,20 @@ function ControllerWorkspace() {
   const [discardRequested, setDiscardRequested] = useState(false);
   const [overlay, setOverlay] = useState<Overlay>();
   const draft = useListDraft<DraftField>({ history: true });
-  const dismissFieldError = useRef<(() => void) | undefined>(undefined);
-  // FA-554: Die Meldung gilt für genau diesen Entwurfsstand. Fehler am Feld bleiben bis zur Korrektur.
-  useEffect(
+  const dismissDraftError = useRef<(() => void) | undefined>(undefined);
+  const showDraftError = useCallback(
+    (message: string) => {
+      dismissDraftError.current?.();
+      dismissDraftError.current = notify(message, "bad");
+    },
+    [notify],
+  );
+  // FA-554: Vor der nächsten Ansage den Hinweis zum vorherigen Entwurf entfernen.
+  // Die eigentlichen Befunde bleiben an ihren Feldern bis zur Korrektur erhalten.
+  useLayoutEffect(
     () => () => {
-      dismissFieldError.current?.();
-      dismissFieldError.current = undefined;
+      dismissDraftError.current?.();
+      dismissDraftError.current = undefined;
     },
     [draft.changes],
   );
@@ -156,11 +164,10 @@ function ControllerWorkspace() {
       ?.closest(".app-view")
       ?.querySelector<HTMLElement>(".app-cell-error");
     const reason = first?.textContent || "Eingaben prüfen und erneut speichern.";
-    notify(
+    showDraftError(
       count + (count === 1 ? " Feldgerät" : " Feldgeräte") + " nicht gespeichert. " + reason,
-      "bad",
     );
-  }, [issues, notify]);
+  }, [issues, showDraftError]);
   const [conflicts, setConflicts] = useState<ReadonlyMap<string, number>>(new Map());
   const conflictTotal = [...conflicts.values()].reduce((sum, count) => sum + count, 0);
   const session = useQuery({ ...sessionQuery, refetchOnWindowFocus: "always" });
@@ -673,12 +680,10 @@ function ControllerWorkspace() {
                   ?.querySelector<HTMLInputElement>(".app-device-body input[data-format-error]");
                 if (invalid) {
                   if (invalid === document.activeElement) {
-                    dismissFieldError.current?.();
-                    dismissFieldError.current = notify(
+                    showDraftError(
                       (invalid.getAttribute("aria-label") ?? "Meldeklasse") +
                         ". " +
                         (invalid.dataset["formatError"] ?? NC_FORMAT_ERROR),
-                      "bad",
                     );
                   } else {
                     invalid.focus();
@@ -689,9 +694,8 @@ function ControllerWorkspace() {
                 }
                 // Nichts wird still überschrieben: erst pro Konflikt wählen (FA-708, T-15).
                 if (conflictTotal > 0) {
-                  notify(
+                  showDraftError(
                     `Bitte zuerst bei ${conflictTotal} ${conflictTotal === 1 ? "Konflikt" : "Konflikten"} wählen: «Meins behalten» oder «Neuen übernehmen».`,
-                    "bad",
                   );
                   document.querySelector<HTMLElement>(".app-conflict button")?.focus();
                   return;

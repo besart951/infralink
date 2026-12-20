@@ -40,3 +40,7 @@ playwright-cli -s=states179 open about:blank --browser chrome
 playwright-cli -s=states179 run-code --filename /pfad/zum/repo/docs/review-179/states.js
 playwright-cli -s=states179 close
 ```
+
+## Nachprüfung am 21.12.2026
+
+Nach der Korrektur eines abgewiesenen Feldes prüft das Skript auch, dass die alte Servermeldung verschwunden ist. Dasselbe gilt für eine verspätete Antwort, wenn die Person bereits weiterarbeitet. Ein manuelles Schliessen entfällt. Zusätzlich wurden [beide Konfliktentscheidungen](../mehrbenutzerpruefung.md) mit zwei echten Sitzungen geprüft.

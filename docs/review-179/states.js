@@ -336,8 +336,7 @@ async (page) => {
       (await errorCount()) === 0 && !(await page.locator(".app-row-issue").count()),
       "cleanup",
     );
-    const close = page.getByRole("button", { name: "Meldung schliessen" });
-    if (await close.count()) await close.first().click();
+    assert((await toast.count()) === 0, "obsolete server feedback dismissed");
     const states = { hover, readOnly, focus, dirty, local, blocked, corrected, server, b2 };
     for (const [name, field] of Object.entries(states)) {
       assert(
@@ -381,6 +380,7 @@ async (page) => {
   assert(forced.join(",") === "double,dashed,solid", "forced colors " + forced);
   // FA-708: Auch eine Rückkehr zum alten Wert ist nach erfolgreichem PUT eine neue Änderung.
   await page.emulateMedia({ forcedColors: "none" });
+  assert((await page.locator(".il-toast-text").count()) === 0, "late feedback dismissed on edit");
   await state.fill("Aus; Ein");
   await first.fill("123");
   let accept;

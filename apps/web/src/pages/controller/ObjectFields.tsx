@@ -138,6 +138,7 @@ type Props = {
   readonly row: DraftRow;
   readonly editable: boolean;
   readonly blocked?: string | undefined;
+  readonly onFocusReady?: (element: HTMLElement | null) => void;
   readonly focus?: { readonly field: string | undefined } | undefined;
   readonly draft: ListDraft<DraftField>;
   readonly onChange: (field: ObjectField, value: string) => void;
@@ -153,6 +154,7 @@ export function ObjectFields({
   editable,
   blocked,
   focus,
+  onFocusReady,
   draft,
   onChange,
   onResolved,
@@ -186,13 +188,17 @@ export function ObjectFields({
     const target = field
       ? element?.querySelector<HTMLElement>('[data-object-field="' + field + '"]')
       : undefined;
-    (
+    const control =
       target?.querySelector<HTMLElement>("input,select,button") ??
       target ??
       element?.querySelector<HTMLElement>("input,select,button") ??
-      element
-    )?.focus();
-  }, [key, focus]);
+      element;
+    if (onFocusReady) {
+      onFocusReady(control);
+    } else {
+      control?.focus();
+    }
+  }, [key, focus, onFocusReady]);
 
   function renderField(field: ObjectField) {
     const label = LABELS[field];
