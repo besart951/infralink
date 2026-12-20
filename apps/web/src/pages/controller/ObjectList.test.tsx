@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vite-plus/test";
 import { devicesKey } from "../../api/device-queries.ts";
+import { object } from "./device.fixture.ts";
 import { ObjectList } from "./ObjectList.tsx";
 
 afterEach(cleanup);
@@ -12,7 +13,7 @@ test("FA-552: Treffer auf Seite zwei öffnet das richtige Objekt und erhält Fok
     client.setQueryData([...devicesKey("t", "c"), "objects", { q: "Vtl", offset, limit: 200 }], {
       total: 201,
       rows: [
-        {
+        object({
           id: "o" + offset,
           fieldDeviceId: "d" + offset,
           objectName:
@@ -20,22 +21,20 @@ test("FA-552: Treffer auf Seite zwei öffnet das richtige Objekt und erhält Fok
           type: "AI",
           address: 1,
           description: "Messwert",
-          overrides: [],
-          hwPoints: {},
-        },
+          hwPoints: { DO: 0, DI: 0, AO: 0, AI: 1 },
+        }),
         ...(offset
           ? []
           : [
-              {
+              object({
                 id: "extra",
                 fieldDeviceId: "d0",
                 objectName: "B015_228_2111_BAA_R03Vtl12_AI01",
                 type: "AI",
                 address: 2,
                 description: "Messwert",
-                overrides: [],
-                hwPoints: {},
-              },
+                hwPoints: { DO: 0, DI: 0, AO: 0, AI: 1 },
+              }),
             ]),
       ],
     });
@@ -61,6 +60,10 @@ test("FA-552: Treffer auf Seite zwei öffnet das richtige Objekt und erhält Fok
   );
   const result = render(view(false));
   expect(document.activeElement).toBe(screen.getByRole("button", { name: /Öffnen .*Vtl13_AI01/ }));
+  const help = screen.getByRole("button", { name: /Details zu .*Vtl13_AI01/ });
+  const hint = document.getElementById(help.getAttribute("aria-describedby") ?? "");
+  expect(hint?.textContent).toContain("P · Planer (Phase 3)");
+  expect(hint?.textContent).toContain("AI · Analogeingang");
   const first = document.activeElement;
   const another = screen.getByRole("button", { name: /Öffnen .*Vtl12_AI01/ });
   fireEvent.click(another);
@@ -101,16 +104,15 @@ test("FA-552: Letzter Treffer entfällt im Detail, die leere Suche erhält bei R
   client.setQueryData(key, {
     total: 1,
     rows: [
-      {
+      object({
         id: "o",
         fieldDeviceId: "d",
         objectName: "B015_228_2111_BAA_R03Vtl14_AI01",
         type: "AI",
         address: 1,
         description: "Messwert",
-        overrides: [],
-        hwPoints: {},
-      },
+        hwPoints: { DO: 0, DI: 0, AO: 0, AI: 1 },
+      }),
     ],
   });
   const view = (hidden: boolean) => (
@@ -137,16 +139,17 @@ test("FA-552: Letzter Treffer entfällt im Detail, die leere Suche erhält bei R
 
 function setup(total = 4, minimal = false) {
   const db = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
-  const rows = [1, 2, 3, 4].map((address) => ({
-    id: String(address),
-    version: address,
-    type: "AV",
-    address,
-    objectName: "Test" + address,
-    description: "Ventil",
-    overrides: [],
-    hwPoints: {},
-  }));
+  const rows = [1, 2, 3, 4].map((address) =>
+    object({
+      id: String(address),
+      version: address,
+      type: "AV",
+      address,
+      objectName: "Test" + address,
+      description: "Ventil",
+      hwPoints: { DO: 0, DI: 0, AO: 0, AI: 0 },
+    }),
+  );
   const bulk = vi.fn();
   const view = (q: string, edit = true) => {
     for (const offset of [0, 200]) {

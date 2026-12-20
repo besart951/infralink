@@ -25,6 +25,8 @@ Die 23 Meldungen ergeben sich aus 17 Quellzeilen. Elf Trennzeilen tragen nur AU 
 
 Stand `2fa07b0` mit Master V2.2.3. AAA 663, BAA 820, CAA 407. Beide Browserdownloads wurden schreibgeschützt mit Microsoft Excel 16.0 geöffnet und ohne Speichern geschlossen. Die Arbeitsmappe hat sieben Blätter, die Referenz neun einschliesslich der 17 Quellzeilen. Keine Makros, alle vier Beilagen vorhanden und die Prüfsummen vor und nach dem Öffnen identisch. Die Zellprüfung erfolgt separat im T-03-Rückvergleich.
 
+Erneuter automatischer Lauf am 20.12.2026 mit `a4f5927`, Testkatalog «T-03» aus Master V2.2.3 und einem frischen PostgreSQL-Cluster. 14 Prüfungen einschliesslich der beiden Browserdownloads bestanden. T-01 lieferte vor und nach B5 dieselben 21 Anlagen. Die Wiederholung übernahm kein weiteres Gerät oder Objekt. Der Herkunftsvergleich wies wiederum 23 Rohmeldungen, 17 Quellzeilen und keine ungeklärte Abweichung aus. Die Prüfung der drei [EDE-Pakete](gms-abnahme.md) blieb von der Zielabnahme getrennt.
+
 Wiederholbar unter Windows mit lokalem Excel und PowerShell. Nur die unveränderten InfraLink-Downloads verwenden.
 
 ```powershell

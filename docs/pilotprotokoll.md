@@ -6,6 +6,29 @@ Die Testdaten unten dienen der technischen Kontrolle. Das Pilotteam trägt seine
 Ergebnisse in einer geschützten Kopie ein. In GitHub gehören ausschliesslich anonymisierte
 Befunde, Laufkennungen und Verweise auf freigegebene Nachweise.
 
+## Lokale Durchführung am 20.12.2026
+
+**Ergebnis für #145, #146 und #147.** Der technische Ablauf gelang in einer isolierten PostgreSQL-18-Instanz mit Chrome, drei getrennten Sitzungen und WebSockets. Die Testkonten spielten Planung, Ausführung und Bauherrschaft. Es gab keinen Kundenzugriff, keine produktive Umstellung und keine fachliche Abnahme durch die FZAG oder den GMS-Integrator.
+
+Softwarestand `a4f5927` mit den im Pilot nachgeprüften Korrekturen in `eb82169`. Grundlage waren der Katalog V2.2.3 und der Referenzschrank. Für die Statusübergänge wurde zusätzlich ein leerer Testcontroller DAA mit zwei Anlagen angelegt. Die vollständige B5-Kontrolle fand **vor** dieser Ergänzung statt. Die Testdatenbank war ausschliesslich für die Probe bestimmt. Als Rückfallweg dienten eine frische Instanz und der Neuimport der unveränderten Dateien.
+
+| Ortszeit Schweiz | Aufgabe und beobachtetes Ergebnis |
+| --- | --- |
+| 22.53–22.56 | Planung legte ein Ventil mit optionaler Freigabe und ein zweites Gerät aus AaaVerNN ohne AV01 an. Der Import belegte bereits die Varianten 2 bis 6. Variante 7 enthielt zehn Objekte und erschien in der Prüfung genau einmal. Der isolierte T-16 testet Variante 2 und das zweite Projekt. Die Ausführung hatte nur Lesezugriff. |
+| 22.56–22.57 | Bauherrschaft wies den Controller mit Begründung zurück. Der Kommentar erschien in der Planung. Die Korrektur des individuellen Texts änderte drei Beschreibungen. Nach erneutem Einreichen bestätigte die Bauherrschaft die Variante, erledigte den Kommentar und gab «Rev. A Pilot Planung» frei. |
+| 22.57–23.05 | Nach dem Start der Ausführung blieb die Planung lesend. Neun Befunde verhinderten die Einreichung. Die Ausführung ergänzte je Gerät Lieferant, Fabrikat, Typ und BMK sowie zwei Alarmgrenzen. Die Zeit umfasst Diagnose und Nachtests der unten genannten Bedienprobleme. Nach dem Sammelspeichern waren alle neun Befunde behoben. |
+| 23.05–23.07 | Die Bauherrschaft sah den Verlauf und nahm «Rev. B Pilot Abnahme» lokal ab. Danach konnte die Ausführung die Daten nicht mehr bearbeiten. Der Objektvergleich ergab unter 13 Objekten eine Änderung an der Alarmdefinition, keine Zugänge oder Abgänge. Beide Geräte-BMK und Spezifikationen waren in der B5-Datei von Rev. B enthalten. |
+
+**Unabhängige Kontrolle.** Keine manuelle Excel-Eingabe. Excel 16.0 öffnete beide Downloads schreibgeschützt und makrofrei. Die zwei Geräte und 13 Objekte waren in beiden Ständen enthalten. Rev. A enthielt die offenen Grenzwerte und noch keine BMK oder Spezifikationen. Rev. B enthielt High_Limit 31 und Low_Limit 5. Ein zweiter Export von Rev. A war bytegleich mit dem ersten. Der Zeitbedarf von rund 14 Minuten inklusive Fehleranalyse ist keine Schätzung für die Arbeit der Fachrollen.
+
+### Im Ablauf korrigierte Befunde
+
+- **FA-705, #146.** Beim ersten Laden stand kurz «Keine offenen Kommentare» trotz einer Rückweisung. Jetzt bleibt bis zur Antwort eine Ladeanzeige sichtbar. Mit künstlich verzögerter echter Antwort und anschliessendem Wechsel auf «Alle» nachgeprüft.
+- **FA-508, PR-15, #134.** Ein Komma trennt im Platzhalterfeld keine Werte. Die Nummer der offenen Stelle war nach teilweiser Eingabe unklar. Die Felder zeigen nun den Strichpunkt und die resultierende Vorlage vor dem Speichern, auch bei schmalem Bildschirm. Ein leerer Grenzwert bleibt offen.
+- **FA-554, FA-708, #141.** Direkt nach dem Speichern der Spezifikation liess sich beim Aufklappen vorübergehend ein veraltetes Detail bearbeiten. Der Server lehnte Version 4 bei aktuellem Stand 5 korrekt ab. Der Entwurf blieb erhalten. Der Nachtest mit angehaltener Detailantwort zeigte die Ladeanzeige, nach Freigabe der Antwort wurde Version 6 mit HTTP 200 gespeichert. Auch das gemeinsame Speichern beider Geräte gelang. Bestehende Entwürfe behalten ihren Konfliktschutz.
+
+Den fachlichen Pilot weiterhin getrennt protokollieren. Unverzichtbar sind benannte Verantwortliche, die bestätigte GMS-Übernahme, die Nachweise für die reale Betriebsumgebung und der Entscheid der Fachrollen zur Umstellung.
+
 ## 1 · Auftrag und Stammdaten (#145)
 
 Für importierte Stammdaten bleibt die Anlagedatenbank führend. Änderungen an Nummern, Schrankzuordnungen, Bezeichnungen und Schrank- oder Anlagenräumen sind dort abzustimmen. In InfraLink erfasste Vorschläge bleiben bis zur Bestätigung provisorisch. Die Zuordnung von Raum oder Zone zum Feldgerät und eigene Bemerkungen werden unabhängig davon in InfraLink gepflegt. Die Tabelle dokumentiert noch ausstehende personelle Zuständigkeiten für einen realen Pilotbetrieb.
@@ -120,15 +143,15 @@ Keine Ausgabe an nachgelagerte Systeme freigeben. Pilotleitung und MTE informier
 
 | Voraussetzung | Nachweis mit Stand, Ergebnis und Prüfer |
 | --- | --- |
-| T-03, vollständige B5-Gegenprüfung (#127) | offen |
+| T-03, vollständige B5-Gegenprüfung (#127) | [Lokaler Rückvergleich](b5-restvergleich.md) bestanden. 23 Rohmeldungen mit vollständigem Herkunftsnachweis. |
 | OP-02 und T-12, bestätigter GMS-Import ohne Nacharbeit (#142, #143) | offen |
-| Pilotprotokoll, Abnahme und offene Pflichtlücken (#146) | offen |
+| Pilotprotokoll, Abnahme und offene Pflichtlücken (#146) | Lokale Rollenprobe oben bestanden. Reale Abnahme durch das Pilotteam steht aus. |
 | Formatprüfung und Lasttest (#139, #140, #150) | offen |
 | Bereitstellung (#92), Wiederherstellung (#93), Überwachung (#94), Sicherheitsprüfung (#96) | offen |
 
 | Bereich | Entscheidung und Umfang | Verbleibende Excel-Nutzung | Offene Arbeit, Priorität, Person, Termin |
 | --- | --- | --- | --- |
-| B5-Objektliste | offen | offen | offen |
+| B5-Objektliste | Keine Produktivumstellung | Unabhängiger Kontrollstand bis zur Freigabe | Vorrang haben die Fachabnahme und der GMS-Import. |
 | Anlagedatenbank | Quelle bleibt führend | Import «Anlagen aktiv» | Verantwortliche für reale Übergabe noch eintragen |
 | Makros und XLSM (#144) | XLSX genügt, Bearbeitung und Stempel in InfraLink | Lesende Kontrolle | Kein Makropaket vorgesehen |
 
