@@ -506,6 +506,24 @@ function ControllerWorkspace() {
     setTarget(undefined);
     setReviewTarget(undefined);
   }
+  const formDetail =
+    overlay?.kind === "spec" || overlay?.kind === "custom" ? overlay.detail : undefined;
+  const formDevice =
+    formDetail && data?.devices.find((device) => device.id === formDetail.device.id);
+  const formAccess = {
+    holder:
+      formDevice?.lockedBy && formDevice.lockedBy.userId !== userId
+        ? formDevice.lockedBy
+        : undefined,
+    blocked:
+      formDetail && (!formDevice || formDevice.version > formDetail.device.version)
+        ? "Das Feldgerät hat sich geändert. Bitte schliessen und den aktuellen Stand öffnen."
+        : formDetail && dirtyDevices.has(formDetail.device.id)
+          ? "Bitte zuerst die Änderungen an diesem Feldgerät speichern oder verwerfen."
+          : review.data && isLocked(review.data.controller.status)
+            ? "Der Controller ist zur Bearbeitung gesperrt."
+            : undefined,
+  };
   const canCreate = data?.canEdit.includes("structure") === true;
   const counters = data?.counters;
   const canSave = draft.dirtyCount > 0 && !saveAll.isPending;
@@ -1042,7 +1060,11 @@ function ControllerWorkspace() {
         <SpecificationDialog
           onStateChange={setFormState}
           detail={overlay.detail}
-          editable={overlay.detail.canEdit.includes("execution-data")}
+          access={formAccess}
+          editable={
+            overlay.detail.canEdit.includes("execution-data") &&
+            data?.canEdit.includes("execution-data") === true
+          }
           onClose={() => setOverlay(undefined)}
           onSave={async (specification: Partial<Record<SpecificationKey, string>>) => {
             await verifyDraftSession(queryClient, session.data);
@@ -1060,6 +1082,7 @@ function ControllerWorkspace() {
       ) : null}
       {overlay?.kind === "custom" ? (
         <CustomObjectDialog
+          access={formAccess}
           onStateChange={setFormState}
           detail={overlay.detail}
           onClose={() => setOverlay(undefined)}

@@ -74,3 +74,13 @@ vp test apps/web/src/realtime apps/web/src/api/device-queries.test.ts apps/web/s
 Die automatisierten Tests prüfen API und Oberfläche getrennt. Den gemeinsamen
 Browserlauf nach den Schritten oben wiederholen. Im API-Test wird der Ablauf der
 Sperre für kurze Laufzeiten vorgezogen.
+
+## FA-706 und FA-708 im Gerätedialog
+
+Am 20.12.2026 in zwei getrennten Chrome-Sitzungen mit der lokalen Pilotdatenbank geprüft. Die Testrollen nutzten denselben BAA-Controller im Entwurf. Die Spezifikation blieb unverändert.
+
+- Bei geschlossenem Gerät «Spezifikation» öffnen und «Lieferant» fokussieren. Eine Sperre war in PostgreSQL sichtbar. Die Planung sah den Namen, die vier Objekte waren nur lesbar.
+- Mit Escape schliessen. Der Fokus kehrte zum Spezifikationsknopf zurück. Die Planung konnte den Text von AV01 fokussieren. Die zweite Sitzung sah im Dialog bei 1366 × 768 den Namen der Planung, keine Eingabefelder und keinen Speicherknopf.
+- Nach Verlassen der Zeile wurden die elf Felder im offenen Dialog wieder bearbeitbar. Beim Abbruch mit Rückfrage blieb der Testwert nach «Weiter bearbeiten» erhalten. Nach «Eingaben verwerfen» war die Sperre frei.
+- Bei geöffneter Zeile sperrte auch «Eigenes Objekt» im Feld «Adresse». Die passive Zeile gab diese Sperre nicht frei. Nach dem Schliessen und Wechsel zur Suche waren keine Sperren mehr vorhanden.
+- Bei 1920 × 1080 einen Text ändern, mit Tab zum Zustandstext wechseln und die Schaltflächen «Rückgängig» und «Wiederholen» benutzen. Solange die Zeile einen Entwurf hatte, verlangte der Dialog zuerst das Speichern oder Verwerfen. «Weiter bearbeiten» bewahrte die Änderung, «Alle Änderungen verwerfen» stellte den Ausgangswert wieder her.

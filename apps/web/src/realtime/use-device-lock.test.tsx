@@ -84,3 +84,20 @@ test("FA-706: Wiederholen fordert ohne neuen Fokus wieder die Sperre an", () => 
   view.rerender(<View keep />);
   expect(live.send).toHaveBeenLastCalledWith({ type: "lock", fieldDeviceId: "d" });
 });
+
+test("FA-706 – eine aufgeklappte Zeile gibt die Sperre des Dialogs nicht frei", () => {
+  render(
+    <>
+      <View keep={false} />
+      <View keep={false} />
+    </>,
+  );
+  screen.getAllByRole("textbox")[1]?.focus();
+  act(() => {
+    for (const [receive] of live.onMessage.mock.calls) {
+      receive({ type: "lock-result", fieldDeviceId: "d", ok: true, holder: null });
+    }
+  });
+  expect(live.send).toHaveBeenCalledTimes(1);
+  expect(live.send).toHaveBeenLastCalledWith({ type: "lock", fieldDeviceId: "d" });
+});

@@ -47,6 +47,11 @@ export function useDeviceLock(
     }
     return connection.onMessage((message) => {
       if (message.type === "lock-result" && message.fieldDeviceId === fieldDeviceId) {
+        // Zeile und Dialog können gleichzeitig dasselbe Gerät anzeigen. Eine passive
+        // Ansicht darf die von der anderen Ansicht angeforderte Sperre nicht freigeben.
+        if (!pending.current && !held.current) {
+          return;
+        }
         pending.current = false;
         // Bei schnellem Tab kann der Fokus schon vor der Antwort weitergezogen sein.
         held.current = message.ok && (focused.current || keep);
