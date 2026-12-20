@@ -1,3 +1,4 @@
+import { json } from "express";
 import type { INestApplication } from "@nestjs/common";
 import { StandardSchemaValidationPipe } from "@nestjs/common";
 import type { OpenAPIObject } from "@nestjs/swagger";
@@ -6,6 +7,8 @@ import { ApiExceptionFilter } from "./api-exception.filter.ts";
 
 /** Validierung über Standard Schema (Zod) und einheitliches Fehlerformat für jede App-Instanz und jeden Test. */
 export function configureApp(app: INestApplication): void {
+  // FA-514: Bis zu 20'000 UUIDs mit Version. Für alle anderen Routen gilt das Standardlimit.
+  app.use("/controllers/:id/objects/bulk", json({ limit: "1mb" }));
   app.useGlobalPipes(new StandardSchemaValidationPipe());
   app.useGlobalFilters(new ApiExceptionFilter());
 }

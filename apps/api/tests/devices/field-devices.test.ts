@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type TestAgent from "supertest/lib/agent.js";
 import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
@@ -496,6 +497,16 @@ describe("Bearbeiten, Abweichungen, eigene Objekte (FA-504 bis FA-512)", () => {
     expect(stale.status).toBe(409);
     expect(await read()).toEqual(after);
     expect((await h.call(owner, "post", bulk, reset)).body).toEqual({ updated: 2 });
+  });
+
+  test("FA-514: 2500 ausgewählte Objekte erreichen die Versionsprüfung", async () => {
+    const result = await h.call(owner, "post", "/controllers/" + ids.controllerB + "/objects/bulk", {
+      ids: Array.from({ length: 2500 }, () => randomUUID()),
+      versions: Array.from({ length: 2500 }, () => 1),
+      field: "gmsVisible",
+      value: true,
+    });
+    expect(result.body).toMatchObject({ code: "VERSION_CONFLICT" });
   });
 
   test("Massenbearbeitung setzt GMS sichtbar für eine Auswahl (FA-514)", async () => {
