@@ -317,11 +317,14 @@ export type DeviceSummary = FieldDeviceRow & {
   readonly lockedBy: LockHolder | undefined;
 };
 
+/** Das unveränderte Alarmmuster erlaubt eine Vorschau mit noch nicht gespeicherten Platzhaltern. */
+type TemplateValues = Partial<BacnetObject> & { readonly alarmPattern?: string };
+
 export type DeviceDetail = {
   readonly device: FieldDeviceRow & { readonly plantCode: number; readonly name: string };
   readonly objects: ReadonlyArray<BacnetObjectRow>;
   /** Vorlagenwerte der überschriebenen Felder pro Objektadresse (FA-506). */
-  readonly templateValues: Readonly<Record<string, Partial<BacnetObject>>>;
+  readonly templateValues: Readonly<Record<string, TemplateValues>>;
   readonly optionals: ReadonlyArray<{
     readonly address: string;
     readonly textFix: string;
@@ -1238,7 +1241,7 @@ export class FieldDeviceService {
         },
         scope.scheme,
       );
-      const templateValues: Record<string, Partial<BacnetObject>> = {};
+      const templateValues: Record<string, TemplateValues> = {};
       if (base.ok) {
         const byAddress = new Map(
           base.value.objects.map((object) => [objectAddress(object.type, object.address), object]),
@@ -1251,6 +1254,15 @@ export class FieldDeviceService {
               object.overrides.map((field) => [field, original[field]]),
             );
           }
+        }
+      }
+      for (const entry of template.objects) {
+        if (entry.alarmDefinition?.includes("???")) {
+          const address = objectAddress(entry.type, entry.address);
+          templateValues[address] = {
+            ...templateValues[address],
+            alarmPattern: entry.alarmDefinition,
+          };
         }
       }
       const findings = await this.findingsFor(tx, scope, device.id);
@@ -1332,6 +1344,10 @@ export class FieldDeviceService {
       return unlocked;
     }
     const ga = await this.gaDevice(tx, scope, device.mstpDeviceId);
+    const storedObjects = objects.map((object) => ({
+      ...toBacnetObject(object),
+      overrides: object.overrides,
+    }));
     const materialized = materializeDevice(
       {
         template,
@@ -1348,7 +1364,7 @@ export class FieldDeviceService {
         objectValues: Object.fromEntries(
           normalizeObjectValues(
             input.objectValues,
-            objects.map((object) => ({ ...toBacnetObject(object), overrides: object.overrides })),
+            storedObjects,
             device.textIndividual ?? undefined,
           ),
         ),
@@ -1375,12 +1391,7 @@ export class FieldDeviceService {
       placeholderValues: input.placeholderValues,
       specification: { ...input.specification },
     };
-    const scopes = editScopesOf(
-      before,
-      after,
-      objects.map(toBacnetObject),
-      materialized.value.objects,
-    );
+    const scopes = editScopesOf(before, after, storedObjects, materialized.value.objects);
     for (const needed of scopes) {
       if (!this.allowed(scope, needed)) {
         return err({ code: "FORBIDDEN", scope: needed });

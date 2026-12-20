@@ -4,6 +4,8 @@ import type { DraftField } from "./device-draft.ts";
 import {
   deviceKey,
   objectKey,
+  ownValue,
+  draftRowOf,
   optionalKey,
   parseNc,
   placeholderKey,
@@ -94,6 +96,63 @@ describe("Speicherstand aus dem Entwurf (FA-554)", () => {
     expect(body.objectValues["AO01"]).toMatchObject({ textIndividual: null });
     expect(body.objectValues["AO01"]?.alarmDefinition).toBeUndefined();
     expect(body.placeholderValues).toEqual({ AO01: {} });
+  });
+
+  test("FA-505/506: Leerwert, Ableitung und Geschwister mit eigenen Werten", () => {
+    const first = object({
+      textIndividual: "Import",
+      alarmDefinition: "Alarm",
+      overrides: ["textIndividual", "alarmDefinition"],
+    });
+    const sibling = object({
+      id: "other",
+      address: 2,
+      textIndividual: "Alt",
+      alarmDefinition: "Limit",
+      overrides: ["textIndividual", "alarmDefinition"],
+    });
+    const custom = object({
+      id: "own",
+      type: "BV",
+      origin: "custom",
+      textIndividual: "Eigen",
+      alarmDefinition: "Hand",
+    });
+    const current = { ...detail, objects: [first, sibling, custom] };
+    const row = draftRowOf(first, false, detail.device.textIndividual);
+    expect(row.objectText).toBe(ownValue("Import"));
+    const save = (value: string) =>
+      saveBodyOf(
+        current,
+        4,
+        changes([
+          [
+            objectKey(DEVICE, first.id),
+            [
+              ["objectText", value],
+              ["alarmDefinition", value],
+            ],
+          ],
+        ]),
+      );
+    const blank = save(ownValue(""));
+    expect(blank.objectValues["AO01"]).toMatchObject({ textIndividual: "", alarmDefinition: null });
+    expect(blank.objectValues["AO02"]).toMatchObject({
+      textIndividual: "Alt",
+      alarmDefinition: "Limit",
+    });
+    expect(blank.customObjects[0]).toMatchObject({
+      textIndividual: "Eigen",
+      alarmDefinition: "Hand",
+    });
+    expect(save("").objectValues["AO01"]).toMatchObject({
+      textIndividual: null,
+      alarmDefinition: undefined,
+    });
+    expect(save(ownValue("=123")).objectValues["AO01"]).toMatchObject({
+      textIndividual: "=123",
+      alarmDefinition: "=123",
+    });
   });
 
   test("Meldeklasse: leer, Zahl oder ungültig", () => {

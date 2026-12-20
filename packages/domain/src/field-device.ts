@@ -513,6 +513,7 @@ export function editScopesOf(
     }
     // Text-Individuell und Description folgen dem Gerät; nur eigene Abweichungen zählen als Objektänderung.
     if (
+      overridden(previous, "alarmDefinition") !== overridden(object, "alarmDefinition") ||
       changed.some(
         (field) =>
           field !== "textIndividual" &&

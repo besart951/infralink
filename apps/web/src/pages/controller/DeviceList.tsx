@@ -15,6 +15,8 @@ import {
   InlineInput,
   ObjectTable,
 } from "../../design-system/index.ts";
+import { ObjectTextFields, OBJECT_TEXT_FIELDS } from "./ObjectTextFields.tsx";
+import { ConflictCell } from "./ConflictCell.tsx";
 import { PasteDialog } from "./PasteDialog.tsx";
 import type { PasteSource } from "./PasteDialog.tsx";
 import { EDIT_COLUMNS, parseCells } from "./paste.ts";
@@ -24,6 +26,7 @@ import { useDeviceLock } from "../../realtime/use-device-lock.ts";
 import type { DraftField, DraftRow } from "./device-draft.ts";
 import {
   addressOf,
+  descriptionPrefix,
   deviceKey,
   deviceRowOf,
   draftRowOf,
@@ -33,6 +36,7 @@ import {
   parseNc,
   placeholderKey,
   placeholderRowOf,
+  readOverride,
 } from "./device-draft.ts";
 
 export type DeviceIssue =
@@ -231,6 +235,9 @@ function DeviceBody({
   readonly lockedBy: LockHolder | undefined;
   readonly target: ObjectTarget | ReviewTarget | undefined;
 }) {
+  const [editing, setEditing] = useState<string>();
+  const [blockedOption, setBlockedOption] = useState<string>();
+  const trigger = useRef<HTMLButtonElement | null>(null);
   const [paste, setPaste] = useState<PasteSource>();
   const detail = useQuery(deviceDetailQuery(tenantId, controllerId, device.id));
   const lock = useDeviceLock(device.id, {
@@ -322,10 +329,11 @@ function DeviceBody({
     string,
     { readonly row: DraftRow; readonly object: ObjectRowDto | undefined }
   >();
+  const deviceText = draft.value(deviceKey(device.id), deviceRowOf(data), "textIndividual").trim();
   const rows: Array<ObjectRow> = data.objects.map((object) => {
     const key = objectKey(device.id, object.id);
     const optional = optionalAddresses.has(addressOf(object));
-    const row = draftRowOf(object, optional);
+    const row = draftRowOf(object, optional, data.device.textIndividual);
     byKey.set(key, { row, object });
     const active = draft.value(key, row, "active");
     return {
@@ -372,6 +380,7 @@ function DeviceBody({
     if (
       row.id === undefined ||
       entry?.object === undefined ||
+      (row.optional && !row.active) ||
       !canEditObject(data.canEdit, entry.object)
     ) {
       return undefined;
@@ -447,10 +456,15 @@ function DeviceBody({
         </span>
       );
     }
-    const prefix = row.description.slice(
+    const saved = row.description.slice(
       0,
       Math.max(0, row.description.length - entry.object.textFix.length),
     );
+    const current = readOverride(draft.value(key, entry.row, "objectText")) ?? deviceText;
+    const prefix =
+      draft.isDirty(key, "objectText") || draft.isDirty(deviceKey(device.id), "textIndividual")
+        ? (descriptionPrefix(entry.object, current) ?? saved)
+        : saved;
     return (
       <span className="app-description-edit">
         <span className="il-td-meta">{prefix}</span>
@@ -460,6 +474,7 @@ function DeviceBody({
     );
   };
 
+  const selected = editing ? byKey.get(editing) : undefined;
   const outdated = data.update;
   return (
     <div
@@ -607,8 +622,68 @@ function DeviceBody({
           onClose={() => setPaste(undefined)}
         />
       ) : null}
+      {blockedOption && draft.changes.has(blockedOption) ? (
+        <p className="il-field-error" role="alert">
+          Vor dem Ausschalten von {byKey.get(blockedOption)?.object?.objectName} die Änderungen am
+          Objekt speichern oder rückgängig machen.
+        </p>
+      ) : null}
       <ObjectTable
         rows={rows}
+        renderDetail={(item) =>
+          editing && item.id === editing && selected?.object ? (
+            <ObjectTextFields
+              detail={data}
+              object={selected.object}
+              row={selected.row}
+              editable={
+                (!item.optional || item.active === true) &&
+                canEditObject(data.canEdit, selected.object)
+              }
+              draft={draft}
+              onChange={(field, value) => actions.onEdit(data, editing, selected.row, field, value)}
+              onResolved={() => actions.onResolveVersion(device.id, data.device.version)}
+              onClose={() => {
+                setEditing(undefined);
+                trigger.current?.focus();
+              }}
+            />
+          ) : null
+        }
+        renderActions={(item) => {
+          const key = item.id;
+          const entry = key ? byKey.get(key) : undefined;
+          if (!entry?.object || !key) {
+            return null;
+          }
+          const conflict = OBJECT_TEXT_FIELDS.some((field) =>
+            draft.isConflict(key, entry.row, field),
+          );
+          const changed = OBJECT_TEXT_FIELDS.some((field) => draft.isDirty(key, field));
+          const own = OBJECT_TEXT_FIELDS.some((field) => draft.value(key, entry.row, field) !== "");
+          const label = conflict
+            ? "Konflikt lösen"
+            : changed
+              ? "Bearbeiten · geändert"
+              : own
+                ? "Bearbeiten · eigene Texte"
+                : "Texte bearbeiten";
+          return (
+            <Button
+              size="sm"
+              variant={conflict ? "danger" : changed ? "accent" : "secondary"}
+              aria-label={label + " · Objekttext und Alarmdefinition " + item.name}
+              className="app-edit-object"
+              aria-expanded={editing === key}
+              onClick={(event) => {
+                trigger.current = event.currentTarget;
+                setEditing(editing === key ? undefined : key);
+              }}
+            >
+              {label}
+            </Button>
+          );
+        }}
         renderEdit={(row, column) => {
           const cell = renderEdit(row, column);
           if (focusId === undefined || row.id !== focusId || column !== focusColumn) {
@@ -638,6 +713,11 @@ function DeviceBody({
             ? (row, active) => {
                 const entry = row.id === undefined ? undefined : byKey.get(row.id);
                 if (row.id !== undefined && entry !== undefined) {
+                  if (!active && entry.object && draft.changes.has(row.id)) {
+                    setBlockedOption(row.id);
+                    return;
+                  }
+                  setBlockedOption(undefined);
                   actions.onEdit(data, row.id, entry.row, "active", active ? "true" : "false");
                 }
               }
@@ -790,8 +870,8 @@ function conflictsOf(detail: DeviceDetailDto, draft: ListDraft<DraftField>): Rea
   const found: Array<string> = [];
   for (const object of detail.objects) {
     const key = objectKey(id, object.id);
-    const row = draftRowOf(object, optionals.has(addressOf(object)));
-    for (const field of ["textFix", "stateText", "nc", "active"] as const) {
+    const row = draftRowOf(object, optionals.has(addressOf(object)), detail.device.textIndividual);
+    for (const field of ["textFix", "stateText", "nc", "active", ...OBJECT_TEXT_FIELDS] as const) {
       if (draft.isConflict(key, row, field)) {
         found.push(`${key}:${field}`);
       }
@@ -828,62 +908,11 @@ function activeConflicts(
   const optionals = new Set(detail.optionals.map((optional) => optional.address));
   return detail.objects.flatMap((object) => {
     const key = objectKey(detail.device.id, object.id);
-    const row = draftRowOf(object, optionals.has(addressOf(object)));
+    const row = draftRowOf(object, optionals.has(addressOf(object)), detail.device.textIndividual);
     return draft.isConflict(key, row, "active")
       ? [{ key, row, label: `Option ${addressOf(object)}` }]
       : [];
   });
-}
-
-/** Konflikt in einer Zelle: mein Wert gegen den neu gespeicherten, beide sichtbar, die Wahl bleibt bei mir. */
-function ConflictCell({
-  label,
-  mine,
-  theirs,
-  onKeepMine,
-  onTakeTheirs,
-  onResolved,
-}: {
-  readonly label: string;
-  readonly mine: string;
-  readonly theirs: string;
-  readonly onKeepMine: () => void;
-  readonly onTakeTheirs: () => void;
-  readonly onResolved: () => void;
-}) {
-  return (
-    <span className="app-conflict" role="group" aria-label={`Konflikt ${label}`}>
-      <span className="app-conflict-values">
-        <span>
-          <span className="il-meta-label">Meins:</span> {mine === "" ? "leer" : mine}
-        </span>
-        <span>
-          <span className="il-meta-label">Neu:</span> {theirs === "" ? "leer" : theirs}
-        </span>
-      </span>
-      <span className="app-row-actions">
-        <Button
-          size="sm"
-          onClick={() => {
-            onKeepMine();
-            onResolved();
-          }}
-        >
-          Meins behalten
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={() => {
-            onTakeTheirs();
-            onResolved();
-          }}
-        >
-          Neuen übernehmen
-        </Button>
-      </span>
-    </span>
-  );
 }
 
 function changeLabel(kind: "added" | "removed" | "changed"): string {

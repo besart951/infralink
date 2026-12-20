@@ -6,7 +6,7 @@ import {
   catalogImportReportSchema,
   catalogVersionSchema,
 } from "../../src/catalog/catalog.schemas.ts";
-import { createdDeviceSchema } from "../../src/devices/field-device.schemas.ts";
+import { createdDeviceSchema, deviceDetailSchema } from "../../src/devices/field-device.schemas.ts";
 import { exportJobSchema } from "../../src/exports/exports.schemas.ts";
 import {
   actionResultSchema,
@@ -251,6 +251,63 @@ describe("Exporte (Pflichtenheft Kapitel 6)", () => {
     expect(cellAt(rows, device + 1, "X")).toBe("1");
     expect(cellAt(rows, device + 1, "AV")).toBe("SPAU0027");
     expect(cellAt(rows, 14, "X")).toBe("1");
+  });
+
+  test("FA-505/506: Objekttext und Alarm einzeln speichern, in B5 prüfen und zurücksetzen", async () => {
+    const created = await h.call(
+      planner,
+      "post",
+      "/controllers/" + ids.controllerB + "/field-devices",
+      body({ position: 16 }),
+    );
+    const path = "/field-devices/" + createdDeviceSchema.parse(created.body).id;
+    const load = async () => deviceDetailSchema.parse((await h.call(planner, "get", path)).body);
+    const write = async (options: Array<string>, values: JsonBody) => {
+      const { device } = await load();
+      const saved = await h.call(planner, "put", path, {
+        version: device.version,
+        position: device.position,
+        textIndividual: device.textIndividual,
+        roomNumber: device.roomNumber,
+        bmk: device.bmk,
+        responsibility: device.responsibility,
+        enabledOptionals: options,
+        placeholderValues: device.placeholderValues,
+        specification: device.specification,
+        objectValues: { AO01: values },
+        customObjects: [],
+      });
+      expect(saved.status).toBe(200);
+      return load();
+    };
+    const name = (await load()).device.name;
+    const b5 = async () => {
+      const job = await finished(
+        planner,
+        await requestJob(planner, "/cabinets/" + ids.cabinet + "/exports", { kind: "b5-xlsx" }),
+      );
+      const file = await download(planner, job);
+      const rows = await readSheet(file.content, "Projekt Controller BAA");
+      return ["AO01", "AI01"].map((address) => {
+        const line = rows.findIndex((row) => row[1] === name + "_" + address) + 1;
+        expect(line).toBeGreaterThan(0);
+        return ["C", "R", "AN"].map((column) => cellAt(rows, line, column));
+      });
+    };
+    await write(["AI01"], {});
+    const before = await b5();
+    const after = await write(["AI01"], { textIndividual: "Nord", alarmDefinition: "Limit 42" });
+    expect(after.objects.find((entry) => entry.type === "AO")).toMatchObject({
+      textIndividual: "Nord",
+      alarmDefinition: "Limit 42",
+      description: "Raum Ventil Nord Stellsignal",
+    });
+    expect(await b5()).toEqual([["Raum Ventil Nord Stellsignal", "Nord", "Limit 42"], before[1]]);
+    const restored = await write(["AI01"], { textIndividual: null });
+    expect(restored.objects.find((entry) => entry.type === "AO")?.overrides).toEqual([]);
+    expect(await b5()).toEqual(before);
+    const removed = await h.call(planner, "delete", path + "?version=" + restored.device.version);
+    expect(removed.status).toBe(204);
   });
 
   test("nur der Ersteller sieht Auftrag und Datei; ohne Zugriff kein Export", async () => {

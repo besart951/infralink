@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Button, IconButton } from "./actions.tsx";
 import type { BacnetType } from "./data.tsx";
 import { Flag, Tag, TypeBadge } from "./data.tsx";
@@ -112,6 +112,7 @@ export type ObjectEditColumn = "description" | "stateText" | "nc";
 
 export type ObjectTableProps = {
   columns?: ReadonlyArray<ObjectColumn> | undefined;
+  renderDetail?: (row: ObjectRow) => ReactNode;
   renderActions?: (row: ObjectRow) => ReactNode;
   rows: ReadonlyArray<ObjectRow>;
   onToggle?: (row: ObjectRow, active: boolean) => void;
@@ -137,6 +138,7 @@ export function ObjectTable({
   onToggle,
   renderEdit,
   columns = OBJECT_COLUMNS,
+  renderDetail,
   renderActions,
 }: ObjectTableProps) {
   const cell = (row: ObjectRow, column: ObjectEditColumn, fallback: ReactNode) =>
@@ -235,10 +237,18 @@ export function ObjectTable({
       <tbody>
         {rows.map((row) => {
           const on = row.optional !== true || row.active === true;
+          const detail = renderDetail?.(row);
           return (
-            <tr key={row.id ?? row.name} data-off={on ? undefined : "true"}>
-              {columns.map((column) => renderCell(row, column))}
-            </tr>
+            <Fragment key={row.id ?? row.name}>
+              <tr data-off={on ? undefined : "true"}>
+                {columns.map((column) => renderCell(row, column))}
+              </tr>
+              {detail === undefined || detail === null ? null : (
+                <tr>
+                  <td colSpan={columns.length}>{detail}</td>
+                </tr>
+              )}
+            </Fragment>
           );
         })}
       </tbody>
