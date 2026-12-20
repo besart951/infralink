@@ -298,7 +298,7 @@ Priorität: **M** = Muss (MVP), **S** = Soll (nach MVP), **K** = Kann. Jede Anfo
 | FA-551 | Explorer: Baum Gebäudegruppe → Schaltschrank → Controller → Anlage mit Zählern | M | Jeder Knoten zeigt Anzahl Feldgeräte und Objekte |
 | FA-552 | Objektliste pro Controller mit Filter nach Typ, Anlage, Zuständigkeit, Abweichung, Fehlern | M | Filter und Suche liefern bei 20'000 Objekten in unter 1 s ein Ergebnis |
 | FA-553 | Zähler pro Objekttyp und HW-Punkte pro Controller | M | Anzahl Objekte pro Typ und Summe der HW-Punkte pro Typ; Referenz AAA: 245 AV, 41 DO, 90 DI. Zeile 14 im Excel-Blatt AAA zählt zu wenig, weil die Formeln nur bis Zeile 819 reichen; BAA und CAA stimmen bis auf die Doppelmarkierung BI/BV bei SgkSig BV01 |
-| FA-554 | Inline-Bearbeitung mit Entwurfsstand und «Alle speichern» | M | Geänderte Felder sind markiert; Sammelspeichern validiert alles; Verlassen mit offenen Änderungen fragt nach |
+| FA-554 | Inline-Bearbeitung mit Entwurfsstand und «Alle speichern» | M | Geänderte Felder sind markiert; Sammelspeichern validiert alles; Verlassen mit offenen Änderungen fragt nach. Ungespeicherte Eingaben liegen ausschliesslich im Arbeitsspeicher des offenen Tabs. Keine dauerhafte Kopie oder Wiederherstellung nach Sitzungsende oder Neustart (#182) |
 | FA-555 | Vorlagen-Bibliothek mit Suche und Kategorie-Filter | M | Suche «Pumpe» findet AaaPueNN, AaaPue01, SpaPueNN |
 
 ### 4.7 Freigabe, Revisionen und Nachvollziehbarkeit
@@ -403,7 +403,7 @@ Regeln beim Lesen (Entscheid 8.12.2026):
 
 Für importierte Schränke gibt es zusätzlich eine ausdrücklich gekennzeichnete **B5-Referenzausgabe** (T-03, ADR 0008). Sie bewahrt bei unveränderten Daten die ursprünglichen Beschriftungen, Anlageblöcke, Stempel, Rand-Leerzeichen, Typmarkierungen und Summen sowie B4-Prüfergebnisse und B2-Verweise der Excel-Quelle. Das gilt auch bei widersprüchlichen Formelergebnissen. Quellnamen mit Mehrdeutigkeiten und Zeilen ohne Namen bleiben als Herkunft mit Blatt und Zeilennummer nachvollziehbar. Sie lösen keine automatische fachliche Umbenennung aus. Das zusätzliche Blatt «Quellzeilen» sichert für diese Fälle die Werte B–BG mit Excel-Zeilennummer und GA-Gerät, einschliesslich beider Vorkommen einer Dublette. Der Abgleich prüft die Herkunft jeder betroffenen Zeile und die zugeordnete Arbeitszeile getrennt. Der direkte Vergleich der Controllerblätter bleibt als Rohbefund sichtbar. Die Ausgabe enthält keine Makros. Arbeitsstand, Prüfung, regulärer Export, CSV und Revisionen verwenden weiterhin die Fachregeln. Geänderte Daten haben Vorrang vor historischen Werten.
 
-Eine Datei pro Schaltschrank, ein Blatt pro SPS-Controller (bzw. MS/TP-Gerät), dazu die verwendeten Beilagen B2, B3, B4 und die Vorlagen der gebundenen Katalogversion. Im MVP als .xlsx ohne Makros. Später optional als .xlsm mit dem Makro-Paket der Mastervorlage, falls das ohne grossen Aufwand geht. Dateiname nach Nummerierungskatalog aus der Schaltschrank-Nr. (bei Medienschränken mit Zusatz, z. B. E_228_6500.01_42_…), Dokumentart 42: `E_228_1111_42_GA-Objektliste_2026_12_07.xlsx`.
+Eine Datei pro Schaltschrank, ein Blatt pro SPS-Controller (bzw. MS/TP-Gerät), dazu die verwendeten Beilagen B2, B3, B4 und die Vorlagen der gebundenen Katalogversion. XLSX ohne Makros genügt. Alle Rollen bearbeiten in InfraLink. Dort entstehen die Änderungsstempel gemäss FA-106. Lokale Änderungen an der exportierten Datei fliessen nicht in den Änderungsnachweis ein (#86, #144). Dateiname nach Nummerierungskatalog aus der Schaltschrank-Nr. (bei Medienschränken mit Zusatz, z. B. E_228_6500.01_42_…), Dokumentart 42: `E_228_1111_42_GA-Objektliste_2026_12_07.xlsx`.
 
 | Spalten | Inhalt |
 | --- | --- |
@@ -430,7 +430,7 @@ Zeile 14 enthält die Zähler pro Objekttyp und HW-Punkt. IP-Adressen werden ohn
 
 ### 6.6 Export EDE
 
-Nach KBOB-Empfehlung BACnet Anwendung 2021 (Kapitel 3.9): EDE der BACnet Interest Group Europe, mindestens Version 2.3, vier Tabellen, UTF-8, Einheiten als BACnet Engineering Units. InfraLink schreibt CSV mit Semikolon, vier Dateien pro Controller; die Aufteilung pro Controller bestätigt der GMS-Integrator noch (OP-02).
+Nach KBOB-Empfehlung BACnet Anwendung 2021 (Kapitel 3.9): EDE der BACnet Interest Group Europe, mindestens Version 2.3, vier Tabellen, UTF-8, Einheiten als BACnet Engineering Units. Für die gekennzeichnete EDE-Prüfausgabe schreibt InfraLink vier CSV-Dateien pro Controller mit Semikolon als Trennzeichen. Die verbindlichen Pflichtspalten und die Aufteilung für den Produktivimport bestätigt der GMS-Integrator noch (OP-02). Die Prüfausgabe ersetzt die Zielabnahme T-12 nicht.
 
 | Datei | Inhalt aus InfraLink |
 | --- | --- |
@@ -568,7 +568,7 @@ Geklärt am 8.12.2026:
 | Nr. | Punkt | Entscheid |
 | --- | --- | --- |
 | OP-01 | Vergabe der BACnet-Instanznummern | Fortlaufend pro Typ und Controller vorgeschlagen, von Hand änderbar (Kapitel 6.6) |
-| OP-03 | B5-Export ohne Makros | .xlsx im MVP; .xlsm mit Makro-Paket später, falls einfach (Kapitel 6.4) |
+| OP-03 | B5-Export ohne Makros | XLSX genügt. Bearbeitung und Stempel ausschliesslich in InfraLink (Kapitel 6.4, Entscheid vom 20.12.2026) |
 | OP-04 | Lizenz | Die FZAG zahlt als Mandant einen Abo-/Lizenzvertrag; eingeladene Planer und Unternehmer nutzen InfraLink in ihren Projekten ohne eigenen Vertrag. Weitere Bauherren werden eigene Mandanten mit eigenem Vertrag (Kapitel 2.5) |
 | OP-05 | Hosting und Betrieb | Infomaniak VPS in der Schweiz, Container, tägliche Backups, Support-Stufen im Vertrag (Kapitel 7.5, ADR 0001) |
 

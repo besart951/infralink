@@ -38,4 +38,4 @@ M10 bringt den B5-Import bestehender Objektlisten und die Exporte B5-Excel, CSV 
 - Die Datenbank wächst um die Exportdateien der letzten 24 h; bei 2'000 Objekten sind das wenige hundert KB pro Datei.
 - Grosse Mandanten-Exporte laufen im API-Prozess. Werden sie zu gross, lässt sich der Worker ohne Codeänderung als eigener Container mit derselben Codebasis starten.
 - Revisionen aus M9 (Version 1) bleiben vergleichbar; ein B5-Export dafür ist nicht möglich.
-- Wer `.xlsm` braucht, öffnet die `.xlsx` mit der Mastervorlage, bis #86 umgesetzt ist.
+- OP-03 wurde am 20.12.2026 entschieden. XLSX genügt für die Übergabe. Bearbeitung und Stempel erfolgen in InfraLink. Die Mastervorlage dient weiterhin als Importquelle.

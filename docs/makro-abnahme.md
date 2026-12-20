@@ -1,6 +1,6 @@
 # Braucht der Umstieg Makros? OP-03 · #144
 
-**Entscheid offen.** Kapitel 6.4 im [Pflichtenheft](pflichtenheft.md) sieht XLSX für das MVP vor. Erst mit MTE klären, ob jemand nach dem Export in Excel weiterarbeiten muss. Eine exportierte Datei aktualisiert Änderungsnachweise bei lokalen Eingaben nicht. Wer ausschliesslich in InfraLink erfasst und XLSX nur liest, kann den folgenden Vergleich ohne Makros durchführen.
+**Entscheid vom 20.12.2026.** XLSX genügt für die Übergabe. Planer, Unternehmer und MTE bearbeiten in InfraLink. Für den Änderungsnachweis gelten die beim Speichern gesetzten Stempel gemäss FA-106. Damit entfällt #86. Der unten dokumentierte VBA-Bestand dient der Nachvollziehbarkeit. Eine Befragung einzelner Rollen wird damit nicht behauptet. Eine exportierte Datei aktualisiert Änderungsnachweise bei lokalen Eingaben nicht. Wer ausschliesslich in InfraLink erfasst und XLSX nur liest, kann den folgenden Vergleich ohne Makros durchführen.
 
 ## Was in den Dateien steckt
 
@@ -32,7 +32,7 @@ Zwei weitere Kandidaten getrennt abfragen. Im Master hat die Hilfe einen abweich
 3. XLSX-Kopie lokal ändern, mehrere Zeilen einfügen und wieder öffnen. Festhalten, für welche Zeilen ein neuer Stempel fachlich erwartet wird und wer diese Datei weiterverwendet. Denselben Auftrag im Web mit erneutem Export durchführen. Prüfen, ob der Empfänger damit arbeiten kann.
 4. Für jede benötigte Beilage und jedes Hilfsblatt einen konkreten Arbeitsauftrag durchspielen. Festhalten, ob Nachschlagen reicht oder eigene Änderungen samt personenbezogenem Nachweis weitergegeben werden müssen. Auch externe Empfänger ohne Webzugang einbeziehen.
 
-## Protokoll für MTE
+## Bei künftig geändertem Bedarf
 
 Je Tabellenzeile und Zusatzkandidat **pro Rolle** eine Zeile anlegen, auch bei bestätigter Nichtnutzung. Keine Originaldateien, Namen oder Zellinhalte anhängen.
 
@@ -44,4 +44,4 @@ Je Tabellenzeile und Zusatzkandidat **pro Rolle** eine Zeile anlegen, auch bei b
 - [ ] MTE hat je Lücke entschieden, ob sie den Umstieg blockiert, später behoben werden kann oder entfällt. Für jeden Blocker sind Zuständigkeit, Folgeissue und erneute Abnahme erfasst.
 - [ ] MTE hat den Entscheid mit Datum, Rolle, geprüfter Version und anonymisiertem Nachweis in #144 dokumentiert. Optionen sind XLSX ausreichend, XLSX nach Web-Anpassung ausreichend oder XLSM-Prüfung in #86 erforderlich. Im letzten Fall zuerst Aufwand, Makrofreigabe und Kompatibilität der Blattvarianten klären.
 
-#144 bis zur Bestätigung offen lassen. Blocker ins Pilotprotokoll (#145–#147) übernehmen. Die Entscheidung ersetzt weder den B5-Vergleich (#127) noch die GMS-Abnahme (#142 und #143).
+Bei geändertem Bedarf den Entscheid erneut öffnen und Blocker ins Pilotprotokoll (#145–#147) übernehmen. Der bisherige Entscheid betrifft nur das Makropaket. B5-Vergleich (#127) und GMS-Abnahme (#142 und #143) bleiben eigenständig.

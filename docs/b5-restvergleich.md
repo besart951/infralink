@@ -21,6 +21,16 @@ Die 23 Meldungen ergeben sich aus 17 Quellzeilen. Elf Trennzeilen tragen nur AU 
 
 **Beilagen und Fachprüfung.** Von zwei separat gezählten Abweichungen bei Apparatebezeichnungen bleibt ein mehrdeutiges Kürzel. Alle drei Quellbezeichnungen stehen im Herkunftsblatt. Die Referenzausgabe ergänzt fehlende B2-Nummern aus der Quelle. Ein ungültiger Quellverweis sowie 15 fehlerhafte Typmarkierungen und Summen sind wie vereinbart reproduzierbar. Der reguläre Export hat keine dieser Prüfverletzungen. T-01 bestätigt die 21 Anlagecodes der Anlagedatenbank und der B5-Anlageblöcke. T-02 bestätigt [34 B4-Quellzeilen für 33 Geräte](b4-abgleich.md) und separat ein Gerät ohne Anlagecode.
 
+## Excel-Prüfung zu #127
+
+Stand `2fa07b0` mit Master V2.2.3. AAA 663, BAA 820, CAA 407. Beide Browserdownloads wurden schreibgeschützt mit Microsoft Excel 16.0 geöffnet und ohne Speichern geschlossen. Die Arbeitsmappe hat sieben Blätter, die Referenz neun einschliesslich der 17 Quellzeilen. Keine Makros, alle vier Beilagen vorhanden und die Prüfsummen vor und nach dem Öffnen identisch. Die Zellprüfung erfolgt separat im T-03-Rückvergleich.
+
+Wiederholbar unter Windows mit lokalem Excel und PowerShell. Nur die unveränderten InfraLink-Downloads verwenden.
+
+```powershell
+./deploy/test-b5-excel.ps1 -Reference 'C:\Daten\Referenz.xlsx' -Working 'C:\Daten\Arbeitsstand.xlsx'
+```
+
 ## Bedienung und Nachweis
 
 Nach Migration 0023 und vollständigem Erstimport im Schrank «B5 exportieren» für den Arbeitsstand oder «B5-Referenz» für den historischen Vergleich wählen. Ältere Importe ohne vollständige Quellzeilen lassen sich durch die Migration allein nicht rekonstruieren. Für den Nachweis die Quelldatei in eine getrennte, leere Testumgebung importieren. Ein selektiver Folgeimport ersetzt die erste Referenz nicht. Spätere Ergänzungen erscheinen mit ihren aktuellen Werten.

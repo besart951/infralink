@@ -128,10 +128,9 @@ Keine Ausgabe an nachgelagerte Systeme freigeben. Pilotleitung und MTE informier
 | --- | --- | --- | --- |
 | B5-Objektliste | offen | offen | offen |
 | Anlagedatenbank | offen | offen | offen |
-| Makros und XLSM (#144) | offen | offen | offen |
+| Makros und XLSM (#144) | XLSX genügt, Bearbeitung und Stempel in InfraLink | Lesende Kontrolle | Kein Makropaket vorgesehen |
 
-Der B5-Export im MVP liefert XLSX ohne Makros (Kapitel 6.4). Jeden weiterhin benötigten
-VBA-Ablauf mit Ersatzweg oder verbleibender Excel-Abhängigkeit einzeln aufführen.
+Entscheide vom 20.12.2026 gemäss [Makroprüfung](makro-abnahme.md) und [Entwurfsprüfung](review-182/README.md). Vor Abmeldung oder Arbeitsplatzwechsel «Alle speichern» und den Erfolg prüfen. Entwürfe bleiben nur im aktuellen Tab.
 
 Bei negativem Ergebnis oder ausstehendem Pflichtnachweis bleibt die Umstellung aus.
 Fachentscheid mit Datum ___ · Betriebsfreigabe ___ · Gültiger Stand ___ · Rückfallverantwortung ___.

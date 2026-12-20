@@ -2,7 +2,7 @@
 
 **Stand vom 15. Dezember 2026 · FA-554, FA-708, #35, #137**
 
-Die Freigabe von Betrieb und Fachrollen steht aus. Für den Pilot bleibt die Wiederherstellung deaktiviert. Die Objektliste und die Feldgerätedialoge halten ungespeicherte Eingaben im Arbeitsspeicher des aktuellen Tabs. Nur eine bewusste Aktion schreibt Fachdaten. Eine fachliche Freigabe erfolgt separat.
+**Entscheid vom 20.12.2026.** Es gibt keine dauerhafte Browserkopie und keine Wiederherstellung nach Abbruch. Die Objektliste und die Feldgerätedialoge halten ungespeicherte Eingaben im Arbeitsspeicher des aktuellen Tabs. Nur eine bewusste Aktion schreibt Fachdaten. Eine fachliche Freigabe erfolgt separat.
 
 ## Für den Pilotbetrieb
 
@@ -12,9 +12,9 @@ Die Freigabe von Betrieb und Fachrollen steht aus. Für den Pilot bleibt die Wie
 - Es gibt keine Aufbewahrungsfrist für einen gespeicherten Entwurf, weil die App keine solche Kopie anlegt. Die Inaktivitätsfrist der Anmeldung aus [ADR 0003](../adr/0003-konten-mandanten-rechte.md) und die Feldgerätesperre aus FA-706 sind davon getrennt. Auch der vorhandene Speicher für Theme und bewusst gespeicherte Ansichten ist kein Entwurfsarchiv.
 - Bei Rückkehr zum sichtbaren Controller und vor jedem einzelnen Schreibzugriff beim Sammelspeichern, bei Massenänderungen und bei der Übernahme im Feldgerätedialog wird die Sitzung geprüft. Bei bestätigtem Verlust oder Wechsel verlässt die App die Ansicht und leert den Abfragecache. Ein Verbindungsausfall bei der Prüfung bewahrt die Eingabe. Änderungen in anderen Tabs sind erst bei einer Prüfung erkennbar. Die Vorprüfung ist keine atomare Bindung an den nachfolgenden Schreibzugriff. Der Server prüft weiter Sitzung, Mandant, Rechte, Sperre und Version.
 
-## Entscheidvorlage
+## Bei einer späteren Änderung erneut zu klären
 
-Betrieb und Fachrollen tragen den gemeinsamen Entscheid mit Datum und Verantwortlichen in #182 ein. Solange eine Antwort fehlt, bleibt der aktuelle Modus bestehen.
+Die folgenden Fragen betreffen ausschliesslich einen späteren Wechsel zu gespeicherten Entwürfen. Auch an gemeinsam genutzten Arbeitsplätzen ist derzeit für keine Datenart eine gespeicherte Entwurfskopie zugelassen.
 
 | Wer entscheidet | Offene Frage | Entscheid |
 | --- | --- | --- |

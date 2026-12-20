@@ -1,7 +1,6 @@
 # GMS-Abnahme für Controller AAA
 
-**Vorbereitung vom 14.12.2026.** OP-02 ist offen. Ein realer Export aus #88, der
-Import ins Ziel-GMS und die Bestätigung des Integrators stehen aus. Das folgende
+**Prüfauftrag vom 20.12.2026.** Vier CSV-Dateien je Controller sind zur technischen Prüfung freigegeben. OP-02, der Import ins Ziel-GMS und die Bestätigung des Integrators stehen aus. Das folgende
 Protokoll trennt die Vereinbarung des Dateiformats von der technischen Gegenprüfung.
 Grundlage ist das [Pflichtenheft, Kapitel 6.6 und 8](pflichtenheft.md).
 
