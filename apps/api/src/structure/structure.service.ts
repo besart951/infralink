@@ -117,6 +117,7 @@ export type BuildingGroupSummary = BuildingGroupWithIws & {
 type ControllerView = ControllerRow & {
   readonly deviceName: string | undefined;
   readonly plantIds: ReadonlyArray<string>;
+  readonly plantCounts: ReadonlyArray<Counts & { readonly plantId: string }>;
   readonly counts: Counts;
   readonly mstpDevices: ReadonlyArray<MstpRow & { readonly gaDevice: string }>;
 };
@@ -695,7 +696,7 @@ export class StructureService {
           tx,
           plantRows.map((row) => row.id),
         ),
-        await this.counts.perController(tx, controllerIds),
+        await this.counts.perAssignment(tx, controllerIds),
         await this.counts.perCabinet(tx, [cabinet.id]),
         await this.controllers.plantIds(tx, controllerIds),
         await this.mstp.listByControllers(tx, controllerIds),
@@ -713,6 +714,8 @@ export class StructureService {
           counts: countsOf(plantCounts, row.id),
         })),
         controllers: controllerRows.map((row) => {
+          const assigned = plantIds.get(row.id) ?? [];
+          const byPlant = controllerCounts.get(row.id) ?? new Map<string, Counts>();
           const deviceName =
             iwsCode === undefined
               ? undefined
@@ -720,8 +723,9 @@ export class StructureService {
           return {
             ...row,
             deviceName,
-            plantIds: plantIds.get(row.id) ?? [],
-            counts: countsOf(controllerCounts, row.id),
+            plantIds: assigned,
+            plantCounts: assigned.map((plantId) => ({ plantId, ...countsOf(byPlant, plantId) })),
+            counts: sum(byPlant.values()),
             mstpDevices: mstpRows
               .filter((device) => device.controllerId === row.id)
               .map((device) => withGaDevice(device, row.letter)),

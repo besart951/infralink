@@ -177,6 +177,7 @@ function CabinetNode({ tenantId, groupNumber, cabinet, open, onToggle, onNavigat
   const expanded = open.has(cabinet.id);
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const activePlant = useRouterState({ select: (state) => state.location.search.plantId });
   const detail = useQuery({ ...cabinetQuery(tenantId, cabinet.id), enabled: expanded });
   const cabinetPath = `/m/${tenantId}/schraenke/${cabinet.id}`;
   const shortNumber = cabinet.number.slice(4);
@@ -205,9 +206,23 @@ function CabinetNode({ tenantId, groupNumber, cabinet, open, onToggle, onNavigat
         ? (detail.data?.controllers ?? []).map((controller) => {
             const key = `${cabinet.id}:${controller.id}`;
             const controllerOpen = open.has(key);
-            const plants = (detail.data?.plants ?? []).filter((plant) =>
-              controller.plantIds.includes(plant.id),
-            );
+            const counts = new Map(controller.plantCounts.map((entry) => [entry.plantId, entry]));
+            const plants = (detail.data?.plants ?? []).flatMap((plant) => {
+              const own = counts.get(plant.id);
+              return own ? [{ ...plant, counts: own }] : [];
+            });
+            const group = String(groupNumber).padStart(3, "0");
+            const active =
+              pathname ===
+              "/m/" +
+                tenantId +
+                "/anlagen/" +
+                group +
+                "/" +
+                shortNumber +
+                "/" +
+                controller.letter +
+                "AA";
             return (
               <ControllerNodes
                 key={controller.id}
@@ -220,16 +235,19 @@ function CabinetNode({ tenantId, groupNumber, cabinet, open, onToggle, onNavigat
                 count={countLabel(controller.counts)}
                 open={controllerOpen}
                 plants={plants}
+                active={active}
+                activePlant={activePlant}
                 onToggle={() => onToggle(key)}
-                onClick={() => {
+                onClick={(plantId) => {
                   if (!controllerOpen) {
                     onToggle(key);
                   }
                   void navigate({
                     to: "/m/$tenantId/anlagen/$group/$cabinet/$controller",
+                    search: plantId ? { plantId } : {},
                     params: {
                       tenantId,
-                      group: String(groupNumber).padStart(3, "0"),
+                      group,
                       cabinet: shortNumber,
                       controller: `${controller.letter}AA`,
                     },
@@ -255,7 +273,9 @@ type ControllerNodesProps = {
     readonly name: string;
     readonly counts: { readonly fieldDevices: number; readonly objects: number };
   }>;
-  readonly onClick: () => void;
+  readonly active: boolean;
+  readonly activePlant: string | undefined;
+  readonly onClick: (plantId?: string) => void;
   readonly onToggle: () => void;
 };
 
@@ -265,6 +285,8 @@ function ControllerNodes({
   count,
   open,
   plants,
+  active,
+  activePlant,
   onClick,
   onToggle,
 }: ControllerNodesProps) {
@@ -276,7 +298,8 @@ function ControllerNodes({
         name={label}
         count={count}
         open={open}
-        onClick={onClick}
+        selected={active && !activePlant}
+        onClick={() => onClick()}
         onToggle={onToggle}
       />
       {open
@@ -286,6 +309,8 @@ function ControllerNodes({
               kind="system"
               code={String(plant.code)}
               name={plant.name}
+              selected={active && activePlant === plant.id}
+              onClick={() => onClick(plant.id)}
               count={countLabel(plant.counts)}
             />
           ))

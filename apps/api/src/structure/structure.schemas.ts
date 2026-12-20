@@ -245,6 +245,7 @@ export const controllerSchema = z.object({
 const controllerViewSchema = controllerSchema.extend({
   deviceName: z.string().nullable(),
   plantIds: z.array(z.uuid()),
+  plantCounts: z.array(countsSchema.extend({ plantId: z.uuid() })),
   counts: countsSchema,
   mstpDevices: z.array(mstpSchema),
 });

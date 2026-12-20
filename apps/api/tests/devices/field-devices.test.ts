@@ -1,3 +1,4 @@
+import { cabinetDetailSchema } from "../../src/structure/structure.schemas.ts";
 import { randomUUID } from "node:crypto";
 import type TestAgent from "supertest/lib/agent.js";
 import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
@@ -500,12 +501,17 @@ describe("Bearbeiten, Abweichungen, eigene Objekte (FA-504 bis FA-512)", () => {
   });
 
   test("FA-514: 2500 ausgewählte Objekte erreichen die Versionsprüfung", async () => {
-    const result = await h.call(owner, "post", "/controllers/" + ids.controllerB + "/objects/bulk", {
-      ids: Array.from({ length: 2500 }, () => randomUUID()),
-      versions: Array.from({ length: 2500 }, () => 1),
-      field: "gmsVisible",
-      value: true,
-    });
+    const result = await h.call(
+      owner,
+      "post",
+      "/controllers/" + ids.controllerB + "/objects/bulk",
+      {
+        ids: Array.from({ length: 2500 }, () => randomUUID()),
+        versions: Array.from({ length: 2500 }, () => 1),
+        field: "gmsVisible",
+        value: true,
+      },
+    );
     expect(result.body).toMatchObject({ code: "VERSION_CONFLICT" });
   });
 
@@ -769,6 +775,17 @@ describe("Leistung (NFA-102)", () => {
       "insert into controller_plant (tenant_id, controller_id, plant_id, control_cabinet_id) values ($1, $2, $3, $4)",
       [h.tenant, controllerC, ids.plant2111, ids.cabinet],
     );
+    // FA-551: dieselbe Anlage ist B und C zugewiesen, bei C zunächst noch leer.
+    const cabinet = async () =>
+      cabinetDetailSchema.parse((await h.call(owner, "get", "/cabinets/" + ids.cabinet)).body);
+    expect(await cabinet()).toMatchObject({
+      controllers: expect.arrayContaining([
+        expect.objectContaining({
+          id: controllerC,
+          plantCounts: [{ plantId: ids.plant2111, fieldDevices: 0, objects: 0 }],
+        }),
+      ]),
+    });
     // 2000 Feldgeräte mit je 10 Objekten. Nur R03Vtl01 hat eine gültige B4-Kombination.
     await admin.query(
       `insert into field_device (tenant_id, controller_id, plant_id, system_part, apparatus, position, catalog_version_id, template_pattern, template_version, room_number)
@@ -822,6 +839,14 @@ describe("Leistung (NFA-102)", () => {
       `/controllers/${controllerC}/objects?errors=true&q=R03Vtl01_AI03`,
     );
     expect(objectPageSchema.parse(reference.body)).toEqual({ total: 0, rows: [] });
+    expect(await cabinet()).toMatchObject({
+      controllers: expect.arrayContaining([
+        expect.objectContaining({
+          id: controllerC,
+          plantCounts: [{ plantId: ids.plant2111, fieldDevices: 2000, objects: 20_000 }],
+        }),
+      ]),
+    });
     checkObjectTimes("Feldgeräte", {
       firstPage,
       search,

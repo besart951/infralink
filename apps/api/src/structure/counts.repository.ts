@@ -31,26 +31,31 @@ export class CountsRepository {
     );
   }
 
-  async perController(
+  async perAssignment(
     tx: TenantTx,
     controllerIds: ReadonlyArray<string>,
-  ): Promise<ReadonlyMap<string, Counts>> {
+  ): Promise<ReadonlyMap<string, ReadonlyMap<string, Counts>>> {
+    const result = new Map<string, Map<string, Counts>>();
     if (controllerIds.length === 0) {
-      return new Map();
+      return result;
     }
     const rows = await tx
       .select({
-        key: fieldDevices.controllerId,
+        controllerId: fieldDevices.controllerId,
+        plantId: fieldDevices.plantId,
         fieldDevices: countDistinct(fieldDevices.id),
         objects: count(bacnetObjects.id),
       })
       .from(fieldDevices)
       .leftJoin(bacnetObjects, eq(bacnetObjects.fieldDeviceId, fieldDevices.id))
       .where(inArray(fieldDevices.controllerId, [...controllerIds]))
-      .groupBy(fieldDevices.controllerId);
-    return new Map(
-      rows.map((row) => [row.key, { fieldDevices: row.fieldDevices, objects: row.objects }]),
-    );
+      .groupBy(fieldDevices.controllerId, fieldDevices.plantId);
+    for (const row of rows) {
+      const plants = result.get(row.controllerId) ?? new Map<string, Counts>();
+      plants.set(row.plantId, { fieldDevices: row.fieldDevices, objects: row.objects });
+      result.set(row.controllerId, plants);
+    }
+    return result;
   }
 
   async perPlant(
