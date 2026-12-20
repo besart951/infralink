@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { FocusEvent, ReactNode } from "react";
 import { Fragment, useId, useState } from "react";
 import { Button, IconButton } from "./actions.tsx";
 import type { BacnetType } from "./data.tsx";
@@ -139,6 +139,22 @@ export const OBJECT_COLUMNS = [
 ] as const;
 export type ObjectColumn = (typeof OBJECT_COLUMNS)[number];
 
+/** FA-552: Der Browser berücksichtigt fixierte Nachbarzellen beim Tabben nicht. */
+function revealControl(event: FocusEvent<HTMLTableElement>) {
+  const table = event.currentTarget;
+  const scroller = table.parentElement;
+  const cell = event.target.closest("td");
+  const name = cell?.parentElement?.querySelector(".il-td-name");
+  if (!scroller || !name || cell === name || scroller.scrollLeft === 0) {
+    return;
+  }
+  const focus = event.target.getBoundingClientRect();
+  const pinned = name.getBoundingClientRect();
+  if (focus.left < pinned.right && focus.right > pinned.left) {
+    scroller.scrollLeft -= pinned.right - focus.left + scroller.clientLeft;
+  }
+}
+
 /** InfraLink Design System: ObjectTable. Native Tabelle mit Spaltenköpfen; Bedienelemente per Tab erreichbar. */
 export function ObjectTable({
   rows,
@@ -235,7 +251,7 @@ export function ObjectTable({
     }
   }
   return (
-    <table className="il-table app-objects">
+    <table className="il-table app-objects" onFocusCapture={revealControl}>
       <thead>
         <tr>
           {columns.map((column) => (

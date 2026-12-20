@@ -1196,15 +1196,13 @@ body {
     inset-inline-start: 0;
     background: var(--bg-panel);
     z-index: 1;
+    min-inline-size: min(16rem, 40cqi);
     max-inline-size: 40cqi;
     white-space: normal;
     overflow-wrap: anywhere;
   }
   .app-objects th.app-name-heading {
     z-index: 3;
-  }
-  .app-objects :is(input, button, select, textarea) {
-    scroll-margin-inline-start: 42cqi;
   }
 }
 .app-table a {
