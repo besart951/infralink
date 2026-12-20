@@ -28,6 +28,7 @@ import {
   dateTimeText,
   fieldLabel,
   historyChanges,
+  openDeviationSummary,
   historyLabel,
   statusLabel,
   valueText,
@@ -71,9 +72,7 @@ export function ReviewPanel({
   const [section, setSection] = useState<Section>("findings");
   const [commentTarget, setCommentTarget] = useState<CommentTarget>();
   const [history, setHistory] = useState<HistoryView>();
-  const openDeviations =
-    state.deviations.filter((entry) => !entry.confirmed).length +
-    state.projectTemplates.filter((entry) => entry.status === "open").length;
+  const { total: openDeviations, details } = openDeviationSummary(state);
   const sections: ReadonlyArray<readonly [Section, string]> = [
     ["findings", `Prüfbericht (${state.findings.length})`],
     ["deviations", `Abweichungen (${openDeviations} offen)`],
@@ -97,6 +96,7 @@ export function ReviewPanel({
           <FindingList findings={state.findings} />
         )
       ) : null}
+      {section === "deviations" ? <p>Offen · {details}</p> : null}
       {section === "deviations" && state.projectTemplates.length > 0 ? (
         <ProjectTemplateDeviations tenantId={tenantId} state={state} />
       ) : null}
