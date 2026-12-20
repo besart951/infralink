@@ -118,6 +118,6 @@ docker compose -f compose.prod.yaml --env-file .env.production up -d --build
 
 - **Passwörter** mit `openssl rand -hex 32` erzeugen: sie stehen in Verbindungs-URLs, wo `/`, `+`, `#` oder `?` stören.
 - **Rollen:** `postgres` (Superuser) dient nur der Initialisierung des leeren Volumes. Migrationen und `tenant-cli` laufen als `infralink`: Eigentümerin von Datenbank und Schema, `CREATEROLE` für die beiden Anwendungsrollen, sonst ohne besondere Rechte.
-- **SMTP ist Pflicht:** ohne `SMTP_HOST` startet die API in Produktion nicht, damit Anmeldelinks nie im Log stehen. `MAIL_LOG=1` nur für einen lokalen Test.
+- **SMTP ist Pflicht:** ohne `SMTP_HOST` startet die API in Produktion nicht, damit Anmeldelinks nie im Log stehen. Produktions-URLs müssen reine HTTPS-Origins ohne abschliessenden Schrägstrich sein. Für lokale Tests des Produktions-Images einen isolierten SMTP-Dienst einsetzen.
 - **Update:** `git pull`, dann derselbe `up -d --build`; `migrate` läuft vor der API. Migrationen sind additiv; destruktive nur nach Freigabe (AGENTS.md).
 - Die API-Adresse steht im Bundle der Web-App: nach einem Wechsel von `API_DOMAIN` das Web-Image neu bauen.

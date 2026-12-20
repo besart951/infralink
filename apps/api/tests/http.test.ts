@@ -1,9 +1,9 @@
 import "reflect-metadata";
 import type { INestApplication } from "@nestjs/common";
-import { Body, Controller, Get, Module, Post } from "@nestjs/common";
+import { Body, Controller, Get, Logger, Module, Post } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import request from "supertest";
-import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vite-plus/test";
 import { z } from "zod";
 import { apiError } from "../src/http/api-error.ts";
 import { configureApp, createOpenApiDocument } from "../src/http/configure-app.ts";
@@ -83,6 +83,18 @@ describe("Validierung und Fehlerformat (ADR 0002)", () => {
       code: "INTERNAL",
       message: "Interner Fehler",
     });
+  });
+
+  test("FA-103, #96: Fehlerprotokolle enthalten weder interne Details noch URL-Parameter", async () => {
+    const log = vi.spyOn(Logger.prototype, "error").mockImplementation(() => undefined);
+    try {
+      const response = await request(app.getHttpServer()).get("/probe/crash?token=vertraulich");
+      expect(response.status).toBe(500);
+      expect(log).toHaveBeenCalled();
+      expect(JSON.stringify(log.mock.calls)).not.toMatch(/geheimes internes Detail|vertraulich/);
+    } finally {
+      log.mockRestore();
+    }
   });
 
   test("OpenAPI beschreibt den Body aus dem Zod-Schema (Kapitel 7.6)", () => {

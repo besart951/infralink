@@ -21,6 +21,8 @@ jobs:
         with:
           cache: true
           run-install: true
+      - name: Abhängigkeiten auf kritische Befunde prüfen
+        run: corepack pnpm audit --audit-level critical
       - name: Format, Lint und Typen
         run: vp check
       - name: Tests

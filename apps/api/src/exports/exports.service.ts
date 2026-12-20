@@ -1,3 +1,4 @@
+import { errorCategory } from "../error-category.ts";
 import type { B5Reference, B5Controller, CatalogContent, Result } from "@infralink/domain";
 import {
   b5WorkbookSheets,
@@ -239,7 +240,7 @@ export class ExportsService {
       await progress(60);
       await this.finish(claim, data.ok ? ok(await render(data.value)) : data);
     } catch (error: unknown) {
-      this.logger.error(`Exportauftrag ${claim.id} fehlgeschlagen`, error);
+      this.logger.error("Exportauftrag fehlgeschlagen " + errorCategory(error));
       await this.finish(claim, err({ code: "FAILED" }));
     }
   }

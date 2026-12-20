@@ -17,12 +17,14 @@ describe("Einstellungen aus der Umgebung (ADR 0003)", () => {
 
   test("in Produktion ohne SMTP kein Start, damit keine Anmeldelinks im Log stehen", () => {
     expect(() => readSettings({ ...base, NODE_ENV: "production" })).toThrow(/SMTP_HOST fehlt/);
-    expect(readSettings({ ...base, NODE_ENV: "production", MAIL_LOG: "1" }).smtp).toBeUndefined();
+    expect(() => readSettings({ ...base, NODE_ENV: "production", MAIL_LOG: "1" })).toThrow(
+      /SMTP_HOST fehlt/,
+    );
     expect(
       readSettings({
         ...base,
         NODE_ENV: "production",
-        MAIL_LOG: "1",
+        SMTP_HOST: "mail.example.ch",
         DEV_AUTO_LOGIN_EMAIL: "admin@example.ch",
       }).developmentLoginEmail,
     ).toBeUndefined();
@@ -32,6 +34,28 @@ describe("Einstellungen aus der Umgebung (ADR 0003)", () => {
       host: "mail.example.ch",
     });
   });
+
+  test.each(["WEB_ORIGIN", "BETTER_AUTH_URL"])(
+    "FA-103, #96: Produktion verlangt HTTPS und reine Origins für %s",
+    (key) => {
+      for (const address of [
+        "http://example.ch",
+        "https://name@example.ch",
+        "https://example.ch/pfad",
+        "https://example.ch/?debug",
+        "https://example.ch/#debug",
+      ]) {
+        expect(() =>
+          readSettings({
+            ...base,
+            NODE_ENV: "production",
+            SMTP_HOST: "smtp.example.ch",
+            [key]: address,
+          }),
+        ).toThrow(/HTTPS/);
+      }
+    },
+  );
 
   test("Dev-Anmeldung ist nur in Entwicklung aktiv und normalisiert die E-Mail", () => {
     expect(

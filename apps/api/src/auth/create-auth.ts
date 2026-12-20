@@ -1,3 +1,4 @@
+import { errorCategory } from "../error-category.ts";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 import { betterAuth } from "better-auth";
 import { magicLink } from "better-auth/plugins";
@@ -124,7 +125,7 @@ export function createAuth(
               ].join("\n"),
             })
             .catch((error: unknown) => {
-              logger.error(`Anmeldelink an ${email} nicht versandt: ${String(error)}`);
+              logger.error(`Anmeldelink nicht versandt: ${errorCategory(error)}`);
             });
         },
       }),
