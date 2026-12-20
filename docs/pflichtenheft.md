@@ -348,6 +348,8 @@ Jeder Import zeigt vor der Übernahme einen Prüfbericht mit neuen, geänderten 
 
 ### 6.1 Import Anlagedatenbank
 
+Die Anlagedatenbank bleibt für die importierten Stammdaten führend. Der lokale Pilot prüft die Übergabe und eine Wiederholung ohne Produktivumstellung (Entscheid vom 20.12.2026, #145).
+
 Quelle ist das Blatt «Anlagen aktiv» (aktuell 4'259 Schaltschränke, 7'263 Anlagen), geliefert als Excel-Datei (.xlsx) (geklärt am 8.12.2026).
 
 | Spalte | Ziel |

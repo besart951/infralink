@@ -1,12 +1,14 @@
 # Pilotprotokoll zur Excel-Ablösung
 
-**Stand 14.12.2026 · Vorlage · Pilot und Umstellung offen.** Referenz für den Ablauf sind
+**Stand 20.12.2026 · Lokale Probe freigegeben. Kein Produktivwechsel.** Referenz für den Ablauf sind
 [Pflichtenheft, Kapitel 2, 6 und 8](pflichtenheft.md) und [#98](https://github.com/besart951/infralink/issues/98).
 Die Testdaten unten dienen der technischen Kontrolle. Das Pilotteam trägt seine eigenen
 Ergebnisse in einer geschützten Kopie ein. In GitHub gehören ausschliesslich anonymisierte
 Befunde, Laufkennungen und Verweise auf freigegebene Nachweise.
 
 ## 1 · Auftrag und Stammdaten (#145)
+
+Für importierte Stammdaten bleibt die Anlagedatenbank führend. Änderungen an Nummern, Schrankzuordnungen, Bezeichnungen und Schrank- oder Anlagenräumen sind dort abzustimmen. In InfraLink erfasste Vorschläge bleiben bis zur Bestätigung provisorisch. Die Zuordnung von Raum oder Zone zum Feldgerät und eigene Bemerkungen werden unabhängig davon in InfraLink gepflegt. Die Tabelle dokumentiert noch ausstehende personelle Zuständigkeiten für einen realen Pilotbetrieb.
 
 | Vor dem Start festhalten | Eintrag |
 | --- | --- |
@@ -127,7 +129,7 @@ Keine Ausgabe an nachgelagerte Systeme freigeben. Pilotleitung und MTE informier
 | Bereich | Entscheidung und Umfang | Verbleibende Excel-Nutzung | Offene Arbeit, Priorität, Person, Termin |
 | --- | --- | --- | --- |
 | B5-Objektliste | offen | offen | offen |
-| Anlagedatenbank | offen | offen | offen |
+| Anlagedatenbank | Quelle bleibt führend | Import «Anlagen aktiv» | Verantwortliche für reale Übergabe noch eintragen |
 | Makros und XLSM (#144) | XLSX genügt, Bearbeitung und Stempel in InfraLink | Lesende Kontrolle | Kein Makropaket vorgesehen |
 
 Entscheide vom 20.12.2026 gemäss [Makroprüfung](makro-abnahme.md) und [Entwurfsprüfung](review-182/README.md). Vor Abmeldung oder Arbeitsplatzwechsel «Alle speichern» und den Erfolg prüfen. Entwürfe bleiben nur im aktuellen Tab.
