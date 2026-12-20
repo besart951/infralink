@@ -207,27 +207,45 @@ function alarmFields(object: EdeObject) {
   const text = object.alarmDefinition?.trim() ?? "";
   const limits = new Map<string, number>();
   const units = new Set<Code>();
+  let unknown = false;
   if (object.type === "AI" || object.type === "AO" || object.type === "AV") {
-    const direct = unitCode(text.replace(/^Einheit\s+/i, ""));
-    if (direct) {
-      units.add(direct);
-    }
-    for (const part of text.split(/;|,(?=\s*(?:High|Low)_Limit)/i)) {
-      const match =
-        /\b(High|Low)_Limit\s*=\s*([-+]?\d+(?:[.,]\d+)?|\?{3})\s*\/?\s*([^\d\s,;][^,;]*)?$/i.exec(
-          part,
+    const register = (symbol: string) => {
+      if (!symbol || /^(?:Individuell|\?{3})$/i.test(symbol)) {
+        return;
+      }
+      const code = unitCode(symbol);
+      if (code) {
+        units.add(code);
+      } else {
+        unknown = true;
+      }
+    };
+    // Das Komma vor einer neuen Angabe trennt Felder. Ein Dezimalkomma gehört zum Wert.
+    for (const field of text.split(/[;\r\n]|,(?=\s*(?:(?:High|Low)_Limit|Einheit\b))/i)) {
+      const part = field.trim();
+      const label = /^Einheit(?:\s+|[:=])/i.exec(part);
+      if (label) {
+        register(
+          part
+            .slice(label[0].length)
+            .trim()
+            .replace(/^[:=]\s*/, ""),
         );
+        continue;
+      }
+      const match = /\b(High|Low)_Limit\s*=\s*([-+]?\d+(?:[.,]\d+)?|\?{3})(.*)$/i.exec(part);
       if (!match?.[1] || !match[2]) {
+        const direct = unitCode(part);
+        if (direct) {
+          units.add(direct);
+        }
         continue;
       }
       const value = Number(match[2].replace(",", "."));
       if (Number.isFinite(value)) {
         limits.set(match[1].toLowerCase(), value);
       }
-      const unit = unitCode(match[3] ?? "");
-      if (unit) {
-        units.add(unit);
-      }
+      register((match[3] ?? "").trim().replace(/^\/\s*/, ""));
     }
   }
   const explicit = object.unit?.trim() ? unitCode(object.unit) : undefined;
@@ -238,7 +256,7 @@ function alarmFields(object: EdeObject) {
     high: limits.get("high") ?? null,
     low: limits.get("low") ?? null,
     unit: units.values().next().value,
-    conflict: units.size > 1 || (!!object.unit?.trim() && !explicit),
+    conflict: unknown || units.size > 1 || (!!object.unit?.trim() && !explicit),
   };
 }
 

@@ -101,6 +101,15 @@ describe("Kapitel 6.6, PR-12, T-12 – EDE-Prüfausgabe eines Controllers", () =
       ],
     },
     { objects: [{ ...air, unit: "unbekannt" }] },
+    { objects: [{ ...air, alarmDefinition: "High_Limit = 1 °C, Low_Limit = 0 Foobar" }] },
+    { objects: [{ ...air, unit: undefined, alarmDefinition: "Einheit Foobar" }] },
+    { objects: [{ ...air, unit: undefined, alarmDefinition: "Einheit: ungültig" }] },
+    { objects: [{ ...air, unit: undefined, alarmDefinition: "High_Limit = ??? / Foobar" }] },
+    {
+      objects: [
+        { ...air, unit: undefined, alarmDefinition: "High_Limit = 2 °C\nLow_Limit = 0 Pa" },
+      ],
+    },
     { objects: [{ ...air, alarmDefinition: "High_Limit = 100 Pa, Low_Limit = 0 Pa" }] },
   ])("bricht bei ungültigen Schlüsseln und widersprüchlichen Zuordnungen ab (%#)", (changes) => {
     expect(edePreview({ ...input, objects: [air], ...changes })).toMatchObject({
@@ -110,6 +119,13 @@ describe("Kapitel 6.6, PR-12, T-12 – EDE-Prüfausgabe eines Controllers", () =
   });
   test.each([
     ["Einheit m³/h", ";;;135"],
+    ["Einheit Individuell", ";;;"],
+    ["Einheit ???", ";;;"],
+    ["Einheit: % rF", ";;;29"],
+    ["High_Limit = 1 °C\nLow_Limit = 0 °C", "1;0;;62"],
+    ["High_Limit = 1,5°C\r\nLow_Limit = -0,3°C", "1.5;-0.3;;62"],
+    ["High_Limit = 2 1/min; Low_Limit = 1 1/min", "2;1;;100"],
+    ["Einheit K; High_Limit = 2, Low_Limit = 0", "2;0;;63"],
     ["I/O-Ueberwachung; Alarm = High_Limit = ???, Low_Limit = ??? / m3/h", ";;;135"],
     ["Alarm = High_Limit = 4000 mbar, Low_Limit = -200 mbar", "4000;-200;;134"],
     ["High_Limit = 0, Low_Limit = -3,25", "0;-3.25;;"],
