@@ -27,6 +27,8 @@ Stand `2fa07b0` mit Master V2.2.3. AAA 663, BAA 820, CAA 407. Beide Browserdownl
 
 Erneuter automatischer Lauf am 20.12.2026 mit `a4f5927`, Testkatalog «T-03» aus Master V2.2.3 und einem frischen PostgreSQL-Cluster. 14 Prüfungen einschliesslich der beiden Browserdownloads bestanden. T-01 lieferte vor und nach B5 dieselben 21 Anlagen. Die Wiederholung übernahm kein weiteres Gerät oder Objekt. Der Herkunftsvergleich wies wiederum 23 Rohmeldungen, 17 Quellzeilen und keine ungeklärte Abweichung aus. Die Prüfung der drei [EDE-Pakete](gms-abnahme.md) blieb von der Zielabnahme getrennt.
 
+Am 21.12.2026 den Stand `27aa9d3` erneut gegen beide Originaldateien und mit den beiden XLSX-Downloads geprüft. Alle 14 Tests bestanden. Wieder 21 Anlagen vor und nach B5, keine Neuanlage beim Wiederholen, 34 B4-Quellzeilen für 33 Geräte und separat eine Zeile ohne Anlagecode. Den 362 Unterschieden der Arbeitsausgabe stehen 23 Rohmeldungen der Referenzausgabe gegenüber. Alle 17 erwarteten Quellzeilen waren vollständig belegt, kein Beleg blieb ohne Zuordnung. Die [Integrationsprüfung](integrationspruefung.md) führt auch die weiteren T-Tests und ausstehenden Fachabnahmen auf.
+
 Wiederholbar unter Windows mit lokalem Excel und PowerShell. Nur die unveränderten InfraLink-Downloads verwenden.
 
 ```powershell
