@@ -1,11 +1,13 @@
-import { canonicalSystemPart, selectableApparatus } from "./b4.ts";
+import { canonicalSystemPart, findB4Combination } from "./b4.ts";
 import type { B5Issue, B5Object, B5ReadController, B5ReadDevice, B5ReadObject } from "./b5.ts";
-import type { CatalogTemplate } from "./catalog-import.ts";
+import { b2ReferenceLookup, NO_STATE_TEXT } from "./b5.ts";
+import type { CatalogTemplate, StateTextEntry } from "./catalog-import.ts";
 import type { CustomObjectValues, DeviceInput, ObjectValues } from "./field-device.ts";
 import { materializeDevice, templateCandidates } from "./field-device.ts";
 import type { B4Combination, IwsCode, TemplateObject } from "./model.ts";
 import { templateObjectKey } from "./project-template.ts";
 import { objectAddress } from "./template.ts";
+import type { NamingScheme } from "./naming.ts";
 import type { HwPointCounts } from "./values.ts";
 import { HW_POINTS } from "./values.ts";
 
@@ -17,7 +19,9 @@ import { HW_POINTS } from "./values.ts";
 
 /** Katalog des Projekts und vorhandene Projektvorlagen, gegen die geplant wird. */
 export type B5ImportCatalog = {
+  readonly scheme?: NamingScheme;
   readonly templates: ReadonlyArray<CatalogTemplate>;
+  readonly stateTexts: ReadonlyArray<StateTextEntry>;
   readonly combinations: ReadonlyArray<B4Combination>;
   /** Bezeichnungen aus B3; weicht die Datei ab, behält das Gerät ihre Bezeichnung (6.2, T-03). */
   readonly systemParts: ReadonlyArray<{ readonly code: string; readonly name: string }>;
@@ -38,6 +42,13 @@ export type B5TemplateChoice =
 
 export type B5PlannedDevice = {
   readonly device: B5ReadDevice;
+  /** Zuordnung je Quellzeile vor dem Zusammenfassen der Werte nach Adresse (T-03). */
+  readonly nameCollision: boolean;
+  readonly objectNames: ReadonlyArray<{
+    readonly row: number;
+    readonly source: string;
+    readonly target: string;
+  }>;
   readonly sheet: string;
   readonly gaDevice: string;
   readonly template: B5TemplateChoice;
@@ -108,6 +119,15 @@ export function parseB5Iws(value: string): IwsCode | undefined {
  * Text-Individuell und Text-Fix. Die Spalten N/O können davon abweichen (z. B. «Klappe (Multistate)»); massgebend ist die Description.
  */
 export function deviceDescriptionText(device: B5ReadDevice): string {
+  // Bei eigenen Objektbezeichnungen darf auch eine Mehrheit abweichender
+  // Objekte die Gerätezeile nicht umbenennen. Ohne Q bleibt der Rückschluss aus C nötig.
+  if (
+    device.systemPartText &&
+    device.apparatusText &&
+    device.objects.some((object) => object.designation !== undefined)
+  ) {
+    return `${device.systemPartText} ${device.apparatusText}`;
+  }
   const counts = new Map<string, number>();
   for (const object of device.objects) {
     const individual = object.textIndividual === "" ? device.textIndividual : object.textIndividual;
@@ -210,6 +230,10 @@ function variantKey(pattern: string, objects: ReadonlyArray<TemplateObject>): st
   return `${pattern}|${objects.map(templateObjectKey).toSorted().join("\n")}`;
 }
 
+function targetKey(gaDevice: string, target: string) {
+  return gaDevice.charAt(0) + "|" + target;
+}
+
 type Names = {
   readonly iws: IwsCode;
   readonly buildingGroup: number;
@@ -281,17 +305,36 @@ function ownText(
   return own === "" || own === catalog ? null : own;
 }
 
+/** D und AO gemeinsam zur Auswahl stellen, auch wenn nur die gültige Nummer wechselt. */
+export function b5StateLabel(
+  text: string | undefined,
+  source: ObjectValues["stateSource"],
+  reference: ReturnType<typeof b2ReferenceLookup>,
+): string {
+  const d = text ?? (source?.blank?.text ? "(leer)" : NO_STATE_TEXT);
+  const ao = reference(text, source?.reference) ?? (source?.blank?.reference ? "(leer)" : "-");
+  return `${d} · AO ${ao}`;
+}
+
+function stateSource(object: B5Object): ObjectValues["stateSource"] {
+  if (object.blankState === undefined && object.stateTextReference === undefined) {
+    return undefined;
+  }
+  return { reference: object.stateTextReference, blank: object.blankState };
+}
+
 /**
  * Werte der Datei, die von der Vorlage abweichen: das Gerät wird aus der Vorlage gebaut und Objekt für Objekt mit
  * der Datei verglichen (FA-506, PR-18).
  */
-export function importedObjectValues(
+function planObjectValues(
   template: CatalogTemplate,
   device: B5ReadDevice,
   names: Names,
   enabledOptionals: ReadonlyArray<string>,
-  text: string = deviceDescriptionText(device),
-): Readonly<Record<string, ObjectValues>> | undefined {
+  text: string,
+  scheme: NamingScheme | undefined,
+) {
   const input: Mutable<DeviceInput> = {
     template,
     name: {
@@ -310,19 +353,31 @@ export function importedObjectValues(
   if (device.textIndividual !== "") {
     input.textIndividual = device.textIndividual;
   }
-  const built = materializeDevice(input);
+  const built = materializeDevice(input, scheme);
   if (!built.ok) {
     return undefined;
   }
   const byAddress = new Map(built.value.objects.map((object) => [addressOf(object), object]));
   const values: Record<string, ObjectValues> = {};
+  const objectNames = [];
   for (const object of device.objects) {
     const address = addressOf(object);
     const base = byAddress.get(address);
     if (base === undefined) {
       continue;
     }
+    objectNames.push({ row: object.row, source: object.objectName, target: base.objectName });
     const change: Mutable<ObjectValues> = {};
+    const designation = object.designation;
+    if (
+      designation !== undefined &&
+      (designation.systemPartText !== device.systemPartText ||
+        designation.apparatusText !== device.apparatusText ||
+        designation.columnQ !== undefined ||
+        designation.prefix !== text)
+    ) {
+      change.designation = designation;
+    }
     if (differs(object.textFix, base.textFix)) {
       change.textFix = object.textFix;
     }
@@ -331,10 +386,15 @@ export function importedObjectValues(
     } else if (
       base.textIndividual !== undefined &&
       base.textIndividual !== "" &&
-      object.description === `${text} ${object.textFix}`
+      object.textIndividual === "" &&
+      object.description === `${designation?.prefix ?? text} ${object.textFix}`.trim()
     ) {
       // Die Description der Datei lässt den Text-Individuell des Geräts weg (z. B. «(Multistate)»).
       change.textIndividual = "";
+    }
+    const source = stateSource(object);
+    if (source !== undefined) {
+      change.stateSource = source;
     }
     if (differs(object.stateText, base.stateText)) {
       change.stateText = object.stateText ?? null;
@@ -374,7 +434,7 @@ export function importedObjectValues(
       values[address] = change;
     }
   }
-  return values;
+  return { values, objectNames };
 }
 
 /**
@@ -385,7 +445,8 @@ export function planB5Import(
   controllers: ReadonlyArray<B5ReadController>,
   catalog: B5ImportCatalog,
 ): B5ImportPlan {
-  const devices: Array<B5PlannedDevice> = [];
+  const reference = b2ReferenceLookup(catalog.stateTexts);
+  const devices: Array<Omit<B5PlannedDevice, "nameCollision">> = [];
   const variants = new Map<string, B5PlannedVariant & { devices: Array<string> }>();
   const issues: Array<B5Issue> = [];
   const issue = (sheet: string, row: number, severity: B5Issue["severity"], message: string) =>
@@ -402,17 +463,45 @@ export function planB5Import(
       gaDevice: controller.gaDevice,
     };
     for (const device of controller.devices) {
-      const b4Known = selectableApparatus(
+      for (const object of device.objects) {
+        const original = object.stateTextReference;
+        const target = reference(object.stateText, original);
+        if (object.stateText !== undefined && target === undefined) {
+          issue(
+            controller.sheet,
+            object.row,
+            "warning",
+            `${object.objectName}: Zustandstext fehlt in B2 des Projektkatalogs. Kein gültiger Verweis in AO (PR-14)`,
+          );
+        } else if (original !== undefined && original !== target) {
+          issue(
+            controller.sheet,
+            object.row,
+            "warning",
+            `${object.objectName}: B2-Verweis ${original} passt im Projektkatalog nicht zum Zustandstext. Export in AO: ${target ?? "kein Verweis"} (PR-14)`,
+          );
+        }
+      }
+      const combination = findB4Combination(
         catalog.combinations,
         device.plant,
         device.systemPart,
-      ).includes(device.apparatus);
-      if (!b4Known) {
+        device.apparatus,
+      );
+      const b4Known = combination.ok;
+      if (!combination.ok) {
         issue(
           controller.sheet,
           device.row,
           "warning",
           `${device.name}: ${device.systemPart} + ${device.apparatus} ist in B4 für Anlage ${device.plant} nicht bekannt (PR-06)`,
+        );
+      } else if (combination.value.status === "retiring") {
+        issue(
+          controller.sheet,
+          device.row,
+          "warning",
+          `${device.name}: ${device.systemPart} + ${device.apparatus} ist in B4 auslaufend (PR-07)`,
         );
       }
       const fit = fitTemplate(device, catalog.templates);
@@ -487,8 +576,15 @@ export function planB5Import(
         }
       }
       const text = deviceDescriptionText(device);
-      const objectValues = importedObjectValues(template, device, names, enabledOptionals, text);
-      if (objectValues === undefined) {
+      const planned = planObjectValues(
+        template,
+        device,
+        names,
+        enabledOptionals,
+        text,
+        catalog.scheme,
+      );
+      if (planned === undefined) {
         issue(
           controller.sheet,
           device.row,
@@ -526,14 +622,49 @@ export function planB5Import(
         template: choice,
         enabledOptionals,
         systemPartApparatusText: text,
-        objectValues,
+        objectValues: planned.values,
+        objectNames: planned.objectNames,
         b4Known,
         systemPartText: designation.systemPartText,
         apparatusText: designation.apparatusText,
       });
     }
   }
-  return { devices, variants: [...variants.values()], issues };
+  // PR-01 gilt je Controller, auch über dessen MS/TP-Geräte hinweg.
+  const targets = new Set<string>();
+  const collisions = new Set<string>();
+  for (const device of devices) {
+    for (const { target } of device.objectNames) {
+      const key = targetKey(device.gaDevice, target);
+      if (targets.has(key)) {
+        collisions.add(key);
+      }
+      targets.add(key);
+    }
+  }
+  const plannedDevices = devices.map((device) => {
+    let nameCollision = false;
+    for (const { source, target, row } of device.objectNames) {
+      if (collisions.has(targetKey(device.gaDevice, target))) {
+        nameCollision = true;
+        issue(
+          device.sheet,
+          row,
+          "error",
+          `Objekt ${source} ergibt den mehrfach belegten Zielnamen ${target} (PR-01).`,
+        );
+      } else if (source !== target) {
+        issue(
+          device.sheet,
+          row,
+          "warning",
+          `Objektname in der Datei: ${source}. Aus dem Feldgerät ergibt sich ${target}. Zuordnung prüfen.`,
+        );
+      }
+    }
+    return { ...device, nameCollision };
+  });
+  return { devices: plannedDevices, variants: [...variants.values()], issues };
 }
 
 // ── Abgleich vorhandener Feldgeräte (Pflichtenheft 6.2, ADR 0007, zweiter Schritt) ─────────────
@@ -578,7 +709,7 @@ export function b5FileValue(
           object.textIndividual === deviceTextIndividual ? null : object.textIndividual,
       };
     case "stateText":
-      return { stateText: object.stateText ?? null };
+      return { stateText: object.stateText ?? null, stateSource: stateSource(object) ?? {} };
     case "notificationClass":
       return { notificationClass: object.notificationClass ?? null };
     case "alarmDefinition":
@@ -612,5 +743,5 @@ export function b5CustomObject(object: B5Object, deviceTextIndividual: string): 
   for (const field of B5_MERGE_FIELDS) {
     Object.assign(values, b5FileValue(object, field, deviceTextIndividual));
   }
-  return { ...values, type: object.type, address: object.address };
+  return { ...values, designation: object.designation, type: object.type, address: object.address };
 }

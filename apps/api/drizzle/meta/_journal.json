@@ -148,6 +148,20 @@
       "when": 1796848432793,
       "tag": "0020_objekt_groesse_und_bezeichnung",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797205335073,
+      "tag": "0021_objektbezeichnung",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1797208977780,
+      "tag": "0022_b5_zustandsquelle",
+      "breakpoints": true
     }
   ]
 }

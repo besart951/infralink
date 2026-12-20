@@ -1,5 +1,5 @@
 import type { B5Controller, B5Device, B5Object } from "@infralink/domain";
-import { b5ControllerRows, b5SheetName } from "@infralink/domain";
+import { b5ControllerRows, b5SheetName, columnIndex } from "@infralink/domain";
 import type TestAgent from "supertest/lib/agent.js";
 import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
 import {
@@ -10,6 +10,8 @@ import { writeWorkbook } from "../../src/exports/workbook.ts";
 import { b5ImportReportSchema } from "../../src/imports/imports.schemas.ts";
 import { insertId } from "../db/database.fixture.ts";
 import type { Harness } from "../support/harness.ts";
+import { exportCabinet } from "../support/export-job.ts";
+import { compareWorkbooks } from "./b5-comparison.ts";
 import { startHarness } from "../support/harness.ts";
 import { master } from "../support/reference-master.ts";
 
@@ -238,6 +240,11 @@ async function publish(label: string) {
   if (report.version === null) {
     throw new Error("kein Entwurf");
   }
+  // Eine zweite gültige Nummer für dieselbe geordnete Liste (T-03).
+  await h.database.admin.query(
+    "insert into state_text (tenant_id, catalog_version_id, reference, text) values ($1,$2,1099,'Aus; Ein')",
+    [h.tenant, report.version.id],
+  );
   return catalogVersionSchema.parse(
     (
       await h.call(owner, "post", `/catalog-versions/${report.version.id}/publish`, {
@@ -299,6 +306,32 @@ describe("B5-Import (6.2, T-02, ADR 0007)", () => {
     expect(report.blockers).toEqual([]);
     expect(report.objectCount).toBe(5);
     expect(report.applied).toBeNull();
+  });
+
+  test("PR-20: Ungültige HW-Anzahl sperrt die Übernahme trotz gültiger Prüfsumme", async () => {
+    const body = await writeWorkbook(
+      secondCabinet([secondValve("ABA", "R02", 29)]).map((entry) => {
+        const rows = b5ControllerRows(entry).map((row) => [...row]);
+        const row = rows.find((cells, index) => index >= 18 && cells[columnIndex("AL")]);
+        if (row) {
+          row[columnIndex("AR")] = 1.5;
+        }
+        return { name: b5SheetName(entry.gaDevice), rows, controller: true };
+      }),
+    );
+    const report = b5ImportReportSchema.parse(
+      (await h.upload(owner, "/projects/" + project + "/imports/b5/preview", body)).body,
+    );
+    expect(report.blockers).toContainEqual(expect.stringContaining("PR-20"));
+    expect(report.issues).toContainEqual(
+      expect.objectContaining({ severity: "error", message: expect.stringContaining("PR-20") }),
+    );
+    const blocked = await h.upload(
+      owner,
+      "/projects/" + project + "/imports/b5?checksum=" + report.checksum,
+      body,
+    );
+    expect(blocked.body).toMatchObject({ code: "BLOCKED" });
   });
 
   test("Planer darf Stammdaten nicht anlegen: Übernahme gesperrt", async () => {
@@ -459,6 +492,254 @@ describe("B5-Import (6.2, T-02, ADR 0007)", () => {
     expect(mstp.rows[0]?.count).toBe("1");
     const all = await h.database.admin.query<{ count: string }>("select count(*) from mstp_device");
     expect(all.rows[0]?.count).toBe("1");
+  });
+
+  test("T-03, FA-505: Objektbezeichnung und leeres R überstehen eine Änderung der Einheit und den XLSX-Export", async () => {
+    const base = secondValve("ABA", "R02", 25);
+    const target = base.name + "_AO01";
+    const input = (unit: string) =>
+      workbook(
+        secondCabinet([
+          {
+            ...base,
+            objects: base.objects.map((item) => ({
+              ...item,
+              unit,
+              designation: {
+                systemPartText: "Zone",
+                apparatusText: "Regler",
+                prefix: "Raum Klappe",
+              },
+              textIndividual: "",
+              description: "Raum Klappe Stellsignal",
+            })),
+          },
+        ]),
+      );
+    const original = await input("V");
+    expect(b5ImportReportSchema.parse((await applyAs(owner, original)).body).applied).toMatchObject(
+      { devices: 1, skipped: [] },
+    );
+    const changedFile = await input("%");
+    const preview = await previewOf(changedFile);
+    const applied = await applyChoices(owner, changedFile, preview, {
+      default: "infralink",
+      fields: { [target + "|unit"]: "file" },
+    });
+    expect(applied).toMatchObject({ updated: 1, skipped: [] });
+    expect((await objectRow(target))?.unit).toBe("%");
+    const result = await h.database.admin.query<{ id: string }>(
+      "select c.control_cabinet_id as id from sps_controller c join bacnet_object o on o.controller_id = c.id where o.object_name = $1",
+      [target],
+    );
+    const exported = await exportCabinet(h, owner, result.rows[0]?.id ?? "");
+    const report = await compareWorkbooks(changedFile, exported);
+    expect(
+      report.differences.filter(
+        (d) =>
+          [base.name, target].includes(d.key.slice(5)) &&
+          (d.kind !== "value" || ["C", "J", "K", "Q", "R", "S", "T"].includes(d.column)),
+      ),
+    ).toEqual([]);
+  });
+
+  test("PR-14, T-03: leere D/AO, gültige Zweitnummer und widersprüchliche Nummer im XLSX", async () => {
+    const blank = secondValve("ABA", "R02", 26);
+    const alias = secondValve("ABA", "R02", 27);
+    const mismatch = secondValve("ABA", "R02", 28);
+    const original = await workbook(
+      secondCabinet([
+        {
+          ...blank,
+          objects: blank.objects.map((item) => ({
+            ...item,
+            blankState: { text: true, reference: true },
+          })),
+        },
+        {
+          ...alias,
+          objects: alias.objects.map((item) => ({
+            ...item,
+            stateText: "Aus; Ein",
+            stateTextReference: 1099,
+          })),
+        },
+        {
+          ...mismatch,
+          objects: mismatch.objects.map((item) => ({
+            ...item,
+            stateText: "Aus; Ein",
+            stateTextReference: 1002,
+          })),
+        },
+      ]),
+    );
+    const preview = await previewOf(original);
+    expect(preview.issues.filter((issue) => issue.message.includes("PR-14"))).toMatchObject([
+      { message: expect.stringContaining("1002") },
+    ]);
+    expect(
+      await applyChoices(owner, original, preview, { default: "infralink", fields: {} }),
+    ).toMatchObject({ devices: 3, skipped: [] });
+    const edited = await workbook(
+      secondCabinet([
+        {
+          ...alias,
+          objects: alias.objects.map((item) => ({
+            ...item,
+            unit: "%",
+            stateText: "Aus; Ein",
+            stateTextReference: 1099,
+          })),
+        },
+      ]),
+    );
+    expect(
+      await applyChoices(owner, edited, await previewOf(edited), { default: "file", fields: {} }),
+    ).toMatchObject({ updated: 1, skipped: [] });
+    const result = await h.database.admin.query<{ id: string }>(
+      "select c.control_cabinet_id as id from sps_controller c join bacnet_object o on o.controller_id = c.id where o.object_name = $1",
+      [blank.name + "_AO01"],
+    );
+    const report = await compareWorkbooks(
+      original,
+      await exportCabinet(h, owner, result.rows[0]?.id ?? ""),
+    );
+    const targets = [blank, alias, mismatch].map((item) => "name:" + item.name + "_AO01");
+    expect(
+      report.differences.filter(
+        (d) =>
+          targets.includes(d.key) && (d.kind !== "value" || d.column === "D" || d.column === "AO"),
+      ),
+    ).toMatchObject([{ key: targets[2], column: "AO", original: 1002, exported: 1001 }]);
+    expect(report.b2.exported.invalid).toEqual([]);
+
+    const repeat = await workbook(
+      secondCabinet([
+        blank,
+        {
+          ...alias,
+          objects: alias.objects.map((item) => ({
+            ...item,
+            unit: "%",
+            stateText: "Aus; Ein",
+            stateTextReference: 1001,
+          })),
+        },
+      ]),
+    );
+    const retry = await previewOf(repeat);
+    expect(
+      retry.devices
+        .flatMap((entry) => entry.differences)
+        .filter((difference) => difference.field === "stateText"),
+    ).toHaveLength(2);
+    expect(await applyChoices(owner, repeat, retry, { default: "file", fields: {} })).toMatchObject(
+      { updated: 2, skipped: [] },
+    );
+    const after = await compareWorkbooks(
+      repeat,
+      await exportCabinet(h, owner, result.rows[0]?.id ?? ""),
+    );
+    expect(
+      after.differences.filter(
+        (diff) => targets.slice(0, 2).includes(diff.key) && ["D", "AO"].includes(diff.column),
+      ),
+    ).toEqual([]);
+  });
+
+  test("T-03: Abweichender Raumcode zeigt Quelle und Ziel und wird bei Wiederholung nicht erneut angelegt", async () => {
+    const device = secondValve("ABA", "R02", 14);
+    const original = device.name.replace("R02", "R01") + "_AO01";
+    const target = device.name + "_AO01";
+    const input = await workbook(
+      secondCabinet([
+        {
+          ...device,
+          objects: [
+            ...device.objects.map((item) => ({ ...item, objectName: original })),
+            object({
+              objectName: device.name + "_AI01",
+              type: "AI",
+              address: 1,
+              textFix: "Rueckmeldung",
+              description: "Raum Ventil 1-146 Rueckmeldung",
+              textIndividual: "1-146",
+            }),
+          ],
+        },
+      ]),
+    );
+    const preview = await previewOf(input);
+    expect(preview.devices.find((entry) => entry.name === device.name)?.differences).toEqual([
+      {
+        key: expect.stringMatching(/^objectName[|][0-9a-f]{64}$/),
+        field: "objectName",
+        file: original,
+        infralink: target,
+        selectable: false,
+      },
+    ]);
+    expect(
+      preview.issues.some(
+        (issue) => issue.message.includes(original) && issue.message.includes(target),
+      ),
+    ).toBe(true);
+    const key = preview.devices.find((entry) => entry.name === device.name)?.differences[0]?.key;
+    if (!key) {
+      throw new Error("Namensabweichung fehlt");
+    }
+    for (const side of ["file", "infralink"] as const) {
+      const unconfirmed = await applyChoices(owner, input, preview, { default: side, fields: {} });
+      expect(unconfirmed).toMatchObject({
+        devices: 0,
+        skipped: [{ name: device.name, reason: expect.stringContaining("nicht bestätigt") }],
+      });
+      expect(await objectRow(target)).toBeUndefined();
+    }
+    const applied = await applyChoices(owner, input, preview, {
+      default: "infralink",
+      fields: { [key]: "infralink" },
+    });
+    expect(applied).toMatchObject({ devices: 1, objects: 2, skipped: [] });
+    const repeat = await previewOf(input);
+    const repeated = repeat.devices.find((entry) => entry.name === device.name);
+    expect(repeated?.note).toBeTruthy();
+    expect(repeated?.differences).toContainEqual(
+      expect.objectContaining({ field: "objectName", file: original, infralink: target }),
+    );
+    expect(repeated?.differences.every((difference) => !difference.selectable)).toBe(true);
+    expect(await applyChoices(owner, input, repeat, { default: "file", fields: {} })).toMatchObject(
+      { devices: 0, updated: 0 },
+    );
+    const rows = await h.database.admin.query<{ object_name: string; changed_by_code: string }>(
+      "select object_name, changed_by_code from bacnet_object where object_name in ($1,$2)",
+      [original, target],
+    );
+    expect(rows.rows).toEqual([{ object_name: target, changed_by_code: "SPAU0027" }]);
+  });
+
+  test("PR-01: kollidierende Zielnamen überspringen nur das betroffene Feldgerät", async () => {
+    const conflict = secondValve("ABA", "R02", 15);
+    const other = secondValve("ABA", "R02", 16);
+    const duplicated = {
+      ...conflict,
+      objects: conflict.objects.flatMap((item) => [
+        item,
+        { ...item, objectName: item.objectName.replace("R02", "R01") },
+      ]),
+    };
+    const body = await workbook(secondCabinet([duplicated, other]));
+    const report = await previewOf(body);
+    expect(report.devices.find((entry) => entry.name === conflict.name)?.note).toContain("PR-01");
+    const applied = await applyChoices(owner, body, report, { default: "file", fields: {} });
+    expect(applied).toMatchObject({
+      devices: 1,
+      objects: 1,
+      skipped: [{ name: conflict.name, reason: expect.stringContaining("PR-01") }],
+    });
+    expect(await objectRow(conflict.name + "_AO01")).toBeUndefined();
+    expect(await objectRow(other.name + "_AO01")).toBeDefined();
   });
 
   test("Planer: freigegebener Controller nimmt keine neuen Geräte auf", async () => {

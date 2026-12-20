@@ -1,5 +1,7 @@
+import { isB5Unit } from "./catalog-import.ts";
 import type { CatalogContent } from "./catalog-diff.ts";
-import type { FieldDeviceSpecification } from "./model.ts";
+import type { StateTextEntry } from "./catalog-import.ts";
+import type { B5StateSource, FieldDeviceSpecification, ObjectDesignation } from "./model.ts";
 import { csvCell } from "./csv.ts";
 import type { CabinetNumber } from "./formats.ts";
 import { cabinetFileNumber } from "./formats.ts";
@@ -31,7 +33,7 @@ export const B5_LAST_COLUMN = columnIndex("BG");
 export const B5_FIRST_DATA_ROW = 19;
 
 /** Objekttypen in den Spalten W–AK, in dieser Reihenfolge. */
-const TYPE_COLUMNS: ReadonlyArray<readonly [BacnetObjectType, string]> = [
+export const TYPE_COLUMNS: ReadonlyArray<readonly [BacnetObjectType, string]> = [
   ["AI", "W"],
   ["AO", "X"],
   ["AV", "Y"],
@@ -50,7 +52,7 @@ const TYPE_COLUMNS: ReadonlyArray<readonly [BacnetObjectType, string]> = [
 ];
 
 /** HW-Punkte in den Spalten AP–AS (PR-20). */
-const HW_COLUMNS: ReadonlyArray<readonly [HwPoint, string]> = [
+export const HW_COLUMNS: ReadonlyArray<readonly [HwPoint, string]> = [
   ["DO", "AP"],
   ["AO", "AQ"],
   ["DI", "AR"],
@@ -77,7 +79,27 @@ const SPECIFICATION_COLUMNS: ReadonlyArray<
 /** «Kein Zustandstext» wie in der Mastervorlage: 16 Zustände mit «-». */
 export const NO_STATE_TEXT = Array.from({ length: 16 }, () => "-").join("; ");
 
+/** PR-14: Nur Nummern mit identischer Zustandsfolge aus dem Zielkatalog ausgeben. */
+export function b2ReferenceLookup(entries: ReadonlyArray<StateTextEntry>) {
+  const byNumber = new Map<number, string>();
+  const lowest = new Map<string, number>();
+  for (const { reference, text } of entries) {
+    byNumber.set(reference, text);
+    lowest.set(text, Math.min(reference, lowest.get(text) ?? reference));
+  }
+  return (text: string | undefined, preferred?: number) => {
+    if (!text) {
+      return undefined;
+    }
+    return preferred !== undefined && byNumber.get(preferred) === text
+      ? preferred
+      : lowest.get(text);
+  };
+}
+
 export type B5Object = {
+  readonly blankState?: B5StateSource["blank"];
+  readonly designation?: ObjectDesignation;
   readonly objectName: string;
   readonly description: string;
   readonly type: BacnetObjectType;
@@ -117,7 +139,7 @@ export type B5Device = {
   readonly changedBy: string | undefined;
   /**
    * Kombination Anlageteil + Apparat in B4 der Katalogversion bekannt (PR-06); steht in Spalte M jeder
-   * Objektzeile wie die Prüfformel der Vorlage. Fehlt der Katalog, bleibt M leer.
+   * Objektzeile. Auslaufende Kombinationen sind bekannt (PR-07). Fehlt der Katalog, bleibt M leer.
    */
   readonly b4Known?: boolean;
   readonly objects: ReadonlyArray<B5Object>;
@@ -223,7 +245,11 @@ function row(): RowBuilder {
   return new RowBuilder();
 }
 
-function headerRows(controller: B5Controller, counts: ReadonlyMap<string, number>): Array<B5Row> {
+function headerRows(
+  controller: B5Controller,
+  counts: ReadonlyMap<string, number>,
+  compact = false,
+): Array<B5Row> {
   const counters = row();
   for (const [, letters] of TYPE_COLUMNS) {
     counters.set(letters, counts.get(letters) ?? 0);
@@ -237,13 +263,24 @@ function headerRows(controller: B5Controller, counts: ReadonlyMap<string, number
   const titles = row()
     .set("B", "BACnet Object Name")
     .set("C", "Description")
-    .set("D", "State Text (B2)")
+    .set(
+      "D",
+      compact
+        ? "State Text (B2)"
+        : "State Text (Tabelle der Zustandstexte) / (B2) / \r\nState " +
+            Array.from({ length: 16 }, (_, i) => `[${i + 1}]`).join(";"),
+    )
     .set("E", "Notification")
     .set("F", "BMK")
     .set("G", "GMS Sichtbar")
-    .set("H", "Erstellen von Planer P Unternehmer U")
-    .set("I", "Doublettenkontrolle")
-    .set("N", "Anlageteil")
+    .set(
+      "H",
+      compact
+        ? "Erstellen von Planer P Unternehmer U"
+        : "Erstellen von\r\nPlaner P\r\nUnternehmer U",
+    )
+    .set("I", compact ? "Doublettenkontrolle" : "Doubletten-\r\nkontrolle")
+    .set("N", compact ? "Anlageteil" : "Anlage-teil")
     .set("O", "Apparat")
     .set("P", "/ (B4)")
     .set("Q", "Description - Bezeichnung")
@@ -265,7 +302,10 @@ function headerRows(controller: B5Controller, counts: ReadonlyMap<string, number
     .set("J", "Anlageteil")
     .set("K", "Apparat")
     .set("Q", "Text-Anlageteil und Apparat")
-    .set("R", "Text-Individuell (nur wenn nötig)")
+    .set(
+      "R",
+      compact ? "Text-Individuell (nur wenn nötig)" : "Text-Individuell\r\n(nur wenn nötig)",
+    )
     .set("S", "Text-Fix")
     .set("AO", "Ref. Nr.")
     .set("AW", "Spezifikation")
@@ -279,6 +319,7 @@ function headerRows(controller: B5Controller, counts: ReadonlyMap<string, number
   }
   return [
     row()
+      .set("B", b5SheetName(controller.gaDevice))
       .set("J", "GA Funktionen (Definition Individuell)")
       .set("AW", "GA Feldgeräte (Definition Individuell)")
       .build(),
@@ -349,28 +390,33 @@ function objectRow(device: B5Device, object: B5Object): B5Row {
   const builder = row()
     .set("B", object.objectName)
     .set("C", object.description)
-    .set("D", object.stateText ?? NO_STATE_TEXT)
+    .set("D", object.stateText ?? (object.blankState?.text ? null : NO_STATE_TEXT))
     // Leere Angaben stehen in der Vorlage als «-» (T-03: Import und Export ergeben dieselben Werte).
     .set("E", object.notificationClass ?? EMPTY)
     .set("F", object.bmk)
     .set("G", object.gmsVisible ? undefined : "Nein")
     .set("H", object.responsibility)
     .set("I", 1)
-    .set("J", device.systemPartText)
-    .set("K", device.apparatusText)
+    .set("J", object.designation?.systemPartText ?? device.systemPartText)
+    .set("K", object.designation?.apparatusText ?? device.apparatusText)
     .set("L", `${device.systemPart}${device.apparatus}`)
     .set("M", device.b4Known)
     .set("N", device.systemPart)
     .set("O", device.apparatus)
     .set("P", position(device.position))
-    .set("Q", `${device.systemPartText} ${device.apparatusText}`)
+    .set(
+      "Q",
+      object.designation?.columnQ ??
+        object.designation?.prefix ??
+        `${device.systemPartText} ${device.apparatusText}`,
+    )
     .set("R", object.textIndividual)
     .set("S", object.textFix)
     .set("T", object.description.length)
     .set("AL", objectAddress(object.type, object.address))
     .set("AM", object.refObject)
     .set("AN", object.alarmDefinition)
-    .set("AO", object.stateTextReference ?? EMPTY)
+    .set("AO", object.stateTextReference ?? (object.blankState?.reference ? null : EMPTY))
     .set("AT", remarkCell(object))
     .set("AU", object.changedAt)
     .set("AV", object.changedBy)
@@ -469,8 +515,10 @@ export function b5Csv(controllers: ReadonlyArray<B5Controller>): string {
   for (const controller of controllers) {
     const rows = b5ControllerRows(controller);
     if (lines.length === 0) {
-      const titles = rows[11] ?? [];
-      const subtitles = rows[12] ?? [];
+      // Im CSV bleiben die Spaltenüberschriften einzeilig.
+      const compact = headerRows(controller, new Map(), true);
+      const titles = compact[11] ?? [];
+      const subtitles = compact[12] ?? [];
       const header = ["GA-Gerät"];
       for (let index = columnIndex("B"); index <= B5_LAST_COLUMN; index += 1) {
         const parts = [titles[index], subtitles[index]].filter(
@@ -661,10 +709,6 @@ function stateTextOf(value: string): string | undefined {
   return trimmed === "" || trimmed === "-" || trimmed === NOT_AVAILABLE ? undefined : trimmed;
 }
 
-/** Reine Einheit (°C, %, lux, m3/h …) bei analogen Objekten; wie beim Katalogimport (Pflichtenheft 6.3). */
-const UNIT = /^(?:°[CF]|%(?: ?rF)?|[A-Za-zµ][A-Za-zµ0-9³²/·]{0,5})$/;
-const ANALOG: ReadonlySet<BacnetObjectType> = new Set(["AI", "AO", "AV"]);
-
 function plantOfName(name: string): number | undefined {
   // B015_228_2111_BAA_R03Vtl14 → 2111
   const part = name.split("_")[2] ?? "";
@@ -688,10 +732,19 @@ function isDefined<T>(value: T | undefined): value is T {
   return value !== undefined;
 }
 
+/** PR-20 und Speichergrenze der einzelnen smallint-Spalte. */
+export function b5HwCount(raw: string): number | undefined {
+  if (!raw || raw === "-") {
+    return 0;
+  }
+  const amount = Number(raw);
+  return /^\d+(?:\.0+)?$/.test(raw) && amount <= 32_767 ? amount : undefined;
+}
+
 function hwPointsOf(row: ReadonlyArray<string>): HwPointCounts {
   const counts: Partial<Record<HwPoint, number>> = {};
   for (const [point, letters] of HW_COLUMNS) {
-    const value = numberOrUndefined(cell(row, letters));
+    const value = b5HwCount(cell(row, letters));
     if (value !== undefined && value > 0) {
       counts[point] = value;
     }
@@ -720,6 +773,37 @@ export type B5ReadResult = {
   readonly issues: ReadonlyArray<B5Issue>;
 };
 
+/** Erst nach der Zuordnung auswerten, denn die Gerätezeile kann hinter dem Objekt stehen. */
+function withObjectDesignation(
+  object: B5ReadObject,
+  device: Omit<B5ReadDevice, "objects">,
+): B5ReadObject {
+  const raw = object.designation;
+  if (!raw) {
+    return object;
+  }
+  const deviceText = `${device.systemPartText} ${device.apparatusText}`.trim();
+  const suffix = [object.textIndividual, object.textFix].filter(Boolean).join(" ");
+  let prefix = raw.prefix;
+  if (!suffix) {
+    prefix = object.description || prefix;
+  } else if (object.description.endsWith(" " + suffix)) {
+    prefix = object.description.slice(0, -suffix.length).trimEnd();
+  }
+  if (
+    raw.systemPartText === device.systemPartText &&
+    raw.apparatusText === device.apparatusText &&
+    raw.prefix === deviceText &&
+    prefix === deviceText
+  ) {
+    return { ...object, designation: undefined };
+  }
+  return {
+    ...object,
+    designation: prefix === raw.prefix ? raw : { ...raw, prefix, columnQ: raw.prefix },
+  };
+}
+
 type DeviceDraft = {
   device: Omit<B5ReadDevice, "objects">;
   objects: Array<B5ReadObject>;
@@ -745,6 +829,10 @@ export function readB5ControllerSheet(
     issue(17, "error", "Anlageart/Laufnummer in Q17 fehlt");
   }
   const plantNames = new Map<number, string>();
+  const firstName = optional(cell(at(17), "R"));
+  if (firstName !== undefined && firstPlant !== 0) {
+    plantNames.set(firstPlant, firstName);
+  }
   const drafts: Array<DeviceDraft> = [];
   const byName = new Map<string, DeviceDraft>();
   let plant = firstPlant;
@@ -841,16 +929,25 @@ export function readB5ControllerSheet(
       issue(line, "warning", `Objekt ${name} steht unter ${owner.device.name}`);
     }
     const remark = optional(cell(data, "AT"));
-    const isUnit = remark !== undefined && ANALOG.has(type) && UNIT.test(remark);
+    const isUnit = remark !== undefined && isB5Unit(type, remark);
+    const blankText = cell(data, "D") === "";
+    const blankReference = cell(data, "AO") === "";
     const target = owner?.objects ?? waitingList(waiting, deviceName);
     target.push({
       row: line,
       objectName: name,
       description: cell(data, "C"),
+      designation: {
+        systemPartText: cell(data, "J"),
+        apparatusText: cell(data, "K"),
+        prefix: cell(data, "Q"),
+      },
       type,
       address: Number(suffix[2]),
       textIndividual: cell(data, "R"),
       textFix: cell(data, "S"),
+      blankState:
+        blankText || blankReference ? { text: blankText, reference: blankReference } : undefined,
       stateText: stateTextOf(cell(data, "D")),
       stateTextReference: numberOrUndefined(cell(data, "AO")),
       notificationClass: numberOrUndefined(cell(data, "E")),
@@ -861,7 +958,7 @@ export function readB5ControllerSheet(
       alarmDefinition: optional(cell(data, "AN")),
       hwPoints: hwPointsOf(data),
       unit: isUnit ? remark : undefined,
-      remark: isUnit ? undefined : remark,
+      remark: isUnit || remark === undefined ? undefined : data[columnIndex("AT")],
       size: optional(cell(data, "BA")),
       changedAt: dateOrUndefined(cell(data, "AU")),
       changedBy: optional(cell(data, "AV")),
@@ -896,7 +993,7 @@ export function readB5ControllerSheet(
           plantOfName(draft.device.name) ??
           draft.objects.map((entry) => plantOfName(entry.objectName)).find(isDefined) ??
           draft.device.plant,
-        objects: draft.objects,
+        objects: draft.objects.map((object) => withObjectDesignation(object, draft.device)),
       })),
     },
     issues,

@@ -13,6 +13,9 @@ import type {
   Role,
 } from "@infralink/domain";
 import {
+  auditB5Counters,
+  b2ReferenceLookup,
+  b5StateLabel,
   b5CustomObject,
   b5FileValue,
   cabinetRole,
@@ -66,6 +69,7 @@ import { ControllerRepository, MstpRepository } from "../structure/controller.re
 import type { ControllerRow, MstpRow } from "../structure/controller.repository.ts";
 import { IwsCodeRepository } from "../structure/iws-code.repository.ts";
 import type { IwsCodeRow } from "../structure/iws-code.repository.ts";
+import { ObjectNameRepository } from "../structure/object-names.repository.ts";
 import { PlantRepository, RoomRepository } from "../structure/plant.repository.ts";
 import type { PlantRow } from "../structure/plant.repository.ts";
 import { ProjectRepository } from "../structure/project.repository.ts";
@@ -230,10 +234,25 @@ const OBJECT_FIELDS = [
   "responsibility",
 ] as const;
 
-function objectDifferences(file: B5ReadObject, own: BacnetObject): ReadonlyArray<FieldDifference> {
+function objectDifferences(
+  file: B5ReadObject,
+  own: BacnetObject,
+  reference: ReturnType<typeof b2ReferenceLookup>,
+): ReadonlyArray<FieldDifference> {
   return OBJECT_FIELDS.flatMap((field) => {
-    const left = field === "hwPoints" ? hwPointsText(file.hwPoints) : text(file[field]);
-    const right = field === "hwPoints" ? hwPointsText(own.hwPoints) : text(own[field]);
+    let left = text(file[field]);
+    let right = text(own[field]);
+    if (field === "hwPoints") {
+      left = hwPointsText(file.hwPoints);
+      right = hwPointsText(own.hwPoints);
+    } else if (field === "stateText") {
+      left = b5StateLabel(
+        file.stateText,
+        { reference: file.stateTextReference, blank: file.blankState },
+        reference,
+      );
+      right = b5StateLabel(own.stateText, own.stateSource, reference);
+    }
     return left === right
       ? []
       : [
@@ -257,6 +276,17 @@ function stampOf(
 
 type Skipped = { readonly name: string; readonly reason: string };
 type MergeOutcome = { readonly updated: number; readonly skipped: ReadonlyArray<Skipped> };
+
+const COLLISION = "Zielname mehrfach belegt (PR-01)";
+
+function nameChangeKey(source: string, target: string): string {
+  return (
+    "objectName|" +
+    createHash("sha256")
+      .update(JSON.stringify([source, target]))
+      .digest("hex")
+  );
+}
 
 function choiceOf(choices: B5Choices, key: string): "file" | "infralink" {
   return choices.fields[key] ?? choices.default;
@@ -347,6 +377,7 @@ export class B5ImportService {
   constructor(
     private readonly database: DatabaseClient,
     private readonly reads: B5ImportRepository,
+    private readonly names: ObjectNameRepository,
     private readonly projects: ProjectRepository,
     private readonly catalog: CatalogRepository,
     private readonly groups: BuildingGroupRepository,
@@ -381,7 +412,23 @@ export class B5ImportService {
     if (apply !== undefined && apply.checksum !== checksum) {
       return err({ code: "CHECKSUM" });
     }
-    const read = sheets.value.map((sheet) => readB5ControllerSheet(sheet.name, sheet.rows));
+    const read = sheets.value.map((sheet) => {
+      const result = readB5ControllerSheet(sheet.name, sheet.rows);
+      const findings = auditB5Counters(sheet.rows).findings;
+      const checks = findings.map<B5Issue>(({ row, message, kind }) => ({
+        sheet: sheet.name,
+        row,
+        message,
+        severity: kind === "hardware" ? "error" : "warning",
+      }));
+      return {
+        controller: result.controller,
+        issues: [...result.issues, ...checks],
+        blockers: checks
+          .filter((check) => check.severity === "error")
+          .map((check) => check.sheet + " Zeile " + check.row + " " + check.message),
+      };
+    });
     return inTenantResult(
       this.database.db,
       context.tenantId,
@@ -392,6 +439,7 @@ export class B5ImportService {
           projectId,
           read.map((entry) => entry.controller),
           read.flatMap((entry) => entry.issues),
+          read.flatMap((entry) => entry.blockers),
           checksum,
         );
         if (!analysis.ok) {
@@ -415,6 +463,7 @@ export class B5ImportService {
     projectId: string,
     controllers: ReadonlyArray<B5ReadController>,
     readIssues: ReadonlyArray<B5Issue>,
+    blockers: Array<string>,
     checksum: string,
   ): Promise<Result<Analysis, B5ImportFailure>> {
     const project = await this.projects.find(tx, projectId);
@@ -430,7 +479,6 @@ export class B5ImportService {
     if (project.status !== "open" || !canEditStructure(context.member, assignments)) {
       return err({ code: "FORBIDDEN" });
     }
-    const blockers: Array<string> = [];
     const [first] = controllers;
     if (first === undefined) {
       return err({ code: "NO_CONTROLLER_SHEETS" });
@@ -466,7 +514,9 @@ export class B5ImportService {
     const content = await this.catalog.content(tx, catalogVersionId);
     const projectTemplates = await this.templates.listByProject(tx, projectId);
     const plan = planB5Import(controllers, {
+      scheme: await this.names.namingScheme(tx, context.tenantId),
       templates: content.templates,
+      stateTexts: content.stateTexts,
       combinations: content.combinations,
       systemParts: content.systemParts,
       apparatus: content.apparatus,
@@ -714,6 +764,7 @@ export class B5ImportService {
         ? "Objekt eines anderen Feldgeräts in der Datei"
         : undefined;
     };
+    const reference = b2ReferenceLookup(content.stateTexts);
     const deviceReports: Array<DeviceReport> = plan.devices.map((entry) => {
       const own = byName.get(entry.device.name);
       seen.add(entry.device.name);
@@ -721,7 +772,21 @@ export class B5ImportService {
         entry.template.kind === "catalog"
           ? entry.template.pattern
           : (variantLabels.get(entry.template.key)?.pattern ?? "") + " · Variante";
+      const differences: Array<FieldDifference> = entry.objectNames.flatMap(({ source, target }) =>
+        source === target
+          ? []
+          : [
+              {
+                key: nameChangeKey(source, target),
+                field: "objectName",
+                file: source,
+                infralink: target,
+                selectable: false,
+              },
+            ],
+      );
       if (own === undefined) {
+        const note = entry.nameCollision ? COLLISION : undefined;
         return {
           name: entry.device.name,
           gaDevice: entry.gaDevice,
@@ -729,14 +794,13 @@ export class B5ImportService {
           template,
           version: undefined,
           lockedBy: undefined,
-          note: undefined,
-          differences: [],
+          note,
+          differences,
         };
       }
       const objects = new Map(
         own.objects.map((object) => [object.objectName, toBacnetObject(object)]),
       );
-      const differences: Array<FieldDifference> = [];
       for (const object of entry.device.objects) {
         const match = objects.get(object.objectName);
         if (match === undefined) {
@@ -748,7 +812,7 @@ export class B5ImportService {
             selectable: true,
           });
         } else {
-          differences.push(...objectDifferences(object, match));
+          differences.push(...objectDifferences(object, match, reference));
         }
       }
       const fileNames = new Set(entry.device.objects.map((object) => object.objectName));
@@ -763,7 +827,15 @@ export class B5ImportService {
           });
         }
       }
-      const note = differences.length === 0 ? undefined : ambiguity(entry.device);
+      const note =
+        differences.length === 0
+          ? undefined
+          : (ambiguity(entry.device) ??
+            (entry.nameCollision
+              ? COLLISION
+              : differences.some((item) => item.field === "objectName")
+                ? "Objektname weicht vom Zielnamen ab"
+                : undefined));
       return {
         name: entry.device.name,
         gaDevice: entry.gaDevice,
@@ -1019,7 +1091,28 @@ export class B5ImportService {
 
     // Neue Feldgeräte: nur sie verknüpfen Anlagen und legen Räume an (ADR 0007, erster Schritt).
     const known = new Set(existing.devices.map((device) => device.name));
-    const fresh = plan.devices.filter((entry) => !known.has(entry.device.name));
+    const fresh = plan.devices.filter((entry) => {
+      if (known.has(entry.device.name)) {
+        return false;
+      }
+      if (entry.nameCollision) {
+        skipped.push({ name: entry.device.name, reason: COLLISION });
+        return false;
+      }
+      // Eine Grundwahl bestätigt keine Namensänderung. Die Einzelwahl bindet Quelle und Ziel.
+      const pending = entry.objectNames.some(
+        ({ source, target }) =>
+          source !== target && choices.fields[nameChangeKey(source, target)] !== "infralink",
+      );
+      if (pending) {
+        skipped.push({
+          name: entry.device.name,
+          reason: "Abweichende Objektnamen nicht bestätigt",
+        });
+        return false;
+      }
+      return true;
+    });
     // Controller steuern die Anlagen ihrer Geräte.
     for (const row of controllerRows.values()) {
       const used = fresh
@@ -1336,10 +1429,11 @@ export class B5ImportService {
   ): Promise<Result<undefined, { readonly reason: string; readonly fatal: boolean }>> {
     const device = entry.device;
     const objects = new Map<string, ImportedStamp>();
+    const targets = new Map(entry.objectNames.map(({ row, target }) => [row, target]));
     for (const object of device.objects) {
       const stamp = stampOf(object.changedAt, object.changedBy);
       if (stamp !== undefined) {
-        objects.set(object.objectName, stamp);
+        objects.set(targets.get(object.row) ?? object.objectName, stamp);
       }
     }
     const created = await this.devices.importDevice(

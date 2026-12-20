@@ -29,3 +29,15 @@ ADR 0005 legt fest, dass der B5-Import zustandslos in zwei Schritten läuft (Vor
 - Die fertige Liste 228 1111 00 ergibt 355 Feldgeräte und 1'890 Objekte; 1'887 Objekte entstehen mit identischer Description und identischen Werten, drei Abweichungen sind Fehler der Datei (Doublette, falsch zugeordnetes Objekt), die der Prüfbericht nennt.
 - Viele Varianten (bei B015: 56) landen als Projektvorlagen im Projekt und werden beim Prüfen einmal bestätigt (PR-18).
 - T-03 (geklärt am 9.12.2026): Ein Feldgerät speichert die Bezeichnung von Anlageteil und Apparat aus der Datei, wo sie von B3 abweicht (`field_device.system_part_text`, `apparatus_text`); sie gilt in Description und Export auch nach späterem Speichern. Jedes BACnet-Objekt hat eine eigene Grösse (`bacnet_object.size`, B5 Spalte BA). AU wird als Zürcher Wanduhrzeit gelesen, ein leeres AU/AV bleibt leer. Der Export schreibt leere Werte wie die Vorlage als «-», Spalte L (Anlageteil + Apparat) und M (B4-Prüfung). Mit der Referenzliste bleiben 134 von 2'243 Zeilen mit Unterschied: Kombinationen, die B4 der Katalogversion nicht kennt (M), mehrdeutige Zustandstexte in B2 (AO) und Fehler der Datei.
+
+## Nachtrag zu T-03 und PR-01 (14.12.2026, #122)
+
+Bei neuen Feldgeräten meldet die Vorschau Namensänderungen als Differenzen mit `field = objectName`. `file` und `infralink` enthalten Quelle und Ziel. Der Name bleibt berechnet und ist kein frei wählbares Feld (`selectable = false`). Eine Bestätigung setzt für jeden dieser Schlüssel explizit `choices.fields[key] = "infralink"`. Der Schlüssel bindet beide Namen. Eine Sammelwahl bestätigt keine Umbenennung. Ohne Bestätigung wird das Gerät unter «Nicht übernommen» gemeldet. Ein Zielkonflikt kann durch Bestätigung nicht aufgehoben werden. Vorhandene Geräte mit abweichenden Namen werden nicht automatisch umbenannt.
+
+Diese technische Prüfung entscheidet nicht über den fachlich richtigen Raumcode. Die Zuordnung der widersprüchlichen Referenzzeile muss MTE vor der Abnahme klären.
+
+## Nachtrag zu T-03 und FA-505 (14.12.2026, #123)
+
+Die Gerätezeile liefert die gemeinsamen Bezeichnungen. Abweichende Objektzeilen behalten J, K und den Anfang der Description in `bacnet_object.designation` (Migration 0021). Weicht Q vom Text vor R und S ab, bleibt der ursprüngliche Zellwert separat erhalten, auch wenn er leer war. C wird aus den Bestandteilen gebildet, T aus der Länge von C. Ein bewusst leeres R bleibt ein leerer String, auch bei Teiländerungen. Der Fixtext stammt aus der Vorlage, sofern S nicht abweicht.
+
+Die Migration ergänzt eine optionale Spalte. Bereits verlorene Bezeichnungen können aus der Datenbank allein nicht rekonstruiert werden. Der Abnahmenachweis bezieht sich auf einen frischen Import. Der Rückvergleich zählt auch Rand-Leerzeichen und die dadurch veränderten Zeichenlängen, bis die fachliche Bewertung vorliegt.

@@ -1,0 +1,1 @@
+ALTER TABLE "bacnet_object" ADD COLUMN "designation" jsonb;

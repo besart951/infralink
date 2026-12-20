@@ -181,8 +181,25 @@ export type PlaceholderField = (typeof PLACEHOLDER_FIELDS)[number];
 /** Werte für `???` eines Objekts, pro Feld in der Reihenfolge ihres Vorkommens. */
 export type PlaceholderValues = Readonly<Partial<Record<PlaceholderField, ReadonlyArray<string>>>>;
 
+/** Eigene Bezeichnungen einer B5-Objektzeile (J, K und der Text vor R/S in Q). */
+export type ObjectDesignation = {
+  readonly systemPartText: string;
+  readonly apparatusText: string;
+  readonly prefix: string;
+  /** Nur wenn das Formelergebnis Q vom Anfang der Description abweicht. */
+  readonly columnQ?: string;
+};
+
+/** B5-Quelle für D und AO. Die Nummer ist nur ein Hinweis und wird gegen die Zielversion geprüft. */
+export type B5StateSource = {
+  readonly reference?: number;
+  readonly blank?: { readonly text: boolean; readonly reference: boolean };
+};
+
 /** Materialisiertes BACnet-Objekt. Ohne Raum-Nr. */
 export type BacnetObject = {
+  readonly designation?: ObjectDesignation;
+  readonly stateSource?: B5StateSource;
   readonly type: BacnetObjectType;
   readonly address: number;
   readonly objectName: string;

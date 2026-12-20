@@ -1,0 +1,487 @@
+import { readFile, writeFile } from "node:fs/promises";
+import { isAbsolute } from "node:path";
+import { b5SheetName, columnIndex } from "@infralink/domain";
+import { expect, test } from "vite-plus/test";
+import { catalogImportReportSchema } from "../../src/catalog/catalog.schemas.ts";
+import { writeWorkbook } from "../../src/exports/workbook.ts";
+import { developmentNameChoices } from "../../src/imports/development-b5-choices.ts";
+import { b5ImportReportSchema } from "../../src/imports/imports.schemas.ts";
+import { insertId } from "../db/database.fixture.ts";
+import { exportCabinet } from "../support/export-job.ts";
+import type { Harness } from "../support/harness.ts";
+import { startHarness } from "../support/harness.ts";
+import { auditB4, auditReference } from "./b4-audit.ts";
+import { compareSheets, compareWorkbooks } from "./b5-comparison.ts";
+
+const sheet = b5SheetName("AAA");
+const device = "B015_228_2111_AAA_R03Vtl14";
+const point = device + "_AO01";
+
+function example(...rows: Array<Array<string>>) {
+  return [{ sheet, data: [...Array.from({ length: 18 }, () => [""]), ...rows] }];
+}
+
+const b4Row = (name: string, apparatus: string) => {
+  const cells = ["", name];
+  cells[columnIndex("L")] = "R01" + apparatus;
+  cells[columnIndex("N")] = "R01";
+  cells[columnIndex("O")] = apparatus;
+  cells[columnIndex("P")] = "01";
+  return cells;
+};
+
+test("T-02, PR-06: globaler Treffer, unbekannte Kombination und fehlender Anlagecode getrennt", () => {
+  const hierarchy = [
+    ...Array.from({ length: 5 }, () => [""]),
+    ["", "1111-1399"],
+    ["", "1111", "R01", "", "", "Vtl", "", "", "R01Vtl"],
+    ["", "2111-2299"],
+    ["", "2111", "R01", "", "", "Tem", "", "", "R01Tem"],
+  ];
+  expect(
+    auditB4([], { sourceRows: [["unlesbar"]], masterRows: hierarchy, exportedRows: [] }, [], []),
+  ).toBeNull();
+  const first = device.replace("R03", "R01");
+  const other = first.replace("Vtl", "Tem");
+  const rows = [
+    ...Array.from({ length: 18 }, () => [""]),
+    b4Row(first, "Vtl"),
+    b4Row(first + "_AO01", "Vtl"),
+    b4Row(first + "_AI01", "Vtl"),
+    b4Row(other.replace("2111", ""), "Tem"),
+    b4Row(other + "_AI01", "Tem"),
+  ];
+  const wider = auditB4(
+    [
+      {
+        name: sheet,
+        rows: [...rows.slice(0, 18), b4Row(other, "Tem"), b4Row(other + "_AO01", "Tem")],
+      },
+    ],
+    {
+      sourceRows: hierarchy,
+      masterRows: hierarchy,
+      exportedRows: [["2000", "2999", "R01", "Raum", "Tem", "Temperatur"]],
+    },
+    [],
+    [],
+  );
+  expect(wider?.rangeChanges).toEqual([
+    { sheet, line: 19, inSource: "2111-2299", inMaster: "2111-2299", inExport: ["2000-2999"] },
+  ]);
+  const report = auditB4(
+    [{ name: sheet, rows }],
+    {
+      sourceRows: hierarchy,
+      masterRows: hierarchy,
+      exportedRows: [
+        ["2111", "2299", "R01", "Raum", "Vtl", "Ventil"],
+        ["2000", "2999", "R01", "Raum", "Tem", "Temperatur"],
+      ],
+    },
+    [
+      { sheet, row: 19, severity: "warning", message: "Kombination fehlt (PR-06)" },
+      { sheet, row: 22, severity: "error", message: "ohne Anlagecode (PR-06)" },
+    ],
+    [
+      {
+        sheet,
+        key: "name:" + first + "_AO01",
+        kind: "value",
+        column: "M",
+        originalLine: 20,
+        exportedLine: 30,
+        original: true,
+        exported: false,
+      },
+    ],
+  );
+  expect(report).toMatchObject({
+    rangeChanges: expect.arrayContaining([
+      { sheet, line: 19, inSource: null, inMaster: null, inExport: ["2111-2299"] },
+    ]),
+    affected: 2,
+    reported: 2,
+    missingPlant: 1,
+    unknown: 1,
+    unmatched: 0,
+    trueToFalse: 1,
+    groups: [
+      {
+        range: "2111-2299",
+        systemPart: "R01",
+        apparatus: "Vtl",
+        devices: 1,
+        reported: 1,
+        objects: 2,
+        trueToFalse: 1,
+        globalMatches: 2,
+        knownInSourceRange: 0,
+      },
+    ],
+  });
+});
+
+test("T-03: verwendete B3- und B4-Schlüssel auf beiden Seiten eindeutig auflösen", () => {
+  const row = b4Row(point, "Vtl");
+  row[columnIndex("N")] = "R03";
+  row[columnIndex("E")] = "0";
+  const b3 = "Beilage B3 | Meldeklassen";
+  const b4 = "Beilage B4 | Bezeichnung";
+  const original = [
+    ...example(row),
+    {
+      sheet: b3,
+      data: [
+        ["", "Test-\ngruppe"],
+        ["", "", "0", "", "Signal\nDetail"],
+        ["", "", "1", "", "Ungenutzt"],
+      ],
+    },
+    { sheet: b4, data: [["", "RNN", "Raum", "", "Vtl", "Ventil"]] },
+  ];
+  const combination = ["1111", "1399", "R01", "Raum", "Vtl", "Ventil"];
+  const exported = [
+    ...example(row),
+    { sheet: b3, data: [["0", "Signal", "Testgruppe"]] },
+    { sheet: b4, data: [combination, combination] },
+  ];
+  const nc = example(["", device + "_NC007"]);
+  expect(compareSheets(nc, nc).appendices.notificationClasses.differences).toEqual([
+    { key: "7", before: [], after: [] },
+  ]);
+  const blank = compareSheets(original, [
+    ...example(row),
+    { sheet: b4, data: [combination, ["2111", "2299", "R01", "Raum", "Vtl", ""]] },
+  ]);
+  expect(blank.appendices.apparatus.differences).toMatchObject([
+    { key: "Vtl", after: ["Ventil", ""] },
+  ]);
+  const report = compareSheets(original, exported).appendices;
+  for (const result of Object.values(report)) {
+    expect(result).toEqual({ used: 1, differences: [] });
+  }
+  const changed = compareSheets(original, [
+    ...example(row),
+    { sheet: b3, data: [["0", "Signal", "Andere"]] },
+    { sheet: b4, data: [combination, ["2111", "2299", "R01", "Zimmer"]] },
+  ]).appendices;
+  expect(changed.notificationClasses.differences).toMatchObject([{ key: "0" }]);
+  expect(changed.systemParts.differences).toMatchObject([
+    { key: "R01", after: ["Raum", "Zimmer"] },
+  ]);
+  expect(compareSheets(original, example(row)).appendices.apparatus.differences).toMatchObject([
+    { key: "Vtl", after: [] },
+  ]);
+});
+
+test("T-03, PR-14: AO auf beiden B2-Blättern auflösen und die Reihenfolge prüfen", () => {
+  const row = ["", point, "", "Aus; Auto; Ein"];
+  row[columnIndex("AO")] = "25";
+  const changed = row.slice();
+  changed[columnIndex("AO")] = "45";
+  const sheet = "Beilage B2 | Zustandtexte";
+  const original = [...example(row), { sheet, data: [["", "25", "Aus", "Auto", "Ein", "-"]] }];
+  const equal = compareSheets(original, [
+    ...example(changed),
+    {
+      sheet,
+      data: [
+        ["Ref. Nummer", "Zustandstext"],
+        ["45", "Aus; Auto; Ein"],
+      ],
+    },
+  ]);
+  expect(equal.b2.changes).toMatchObject([{ sameSequence: true }]);
+  expect(equal.b2.exported.invalid).toEqual([]);
+  const reversed = compareSheets(original, [
+    ...example(changed),
+    {
+      sheet,
+      data: [
+        ["Ref. Nummer", "Zustandstext"],
+        ["45", "Ein; Auto; Aus"],
+      ],
+    },
+  ]);
+  expect(reversed.b2.changes).toMatchObject([{ sameSequence: false }]);
+  expect(reversed.b2.exported.invalid).toMatchObject([{ reference: "45", line: 19 }]);
+});
+
+test("T-03: ungeklärte Namen bleiben getrennt, AT, AU und AV werden einzeln ausgewiesen", () => {
+  const before = ["", point];
+  const after = ["", point];
+  for (const [column, left, right] of [
+    ["AT", "°C", "°F"],
+    ["AU", "2026-01-01", "2026-01-02"],
+    ["AV", "AB", "CD"],
+  ] as const) {
+    before[columnIndex(column)] = left;
+    after[columnIndex(column)] = right;
+  }
+  const original = example(before, ["", device + "_BI01"]);
+  const exported = example(after, ["", device + "_BI02"]);
+  const report = compareSheets(original, exported);
+  expect(report.categories).toEqual({ unit: [0], timestamp: [1], author: [2], identity: [3, 4] });
+  expect(report.differences.slice(3).map((entry) => entry.kind)).toEqual(["missing", "added"]);
+  before[columnIndex("AT")] = " Bereich";
+  after[columnIndex("AT")] = "Bereich";
+  expect(compareSheets(original, exported).categories).toMatchObject({ edgeWhitespace: [0] });
+  before[columnIndex("AT")] = "Bereich A";
+  expect(compareSheets(original, exported).categories).toMatchObject({ remark: [0] });
+});
+
+test("FA-553: die Markierungen und Summen beider Dateien separat auswerten", () => {
+  const row = ["", point];
+  row[columnIndex("AL")] = "AO01";
+  row[columnIndex("X")] = "1";
+  row[columnIndex("Z")] = "1";
+  row[columnIndex("AR")] = "3";
+  const corrected = row.slice();
+  corrected[columnIndex("Z")] = "-";
+  const report = compareSheets(example(row), example(corrected));
+  const audit = report.counters[0];
+  expect(audit?.original.totals.hw.DI).toBe(3);
+  expect(audit?.original.findings).toContainEqual(
+    expect.objectContaining({ row: 19, column: "Z", kind: "marking" }),
+  );
+  expect(audit?.exported.findings.some((item) => item.kind === "marking")).toBe(false);
+  expect(report.categories).toEqual({ typeMarker: [0] });
+});
+
+test("T-03: Ein Wert in BG, Zeilenverschiebung und Optional-Kopfzeile", () => {
+  const row = ["", point, "Optionaler Messwert"];
+  row[columnIndex("BG")] = "vorher";
+  const changed = row.slice();
+  changed[columnIndex("BG")] = "nachher";
+  const report = compareSheets(
+    example(["", device], ["", device, "Optional"], row),
+    example(changed, ["", device]),
+  );
+  expect(report.counts).toEqual([{ sheet, original: 1, exported: 1 }]);
+  expect(report.differences).toEqual([
+    {
+      sheet,
+      key: "name:" + point,
+      kind: "value",
+      column: "BG",
+      originalLine: 21,
+      exportedLine: 19,
+      original: "vorher",
+      exported: "nachher",
+    },
+  ]);
+});
+
+test("T-03: Doppelte, fehlende und neue Namen bleiben sichtbar", () => {
+  const report = compareSheets(
+    example(["", point], ["", point, "Alt"], ["", device]),
+    example(["", point], ["", point, "Neu"], ["", device + "X"]),
+  );
+  expect(report.differences.map((d) => d.kind)).toEqual([
+    "missing",
+    "duplicate",
+    "missing",
+    "added",
+    "duplicate",
+    "added",
+    "missing",
+    "added",
+  ]);
+  expect(report.differences.every((d) => d.originalLine === null || d.exportedLine === null)).toBe(
+    true,
+  );
+  expect(compareSheets(example(["", "", "Alt"]), example(["", "", "Neu"])).categories).toEqual({
+    unnamed: [0, 1],
+  });
+  expect(
+    compareSheets(example(["", point]), [
+      { sheet: b5SheetName("BAA"), data: example(["", point])[0]?.data ?? [] },
+    ]).differences.map((d) => d.kind),
+  ).toEqual(["sheet", "missing", "sheet", "added"]);
+});
+
+test("T-03: Nur IP-Kopfwerte normalisieren, Geräte und Leerzeichen prüfen", () => {
+  const a = example(["", device, "Ventil "]);
+  const b = example(["", device, "Ventil"]);
+  for (const [sheets, ip] of [
+    [a, "010.002.003.004"],
+    [b, "10.2.3.4"],
+  ] as const) {
+    for (const tab of sheets) {
+      tab.data[7] = ["", "IP-Adresse:", ip];
+      tab.data[3] = ["", "Device Name:", ip];
+    }
+  }
+  expect(compareSheets(a, b).differences.map((d) => d.originalLine)).toEqual([4, 19]);
+});
+
+test("T-03: XLSX mit Datumszelle und einem geänderten Wert erkennen", async () => {
+  const workbook = (text: string) =>
+    writeWorkbook([
+      {
+        name: sheet,
+        controller: true,
+        rows: [
+          [null, "Kopf", new Date("2026-01-09T10:00:00Z")],
+          ...Array.from({ length: 17 }, () => [null]),
+          [null, point, text],
+        ],
+      },
+    ]);
+  const original = await workbook("Ventil ");
+  const exported = await workbook("Ventil");
+  const report = await compareWorkbooks(original, exported);
+  expect(report.differences).toEqual([
+    {
+      sheet,
+      key: "name:" + point,
+      kind: "value",
+      originalLine: 19,
+      exportedLine: 19,
+      column: "C",
+      edgeWhitespace: true,
+      original: "Ventil ",
+      exported: "Ventil",
+    },
+  ]);
+});
+
+const plant = (code: string, text: string) => {
+  const row = ["", ""];
+  row[columnIndex("N")] = "Anlageart/Laufnummer:";
+  row[columnIndex("Q")] = code;
+  row[columnIndex("R")] = text;
+  return row;
+};
+const dateSheet = (ms: number) => [{ sheet, data: [[null, "Datum", new Date(ms)]] }];
+
+test("T-03: Anlagenköpfe nach Q zuordnen", () => {
+  const first = plant("2111", "Erste");
+  const before = example(first, plant("2112", "Zweite"));
+  const after = example(plant("2112", "Neu"), first);
+  expect(compareSheets(before, after).differences).toMatchObject([
+    { column: "R", originalLine: 20, exportedLine: 19, original: "Zweite", exported: "Neu" },
+  ]);
+});
+
+test("T-03: Datumswerte sekundengenau vergleichen", () => {
+  expect(compareSheets(dateSheet(999), dateSheet(1000)).differences).toHaveLength(0);
+  expect(compareSheets(dateSheet(100), dateSheet(400)).differences).toHaveLength(1);
+  expect(compareSheets(dateSheet(1000), dateSheet(2000)).differences).toHaveLength(1);
+});
+
+async function roundTrip(h: Harness, master: Buffer, original: Buffer) {
+  const email = "mte@fzag.example";
+  await h.member("owner", email);
+  const owner = await h.signIn(email);
+  const catalog = await h.upload(owner, "/catalog-imports", master, "T-03");
+  const { version } = catalogImportReportSchema.parse(catalog.body);
+  if (!version) {
+    throw new Error("Mastervorlage ohne Entwurf");
+  }
+  const published = await h.call(owner, "post", "/catalog-versions/" + version.id + "/publish", {
+    version: version.version,
+  });
+  expect(published.status).toBeLessThan(300);
+  const plants = process.env.T03_PLANTS;
+  if (plants) {
+    const result = await h.upload(owner, "/imports/plant-database", await readFile(plants));
+    expect(result.status).toBe(200);
+  }
+  const project = await insertId(
+    h.database.admin,
+    "insert into project (tenant_id, name, start_date, end_date) values ($1, 'T-03', current_date, current_date + 365)",
+    [h.tenant],
+  );
+  const path = "/projects/" + project + "/imports/b5";
+  const preview = b5ImportReportSchema.parse(
+    (await h.upload(owner, path + "/preview", original)).body,
+  );
+  expect(preview.blockers.length).toBe(0);
+  expect(preview.catalogVersion.id).toBe(version.id);
+  const imported = b5ImportReportSchema.parse(
+    (
+      await h.upload(owner, path + "?checksum=" + preview.checksum, original).field(
+        "choices",
+        // Im isolierten Vergleich die Zielnamen übernehmen, damit T-03 die Unterschiede nachweist.
+        JSON.stringify(developmentNameChoices(preview)),
+      )
+    ).body,
+  );
+  const result = await h.database.admin.query<{ id: string }>(
+    "select control_cabinet_id as id from project_control_cabinet where project_id = $1",
+    [project],
+  );
+  const cabinet = result.rows[0]?.id;
+  if (!cabinet || result.rows.length !== 1) {
+    throw new Error("Genau ein Schaltschrank erwartet");
+  }
+  const exported = await exportCabinet(h, owner, cabinet);
+  const file = process.env.T03_XLSX;
+  if (file) {
+    if (!isAbsolute(file) || !file.endsWith(".xlsx")) {
+      throw new Error("Absoluter XLSX-Pfad für T03_XLSX erforderlich");
+    }
+    await writeFile(file, exported, { flag: "wx", mode: 0o600 });
+  }
+  const comparison = await compareWorkbooks(original, exported);
+  const b4 = await auditReference(
+    original,
+    master,
+    exported,
+    preview.issues,
+    comparison.differences,
+  );
+  return { imported: imported.applied, catalogVersion: preview.catalogVersion, b4, ...comparison };
+}
+
+if (process.env.T03_MASTER || process.env.T03_INPUT || process.env.T03_REPORT) {
+  test("T-03: Referenzprojekt unverändert importieren und exportieren", async () => {
+    const { T03_MASTER: master, T03_INPUT: input, T03_REPORT: output } = process.env;
+    if (!master || !input || !output || !isAbsolute(output)) {
+      throw new Error("T03_MASTER, T03_INPUT und absoluter T03_REPORT erforderlich");
+    }
+    const h = await startHarness();
+    try {
+      const report = await roundTrip(h, await readFile(master), await readFile(input));
+      await writeFile(output, JSON.stringify(report, null, 2), { flag: "wx", mode: 0o600 });
+      expect(report.imported?.objects).toBe(1890);
+      expect(report.imported?.skipped.length).toBe(0);
+      expect(report.counts).toHaveLength(3);
+      for (const audit of report.counters) {
+        expect.soft(audit.exported.findings, audit.sheet + " FA-553").toEqual([]);
+        expect.soft(audit.exported.totals, audit.sheet + " Zähler").toEqual(audit.original.totals);
+      }
+      expect
+        .soft(report.categories["unclassified"] ?? [], "T-03: nicht klassifizierte Restdifferenzen")
+        .toEqual([]);
+      for (const [controller, count] of [
+        ["AAA", 663],
+        ["BAA", 820],
+        ["CAA", 407],
+      ] as const) {
+        expect(report.counts.find((row) => row.sheet === b5SheetName(controller))).toMatchObject({
+          original: count,
+          exported: count,
+        });
+      }
+      expect
+        .soft(report.b2.exported.invalid, "PR-14: unpassende B2-Verweise im Export")
+        .toEqual([]);
+      for (const [name, audit] of Object.entries(report.appendices)) {
+        expect.soft(audit.used, "T-03: verwendete Schlüssel " + name).toBeGreaterThan(0);
+        expect.soft(audit.differences.length, "T-03: Abweichungen " + name).toBe(0);
+      }
+      expect.soft(report.b4?.rangeChanges.length, "T-03: Bereichstreffer B4").toBe(0);
+      expect.soft(report.b4?.unknown, "T-02: Geräte mit unbekannter Kombination").toBe(34);
+      expect.soft(report.b4?.groups.length, "T-02: Kombinationen pro Anlageart-Bereich").toBe(23);
+      expect.soft(report.b4?.missingPlant, "T-02: fehlender Anlagecode").toBe(1);
+      expect.soft(report.b4?.unmatched, "T-02: Abweichungen vom Importbericht").toBe(0);
+      expect.soft(report.b4?.reported, "T-02: gemeldete Geräte").toBe(report.b4?.affected);
+      expect(report.differences.length, "T-03: Abweichungen im lokalen Bericht").toBe(0);
+    } finally {
+      await h.stop();
+    }
+  }, 600_000);
+}

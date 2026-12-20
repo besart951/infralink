@@ -1,0 +1,53 @@
+# B5-Restvergleich zu #126
+
+Lokaler Lauf vom 14.12.2026 gemäss [README](../README.md#b5-rückvergleich-t-03). Alle 1890 Objekte wurden im isolierten Test übernommen. Die Testauswahl für Namenswechsel ist keine fachliche Bestätigung. T-02 bleibt bei 33 statt 34 unbekannten Kombinationen und einem zusätzlich fehlenden Anlagecode. T-03 zählt 362 Befunde. Ein Befund kann eine ganze Zeile, einen doppelten Namen oder eine einzelne Zelle betreffen.
+
+## Zähler gemäss FA-553 und PR-20
+
+| Controller | Objekte | DO | AO | DI | AI | Falsche Markierungen im Original | Falsche Typsummen im Original |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| AAA | 663 | 41 | 7 | 90 | 15 | 2 | 9 |
+| BAA | 820 | 20 | 26 | 41 | 36 | 1 | 1 |
+| CAA | 407 | 20 | 4 | 8 | 14 | 1 | 1 |
+
+AL stimmt auf allen drei Blättern mit den Namensendungen überein. Je ein BV trägt zusätzlich eine BI-Markierung in Z. In AAA fehlt eine TL-Markierung in AK. Die Excel-Summen erfassen in AAA teilweise nur einen Teil der Zeilen. Der Export zählt alle Objekte, darunter 245 AV in AAA. Die vier Hardware-Summen stimmen je Blatt auf beiden Seiten. Die unabhängige Prüfung des Exports liefert keine Zählerbefunde.
+
+Bei ungültigen HW-Einzelwerten sperrt die Vorschau die Übernahme der Datei bis zur Korrektur. Der Wertebereich pro Zelle reicht technisch bis 32 767. Leere Felder und «-» stehen für null Punkte. Abweichende Summen und Markierungen erscheinen als Warnungen.
+
+## Restliche Entscheide für MTE
+
+| Kategorie und Anzahl | Behandlung und offene Prüfung |
+| --- | --- |
+| typeMarker 4, typeTotal 11 | Korrektur gemäss FA-553 beibehalten. MTE soll die Abweichungen zur Vorlage bei T-03 bestätigen. |
+| b4 104 | Bereichssuche gegen globale Suche gemäss [B4-Abgleich](b4-abgleich.md) entscheiden (#124). |
+| state 15 | Reihenfolge und Referenz gemäss [B2-Abgleich](b2-abgleich.md) entscheiden (#125). |
+| identity 10, duplicate 2 | Sechs fehlende und vier neue Zeilen enthalten auch beide Seiten der zwei mehrdeutigen Gerätenamen. Dubletten bereinigen, Anlagecode und R01/R02 klären (#122, #124). Erst danach L, N, AU und AV der betroffenen Zeilen prüfen. |
+| timestamp 64, author 64 | Je 63 Anlagenköpfe und ein Blattkopf. MTE entscheidet über die Übernahme historischer Kopfwerte. Bei eindeutig zugeordneten Objekt- und Gerätezeilen stimmen AU und AV. |
+| plantBlock 38, plantName 2 | Wiederholte Anlagenblöcke werden zusammengeführt. Ersten Namen aus R17 beim Einlesen berücksichtigen. Vorrang von Stammdaten und Erhalt wiederholter Blöcke klären. |
+| unnamed 11 | Trennzeilen mit Änderungsangaben ohne Namen. Zuordnung oder Verzicht auf diese Historie bestätigen. |
+| edgeWhitespace 11, descriptionLength 4 | Drei Überschriften und vier Paare C/S mit Randabständen. Auswirkungen auf T für vier Objekte prüfen und Umgang mit Randabständen entscheiden (#123). |
+| deviceLabel 6 | L und M der jeweils ersten Gerätezeile enthalten Vorlagenbeschriftungen. Position bei geänderter Sortierung klären. |
+| header 7, revisionDate 3, heading 6 | Hinweise in C6, D3 und H1, Excel-Nullwert in I1 und Tastenkürzel in AU12/AV13 prüfen. Keine funktionslosen Makrohinweise zusagen. |
+
+AT hat keine verbleibende Wertabweichung. Bei Analogobjekten werden bekannte Einzelangaben wie °C, %, lux oder m3/h als Einheit erkannt. Unbekannte Zeichenfolgen und Bereiche bleiben als Bemerkung erhalten. Das gilt auch für deren Randabstände.
+
+## Nachweis nach einem Entscheid
+
+1. Pro Kategorie die betroffenen Zeilen über den lokalen Bericht ermitteln. Keine Originaldaten auf GitHub hinterlegen.
+2. Entscheid mit Regel, Zuständigkeit und Datum im zugehörigen Issue festhalten. Für jede freigegebene Regel einen anonymisierten Test ergänzen.
+3. Zähler und AT in `packages/domain/tests/b5.test.ts`, die Übernahmesperre in `apps/api/tests/imports/b5-import.test.ts` und Identität sowie Zellvergleich in `apps/api/tests/imports/b5-comparison.test.ts` erneut prüfen.
+4. Den lokalen Lauf wiederholen. Derzeit zählt der Test alle Befunde einschliesslich korrigierter Vorlagenfehler. Die Einordnung allein schaltet keine Differenz frei.
+
+## Beilagen und Excel-Prüfung zu #127
+
+**T-03 bleibt offen.** Am 14.12.2026 den Stand `edca572` mit der unveränderten Referenz, der Anlagedatenbank und Master V2.2.3 als Testkatalog `T-03` geprüft. Der isolierte Lauf verwendet die Namensauswahl aus dem Entwicklungstest. Keine manuelle Korrektur zwischen Import und Export. 1890 Objekte übernommen, keines übersprungen. AAA 663, BAA 820 und CAA 407. Der Controller-Vergleich B–BG meldet weiterhin die oben aufgeschlüsselten 362 Befunde. T-02 bleibt bei 33 statt 34 unbekannten Gerätekombinationen.
+
+| Prüfung | Ergebnis |
+| --- | --- |
+| B2 | Je 571 Verweise. Ein ungültiger Eintrag im Original, keiner im Export. Die 15 Befunde zu den Zuständen im Controller-Vergleich bleiben offen (#125). |
+| B3 | 14 verwendete Meldeklassen einschliesslich NC-Adressen geprüft. Name und Kategorie stimmen nach Auflösung der Zeilenumbrüche überein. Geprüft ist die erste Namenszeile gemäss Katalogimport. |
+| B4 | 18 verwendete Anlageteile stimmen überein. Von 38 Apparatekürzeln haben 36 eine eindeutige, übereinstimmende Bezeichnung. Bei einem weicht der Text ab, bei einem weiteren stehen drei Bezeichnungen im Original einer im Export gegenüber. |
+| B4-Bereiche | Für die Geräte der Referenz keine abweichenden Bereichsgrenzen zwischen eingebetteter Hierarchie, Master und Export. Die unterschiedliche Interpretation der globalen Suche in Excel bleibt offen (#124). |
+| Excel | Genau den geprüften XLSX-Export lokal schreibgeschützt in Microsoft Excel 16.0 geöffnet und ohne Speichern geschlossen. Sieben Blätter lesbar, davon drei Controller mit jeweils 58 Spalten. Keine Formeln in den verwendeten Bereichen und kein VBA-Projekt. Dies prüft die technische Lesbarkeit. Die fachliche Sichtprüfung im Pilot bleibt offen. |
+
+Die zwei Befunde zu den Bezeichnungen zählen separat zu den 362 Controller-Befunden. MTE muss die verbindlichen Bezeichnungen und den Umgang mit mehreren Texten pro Kürzel klären. Dazu intern `appendices.apparatus.differences` prüfen. Nach den Entscheiden zu #121–#126 den [gesamten Lauf](../README.md#b5-rückvergleich-t-03) wiederholen und die Nachweise in #97 und #98 aktualisieren.

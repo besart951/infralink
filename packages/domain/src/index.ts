@@ -20,5 +20,6 @@ export * from "./field-device.ts";
 export * from "./realtime.ts";
 export * from "./revision.ts";
 export * from "./b5.ts";
+export * from "./b5-counters.ts";
 export * from "./project-template.ts";
 export * from "./b5-import.ts";

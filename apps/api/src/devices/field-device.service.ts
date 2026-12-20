@@ -26,6 +26,7 @@ import type {
 } from "@infralink/domain";
 import {
   validObjectBmk,
+  b2ReferenceLookup,
   blockingFindings,
   isBlockingSeverity,
   cabinetRole,
@@ -48,6 +49,7 @@ import {
   ok,
   planTemplateUpdate,
   changedValues,
+  normalizeCustomTexts,
   normalizeObjectValues,
   selectableApparatus,
   selectableSystemParts,
@@ -134,7 +136,7 @@ function b5Device(
   names: ReadonlyMap<string, string>,
   byDevice: ReadonlyMap<string, ReadonlyArray<BacnetObjectRow>>,
   content: CatalogContent | undefined,
-  references: ReadonlyMap<string, number>,
+  references: ReturnType<typeof b2ReferenceLookup>,
 ): B5Device {
   // Die Bezeichnung aus der importierten Datei gilt vor B3 (Pflichtenheft 6.2, T-03).
   const systemPartText =
@@ -158,9 +160,7 @@ function b5Device(
     b4Known:
       content === undefined
         ? undefined
-        : selectableApparatus(content.combinations, plantCode, row.systemPart).includes(
-            row.apparatus,
-          ),
+        : findB4Combination(content.combinations, plantCode, row.systemPart, row.apparatus).ok,
     objects: (byDevice.get(row.id) ?? [])
       .toSorted((left, right) =>
         left.objectName < right.objectName ? -1 : left.objectName > right.objectName ? 1 : 0,
@@ -173,10 +173,11 @@ function b5Device(
           type: value.type,
           address: value.address,
           textIndividual: resolveTextIndividual(textIndividual, value.textIndividual),
+          designation: value.designation,
           textFix: value.textFix,
           stateText: value.stateText,
-          stateTextReference:
-            value.stateText === undefined ? undefined : references.get(value.stateText),
+          blankState: value.stateSource?.blank,
+          stateTextReference: references(value.stateText, value.stateSource?.reference),
           notificationClass: value.notificationClass,
           bmk: value.bmk,
           gmsVisible: value.gmsVisible,
@@ -1379,7 +1380,7 @@ export class FieldDeviceService {
             device.textIndividual ?? undefined,
           ),
         ),
-        customObjects: input.customObjects,
+        customObjects: normalizeCustomTexts(input.customObjects, storedObjects),
       },
       scope.scheme,
     );
@@ -2121,9 +2122,7 @@ export class FieldDeviceService {
   ): Promise<ReadonlyArray<B5Controller>> {
     const { rows, names, gaCache } = await this.deviceNames(tx, scope);
     const objects = await this.devices.objectsOfController(tx, scope.controller.id);
-    const references = new Map(
-      (content?.stateTexts ?? []).map((entry) => [entry.text, entry.reference]),
-    );
+    const references = b2ReferenceLookup(content?.stateTexts ?? []);
     const byDevice = new Map<string, Array<BacnetObjectRow>>();
     for (const object of objects) {
       const list = byDevice.get(object.fieldDeviceId);
