@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate, useRouterState } from "@tanstack/react-router";
+import { useNavigate, useParams, useRouterState } from "@tanstack/react-router";
 import { useState } from "react";
 import {
   buildingGroupsQuery,
@@ -45,7 +45,21 @@ function matches(filter: string, ...values: ReadonlyArray<string>): boolean {
 export function Explorer({ tenantId, onNavigate }: Props) {
   const [projectId, setProjectId] = useState(ALL);
   const [filter, setFilter] = useState("");
-  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const { group, cabinet, controller } = useParams({ strict: false });
+  const path =
+    group && cabinet && controller
+      ? [group, group + " " + cabinet, group + " " + cabinet + ":" + controller]
+      : [];
+  const current = path.at(-1);
+  const [expandedPath, setExpandedPath] = useState(current);
+  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set(path));
+  // Auch ein Direkteinstieg oder Link aus der Schrankübersicht öffnet den vollständigen Pfad.
+  if (expandedPath !== current) {
+    setExpandedPath(current);
+    if (current) {
+      setOpen(new Set([...open, ...path]));
+    }
+  }
   const project = projectId === ALL ? undefined : projectId;
   const groups = useQuery(buildingGroupsQuery(tenantId, project));
   const projects = useQuery(projectsQuery(tenantId));
@@ -124,7 +138,8 @@ type GroupProps = {
 };
 
 function GroupNode({ tenantId, projectId, group, open, onToggle, onNavigate }: GroupProps) {
-  const expanded = open.has(group.id);
+  const groupKey = String(group.number).padStart(3, "0");
+  const expanded = open.has(groupKey);
   const cabinets = useQuery({ ...cabinetsQuery(tenantId, group.id, projectId), enabled: expanded });
   return (
     <>
@@ -134,7 +149,7 @@ function GroupNode({ tenantId, projectId, group, open, onToggle, onNavigate }: G
         name={group.name}
         count={countLabel(group.counts)}
         open={expanded}
-        onClick={() => onToggle(group.id)}
+        onClick={() => onToggle(groupKey)}
       />
       {expanded && cabinets.data === undefined ? (
         <TreeNode
@@ -174,9 +189,10 @@ type CabinetProps = {
 };
 
 function CabinetNode({ tenantId, groupNumber, cabinet, open, onToggle, onNavigate }: CabinetProps) {
-  const expanded = open.has(cabinet.id);
+  const expanded = open.has(cabinet.number);
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const activePlant = useRouterState({ select: (state) => state.location.search.plantId });
   const detail = useQuery({ ...cabinetQuery(tenantId, cabinet.id), enabled: expanded });
   const cabinetPath = `/m/${tenantId}/schraenke/${cabinet.id}`;
   const shortNumber = cabinet.number.slice(4);
@@ -189,10 +205,10 @@ function CabinetNode({ tenantId, groupNumber, cabinet, open, onToggle, onNavigat
         count={countLabel(cabinet.counts)}
         open={expanded}
         selected={pathname === cabinetPath}
-        onToggle={() => onToggle(cabinet.id)}
+        onToggle={() => onToggle(cabinet.number)}
         onClick={() => {
           if (!expanded) {
-            onToggle(cabinet.id);
+            onToggle(cabinet.number);
           }
           void navigate({
             to: "/m/$tenantId/schraenke/$cabinetId",
@@ -203,11 +219,25 @@ function CabinetNode({ tenantId, groupNumber, cabinet, open, onToggle, onNavigat
       />
       {expanded
         ? (detail.data?.controllers ?? []).map((controller) => {
-            const key = `${cabinet.id}:${controller.id}`;
+            const key = cabinet.number + ":" + controller.letter + "AA";
             const controllerOpen = open.has(key);
-            const plants = (detail.data?.plants ?? []).filter((plant) =>
-              controller.plantIds.includes(plant.id),
-            );
+            const counts = new Map(controller.plantCounts.map((entry) => [entry.plantId, entry]));
+            const plants = (detail.data?.plants ?? []).flatMap((plant) => {
+              const own = counts.get(plant.id);
+              return own ? [{ ...plant, counts: own }] : [];
+            });
+            const group = String(groupNumber).padStart(3, "0");
+            const active =
+              pathname ===
+              "/m/" +
+                tenantId +
+                "/anlagen/" +
+                group +
+                "/" +
+                shortNumber +
+                "/" +
+                controller.letter +
+                "AA";
             return (
               <ControllerNodes
                 key={controller.id}
@@ -220,16 +250,19 @@ function CabinetNode({ tenantId, groupNumber, cabinet, open, onToggle, onNavigat
                 count={countLabel(controller.counts)}
                 open={controllerOpen}
                 plants={plants}
+                active={active}
+                activePlant={activePlant}
                 onToggle={() => onToggle(key)}
-                onClick={() => {
+                onClick={(plantId) => {
                   if (!controllerOpen) {
                     onToggle(key);
                   }
                   void navigate({
                     to: "/m/$tenantId/anlagen/$group/$cabinet/$controller",
+                    search: plantId ? { plantId } : {},
                     params: {
                       tenantId,
-                      group: String(groupNumber).padStart(3, "0"),
+                      group,
                       cabinet: shortNumber,
                       controller: `${controller.letter}AA`,
                     },
@@ -255,7 +288,9 @@ type ControllerNodesProps = {
     readonly name: string;
     readonly counts: { readonly fieldDevices: number; readonly objects: number };
   }>;
-  readonly onClick: () => void;
+  readonly active: boolean;
+  readonly activePlant: string | undefined;
+  readonly onClick: (plantId?: string) => void;
   readonly onToggle: () => void;
 };
 
@@ -265,6 +300,8 @@ function ControllerNodes({
   count,
   open,
   plants,
+  active,
+  activePlant,
   onClick,
   onToggle,
 }: ControllerNodesProps) {
@@ -276,7 +313,8 @@ function ControllerNodes({
         name={label}
         count={count}
         open={open}
-        onClick={onClick}
+        selected={active && !activePlant}
+        onClick={() => onClick()}
         onToggle={onToggle}
       />
       {open
@@ -286,6 +324,8 @@ function ControllerNodes({
               kind="system"
               code={String(plant.code)}
               name={plant.name}
+              selected={active && activePlant === plant.id}
+              onClick={() => onClick(plant.id)}
               count={countLabel(plant.counts)}
             />
           ))

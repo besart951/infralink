@@ -1,3 +1,5 @@
+import { cabinetDetailSchema } from "../../src/structure/structure.schemas.ts";
+import { randomUUID } from "node:crypto";
 import type TestAgent from "supertest/lib/agent.js";
 import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
@@ -6,6 +8,7 @@ import {
   catalogVersionSchema,
 } from "../../src/catalog/catalog.schemas.ts";
 import {
+  saveDeviceBody,
   createdDeviceSchema,
   deviceDetailSchema,
   deviceListSchema,
@@ -16,6 +19,7 @@ import {
 import { insertId } from "../db/database.fixture.ts";
 import type { Harness, JsonBody } from "../support/harness.ts";
 import { startHarness } from "../support/harness.ts";
+import { checkObjectTimes } from "../support/nfa102.ts";
 import { master } from "../support/reference-master.ts";
 
 /**
@@ -27,7 +31,15 @@ let h: Harness;
 let owner: TestAgent;
 let planner: TestAgent;
 let contractor: TestAgent;
-const ids = { controllerB: "", plant2111: "", project: "", device: "", valve32: "", cabinet: "" };
+const ids = {
+  controllerB: "",
+  plant2111: "",
+  project: "",
+  device: "",
+  valve32: "",
+  cabinet: "",
+  catalog: "",
+};
 
 async function publish(label: string, extended: boolean) {
   const report = catalogImportReportSchema.parse(
@@ -128,7 +140,7 @@ beforeAll(async () => {
   owner = await h.signIn("mte@fzag.example");
   planner = await h.signIn("planer@planer.example");
   contractor = await h.signIn("unternehmer@bau.example");
-  await publish("Master V2.2.3", false);
+  ids.catalog = (await publish("Master V2.2.3", false)).id;
 
   const admin = h.database.admin;
   const tenant = h.tenant;
@@ -287,6 +299,30 @@ describe("Feldgerät aus Vorlage anlegen (FA-501 bis FA-503, T-04)", () => {
     expect(current.findings.filter((finding) => finding.severity === "blocks-save")).toEqual([]);
   });
 
+  test("T-06, PR-01: identischer Gerätename liefert den bestehenden Namen und lässt das erste Gerät unverändert", async () => {
+    const first = await detail(ids.valve32);
+    const duplicate = await h.call(
+      planner,
+      "post",
+      `/controllers/${ids.controllerB}/field-devices`,
+      body({ position: 32, textIndividual: "Zweites Ventil" }),
+    );
+    expect(duplicate.status).toBe(409);
+    expect(duplicate.body).toMatchObject({
+      code: "DUPLICATE",
+      message: expect.stringContaining(first.device.name),
+      findings: [
+        expect.objectContaining({
+          rule: "PR-01",
+          severity: "blocks-save",
+          target: { fieldDevice: first.device.name, field: "position" },
+        }),
+      ],
+    });
+    expect(duplicate.body).toMatchObject({ message: expect.stringContaining("PR-01") });
+    expect(await detail(ids.valve32)).toEqual(first);
+  });
+
   test("fehlende Kombination ist PR-06; mit offenem B4-Antrag wartet das Gerät auf Freigabe (FA-406)", async () => {
     const missing = await h.call(
       planner,
@@ -385,6 +421,22 @@ describe("Bearbeiten, Abweichungen, eigene Objekte (FA-504 bis FA-512)", () => {
       "B015_228_2111_BAA_R03Vtl32_AO01",
       "B015_228_2111_BAA_R03Vtl32_BV05",
     ]);
+    const combined = `/controllers/${ids.controllerB}/objects?deviation=true&type=AO&q=R03Vtl32&plantId=${ids.plant2111}`;
+    const one = objectPageSchema.parse((await h.call(planner, "get", combined)).body);
+    expect(one.total).toBe(1);
+    // Der letzte Treffer kann während des Blätterns wegfallen (NFA-102).
+    expect(
+      objectPageSchema.parse((await h.call(planner, "get", combined + "&offset=1")).body),
+    ).toEqual({ total: 1, rows: [] });
+    const role = one.rows[0]?.responsibility;
+    const selected = combined + "&responsibility=" + role;
+    expect(objectPageSchema.parse((await h.call(planner, "get", selected)).body).total).toBe(1);
+    expect(
+      objectPageSchema.parse(
+        (await h.call(planner, "get", combined + "&responsibility=" + (role === "P" ? "U" : "P")))
+          .body,
+      ).total,
+    ).toBe(0);
     const search = objectPageSchema.parse(
       (await h.call(planner, "get", `/controllers/${ids.controllerB}/objects?type=AI&q=Zul`)).body,
     );
@@ -427,12 +479,104 @@ describe("Bearbeiten, Abweichungen, eigene Objekte (FA-504 bis FA-512)", () => {
     );
   });
 
+  test("FA-514: Zwei von vier ändern, veraltete Auswahl vollständig ablehnen", async () => {
+    const path = `/controllers/${ids.controllerB}/objects`;
+    const read = async () =>
+      objectPageSchema.parse((await h.call(owner, "get", path + "?limit=4")).body).rows;
+    const before = await read();
+    expect(before).toHaveLength(4);
+    const selected = before
+      .filter((entry) => entry.gmsVisible)
+      .slice(0, 2)
+      .reverse();
+    expect(selected).toHaveLength(2);
+    const body = {
+      ids: selected.map((entry) => entry.id),
+      versions: selected.map((entry) => entry.version),
+      field: "gmsVisible",
+      value: false,
+    };
+    const bulk = path + "/bulk";
+    expect(
+      (await h.call(owner, "post", bulk, { ids: body.ids, field: body.field, value: body.value }))
+        .status,
+    ).toBe(400);
+    expect((await h.call(owner, "post", bulk, { ...body, versions: [1] })).status).toBe(400);
+    expect((await h.call(contractor, "post", bulk, body)).status).toBe(403);
+    expect((await h.call(owner, "post", bulk, body)).body).toEqual({ updated: 2 });
+    const after = await read();
+    expect(after.filter((entry) => !body.ids.includes(entry.id))).toEqual(
+      before.filter((entry) => !body.ids.includes(entry.id)),
+    );
+    const changed = after.filter((entry) => body.ids.includes(entry.id));
+    expect(changed.map((entry) => entry.gmsVisible)).toEqual([false, false]);
+    const reset = {
+      ...body,
+      ids: changed.map((entry) => entry.id),
+      value: true,
+      versions: changed.map((entry) => entry.version),
+    };
+    const stale = await h.call(owner, "post", bulk, {
+      ...reset,
+      versions: reset.versions.map((v, index) => (index === 0 ? v : v - 1)),
+    });
+    expect(stale.status).toBe(409);
+    expect(await read()).toEqual(after);
+    expect((await h.call(owner, "post", bulk, reset)).body).toEqual({ updated: 2 });
+  });
+
+  test("FA-514: 2500 ausgewählte Objekte erreichen die Versionsprüfung", async () => {
+    const result = await h.call(
+      owner,
+      "post",
+      "/controllers/" + ids.controllerB + "/objects/bulk",
+      {
+        ids: Array.from({ length: 2500 }, () => randomUUID()),
+        versions: Array.from({ length: 2500 }, () => 1),
+        field: "gmsVisible",
+        value: true,
+      },
+    );
+    expect(result.body).toMatchObject({ code: "VERSION_CONFLICT" });
+  });
+
+  test("PR-20: importierte HW-Anzahlen sind bis zur B5-Grenze speicherbar", () => {
+    const values = saveDeviceBody.shape.objectValues;
+    expect(values.safeParse({ MI01: { hwPoints: { DI: 32_767 } } }).success).toBe(true);
+    expect(values.safeParse({ MI01: { hwPoints: { DI: 32_768 } } }).success).toBe(false);
+  });
+
+  test("FA-514 / PR-14: NC-Objekt behält bei Sammeländerung seine eigene Klasse", async () => {
+    const id = await insertId(
+      h.database.admin,
+      "insert into bacnet_object (tenant_id,field_device_id,controller_id,type,address,object_name,description,text_fix,notification_class) values ($1,$2,$3,'NC',7,'B015_228_2111_BAA_R03Vtl32_NC007','Meldeklasse','Meldeklasse',7)",
+      [h.tenant, ids.valve32, ids.controllerB],
+    );
+    try {
+      const response = await h.call(
+        owner,
+        "post",
+        "/controllers/" + ids.controllerB + "/objects/bulk",
+        {
+          ids: [id],
+          versions: [1],
+          field: "notificationClass",
+          value: 98,
+        },
+      );
+      expect(response.body).toMatchObject({ code: "RULES" });
+    } finally {
+      await h.database.admin.query("delete from bacnet_object where id=$1", [id]);
+    }
+  });
+
   test("Massenbearbeitung setzt GMS sichtbar für eine Auswahl (FA-514)", async () => {
     const page = objectPageSchema.parse(
       (await h.call(owner, "get", `/controllers/${ids.controllerB}/objects?type=AI`)).body,
     );
     const result = await h.call(owner, "post", `/controllers/${ids.controllerB}/objects/bulk`, {
       ids: page.rows.map((object) => object.id),
+      versions: page.rows.map((row) => row.version),
       field: "gmsVisible",
       value: false,
     });
@@ -458,6 +602,57 @@ async function deviceNamed(suffix: string) {
   return detail(found.id);
 }
 describe("Gesendeter Gesamtstand (Review M7)", () => {
+  test("FA-104, FA-708, T-07: Planungstext mit unveränderter JSONB-Spezifikation speichern", async () => {
+    const response = await h.call(
+      planner,
+      "post",
+      `/controllers/${ids.controllerB}/field-devices`,
+      body({ position: 44 }),
+    );
+    const created = createdDeviceSchema.parse(response.body);
+    const before = await detail(created.id);
+    const url = `/field-devices/${before.device.id}`;
+    try {
+      const specification = {
+        make: "Fabrikat",
+        model: "Modell",
+        kind: "Ventil",
+        mountingLocation: "R01",
+        phases: "1",
+        currentType: "AC",
+        power: "10 W",
+      };
+      const initial = await h.call(owner, "put", url, saveBody(before, { specification }));
+      expect(initial.status).toBe(200);
+      const loaded = await detail(before.device.id);
+      expect(loaded.device.specification).toEqual(specification);
+      const edited = await h.call(
+        planner,
+        "put",
+        url,
+        saveBody(loaded, {}, { AO01: { textFix: "Stellung Planer" } }),
+      );
+      expect(edited.status).toBe(200);
+      const saved = await detail(before.device.id);
+      expect(saved.objects[0]?.textFix).toBe("Stellung Planer");
+      expect(saved.device.specification).toEqual(specification);
+      for (const changed of [{ ...specification, make: "Anderes Fabrikat" }, {}]) {
+        const forbidden = await h.call(
+          planner,
+          "put",
+          url,
+          saveBody(saved, { specification: changed }),
+        );
+        expect(forbidden.status).toBe(403);
+      }
+      expect(await detail(before.device.id)).toEqual(saved);
+    } finally {
+      const current = await detail(created.id);
+      const removed = await h.call(owner, "delete", `${url}?version=${current.device.version}`);
+      expect(removed.status).toBe(204);
+    }
+  });
+
   test("Platzhalter ausfüllen und neuer Text individuell wirken, ohne Abweichung (FA-505, FA-508)", async () => {
     const tem = await deviceNamed("ZulTem01");
     const saved = await h.call(
@@ -473,6 +668,7 @@ describe("Gesendeter Gesamtstand (Review M7)", () => {
       alarmDefinition: "Alarm = High_Limit = 40°C",
       overrides: ["gmsVisible"],
     });
+    expect(filled.templateValues["AI01"]?.["alarmPattern"]).toBe("Alarm = High_Limit = ???");
     const valve = await deviceNamed("R01Vtl31");
     await h.call(
       planner,
@@ -494,6 +690,7 @@ describe("Gesendeter Gesamtstand (Review M7)", () => {
     const objectIds = page.rows.map((object) => object.id);
     const wrong = await h.call(owner, "post", `/controllers/${ids.controllerB}/objects/bulk`, {
       ids: objectIds,
+      versions: page.rows.map((row) => row.version),
       field: "notificationClass",
       value: 77,
     });
@@ -501,6 +698,7 @@ describe("Gesendeter Gesamtstand (Review M7)", () => {
     const stale = await detail(ids.valve32);
     await h.call(owner, "post", `/controllers/${ids.controllerB}/objects/bulk`, {
       ids: objectIds,
+      versions: page.rows.map((row) => row.version),
       field: "notificationClass",
       value: 98,
     });
@@ -513,6 +711,7 @@ describe("Gesendeter Gesamtstand (Review M7)", () => {
     expect(conflict.body).toMatchObject({ code: "VERSION_CONFLICT" });
     const reset = await h.call(owner, "post", `/controllers/${ids.controllerB}/objects/bulk`, {
       ids: objectIds,
+      versions: page.rows.map((row) => row.version + 1),
       field: "notificationClass",
       value: null,
     });
@@ -524,10 +723,11 @@ describe("Gesendeter Gesamtstand (Review M7)", () => {
     });
     const none = await h.call(owner, "post", `/controllers/${ids.controllerB}/objects/bulk`, {
       ids: ["00000000-0000-4000-8000-000000000000"],
+      versions: [1],
       field: "gmsVisible",
       value: true,
     });
-    expect(none.body).toEqual({ updated: 0 });
+    expect(none.body).toMatchObject({ code: "VERSION_CONFLICT" });
   });
 
   test("Duplikat ohne Instanznummern und BMK der Ausführung (FA-512)", async () => {
@@ -555,6 +755,15 @@ describe("Gesendeter Gesamtstand (Review M7)", () => {
 
 describe("Rechte nach Status (Pflichtenheft 2.3, T-07)", () => {
   test("in Prüfung ist alles gesperrt; in Phase 5 bearbeitet der Unternehmer nur U-Objekte", async () => {
+    const original = await deviceNamed("ZulTem01");
+    const alarmPath = "/field-devices/" + original.device.id;
+    const changed = await h.call(
+      owner,
+      "put",
+      alarmPath,
+      saveBody(original, {}, { AI01: { alarmDefinition: "Alarm = High_Limit = 45°C" } }),
+    );
+    expect(changed.status).toBe(200);
     await h.database.admin.query(
       "update sps_controller set status = 'review-phase-3' where id = $1",
       [ids.controllerB],
@@ -577,6 +786,22 @@ describe("Rechte nach Status (Pflichtenheft 2.3, T-07)", () => {
     await h.database.admin.query("update project set phase = 'phase-5' where id = $1", [
       ids.project,
     ]);
+
+    // FA-506/508: Ein fremder P-Alarm bleibt auch beim Ausfüllen eines Platzhalters geschützt.
+    const protectedAlarm = await detail(original.device.id);
+    const inherited = { AI01: { gmsVisible: protectedAlarm.objects[0]?.gmsVisible ?? true } };
+    for (const limit of ["45°C", "50°C"]) {
+      const denied = await h.call(
+        contractor,
+        "put",
+        alarmPath,
+        saveBody(protectedAlarm, {
+          placeholderValues: { AI01: { alarmDefinition: [limit] } },
+          objectValues: inherited,
+        }),
+      );
+      expect(denied.status).toBe(403);
+    }
     const current = await detail(ids.valve32);
     const pObject = await h.call(
       contractor,
@@ -608,6 +833,13 @@ describe("Rechte nach Status (Pflichtenheft 2.3, T-07)", () => {
     await h.database.admin.query("update project set phase = 'phase-3' where id = $1", [
       ids.project,
     ]);
+    const reset = await h.call(
+      owner,
+      "put",
+      alarmPath,
+      saveBody(protectedAlarm, { objectValues: inherited }),
+    );
+    expect(reset.status).toBe(200);
   });
 });
 
@@ -649,12 +881,23 @@ describe("Leistung (NFA-102)", () => {
       "insert into controller_plant (tenant_id, controller_id, plant_id, control_cabinet_id) values ($1, $2, $3, $4)",
       [h.tenant, controllerC, ids.plant2111, ids.cabinet],
     );
-    // 2000 Feldgeräte A00Vtl01 … A20Vtl21 mit je 10 Objekten AI01 … AI10.
+    // FA-551: dieselbe Anlage ist B und C zugewiesen, bei C zunächst noch leer.
+    const cabinet = async () =>
+      cabinetDetailSchema.parse((await h.call(owner, "get", "/cabinets/" + ids.cabinet)).body);
+    expect(await cabinet()).toMatchObject({
+      controllers: expect.arrayContaining([
+        expect.objectContaining({
+          id: controllerC,
+          plantCounts: [{ plantId: ids.plant2111, fieldDevices: 0, objects: 0 }],
+        }),
+      ]),
+    });
+    // 2000 Feldgeräte mit je 10 Objekten. Nur R03Vtl01 hat eine gültige B4-Kombination.
     await admin.query(
-      `insert into field_device (tenant_id, controller_id, plant_id, system_part, apparatus, position, catalog_version_id, template_pattern, template_version)
-       select fd.tenant_id, $2, fd.plant_id, 'A' || lpad((n / 99)::text, 2, '0'), 'Vtl', n % 99 + 1, fd.catalog_version_id, fd.template_pattern, fd.template_version
-       from field_device fd, generate_series(0, 1999) n where fd.id = $1`,
-      [ids.valve32, controllerC],
+      `insert into field_device (tenant_id, controller_id, plant_id, system_part, apparatus, position, catalog_version_id, template_pattern, template_version, room_number)
+       select $1, $2, $3, case when n=0 then 'R03' else 'A' || lpad((n / 99)::text, 2, '0') end, 'Vtl', n % 99 + 1, $4, 'AaaVtlNN', 1, case when n=0 then '1-146' end
+       from generate_series(0, 1999) n`,
+      [h.tenant, controllerC, ids.plant2111, ids.catalog],
     );
     await admin.query(
       `insert into bacnet_object (tenant_id, field_device_id, controller_id, type, address, object_name, description, text_fix)
@@ -662,6 +905,16 @@ describe("Leistung (NFA-102)", () => {
               'B015_228_2111_CAA_' || fd.system_part || 'Vtl' || lpad(fd.position::text, 2, '0') || '_AI' || lpad(a::text, 2, '0'),
               'Anlageteil Ventil Messwert ' || a, 'Messwert ' || a
        from field_device fd, generate_series(1, 10) a where fd.controller_id = $1`,
+      [controllerC],
+    );
+    // PR-14 auf genau einem Objekt. Die Gerätekombination A17 ist zusätzlich ein PR-06-Fehler.
+    await admin.query(
+      "update bacnet_object set state_text = 'Nicht in B2' where controller_id=$1 and object_name like '%R03Vtl01_AI01'",
+      [controllerC],
+    );
+    // PR-13: Das Referenzziel liegt ausserhalb der Suche, aber im selben Gerät.
+    await admin.query(
+      "update bacnet_object set ref_object = 'AI02' where controller_id=$1 and object_name like '%R03Vtl01_AI03'",
       [controllerC],
     );
     await admin.query("analyze field_device; analyze bacnet_object");
@@ -674,13 +927,40 @@ describe("Leistung (NFA-102)", () => {
     const firstPage = await timed(`/controllers/${controllerC}/objects?limit=500`);
     const search = await timed(`/controllers/${controllerC}/objects?q=A17Vtl&type=AI&limit=500`);
     const lastPage = await timed(`/controllers/${controllerC}/objects?offset=19500&limit=500`);
+    const errors = await timed(
+      `/controllers/${controllerC}/objects?errors=true&type=AI&q=A17Vtl&plantId=${ids.plant2111}&limit=50`,
+    );
+    const single = await timed(`/controllers/${controllerC}/objects?errors=true&q=R03Vtl01`);
+    expect(objectPageSchema.parse(single.body).rows.map((row) => row.objectName)).toEqual([
+      "B015_228_2111_CAA_R03Vtl01_AI01",
+    ]);
+    expect(objectPageSchema.parse(errors.body).total).toBe(990);
+    expect(objectPageSchema.parse(errors.body).rows).toHaveLength(50);
     const list = await timed(`/controllers/${controllerC}/field-devices`);
     expect(objectPageSchema.parse(firstPage.body).total).toBe(20_000);
     expect(objectPageSchema.parse(search.body).total).toBe(990);
     expect(objectPageSchema.parse(lastPage.body).rows).toHaveLength(500);
     expect(deviceListSchema.parse(list.body).devices).toHaveLength(2000);
-    for (const run of [firstPage, search, lastPage, list]) {
-      expect(run.ms).toBeLessThan(1000);
-    }
+    const reference = await timed(
+      `/controllers/${controllerC}/objects?errors=true&q=R03Vtl01_AI03`,
+    );
+    expect(objectPageSchema.parse(reference.body)).toEqual({ total: 0, rows: [] });
+    expect(await cabinet()).toMatchObject({
+      controllers: expect.arrayContaining([
+        expect.objectContaining({
+          id: controllerC,
+          plantCounts: [{ plantId: ids.plant2111, fieldDevices: 2000, objects: 20_000 }],
+        }),
+      ]),
+    });
+    checkObjectTimes("Feldgeräte", {
+      firstPage,
+      search,
+      lastPage,
+      list,
+      errors,
+      single,
+      reference,
+    });
   });
 });

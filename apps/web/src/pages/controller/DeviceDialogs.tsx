@@ -1,6 +1,9 @@
-import type { BacnetObjectType } from "@infralink/domain";
-import { BACNET_OBJECT_TYPES } from "@infralink/domain";
+import { useDeviceLock } from "../../realtime/use-device-lock.ts";
+import type { BacnetObjectType, Result, LockHolder } from "@infralink/domain";
+import { BACNET_OBJECT_TYPES, objectAddress } from "@infralink/domain";
 import { useMutation } from "@tanstack/react-query";
+import type { FormState } from "./DeviceFormDialog.tsx";
+import { DeviceFormDialog } from "./DeviceFormDialog.tsx";
 import type { FormEvent } from "react";
 import { useState } from "react";
 import type { DeviceDetailDto, DeviceSummaryDto } from "../../api/device-queries.ts";
@@ -51,6 +54,26 @@ export function DeleteDeviceDialog({
   );
 }
 
+type FormAccess = { readonly holder: LockHolder | undefined; readonly blocked: string | undefined };
+
+function useDeviceFormLock(
+  deviceId: string,
+  access: FormAccess,
+  editable: boolean,
+  dirty: boolean,
+) {
+  const enabled = editable && !access.holder && !access.blocked;
+  const lock = useDeviceLock(deviceId, {
+    enabled,
+    keep: enabled && dirty,
+    serverHolderId: access.holder?.userId,
+  });
+  const holder = access.holder ?? lock.deniedBy;
+  const message = holder ? "Dieses Feldgerät wird bearbeitet von " + holder.name : access.blocked;
+  const writable = enabled && !holder;
+  return { writable, message, handlers: writable ? lock.handlers : undefined };
+}
+
 const SPEC_FIELDS = [
   ["supplier", "Lieferant"],
   ["make", "Fabrikat"],
@@ -69,19 +92,27 @@ export type SpecificationKey = (typeof SPEC_FIELDS)[number][0];
 
 /** Feldgeräte-Spezifikation wie Excel-Spalten AW–BG (Pflichtenheft 3.2); darf bis Phase 5 leer bleiben (FA-509). */
 export function SpecificationDialog({
+  access,
   detail,
   editable,
   onSave,
+  onStateChange,
   onClose,
 }: {
   readonly detail: DeviceDetailDto;
   readonly editable: boolean;
+  readonly access: FormAccess;
   readonly onSave: (specification: Partial<Record<SpecificationKey, string>>) => Promise<void>;
+  readonly onStateChange: (state: FormState) => void;
   readonly onClose: () => void;
 }) {
   const [values, setValues] = useState<Readonly<Record<string, string>>>(
     detail.device.specification,
   );
+  const dirty = SPEC_FIELDS.some(
+    ([key]) => (values[key] ?? "") !== (detail.device.specification[key] ?? ""),
+  );
+  const lock = useDeviceFormLock(detail.device.id, access, editable, dirty);
   const save = useMutation({
     mutationFn: async () => {
       const cleaned: Partial<Record<SpecificationKey, string>> = {};
@@ -97,31 +128,43 @@ export function SpecificationDialog({
   });
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    save.mutate();
+    if (lock.writable && !save.isPending) {
+      save.mutate();
+    }
   }
   return (
-    <Dialog
-      open
+    <DeviceFormDialog
+      onStateChange={onStateChange}
+      dirty={dirty}
+      saving={save.isPending}
       wide
       title={`Spezifikation ${detail.device.name}`}
       onClose={onClose}
-      footer={
-        <>
-          <Button onClick={onClose}>{editable ? "Abbrechen" : "Schliessen"}</Button>
-          {editable ? (
-            <Button type="submit" form="spec-form" variant="primary" disabled={save.isPending}>
-              Speichern
-            </Button>
-          ) : null}
-        </>
+      submit={
+        lock.writable ? (
+          <Button type="submit" form="spec-form" variant="primary" disabled={save.isPending}>
+            Speichern
+          </Button>
+        ) : null
       }
     >
-      <form id="spec-form" className="app-form app-form-grid" onSubmit={submit}>
+      {lock.message ? (
+        <p className="il-field-hint" role="status">
+          {lock.message}
+        </p>
+      ) : null}
+      <form
+        {...lock.handlers}
+        inert={save.isPending}
+        id="spec-form"
+        className="app-form app-form-grid"
+        onSubmit={submit}
+      >
         <p className="il-field-error app-form-alert" role="alert">
           {save.isError ? failure(save.error) : ""}
         </p>
         {SPEC_FIELDS.map(([key, label]) =>
-          editable ? (
+          lock.writable ? (
             <Field
               key={key}
               label={label}
@@ -135,7 +178,7 @@ export function SpecificationDialog({
           ),
         )}
       </form>
-    </Dialog>
+    </DeviceFormDialog>
   );
 }
 
@@ -152,14 +195,18 @@ const BULK_FIELDS = [
 
 /** Massenbearbeitung aller gefilterten Objekte in einem Schritt und einem Live-Ereignis (FA-514). */
 export function BulkDialog({
+  selected,
   total,
   onApply,
   onClose,
 }: {
   readonly total: number;
-  readonly onApply: (change: BulkChange) => Promise<number>;
+  readonly selected: number | undefined;
+  readonly onApply: (change: BulkChange) => Promise<Result<number, "changed">>;
   readonly onClose: () => void;
 }) {
+  const count = selected ?? total;
+  const scope = count === 1 ? "1 Objekt" : `${count} Objekte`;
   const [field, setField] = useState<BulkChange["field"]>("gmsVisible");
   const [value, setValue] = useState("true");
   const [error, setError] = useState<string>();
@@ -185,38 +232,60 @@ export function BulkDialog({
     }
   };
   const apply = useMutation({
-    mutationFn: async () => {
-      const next = change();
-      if (next === undefined) {
-        throw new Error("ungültig");
+    mutationFn: onApply,
+    onSuccess: (result) => {
+      if (result.ok) {
+        onClose();
+      } else {
+        setError(
+          "Die Treffer haben sich geändert. Bitte schliessen und die Auswahl erneut prüfen.",
+        );
       }
-      return onApply(next);
     },
-    onSuccess: onClose,
-    onError: (failed) =>
-      setError(
-        failed instanceof Error && failed.message === "ungültig"
-          ? "Bitte einen gültigen Wert eingeben (Meldeklasse 0–255 oder leer)."
-          : failure(failed),
-      ),
+    onError: (failed) => setError(failure(failed)),
   });
+  const confirmChange = () => {
+    const next = change();
+    if (next === undefined) {
+      setError("Bitte einen gültigen Wert eingeben (Meldeklasse 0–255 oder leer).");
+      return;
+    }
+    apply.mutate(next);
+  };
   return (
     <Dialog
       open
-      title={`${total} Objekte bearbeiten`}
-      onClose={onClose}
+      title={`${scope} bearbeiten`}
+      onRequestClose={() => {
+        if (!apply.isPending) {
+          onClose();
+        }
+      }}
       footer={
         <>
-          <Button onClick={onClose}>Abbrechen</Button>
-          <Button variant="primary" disabled={apply.isPending} onClick={() => apply.mutate()}>
-            Für {total} Objekte setzen
+          <Button disabled={apply.isPending} onClick={onClose}>
+            Abbrechen
+          </Button>
+          <Button variant="primary" disabled={apply.isPending} onClick={confirmChange}>
+            Für {scope} setzen
           </Button>
         </>
       }
     >
-      <div className="app-form">
+      <div inert={apply.isPending} className="app-form">
         <p className="il-field-error app-form-alert" role="alert">
           {error ?? ""}
+        </p>
+        <p aria-live="polite">
+          {selected === undefined
+            ? `Alle ${total} Treffer`
+            : `Auswahl · ${selected} von ${total} Treffern`}{" "}
+          · {BULK_FIELDS.find((option) => option.value === field)?.label} →{" "}
+          {field === "gmsVisible"
+            ? value === "true"
+              ? "Ja"
+              : "Nein"
+            : value.trim() || "Entfernen"}
         </p>
         <Field
           label="Feld"
@@ -270,18 +339,24 @@ export type CustomObject = {
 
 /** Eigenes Objekt ausserhalb der Vorlage; gilt als freigabepflichtige Abweichung (FA-507, PR-18). */
 export function CustomObjectDialog({
+  access,
   detail,
   onSave,
+  onStateChange,
   onClose,
 }: {
   readonly detail: DeviceDetailDto;
+  readonly access: FormAccess;
   readonly onSave: (object: CustomObject) => Promise<void>;
+  readonly onStateChange: (state: FormState) => void;
   readonly onClose: () => void;
 }) {
   const [type, setType] = useState<BacnetObjectType>("BV");
   const [address, setAddress] = useState("");
   const [textFix, setTextFix] = useState("");
   const [error, setError] = useState<string>();
+  const dirty = address !== "" || textFix !== "" || type !== "BV";
+  const lock = useDeviceFormLock(detail.device.id, access, true, dirty);
   const used = new Set(
     detail.objects.filter((object) => object.type === type).map((object) => object.address),
   );
@@ -292,6 +367,9 @@ export function CustomObjectDialog({
   });
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!lock.writable || save.isPending) {
+      return;
+    }
     const number = Number(address);
     const max = type === "NC" ? 999 : 99;
     if (!Number.isInteger(number) || number < 1 || number > max) {
@@ -299,7 +377,7 @@ export function CustomObjectDialog({
       return;
     }
     if (used.has(number)) {
-      setError(`${type}${String(number).padStart(2, "0")} gibt es schon (PR-12).`);
+      setError(`${objectAddress(type, number)} gibt es schon (PR-12).`);
       return;
     }
     if (textFix.trim() === "") {
@@ -309,20 +387,32 @@ export function CustomObjectDialog({
     save.mutate({ type, address: number, textFix: textFix.trim() });
   }
   return (
-    <Dialog
-      open
+    <DeviceFormDialog
+      onStateChange={onStateChange}
+      dirty={dirty}
+      saving={save.isPending}
       title={`Eigenes Objekt für ${detail.device.name}`}
       onClose={onClose}
-      footer={
-        <>
-          <Button onClick={onClose}>Abbrechen</Button>
+      submit={
+        lock.writable ? (
           <Button type="submit" form="custom-form" variant="primary" disabled={save.isPending}>
             Hinzufügen
           </Button>
-        </>
+        ) : null
       }
     >
-      <form id="custom-form" className="app-form" onSubmit={submit}>
+      {lock.message ? (
+        <p className="il-field-hint" role="status">
+          {lock.message}
+        </p>
+      ) : null}
+      <form
+        {...lock.handlers}
+        inert={save.isPending || !lock.writable}
+        id="custom-form"
+        className="app-form"
+        onSubmit={submit}
+      >
         <p className="il-field-error app-form-alert" role="alert">
           {error ?? ""}
         </p>
@@ -356,6 +446,6 @@ export function CustomObjectDialog({
           onChange={(event) => setTextFix(event.target.value)}
         />
       </form>
-    </Dialog>
+    </DeviceFormDialog>
   );
 }

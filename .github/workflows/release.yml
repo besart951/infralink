@@ -1,0 +1,60 @@
+name: Geprüften Stand bereitstellen
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Vollständige SHA des freigegebenen main-Stands
+        required: true
+        type: string
+      maintenance:
+        description: Referenz des angekündigten Wartungsfensters
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: infralink-production
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main' && vars.INFRALINK_RELEASES_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Freigegebenen Stand und erfolgreichen CI-Lauf prüfen
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APPROVED: ${{ inputs.commit }}
+          MAINTENANCE: ${{ inputs.maintenance }}
+        run: |
+          set -euo pipefail
+          [[ "$APPROVED" == "$GITHUB_SHA" && "$MAINTENANCE" =~ [[:alnum:]] ]]
+          [[ $(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha) == "$GITHUB_SHA" ]]
+          state=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=push&branch=main&head_sha=$GITHUB_SHA" --jq '.workflow_runs[0].conclusion')
+          [[ "$state" == success ]]
+      - name: Release über verifizierte SSH-Verbindung bereitstellen
+        shell: bash
+        env:
+          TARGET: ${{ secrets.RELEASE_SSH_TARGET }}
+          KNOWN_HOSTS: ${{ secrets.RELEASE_KNOWN_HOSTS }}
+          IDENTITY: ${{ secrets.RELEASE_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$TARGET" =~ ^infralink@[A-Za-z0-9.-]+$ && "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          key="$RUNNER_TEMP/identity"
+          hosts="$RUNNER_TEMP/hosts"
+          trap 'rm -f "$key" "$hosts"' EXIT
+          printf '%s\n' "$KNOWN_HOSTS" > "$hosts"
+          printf '%s\n' "$IDENTITY" > "$key"
+          unset IDENTITY
+          path="/srv/infralink/releases/$GITHUB_SHA"
+          git archive "$GITHUB_SHA" | ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$hosts" -o IdentitiesOnly=yes -i "$key" "$TARGET" \
+            "set -eu; umask 077; mkdir '$path'; cd '$path'; umask 022; tar -xf -; bash deploy/operate.sh deploy"

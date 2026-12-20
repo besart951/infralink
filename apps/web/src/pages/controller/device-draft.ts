@@ -1,3 +1,4 @@
+import { fillPlaceholders, objectAddress } from "@infralink/domain";
 import type { paths } from "@infralink/api-client";
 import type { DeviceDetailDto, ObjectRowDto } from "../../api/device-queries.ts";
 
@@ -10,7 +11,11 @@ const DRAFT_FIELDS = [
   "stateText",
   "nc",
   "active",
+  "objectText",
+  "alarmDefinition",
   "textIndividual",
+  "remark",
+  "gmsVisible",
   "bmk",
   "placeholder",
 ] as const;
@@ -45,18 +50,100 @@ export function placeholderKey(
   return `${deviceId}/ph:${address}:${field}`;
 }
 
+/** FA-708: Lokale Platzhalter bleiben auch nach dem Leeren im anderen Entwurf sichtbar. */
+export function changedPlaceholders(id: string, keys: Iterable<string>) {
+  const result: Array<{ address: string; field: "alarmDefinition" | "remark" }> = [];
+  for (const key of keys) {
+    if (!key.startsWith(id + "/ph:")) {
+      continue;
+    }
+    const [, address, field] = key.split(":");
+    if (address && (field === "alarmDefinition" || field === "remark")) {
+      result.push({ address, field });
+    }
+  }
+  return result;
+}
+
+/** Nie Eingaben für ein zwischenzeitlich entferntes Objekt als gespeichert quittieren. */
+export function missingDraftTarget(detail: DeviceDetailDto, keys: Iterable<string>) {
+  const id = detail.device.id;
+  const valid = new Set([
+    deviceKey(id),
+    ...detail.optionals.map((item) => optionalKey(id, item.address)),
+  ]);
+  for (const object of detail.objects) {
+    valid.add(objectKey(id, object.id));
+    valid.add(placeholderKey(id, addressOf(object), "alarmDefinition"));
+    valid.add(placeholderKey(id, addressOf(object), "remark"));
+  }
+  return [...keys].some((key) => !valid.has(key));
+}
+
 export function deviceOfKey(key: string): string {
   return key.slice(0, key.indexOf("/"));
 }
 
-export function addressOf(object: { readonly type: string; readonly address: number }): string {
-  return `${object.type}${String(object.address).padStart(object.type === "NC" ? 3 : 2, "0")}`;
+export function addressOf(object: Pick<ObjectRowDto, "type" | "address">): string {
+  return objectAddress(object.type, object.address);
+}
+
+/** Pro Feld ein Eintrag für Rückgängig und Konflikte. Leer erbt, «=» allein leert bewusst.
+ * Auch ein eigener Wert mit führendem Gleichheitszeichen bleibt verlustfrei. */
+export function ownValue(value: string): string {
+  return "=" + value;
+}
+
+export function readOverride(value: string): string | undefined {
+  return value === "" ? undefined : value.slice(1);
+}
+
+/** Gespeicherte Bezeichnung erhalten. Bei abweichenden Importformaten keinen Präfix erraten. */
+export function descriptionPrefix(object: ObjectRowDto, individual: string): string | undefined {
+  const suffix = [object.textIndividual?.trim(), object.textFix.trim()].filter(Boolean).join(" ");
+  if (!object.description.endsWith(suffix)) {
+    return undefined;
+  }
+  const designation = object.description
+    .slice(0, object.description.length - suffix.length)
+    .trimEnd();
+  return [designation, individual.trim()].filter(Boolean).join(" ");
+}
+
+/** Eigene Objekte haben keine Liste von Vorlagenabweichungen. */
+function objectOverrides(object: ObjectRowDto, detail: DeviceDetailDto) {
+  const deviceText = detail.device.textIndividual;
+  const custom = object.origin === "custom";
+  const hasText = custom
+    ? object.textIndividual !== null && object.textIndividual !== deviceText
+    : object.overrides.includes("textIndividual");
+  const hasAlarm = custom
+    ? object.alarmDefinition !== null
+    : object.overrides.includes("alarmDefinition");
+  const address = addressOf(object);
+  const pattern = custom ? undefined : detail.templateValues[address]?.["remarkPattern"];
+  const fromTemplate =
+    typeof pattern === "string"
+      ? fillPlaceholders(pattern, detail.device.placeholderValues[address]?.remark ?? [])
+      : null;
+  return {
+    remark: object.remark === fromTemplate ? "" : ownValue(object.remark ?? ""),
+    objectText: hasText ? ownValue(object.textIndividual ?? "") : "",
+    alarmDefinition: hasAlarm ? ownValue(object.alarmDefinition ?? "") : "",
+  };
 }
 
 /** Gespeicherter Stand einer Objektzeile als Entwurfszeile. */
-export function draftRowOf(object: ObjectRowDto, optional: boolean): DraftRow {
+export function draftRowOf(
+  object: ObjectRowDto,
+  optional: boolean,
+  detail: DeviceDetailDto,
+): DraftRow {
   return {
     ...EMPTY_ROW,
+    ...objectOverrides(object, detail),
+    bmk: object.bmk ?? "",
+    gmsVisible: String(object.gmsVisible),
     textFix: object.textFix,
     stateText: object.stateText ?? "",
     nc: object.notificationClass === null ? "" : String(object.notificationClass),
@@ -70,7 +157,11 @@ const EMPTY_ROW: DraftRow = {
   stateText: "",
   nc: "",
   active: "",
+  objectText: "",
+  alarmDefinition: "",
   textIndividual: "",
+  remark: "",
+  gmsVisible: "",
   bmk: "",
   placeholder: "",
   version: 0,
@@ -104,22 +195,35 @@ export function placeholderRowOf(
   };
 }
 
-function valuesOfRow(object: ObjectRowDto): ObjectValues {
+function valuesOfRow(
+  object: ObjectRowDto,
+  detail: DeviceDetailDto,
+  fields: ReadonlyMap<DraftField, string> | undefined,
+): ObjectValues {
+  const stored = objectOverrides(object, detail);
+  const alarm = fields?.get("alarmDefinition");
+  const remark = fields?.get("remark") ?? stored.remark;
+  const gms = fields?.get("gmsVisible");
+  const storedAlarm = stored.alarmDefinition === "" ? undefined : object.alarmDefinition;
   return {
     textFix: object.textFix,
     // Ohne eigene Abweichung folgen Text-Individuell und ausgefüllte Platzhalter dem Gerät (FA-505, FA-508).
-    textIndividual: object.overrides.includes("textIndividual") ? object.textIndividual : null,
+    textIndividual: readOverride(fields?.get("objectText") ?? stored.objectText) ?? null,
     stateText: object.stateText,
     notificationClass: object.notificationClass,
-    alarmDefinition: object.overrides.includes("alarmDefinition")
-      ? object.alarmDefinition
-      : undefined,
-    gmsVisible: object.gmsVisible,
+    alarmDefinition:
+      alarm === undefined ? storedAlarm : alarm === ownValue("") ? null : readOverride(alarm),
+    gmsVisible: gms === undefined ? object.gmsVisible : gms === "true",
     refObject: object.refObject,
     hwPoints: object.hwPoints,
     unit: object.unit,
-    remark: object.remark,
-    bmk: object.bmk,
+    remark:
+      !fields?.has("remark") && stored.remark !== ""
+        ? object.remark
+        : remark === ownValue("")
+          ? null
+          : readOverride(remark),
+    bmk: nullable(fields?.get("bmk"), object.bmk),
     responsibility: object.responsibility,
     instanceNumber: object.instanceNumber,
     // Grösse pro Objekt kommt aus dem B5-Import und bleibt beim Speichern erhalten (Pflichtenheft 3.2).
@@ -137,6 +241,9 @@ export function parseNc(text: string): number | null | undefined {
   const trimmed = text.trim();
   if (trimmed === "") {
     return null;
+  }
+  if (!/^\d{1,3}$/.test(trimmed)) {
+    return undefined;
   }
   const value = Number(trimmed);
   return Number.isInteger(value) && value >= 0 && value <= 255 ? value : undefined;
@@ -165,7 +272,7 @@ export function saveBodyOf(
     const textFix = fields?.get("textFix");
     const stateText = fields?.get("stateText");
     const nc = fields?.get("nc");
-    const values = valuesOfRow(object);
+    const values = valuesOfRow(object, detail, fields);
     return {
       ...values,
       textFix: textFix ?? values.textFix,

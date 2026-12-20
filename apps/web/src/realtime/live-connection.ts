@@ -31,6 +31,7 @@ export class LiveConnection {
   private attempt = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private closed = false;
+  private readonly cancelledLocks = new Set<string>();
   private readonly listeners = new Set<Listener>();
   private readonly statusListeners = new Set<(status: LiveStatus) => void>();
   private currentStatus: LiveStatus = "connecting";
@@ -70,7 +71,18 @@ export class LiveConnection {
     return () => this.statusListeners.delete(listener);
   }
 
+  /** FA-706: Das Gerät wurde vor der Antwort zugeklappt. Ein sofortiges unlock
+   * könnte auf dem Server noch vor dem Erwerb der Sperre verarbeitet werden. */
+  cancelPendingLock(fieldDeviceId: string): void {
+    if (this.socket?.readyState === OPEN) {
+      this.cancelledLocks.add(fieldDeviceId);
+    }
+  }
+
   send(message: ClientMessage): void {
+    if (message.type === "lock") {
+      this.cancelledLocks.delete(message.fieldDeviceId);
+    }
     if (message.type === "view") {
       this.view = message;
     }
@@ -83,7 +95,12 @@ export class LiveConnection {
     this.setStatus("connecting");
     const socket = this.createSocket(this.url);
     this.socket = socket;
-    socket.addEventListener("message", (event) => this.receive(event));
+    this.cancelledLocks.clear();
+    socket.addEventListener("message", (event) => {
+      if (this.socket === socket) {
+        this.receive(event);
+      }
+    });
     socket.addEventListener("close", () => {
       if (this.socket !== socket) {
         return;
@@ -124,6 +141,13 @@ export class LiveConnection {
         this.lastCursor = message.cursor;
         break;
       case "lock-result":
+        if (this.cancelledLocks.delete(message.fieldDeviceId)) {
+          if (message.ok) {
+            this.send({ type: "unlock", fieldDeviceId: message.fieldDeviceId });
+          }
+          return;
+        }
+        break;
       case "presence":
       case "error":
         break;

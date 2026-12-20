@@ -1,3 +1,4 @@
+import { errorCategory } from "../error-category.ts";
 import { randomUUID } from "node:crypto";
 import type { IncomingHttpHeaders, IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
@@ -167,13 +168,15 @@ export class RealtimeHub implements OnApplicationBootstrap, BeforeApplicationShu
         }
         server.handleUpgrade(request, socket, head, (ws) => {
           this.open(ws, result).catch((error: unknown) => {
-            this.logger.error("Live-Verbindung konnte nicht starten", error);
+            this.logger.error("Live-Verbindung konnte nicht starten" + " " + errorCategory(error));
             ws.terminate();
           });
         });
       },
       (error: unknown) => {
-        this.logger.error("Anmeldung der Live-Verbindung fehlgeschlagen", error);
+        this.logger.error(
+          "Anmeldung der Live-Verbindung fehlgeschlagen" + " " + errorCategory(error),
+        );
         socket.end("HTTP/1.1 500 Internal Server Error\r\nConnection: close\r\n\r\n");
       },
     );
@@ -278,7 +281,7 @@ export class RealtimeHub implements OnApplicationBootstrap, BeforeApplicationShu
         await this.notifyPresence(connection.tenantId, [controllerId]);
       }
     } catch (error: unknown) {
-      this.logger.warn(`Aufräumen der Verbindung fehlgeschlagen: ${String(error)}`);
+      this.logger.warn(`Aufräumen der Verbindung fehlgeschlagen: ${errorCategory(error)}`);
     }
   }
 
@@ -304,7 +307,7 @@ export class RealtimeHub implements OnApplicationBootstrap, BeforeApplicationShu
     try {
       await this.handle(connection, message);
     } catch (error: unknown) {
-      this.logger.error("Live-Nachricht fehlgeschlagen", error);
+      this.logger.error("Live-Nachricht fehlgeschlagen" + " " + errorCategory(error));
       this.send(connection, { type: "error", code: "FAILED", message: "Bitte erneut versuchen." });
     }
   }
@@ -494,7 +497,7 @@ export class RealtimeHub implements OnApplicationBootstrap, BeforeApplicationShu
     const client = new pg.Client({ connectionString: this.settings.databaseUrl });
     client.on("notification", (message) => this.notified(message.channel, message.payload));
     client.on("error", (error) => {
-      this.logger.warn(`LISTEN-Verbindung getrennt: ${error.message}`);
+      this.logger.warn(`LISTEN-Verbindung getrennt: ${errorCategory(error)}`);
       void client.end().catch(() => undefined);
       if (this.listener === client) {
         this.listener = undefined;
@@ -519,7 +522,7 @@ export class RealtimeHub implements OnApplicationBootstrap, BeforeApplicationShu
       }
     } catch (error: unknown) {
       if (log) {
-        this.logger.warn(`LISTEN fehlgeschlagen: ${String(error)}`);
+        this.logger.warn(`LISTEN fehlgeschlagen: ${errorCategory(error)}`);
       }
       this.retry = setTimeout(() => void this.reconnectListener(), RECONNECT_MS);
     }
@@ -535,7 +538,7 @@ export class RealtimeHub implements OnApplicationBootstrap, BeforeApplicationShu
       this.drain(tenantId);
     } else if (channel === PRESENCE_CHANNEL) {
       this.pushPresence(tenantId, data?.controllerIds ?? []).catch((error: unknown) =>
-        this.logger.warn(`Präsenz verteilen fehlgeschlagen: ${String(error)}`),
+        this.logger.warn(`Präsenz verteilen fehlgeschlagen: ${errorCategory(error)}`),
       );
     }
   }
@@ -547,7 +550,9 @@ export class RealtimeHub implements OnApplicationBootstrap, BeforeApplicationShu
       return;
     }
     const run = this.deliver(tenantId)
-      .catch((error: unknown) => this.logger.error("Verteilen fehlgeschlagen", error))
+      .catch((error: unknown) =>
+        this.logger.error("Verteilen fehlgeschlagen" + " " + errorCategory(error)),
+      )
       .finally(() => {
         this.draining.delete(tenantId);
         if (this.redrain.delete(tenantId)) {
@@ -712,7 +717,7 @@ export class RealtimeHub implements OnApplicationBootstrap, BeforeApplicationShu
         });
         await this.notifyPresence(tenantId, stale);
       } catch (error: unknown) {
-        this.logger.warn(`Aufräumen fehlgeschlagen: ${String(error)}`);
+        this.logger.warn(`Aufräumen fehlgeschlagen: ${errorCategory(error)}`);
       }
     }
   }
@@ -729,7 +734,7 @@ export class RealtimeHub implements OnApplicationBootstrap, BeforeApplicationShu
             connection.socket.close(4401, "Sitzung beendet");
           }
         } catch (error: unknown) {
-          this.logger.warn(`Sitzung prüfen fehlgeschlagen: ${String(error)}`);
+          this.logger.warn(`Sitzung prüfen fehlgeschlagen: ${errorCategory(error)}`);
         }
       }),
     );

@@ -22,6 +22,14 @@ import { countPlaceholders, objectAddress } from "../template.ts";
 import { HW_POINTS, totalHwPoints } from "../values.ts";
 import type { Finding, FindingTarget, RuleId, Severity } from "./finding.ts";
 
+/** PR-14. Bei einem NC-Objekt ist die Adresse die Klasse. Eine optionale Angabe darf ihr nicht widersprechen. */
+export function hasNcAddressConflict(
+  object: Pick<BacnetObject, "type" | "address">,
+  value: number | null | undefined,
+): boolean {
+  return object.type === "NC" && value !== null && value !== undefined && object.address !== value;
+}
+
 /** Alles, was die Prüfregeln für einen SPS-Controller brauchen. */
 export type ControllerCheckInput = {
   readonly scheme?: NamingScheme;
@@ -272,10 +280,7 @@ function checkObject(
         "Als Adresse eine Meldeklasse aus B3 wählen.",
         { ...target, field: "address" },
       );
-    } else if (
-      object.notificationClass !== undefined &&
-      object.notificationClass !== object.address
-    ) {
+    } else if (hasNcAddressConflict(object, object.notificationClass)) {
       add(
         context,
         "PR-14",
@@ -321,12 +326,9 @@ function checkFieldDevice(
   seenObjectNames: Map<string, string>,
   seenDeviceNames: Set<string>,
 ): void {
-  const { input, scheme } = context;
-  const deviceName = buildFieldDeviceName({ ...input.name, ...device }, scheme);
-  const fieldDevice = deviceName.ok
-    ? deviceName.value
-    : `${device.systemPart}${device.apparatus}${String(device.position).padStart(2, "0")}`;
-  if (deviceName.ok && seenDeviceNames.has(fieldDevice)) {
+  const { input } = context;
+  const { fieldDevice, valid } = buildDeviceTarget(context, device);
+  if (valid && seenDeviceNames.has(fieldDevice)) {
     // Ein Befund für das doppelte Gerät statt einer pro Objekt.
     add(
       context,
@@ -339,7 +341,7 @@ function checkFieldDevice(
     return;
   }
   seenDeviceNames.add(fieldDevice);
-  if (!deviceName.ok) {
+  if (!valid) {
     add(
       context,
       "PR-02",
@@ -450,20 +452,7 @@ function checkFieldDevice(
     }
   }
 
-  for (const deviation of input.deviations.get(fieldDevice) ?? []) {
-    add(
-      context,
-      "PR-18",
-      "warning",
-      deviation.kind === "custom-object"
-        ? `Eigenes Objekt ${deviation.address} ausserhalb der Vorlage.`
-        : `${deviation.address}: ${deviation.field} weicht von der Vorlage ab.`,
-      "Beim Prüfen einzeln bestätigen.",
-      { fieldDevice, field: deviation.kind === "overridden" ? deviation.field : undefined },
-    );
-  }
-
-  const addresses = new Set<string>();
+  const addresses = new Map<string, string | undefined>();
   for (const object of device.objects) {
     const address = objectAddress(object.type, object.address);
     if (addresses.has(address)) {
@@ -479,8 +468,26 @@ function checkFieldDevice(
         },
       );
     }
-    addresses.add(address);
+    // PR-18: Nur bei eindeutiger Adresse ist ein Sprung zum Objekt möglich.
+    addresses.set(address, addresses.has(address) ? undefined : object.objectName);
   }
+  for (const deviation of input.deviations.get(fieldDevice) ?? []) {
+    add(
+      context,
+      "PR-18",
+      "warning",
+      deviation.kind === "custom-object"
+        ? `Eigenes Objekt ${deviation.address} ausserhalb der Vorlage.`
+        : `${deviation.address}: ${deviation.field} weicht von der Vorlage ab.`,
+      "Beim Prüfen einzeln bestätigen.",
+      {
+        fieldDevice,
+        objectName: addresses.get(deviation.address),
+        field: deviation.kind === "overridden" ? deviation.field : undefined,
+      },
+    );
+  }
+
   for (const object of device.objects) {
     if (
       object.refObject !== undefined &&
@@ -517,6 +524,16 @@ function checkFieldDevice(
   }
 }
 
+function buildDeviceTarget(context: Context, device: FieldDevice) {
+  const name = buildFieldDeviceName({ ...context.input.name, ...device }, context.scheme);
+  return {
+    valid: name.ok,
+    fieldDevice: name.ok
+      ? name.value
+      : `${device.systemPart}${device.apparatus}${String(device.position).padStart(2, "0")}`,
+  };
+}
+
 function checkInstanceNumbers(context: Context): void {
   const seen = new Set<string>();
   for (const device of context.input.fieldDevices) {
@@ -532,7 +549,11 @@ function checkInstanceNumbers(context: Context): void {
           "blocks-save",
           `Instanznummer ${object.instanceNumber} für ${object.type} ist im Controller doppelt.`,
           "Den Vorschlag übernehmen oder eine freie Instanznummer wählen.",
-          { objectName: object.objectName, field: "instanceNumber" },
+          {
+            fieldDevice: buildDeviceTarget(context, device).fieldDevice,
+            objectName: object.objectName,
+            field: "instanceNumber",
+          },
         );
       }
       seen.add(key);

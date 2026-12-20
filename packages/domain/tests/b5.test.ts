@@ -1,7 +1,9 @@
 import { describe, expect, test } from "vite-plus/test";
 import type { B5Controller, B5Device, B5Object, B5Row } from "../src/index.ts";
 import {
+  auditB5Counters,
   b5ControllerRows,
+  b2ReferenceLookup,
   b5Csv,
   b5FileName,
   b5FromJson,
@@ -169,6 +171,60 @@ describe("B5-Export (Pflichtenheft 6.4)", () => {
     expect([at(rows, 15, "Q"), at(rows, 16, "Q"), at(rows, 17, "Q")]).toEqual(["B015", 228, 1111]);
   });
 
+  test("PR-14, T-03: nur passende B2-Nummern, einschliesslich gleichlautender Einträge", () => {
+    const reference = b2ReferenceLookup([
+      { reference: 13, text: "Aus; Auto; Ein" },
+      { reference: 7, text: "Aus; Auto; Ein" },
+      { reference: 10, text: "Ein; Auto; Aus" },
+    ]);
+    expect(reference("Aus; Auto; Ein", 13)).toBe(13);
+    expect(reference("Aus; Auto; Ein", 7)).toBe(7);
+    expect(reference("Aus; Auto; Ein", 10)).toBe(7);
+    expect(reference("Aus; Auto; Ein", 99)).toBe(7);
+    expect(reference("Aus; Ein", 10)).toBeUndefined();
+    expect(reference(undefined, 10)).toBeUndefined();
+  });
+
+  test("FA-553, PR-20: AL, Namensende, Typmarkierungen und HW-Summen unabhängig prüfen", () => {
+    const original = rows.map((entry) => [...entry]);
+    const row = original[19];
+    const totals = original[13];
+    if (!row || !totals) {
+      throw new Error("Testdaten fehlen");
+    }
+    expect(auditB5Counters(rows).findings).toEqual([]);
+    row[columnIndex("Z")] = 1;
+    row[columnIndex("AR")] = 3;
+    totals[columnIndex("AB")] = 0;
+    const result = auditB5Counters(original);
+    expect(result.totals.types.BV).toBe(1);
+    expect(result.totals.hw.DI).toBe(4);
+    expect(result.findings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ row: 20, kind: "marking" }),
+        expect.objectContaining({ row: 14, column: "AB", kind: "type-total" }),
+        expect.objectContaining({ row: 14, column: "AR", kind: "hardware-total" }),
+      ]),
+    );
+    row[columnIndex("AL")] = "BI01";
+    row[columnIndex("AB")] = "-";
+    row[columnIndex("Z")] = "-";
+    for (const invalid of [32_768, 1.5, "Text", "0x10"]) {
+      row[columnIndex("AR")] = invalid;
+      expect(auditB5Counters(original).findings).toContainEqual(
+        expect.objectContaining({ column: "AR", kind: "hardware" }),
+      );
+    }
+    row[columnIndex("AR")] = -1;
+    expect(auditB5Counters(original).findings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ row: 20, kind: "address" }),
+        expect.objectContaining({ row: 20, kind: "marking" }),
+        expect.objectContaining({ row: 20, column: "AR", kind: "hardware" }),
+      ]),
+    );
+  });
+
   test("Zeile 14 zählt Objekttypen und HW-Punkte", () => {
     expect(at(rows, 14, "AB")).toBe(1); // BV
     expect(at(rows, 14, "AI")).toBe(1); // NC
@@ -190,6 +246,21 @@ describe("B5-Export (Pflichtenheft 6.4)", () => {
     expect(at(rows, 24, "R")).toBe("Raumregulierung Busdiensträume");
     expect(at(rows, 25, "C")).toBe("Raum Ventil Decke 1-146 - R03 | Vtl");
     expect(at(rows, 25, "AX")).toBe("Honeywell");
+  });
+
+  test("PR-06, T-03: Spalte M unterscheidet bekannt, unbekannt und fehlenden Katalog", () => {
+    for (const value of [true, false, undefined]) {
+      const sheet = b5ControllerRows({
+        ...controller,
+        plants: controller.plants.map((plant) => ({
+          ...plant,
+          devices: plant.devices.map((device) => ({ ...device, b4Known: value })),
+        })),
+      });
+      expect(at(sheet, 20, "M")).toBe(value ?? null);
+      expect(at(sheet, 26, "M")).toBe(value ?? null);
+      expect(at(sheet, 25, "M")).toBeNull();
+    }
   });
 
   test("Objektzeile: Typ als 1, sonst «-», GMS «Nein», Einheit in AT, ohne Zustandstext 16 «-»", () => {
@@ -256,6 +327,37 @@ describe("B5-Import liest, was der Export schreibt (Pflichtenheft 6.2, T-03)", (
     expect(read.devices[0]?.objects.map(({ row: _line, ...rest }) => rest)).toEqual(
       automation.objects,
     );
+  });
+
+  test("T-03: AT trennt die Einheit von Bemerkungen mit Rand-Leerzeichen", () => {
+    const rows = asText(b5ControllerRows(controller)).map((row) => [...row]);
+    const row = rows[25] ?? blank();
+    row[columnIndex("AT")] = "  0 - 100 % = 0 - 10 V ";
+    const read = () =>
+      readB5ControllerSheet("Projekt Controller BAA", rows).controller.devices[1]?.objects[0];
+    expect(read()).toMatchObject({ unit: undefined, remark: "  0 - 100 % = 0 - 10 V " });
+    row[columnIndex("AT")] = "Alarm";
+    expect(read()).toMatchObject({ unit: undefined, remark: "Alarm" });
+    row[columnIndex("AT")] = " °C ";
+    expect(read()).toMatchObject({ unit: "°C", remark: undefined });
+  });
+
+  test("T-03: leeres Q verwirft weder J/K noch den Textanfang aus C", () => {
+    const rows = asText(b5ControllerRows(controller)).map((row) => [...row]);
+    const row = rows[25] ?? blank();
+    row[columnIndex("J")] = "Zone";
+    row[columnIndex("K")] = "Regler";
+    row[columnIndex("Q")] = "";
+    row[columnIndex("R")] = "";
+    row[columnIndex("S")] = "Wert";
+    row[columnIndex("C")] = "Raum Klappe Wert";
+    const { controller: read } = readB5ControllerSheet("Projekt Controller BAA", rows);
+    expect(read.devices[1]?.objects[0]?.designation).toEqual({
+      systemPartText: "Zone",
+      apparatusText: "Regler",
+      prefix: "Raum Klappe",
+      columnQ: "",
+    });
   });
 
   test("Optional-Kopfzeilen, Objekte unter fremdem Gerät, fehlender Anlagecode, #N/A", () => {

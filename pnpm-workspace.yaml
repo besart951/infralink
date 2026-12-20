@@ -9,7 +9,7 @@ catalog:
   "@oddbird/popover-polyfill": 0.7.3
   "@tanstack/react-query": 5.108.7
   "@tanstack/react-router": 1.171.0
-  "@testcontainers/postgresql": 12.2.2
+  "@testcontainers/postgresql": 12.2.3
   "@testing-library/dom": ^10.4.2
   "@testing-library/react": 16.3.3
   "@testing-library/user-event": 14.6.14
@@ -25,6 +25,7 @@ catalog:
   drizzle-kit: 0.31.11
   drizzle-orm: 0.45.4
   fflate: 0.8.4
+  interestfor: 1.0.14
   jsdom: ^31.0.1
   knip: 6.53.0
   nodemailer: 10.6.4
@@ -42,6 +43,8 @@ catalogMode: prefer
 
 overrides:
   vite@*: "catalog:"
+  # #96, GHSA-67mh-4wv8-2f99. Bis drizzle-kit den alten Loader ablöst.
+  "@esbuild-kit/core-utils@3.3.2>esbuild": 0.25.12
 
 packageExtensions:
   dependency-cruiser:

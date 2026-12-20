@@ -21,6 +21,7 @@ import { TenantHeader, ZodResponse } from "../http/openapi.ts";
 import type { TenantContext } from "../tenancy/tenant-context.ts";
 import { CurrentTenant, TenantGuard } from "../tenancy/tenant-context.ts";
 import type { BacnetObjectRow, FieldDeviceRow } from "./field-device.repository.ts";
+import { hwPointsOf } from "./field-device.repository.ts";
 import {
   bulkBody,
   bulkResultSchema,
@@ -80,6 +81,19 @@ function httpError(error: FieldDeviceError): never {
         "Das Feldgerät wurde inzwischen geändert. Bitte neu laden.",
       );
     case "DUPLICATE":
+      if (error.existingDeviceName) {
+        const message = `Das Feldgerät «${error.existingDeviceName}» ist in diesem Controller bereits vorhanden.`;
+        const hint = "Eine andere Position wählen.";
+        throw apiError(409, "DUPLICATE", `${message} (PR-01) ${hint}`, [
+          {
+            rule: "PR-01",
+            severity: "blocks-save",
+            target: { fieldDevice: error.existingDeviceName, field: "position" },
+            message,
+            hint,
+          },
+        ]);
+      }
       throw apiError(
         409,
         "DUPLICATE",
@@ -94,6 +108,13 @@ function httpError(error: FieldDeviceError): never {
         "Ein Bezug ist ungültig, z. B. eine Anlage, die der Controller nicht steuert.",
       );
     case "CHECK_FAILED":
+      if (error.constraint === "object_bmk_requires_hw") {
+        throw apiError(
+          422,
+          "VALIDATION",
+          "Ein Objekt-BMK ist nur bei HW-Punkten möglich. Das BMK des Feldgeräts verwenden.",
+        );
+      }
       throw apiError(422, "VALIDATION", "Ein Wert liegt ausserhalb des erlaubten Bereichs.");
     case "NO_CATALOG":
       throw apiError(409, "NO_CATALOG", "Es ist noch keine Katalogversion veröffentlicht.");
@@ -130,6 +151,18 @@ function httpError(error: FieldDeviceError): never {
         "Für diesen Apparat ist keine Position 01–99 mehr frei.",
       );
     case "MATERIALIZE":
+      if (error.error.code === "PR-03" && error.objectName) {
+        const message = materializeMessage(error);
+        throw apiError(422, "PR-03", message, [
+          {
+            rule: "PR-03",
+            message,
+            severity: "blocks-save",
+            hint: "Text individuell oder Text fix kürzen.",
+            target: { objectName: error.objectName, field: "description" },
+          },
+        ]);
+      }
       throw apiError(422, error.error.code, materializeMessage(error));
     case "RULES":
       throw apiError(
@@ -193,7 +226,7 @@ function toObject(row: BacnetObjectRow): Dto<typeof objectPageSchema>["rows"][nu
     notificationClass: row.notificationClass,
     alarmDefinition: row.alarmDefinition,
     refObject: row.refObject,
-    hwPoints: { DO: row.hwDo, AO: row.hwAo, DI: row.hwDi, AI: row.hwAi },
+    hwPoints: hwPointsOf(row),
     gmsVisible: row.gmsVisible,
     bmk: row.bmk,
     unit: row.unit,
@@ -463,6 +496,7 @@ export class FieldDeviceController {
   @ApiQuery({ name: "plantId", required: false })
   @ApiQuery({ name: "responsibility", required: false })
   @ApiQuery({ name: "deviation", required: false })
+  @ApiQuery({ name: "errors", required: false, type: Boolean })
   @ApiQuery({ name: "fieldDeviceId", required: false })
   @ApiQuery({ name: "q", required: false })
   @ApiQuery({ name: "offset", required: false })
@@ -475,6 +509,7 @@ export class FieldDeviceController {
     @Query("plantId", optionalUuid) plantId: string | undefined,
     @Query("responsibility") responsibility: string | undefined,
     @Query("deviation") deviation: string | undefined,
+    @Query("errors") errors: string | undefined,
     @Query("fieldDeviceId", optionalUuid) fieldDeviceId: string | undefined,
     @Query("q") query: string | undefined,
     @Query("offset", new ParseIntPipe({ optional: true })) offset: number | undefined,
@@ -485,6 +520,7 @@ export class FieldDeviceController {
       plantId,
       responsibility: responsibilityParam(responsibility),
       deviation: deviation === "true" ? true : undefined,
+      errors: errors === "true",
       fieldDeviceIds: fieldDeviceId === undefined ? undefined : [fieldDeviceId],
       query,
     };
@@ -506,8 +542,15 @@ export class FieldDeviceController {
     @Param("id", ParseUUIDPipe) id: string,
     @Body({ schema: bulkBody }) body: BulkBody,
   ): Promise<Dto<typeof bulkResultSchema>> {
-    const { ids, ...change } = body;
-    return unwrap(await this.devices.bulk(context, id, ids, change));
+    const { ids, versions, ...change } = body;
+    if (ids.length !== versions.length) {
+      throw apiError(400, "VALIDATION", "Zu jeder Objekt-ID wird eine Version benötigt.");
+    }
+    const selection = ids.map((objectId, index) => ({
+      id: objectId,
+      version: versions[index] ?? 0,
+    }));
+    return unwrap(await this.devices.bulk(context, id, selection, change));
   }
 
   @Get("field-devices/:id")

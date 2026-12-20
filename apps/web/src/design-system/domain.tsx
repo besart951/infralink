@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { useState } from "react";
+import type { FocusEvent, ReactNode } from "react";
+import { Fragment, useId, useState } from "react";
 import { Button, IconButton } from "./actions.tsx";
 import type { BacnetType } from "./data.tsx";
 import { Flag, Tag, TypeBadge } from "./data.tsx";
@@ -22,6 +22,7 @@ export type FieldDeviceRowProps = {
 
 /** InfraLink Design System: FieldDeviceRow. Flache Zeile mit aufklappbarer Objekttabelle, keine Karte. */
 export function FieldDeviceRow(props: FieldDeviceRowProps) {
+  const subtitleId = useId();
   const [ownOpen, setOwnOpen] = useState(props.defaultOpen === true);
   const open = props.open ?? ownOpen;
   function toggle() {
@@ -40,21 +41,25 @@ export function FieldDeviceRow(props: FieldDeviceRowProps) {
           <span aria-hidden="true" className="il-fd-chev">
             <Icon name="chevron" className="il-tree-chev" />
           </span>
-          <button
-            type="button"
-            className="il-fd-toggle"
-            aria-expanded={open}
-            onClick={(event) => {
-              event.stopPropagation();
-              toggle();
-            }}
-          >
-            <Tag>{props.code}</Tag>
-            <span className="il-fd-name">{props.name}</span>
-          </button>
-          {props.subtitle === undefined ? null : (
-            <span className="il-fd-sub">· {props.subtitle}</span>
-          )}
+          <div className="il-fd-labels">
+            <button
+              type="button"
+              className="il-fd-toggle"
+              aria-describedby={props.subtitle ? subtitleId : undefined}
+              aria-expanded={open}
+              onClick={(event) => {
+                event.stopPropagation();
+                toggle();
+              }}
+            >
+              <Tag>{props.code}</Tag> <span className="il-fd-name">{props.name}</span>
+            </button>
+            {props.subtitle ? (
+              <span id={subtitleId} className="il-fd-sub">
+                {props.subtitle}
+              </span>
+            ) : null}
+          </div>
         </div>
         {}
         <div className="il-fd-right" onClick={(event) => event.stopPropagation()}>
@@ -63,12 +68,14 @@ export function FieldDeviceRow(props: FieldDeviceRowProps) {
               icon="spec"
               label={`Spezifikation ${props.code}`}
               size="sm"
+              disabled={!props.onSpec}
               onClick={props.onSpec}
             />
             <IconButton
               icon="copy"
               label={`${props.code} duplizieren (nächste Position)`}
               size="sm"
+              disabled={!props.onDuplicate}
               onClick={props.onDuplicate}
             />
             <IconButton
@@ -76,6 +83,7 @@ export function FieldDeviceRow(props: FieldDeviceRowProps) {
               label={`${props.code} löschen`}
               size="sm"
               danger
+              disabled={!props.onDelete}
               onClick={props.onDelete}
             />
           </div>
@@ -111,13 +119,18 @@ export type ObjectRow = {
 export type ObjectEditColumn = "description" | "stateText" | "nc";
 
 export type ObjectTableProps = {
+  columns?: ReadonlyArray<ObjectColumn> | undefined;
+  renderDetail?: (row: ObjectRow) => ReactNode;
+  renderFlags?: (row: ObjectRow, flags: ReactNode) => ReactNode;
+  renderNameAction?: (row: ObjectRow) => ReactNode;
+  renderActions?: (row: ObjectRow) => ReactNode;
   rows: ReadonlyArray<ObjectRow>;
   onToggle?: (row: ObjectRow, active: boolean) => void;
   /** Bearbeitbare Zelle, z. B. ein `InlineInput` mit Entwurfsstand; `undefined` zeigt den Wert lesend. */
   renderEdit?: (row: ObjectRow, column: ObjectEditColumn) => ReactNode;
 };
 
-const COLUMNS = [
+export const OBJECT_COLUMNS = [
   "Typ",
   "Adr.",
   "BACnet Object Name",
@@ -126,19 +139,131 @@ const COLUMNS = [
   "NC",
   "Flags",
   "Aktiv",
-];
+] as const;
+export type ObjectColumn = (typeof OBJECT_COLUMNS)[number];
+
+/** FA-552: Der Browser berücksichtigt fixierte Nachbarzellen beim Tabben nicht. */
+function revealControl(event: FocusEvent<HTMLTableElement>) {
+  const table = event.currentTarget;
+  const scroller = table.parentElement;
+  const cell = event.target.closest("td");
+  const name = cell?.parentElement?.querySelector(".il-td-name");
+  if (!scroller || !name || cell === name || scroller.scrollLeft === 0) {
+    return;
+  }
+  const focus = event.target.getBoundingClientRect();
+  const pinned = name.getBoundingClientRect();
+  if (focus.left < pinned.right && focus.right > pinned.left) {
+    scroller.scrollLeft -= pinned.right - focus.left + scroller.clientLeft;
+  }
+}
 
 /** InfraLink Design System: ObjectTable. Native Tabelle mit Spaltenköpfen; Bedienelemente per Tab erreichbar. */
-export function ObjectTable({ rows, onToggle, renderEdit }: ObjectTableProps) {
+export function ObjectTable({
+  rows,
+  onToggle,
+  renderEdit,
+  columns = OBJECT_COLUMNS,
+  renderDetail,
+  renderFlags,
+  renderNameAction,
+  renderActions,
+}: ObjectTableProps) {
   const cell = (row: ObjectRow, column: ObjectEditColumn, fallback: ReactNode) =>
     renderEdit?.(row, column) ?? fallback;
+  const hasDescription = columns.includes("Description");
+  function renderCell(row: ObjectRow, column: ObjectColumn): ReactNode {
+    switch (column) {
+      case "Typ":
+        return (
+          <td key={column}>
+            <TypeBadge type={row.type} />
+          </td>
+        );
+      case "Adr.":
+        return (
+          <td key={column} className="il-td-addr">
+            {row.address}
+          </td>
+        );
+      case "BACnet Object Name":
+        return (
+          <td key={column} className="il-td-name">
+            {hasDescription ? null : renderActions?.(row)}
+            {row.name}
+            {renderNameAction?.(row)}
+          </td>
+        );
+      case "Description":
+        return (
+          <td key={column}>
+            {renderActions?.(row)}
+            {cell(row, "description", row.description)}
+          </td>
+        );
+      case "Zustandstext":
+        return (
+          <td key={column} className="il-td-meta">
+            {cell(row, "stateText", row.stateText ?? "–")}
+          </td>
+        );
+      case "NC":
+        return (
+          <td key={column} className="il-td-addr">
+            {cell(row, "nc", row.nc ?? "–")}
+          </td>
+        );
+      case "Flags": {
+        const flags = (
+          <span className="il-td-flags">
+            {HW_POINT_TYPES.flatMap((point) => {
+              const count = row.hw?.[point] ?? 0;
+              return count > 0 ? [<Flag key={point} kind="hw">{`${point} ${count}`}</Flag>] : [];
+            })}
+            {row.alarm === true ? <Flag kind="alarm">ALM</Flag> : null}
+            {row.role === "P" && renderFlags ? <Flag>P</Flag> : null}
+            {row.role === "U" ? <Flag kind="u">U</Flag> : null}
+            {row.deviation === true ? <Flag kind="deviation">Abw.</Flag> : null}
+          </span>
+        );
+        return <td key={column}>{renderFlags?.(row, flags) ?? flags}</td>;
+      }
+      case "Aktiv":
+        return (
+          <td key={column}>
+            {row.optional === true ? (
+              <Toggle
+                label={`Optionales Objekt ${row.address}`}
+                checked={row.active === true}
+                readOnly={onToggle === undefined}
+                onChange={
+                  onToggle === undefined
+                    ? undefined
+                    : (event) => onToggle(row, event.target.checked)
+                }
+              />
+            ) : (
+              <span className="il-td-base">Basis</span>
+            )}
+          </td>
+        );
+      default: {
+        const unknown: never = column;
+        return unknown;
+      }
+    }
+  }
   return (
-    <table className="il-table">
+    <table className="il-table app-objects" onFocusCapture={revealControl}>
       <thead>
         <tr>
-          {COLUMNS.map((column) => (
-            <th key={column} scope="col">
-              {column}
+          {columns.map((column) => (
+            <th
+              key={column}
+              className={column === "BACnet Object Name" ? "app-name-heading" : undefined}
+              scope="col"
+            >
+              {column === "NC" ? <abbr title="Meldeklasse">NC</abbr> : column}
             </th>
           ))}
         </tr>
@@ -146,46 +271,18 @@ export function ObjectTable({ rows, onToggle, renderEdit }: ObjectTableProps) {
       <tbody>
         {rows.map((row) => {
           const on = row.optional !== true || row.active === true;
+          const detail = renderDetail?.(row);
           return (
-            <tr key={row.id ?? row.name} data-off={on ? undefined : "true"}>
-              <td>
-                <TypeBadge type={row.type} />
-              </td>
-              <td className="il-td-addr">{row.address}</td>
-              <td className="il-td-name">{row.name}</td>
-              <td>{cell(row, "description", row.description)}</td>
-              <td className="il-td-meta">{cell(row, "stateText", row.stateText ?? "–")}</td>
-              <td className="il-td-addr">{cell(row, "nc", row.nc ?? "–")}</td>
-              <td>
-                <span className="il-td-flags">
-                  {HW_POINT_TYPES.flatMap((point) => {
-                    const count = row.hw?.[point] ?? 0;
-                    return count > 0
-                      ? [<Flag key={point} kind="hw">{`${point} ${count}`}</Flag>]
-                      : [];
-                  })}
-                  {row.alarm === true ? <Flag kind="alarm">ALM</Flag> : null}
-                  {row.role === "U" ? <Flag kind="u">U</Flag> : null}
-                  {row.deviation === true ? <Flag kind="deviation">Abw.</Flag> : null}
-                </span>
-              </td>
-              <td>
-                {row.optional === true ? (
-                  <Toggle
-                    label={`Optionales Objekt ${row.address}`}
-                    checked={row.active === true}
-                    readOnly={onToggle === undefined}
-                    onChange={
-                      onToggle === undefined
-                        ? undefined
-                        : (event) => onToggle(row, event.target.checked)
-                    }
-                  />
-                ) : (
-                  <span className="il-td-base">Basis</span>
-                )}
-              </td>
-            </tr>
+            <Fragment key={row.id ?? row.name}>
+              <tr data-off={on ? undefined : "true"}>
+                {columns.map((column) => renderCell(row, column))}
+              </tr>
+              {detail === undefined || detail === null ? null : (
+                <tr>
+                  <td colSpan={columns.length}>{detail}</td>
+                </tr>
+              )}
+            </Fragment>
           );
         })}
       </tbody>

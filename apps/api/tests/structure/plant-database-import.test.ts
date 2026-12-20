@@ -1,4 +1,5 @@
 import "reflect-metadata";
+import { REFERENCE_PLANTS } from "../support/reference-plants.ts";
 import type { INestApplication } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import request from "supertest";
@@ -32,11 +33,6 @@ const HEADER = [
   "Bemerkung",
   "Bemerkung_AN",
   "HWDP_SK",
-];
-/** Anlagen von 228 1111 00 laut T-01: 18 Anlagen von 1111 bis 5712. */
-const REFERENCE_PLANTS = [
-  1111, 1116, 1811, 2111, 2112, 2113, 3611, 3612, 3613, 3614, 4211, 4212, 4511, 4512, 5411, 5412,
-  5711, 5712,
 ];
 
 class RecordingMailer implements Mailer {
@@ -148,6 +144,24 @@ async function signIn(email: string): Promise<TestAgent> {
   return agent;
 }
 
+async function referencePlants() {
+  const result = await database.admin.query<{
+    id: string;
+    code: number;
+    name: string;
+    room_number: string | null;
+    version: number;
+    control_cabinet_id: string;
+  }>(
+    `select p.id, p.code, p.name, p.room_number, p.version, p.control_cabinet_id
+         from plant p join control_cabinet c on c.id = p.control_cabinet_id
+         join building_group g on g.id = c.building_group_id
+         where c.tenant_id = $1 and g.number = 228 and c.first_plant = 1111 and c.suffix = 0 order by p.code`,
+    [database.tenantA],
+  );
+  return result.rows;
+}
+
 beforeAll(async () => {
   database = await startTestDatabase();
   await member("owner", "mte@fzag.example");
@@ -208,18 +222,18 @@ describe("Import der Anlagedatenbank (FA-202, Pflichtenheft 6.1)", () => {
       buildingGroups: 2,
       iwsCodes: 2,
       cabinets: { create: 4, update: 0, unchanged: 0 },
-      plants: { create: 20, update: 0, unchanged: 0, conflict: 0 },
+      plants: { create: 23, update: 0, unchanged: 0, conflict: 0 },
       marked: 1,
       errors: 1,
     });
     expect(report.errors).toEqual([
-      { row: 24, message: "Schaltschrank-Nr. «SK ohne Nummer» ist nicht lesbar" },
+      { row: 27, message: "Schaltschrank-Nr. «SK ohne Nummer» ist nicht lesbar" },
     ]);
     const { rows } = await database.admin.query("select id from control_cabinet");
     expect(rows).toHaveLength(0);
   });
 
-  test("Übernahme: 228 1111 00 mit 18 Anlagen und Raum 1-125, B15 an 228, alles bestätigt (T-01)", async () => {
+  test("Übernahme: 228 1111 00 mit 21 Anlagen und Raum 1-125, B15 an 228, alles bestätigt (T-01)", async () => {
     const file = await workbook(referenceRows((code) => `Anlage ${code}`));
     const report = importReportSchema.parse(
       (await upload(owner, "/imports/plant-database", file)).body,
@@ -248,6 +262,14 @@ describe("Import der Anlagedatenbank (FA-202, Pflichtenheft 6.1)", () => {
       [cabinet.rows[0]?.id],
     );
     expect(plants.rows.map((plant) => plant.code)).toEqual(REFERENCE_PLANTS);
+    const link = await database.admin.query(
+      `select g.number from building_group_iws_code l
+       join building_group g on g.id = l.building_group_id
+       join iws_code i on i.id = l.iws_code_id
+       where l.tenant_id = $1 and g.number = 228 and i.letter = 'B' and i.number = 15`,
+      [database.tenantA],
+    );
+    expect(link.rows).toHaveLength(1);
     const special = await database.admin.query<{ first_plant: number; import_issue: string }>(
       "select first_plant, import_issue from control_cabinet where import_issue is not null order by first_plant",
     );
@@ -274,7 +296,7 @@ describe("Import der Anlagedatenbank (FA-202, Pflichtenheft 6.1)", () => {
     expect(report.summary).toMatchObject({
       buildingGroups: 0,
       cabinets: { create: 0, update: 0, unchanged: 3 },
-      plants: { create: 0, update: 2, unchanged: 17 },
+      plants: { create: 0, update: 2, unchanged: 20 },
     });
     expect(report.plants.map((plant) => [plant.number, plant.changes])).toEqual([
       ["228 1116", ["name"]],
@@ -318,5 +340,56 @@ describe("Import der Anlagedatenbank (FA-202, Pflichtenheft 6.1)", () => {
     expect(report.errors.map((entry) => entry.message)).toContain(
       "Anlage 228 3711 steht schon unter Schaltschrank 228 3711 00 (Zeile wird nicht übernommen)",
     );
+  });
+
+  test("T-01, FA-202: Wiederholung und Schrankkonflikt erhalten die 21 Anlagen", async () => {
+    const path = "/imports/plant-database";
+    const cabinet = HEADER.indexOf("Schaltschrank_Nr");
+    const plant = HEADER.indexOf("Anlage_Nr");
+    const source = referenceRows((code) => `Anlage ${code}`).filter(
+      (cells) => cells[cabinet] === "228 1111 00" || cells[cabinet] === "228 4611 00",
+    );
+    const file = await workbook(source);
+    expect((await upload(owner, path, file)).status).toBe(200);
+    const initial = await referencePlants();
+    expect(initial.map((entry) => entry.code)).toEqual(REFERENCE_PLANTS);
+    expect(initial.every((entry) => entry.room_number === "1-125")).toBe(true);
+    const response = await upload(owner, path, file);
+    expect(response.status).toBe(200);
+    const repeat = importReportSchema.parse(response.body);
+    expect(repeat.applied).toBe(true);
+    expect(repeat.summary).toMatchObject({
+      errors: 0,
+      cabinets: { create: 0, update: 0, unchanged: 2 },
+      plants: { create: 0, update: 0, unchanged: 22, conflict: 0 },
+    });
+    expect(await referencePlants()).toEqual(initial);
+
+    // Eine bereits vorhandene Anlage wird in der neuen Datei einem anderen Schrank zugeordnet.
+    const moved = await workbook(
+      source.map((cells) =>
+        String(cells[plant]).replaceAll(" ", "") === "2282111"
+          ? row({
+              IWS: "B15",
+              Schaltschrank_Nr: "228 4611 00",
+              Schaltschrankbezeichnung: "Pseudo SK Aussenbeleuchtung",
+              Anlage_Nr: "228 2111",
+              Anlagebezeichnung: "Konflikt",
+              R_Nr_AN: "9-999",
+            })
+          : cells,
+      ),
+    );
+    for (const endpoint of [path + "/preview", path]) {
+      const conflict = await upload(owner, endpoint, moved);
+      expect(conflict.status).toBe(200);
+      const report = importReportSchema.parse(conflict.body);
+      expect(report.applied).toBe(endpoint === path);
+      expect(report.summary.plants.conflict).toBe(1);
+      expect(report.errors).toEqual([
+        { row: 17, message: "Anlage 228 2111 liegt in InfraLink unter Schaltschrank 228 1111 00" },
+      ]);
+      expect(await referencePlants()).toEqual(initial);
+    }
   });
 });

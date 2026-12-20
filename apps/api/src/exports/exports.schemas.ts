@@ -3,10 +3,12 @@ import { EXPORT_KINDS, EXPORT_STATUSES } from "../db/schema/index.ts";
 
 /** Schemas für Exportaufträge (Pflichtenheft Kapitel 6, ADR 0005). */
 
-export const cabinetExportBody = z.strictObject({ kind: z.literal("b5-xlsx") });
+export const cabinetExportBody = z.strictObject({ kind: z.enum(["b5-xlsx", "b5-reference"]) });
 export type CabinetExportBody = z.infer<typeof cabinetExportBody>;
 
-export const controllerExportBody = z.strictObject({ kind: z.literal("controller-csv") });
+export const controllerExportBody = z.strictObject({
+  kind: z.enum(["controller-csv", "controller-ede"]),
+});
 export type ControllerExportBody = z.infer<typeof controllerExportBody>;
 
 export const revisionExportBody = z.strictObject({ kind: z.enum(["b5-xlsx", "controller-csv"]) });

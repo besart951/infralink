@@ -1,0 +1,36 @@
+/* FA-554: Der Fokus liegt ausserhalb der Zustandsmarkierung, ohne das Feld zu verschieben. */
+.il-inline-input:hover {
+  border-color: var(--ink-muted);
+}
+
+.il-inline-input:focus {
+  border-color: var(--accent-ink);
+}
+
+.il-inline-input:focus-visible {
+  outline: 2px solid var(--accent-ink);
+  outline-offset: 1px;
+}
+
+.il-inline-input:read-only {
+  border: 1px dotted var(--ink-muted);
+  background: var(--bg-inset);
+}
+
+.il-inline-input[data-dirty="true"] {
+  border-color: var(--warn);
+  box-shadow: inset var(--space-1) 0 var(--warn);
+}
+
+.il-inline-input[aria-invalid="true"] {
+  border-color: var(--bad);
+  border-style: dashed;
+}
+
+@media (forced-colors: active) {
+  /* Systemfarben ersetzen den Schatten. Die Doppellinie behält den Platz des Innenstrichs. */
+  .il-inline-input[data-dirty="true"] {
+    border-inline-start: var(--space-1) double Highlight;
+    padding-inline-start: calc(var(--space-1) / 2);
+  }
+}

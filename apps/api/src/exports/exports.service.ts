@@ -1,16 +1,23 @@
-import type { B5Controller, CatalogContent, Result } from "@infralink/domain";
+import { errorCategory } from "../error-category.ts";
+import type {
+  B5Reference,
+  B5Controller,
+  CatalogContent,
+  EdeError,
+  Result,
+} from "@infralink/domain";
 import {
-  b5ControllerRows,
+  b5WorkbookSheets,
   b5Csv,
+  edePreview,
   parseCabinetNumber,
   b5FileName,
   b5FromJson,
-  b5SheetName,
-  catalogSheets,
   err,
   ok,
 } from "@infralink/domain";
 import { Injectable, Logger } from "@nestjs/common";
+import { strToU8, zipSync } from "fflate";
 import { sql } from "drizzle-orm";
 import { CatalogRepository } from "../catalog/catalog.repository.ts";
 import { DatabaseClient } from "../db/database.client.ts";
@@ -25,6 +32,7 @@ import { FieldDeviceService } from "../devices/field-device.service.ts";
 import type { FieldDeviceError } from "../devices/field-device.service.ts";
 import { ReviewRepository } from "../review/review.repository.ts";
 import type { RevisionRow } from "../review/review.repository.ts";
+import { CabinetRepository } from "../structure/cabinet.repository.ts";
 import { AccountRepository } from "../tenancy/account.repository.ts";
 import type { TenantContext } from "../tenancy/tenant-context.ts";
 import { ExportDataRepository } from "./export-data.repository.ts";
@@ -81,6 +89,7 @@ export class ExportsService {
     private readonly reviews: ReviewRepository,
     private readonly catalog: CatalogRepository,
     private readonly data: ExportDataRepository,
+    private readonly cabinets: CabinetRepository,
     private readonly accounts: AccountRepository,
   ) {}
 
@@ -129,10 +138,19 @@ export class ExportsService {
       const access = await this.devices.controllerAccess(tx, context, params.controllerId);
       return access.ok ? ok(undefined) : err(fromDevices(access.error));
     }
-    if (params.cabinetId !== undefined && kind === "b5-xlsx") {
+    if (params.cabinetId !== undefined && (kind === "b5-xlsx" || kind === "b5-reference")) {
       // Gleiche Prüfung wie beim Export selbst; die Daten werden hier nicht gebraucht.
       const cabinet = await this.devices.cabinetExport(tx, context, params.cabinetId);
-      return cabinet.ok ? ok(undefined) : err(fromDevices(cabinet.error));
+      if (!cabinet.ok) {
+        return err(fromDevices(cabinet.error));
+      }
+      if (
+        kind === "b5-reference" &&
+        !(await this.cabinets.hasB5Reference(tx, params.cabinetId, context.tenantId))
+      ) {
+        return err(NOT_FOUND);
+      }
+      return ok(undefined);
     }
     return err(NOT_FOUND);
   }
@@ -231,16 +249,16 @@ export class ExportsService {
         return this.load(tx, context, job);
       });
       await progress(60);
-      await this.finish(claim, data.ok ? ok(await render(data.value)) : data);
+      await this.finish(claim, data.ok ? await render(data.value) : data);
     } catch (error: unknown) {
-      this.logger.error(`Exportauftrag ${claim.id} fehlgeschlagen`, error);
+      this.logger.error("Exportauftrag fehlgeschlagen " + errorCategory(error));
       await this.finish(claim, err({ code: "FAILED" }));
     }
   }
 
   private async finish(
     claim: ExportClaim,
-    file: Result<ExportFile, ExportError | { readonly code: "FAILED" }>,
+    file: Result<ExportFile, ExportError | EdeError | { readonly code: "FAILED" }>,
   ): Promise<void> {
     await inTenantTransaction(this.database.db, claim.tenantId, async (tx) =>
       file.ok
@@ -284,10 +302,25 @@ export class ExportsService {
       return allowed;
     }
     switch (job.kind) {
+      case "b5-reference":
       case "b5-xlsx":
+      case "controller-ede":
       case "controller-csv": {
         const source = await this.source(tx, context, job.params);
-        return source.ok ? ok({ kind: job.kind, source: source.value }) : source;
+        if (!source.ok) {
+          return source;
+        }
+        if (job.kind === "b5-reference" && job.params.cabinetId) {
+          const references = await this.data.references(tx, job.params.cabinetId, context.tenantId);
+          return ok({
+            kind: job.kind,
+            source: {
+              ...source.value,
+              references: new Map(references.map((ref) => [ref.gaDevice, ref.source])),
+            },
+          });
+        }
+        return ok({ kind: job.kind, source: source.value });
       }
       case "tenant-json":
         return ok({
@@ -340,6 +373,7 @@ export class ExportsService {
 }
 
 type ExportSource = {
+  readonly references?: ReadonlyMap<string, B5Reference>;
   readonly buildingGroup: number;
   readonly firstPlant: number;
   readonly suffix: number;
@@ -350,7 +384,10 @@ type ExportSource = {
 
 /** Gelesene Daten eines Auftrags, bereit zum Schreiben der Datei. */
 type ExportData =
-  | { readonly kind: "b5-xlsx" | "controller-csv"; readonly source: ExportSource }
+  | {
+      readonly kind: "b5-reference" | "b5-xlsx" | "controller-csv" | "controller-ede";
+      readonly source: ExportSource;
+    }
   | { readonly kind: "tenant-json"; readonly data: TenantData; readonly exportedAt: Date };
 
 /** Zusatz eines Medienschranks aus der Schaltschrank-Nr. im Snapshot, z. B. «228_6500.01» → 1. */
@@ -360,33 +397,56 @@ function suffixOf(cabinetNumber: string): number {
 }
 
 /** Datei aus den gelesenen Daten, ausserhalb jeder Transaktion. */
-async function render(data: ExportData): Promise<ExportFile> {
+async function render(data: ExportData): Promise<Result<ExportFile, EdeError>> {
   switch (data.kind) {
+    case "b5-reference":
     case "b5-xlsx": {
       const { sheets, catalog } = data.source;
-      const controllerSheets = sheets.map((sheet) => ({
-        name: b5SheetName(sheet.gaDevice),
-        rows: b5ControllerRows(sheet),
-        controller: true,
-      }));
-      const supplements = (catalog === undefined ? [] : catalogSheets(catalog)).map((sheet) => ({
-        ...sheet,
-        controller: false,
-      }));
-      return {
-        fileName: b5FileName(data.source, data.source.day, "xlsx"),
+      const historical = data.kind === "b5-reference";
+      return ok({
+        fileName:
+          (historical ? "Referenz_" : "") + b5FileName(data.source, data.source.day, "xlsx"),
         contentType: XLSX,
-        content: await writeWorkbook([...controllerSheets, ...supplements]),
-      };
+        content: await writeWorkbook(b5WorkbookSheets(sheets, catalog, data.source.references)),
+      });
+    }
+    case "controller-ede": {
+      const { sheets, day } = data.source;
+      const controller = sheets[0];
+      if (!controller) {
+        return err({ code: "EDE_INPUT", message: "Controller fehlt. Bitte die Auswahl prüfen." });
+      }
+      const { gaDevice, deviceInstance } = controller;
+      const result = edePreview({
+        gaDevice,
+        deviceInstance,
+        day,
+        objects: sheets.flatMap((sheet) =>
+          sheet.plants.flatMap((plant) => plant.devices.flatMap((device) => device.objects)),
+        ),
+      });
+      if (!result.ok) {
+        return result;
+      }
+      const { files, proposed } = result.value;
+      const archive = zipSync(
+        Object.fromEntries(Object.entries(files).map(([name, text]) => [name, strToU8(text)])),
+        { mtime: new Date(2000, 0, 1) },
+      );
+      return ok({
+        fileName: `EDE_Pruefausgabe_${gaDevice}_${day.replaceAll("-", "_")}_${proposed}_Vorschlaege.zip`,
+        contentType: "application/zip",
+        content: Buffer.from(archive),
+      });
     }
     case "controller-csv": {
       const first = data.source.sheets[0];
       const name = first === undefined ? "Controller" : first.deviceName;
-      return {
+      return ok({
         fileName: `${name}_${data.source.day.replaceAll("-", "_")}.csv`,
         contentType: CSV,
         content: Buffer.from(BOM + b5Csv(data.source.sheets), "utf8"),
-      };
+      });
     }
     case "tenant-json": {
       // Ohne Einrückung: grosse Mandanten bleiben so deutlich kleiner.
@@ -395,19 +455,21 @@ async function render(data: ExportData): Promise<ExportFile> {
         exportedAt: data.exportedAt.toISOString(),
         ...data.data,
       };
-      return {
+      return ok({
         fileName: `InfraLink_Mandant_${swissDay(data.exportedAt).replaceAll("-", "_")}.json`,
         contentType: JSON_TYPE,
         content: Buffer.from(JSON.stringify(document), "utf8"),
-      };
+      });
     }
     default:
       return data satisfies never;
   }
 }
 
-function failureText(error: ExportError | { readonly code: "FAILED" }): string {
+function failureText(error: ExportError | EdeError | { readonly code: "FAILED" }): string {
   switch (error.code) {
+    case "EDE_INPUT":
+      return error.message;
     case "FAILED":
       return "Der Export ist fehlgeschlagen. Bitte erneut versuchen.";
     case "NOT_FOUND":

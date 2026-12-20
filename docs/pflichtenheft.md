@@ -68,7 +68,7 @@ Das Referenzprojekt zeigt Fehler, die eine Tabelle nicht verhindert:
 
 - Ein Feldgerät ohne Anlagecode (`B015_228__AAA_R01Tem01`)
 - «Optional»-Kopfzeilen mit falschem Anlagecode (128-mal)
-- 34 von 359 Feldgeräten mit Kombinationen, die B4 nicht kennt
+- 34 von 357 Gerätezeilen mit unbekannter B4-Kombination. Die Zeilen betreffen 33 der 355 eindeutigen Feldgeräte.
 - Uneinheitliche IP-Formate (`010.014.147.110` neben `10.14.147.112`)
 - `#N/A` in den Objektnamen der Mastervorlage
 
@@ -235,7 +235,7 @@ Priorität: **M** = Muss (MVP), **S** = Soll (nach MVP), **K** = Kann. Jede Anfo
 | ID | Anforderung | Prio | Akzeptanzkriterium |
 | --- | --- | --- | --- |
 | FA-201 | Gebäudegruppen mit n:m zugeordneten IWS-Codes verwalten | M | Gebäudegruppe 228 ist IWS B15 zugeordnet; A20 umfasst 131, 132, 133 |
-| FA-202 | Schaltschränke und Anlagen aus der Anlagedatenbank importieren | M | Siehe FA-601; 228 1111 00 erscheint mit 18 Anlagen und Raum-Nr. 1-125 |
+| FA-202 | Schaltschränke und Anlagen aus der Anlagedatenbank importieren | M | Siehe FA-601; 228 1111 00 erscheint mit 21 Anlagen und Raum-Nr. 1-125 |
 | FA-203 | Neue Schaltschrank- und Anlagenummern vorschlagen | M | Nächste freie Nummer pro Gebäudegruppe und Anlageart, z. B. 228 1112; gezählt wird innerhalb des Anlageart-Bereichs ohne Ziffer 0 (1111, 1112 … 1119, 1121). Die Nummer wird standardmässig automatisch vergeben, eigene Eingabe nur als Ausnahme; der Server vergibt sie beim Speichern, damit zwei gleichzeitige Anlagen nicht dieselbe erhalten (geklärt am 9.12.2026). Status «provisorisch» bis zur Bestätigung |
 | FA-204 | Provisorische Nummern bestätigen oder ändern | M | Bestätigen setzt Status «bestätigt»; eine Änderung benennt alle abhängigen Objektnamen um und protokolliert das. Ändert sich die Nummer der ersten Anlage oder die Schaltschrank-Nr., fragt InfraLink, ob die andere Nummer den neuen Wert übernimmt (geklärt am 8.12.2026). Erhält eine Anlage im Schrank eine tiefere Nummer als die bisherige erste Anlage, fragt InfraLink ebenso, ob die Schaltschrank-Nr. sie übernimmt. Die Schaltschrank-Nr. bleibt eindeutig; ist sie vergeben, zählt der Vorschlag zur nächsten freien Nummer hoch (geklärt am 9.12.2026). Den IWS-Code eines Schaltschranks dürfen auch Planer in Phase 3 ändern |
 | FA-205 | SPS-Controller im Schaltschrank anlegen, Buchstabe automatisch | M | Dritter Controller in 228 1111 00 erhält «C»; Device Name `B015_228_1111_CAA` |
@@ -298,7 +298,7 @@ Priorität: **M** = Muss (MVP), **S** = Soll (nach MVP), **K** = Kann. Jede Anfo
 | FA-551 | Explorer: Baum Gebäudegruppe → Schaltschrank → Controller → Anlage mit Zählern | M | Jeder Knoten zeigt Anzahl Feldgeräte und Objekte |
 | FA-552 | Objektliste pro Controller mit Filter nach Typ, Anlage, Zuständigkeit, Abweichung, Fehlern | M | Filter und Suche liefern bei 20'000 Objekten in unter 1 s ein Ergebnis |
 | FA-553 | Zähler pro Objekttyp und HW-Punkte pro Controller | M | Anzahl Objekte pro Typ und Summe der HW-Punkte pro Typ; Referenz AAA: 245 AV, 41 DO, 90 DI. Zeile 14 im Excel-Blatt AAA zählt zu wenig, weil die Formeln nur bis Zeile 819 reichen; BAA und CAA stimmen bis auf die Doppelmarkierung BI/BV bei SgkSig BV01 |
-| FA-554 | Inline-Bearbeitung mit Entwurfsstand und «Alle speichern» | M | Geänderte Felder sind markiert; Sammelspeichern validiert alles; Verlassen mit offenen Änderungen fragt nach |
+| FA-554 | Inline-Bearbeitung mit Entwurfsstand und «Alle speichern» | M | Geänderte Felder sind markiert; Sammelspeichern validiert alles; Verlassen mit offenen Änderungen fragt nach. Ungespeicherte Eingaben liegen ausschliesslich im Arbeitsspeicher des offenen Tabs. Keine dauerhafte Kopie oder Wiederherstellung nach Sitzungsende oder Neustart (#182) |
 | FA-555 | Vorlagen-Bibliothek mit Suche und Kategorie-Filter | M | Suche «Pumpe» findet AaaPueNN, AaaPue01, SpaPueNN |
 
 ### 4.7 Freigabe, Revisionen und Nachvollziehbarkeit
@@ -348,6 +348,8 @@ Jeder Import zeigt vor der Übernahme einen Prüfbericht mit neuen, geänderten 
 
 ### 6.1 Import Anlagedatenbank
 
+Die Anlagedatenbank bleibt für die importierten Stammdaten führend. Der lokale Pilot prüft die Übergabe und eine Wiederholung ohne Produktivumstellung (Entscheid vom 20.12.2026, #145).
+
 Quelle ist das Blatt «Anlagen aktiv» (aktuell 4'259 Schaltschränke, 7'263 Anlagen), geliefert als Excel-Datei (.xlsx) (geklärt am 8.12.2026).
 
 | Spalte | Ziel |
@@ -375,9 +377,12 @@ Pro Datei werden alle Blätter «Projekt Controller …» gelesen:
 - Ein Apparat ohne Katalogvorlage wird zur Projektvorlage ohne Basis; der Import stellt den B4-Antrag dafür und meldet ihn im Prüfbericht (FA-411).
 - Der Import gilt für ein gewähltes Projekt und bindet sich an dessen Katalogversion (gebunden, sonst die neueste veröffentlichte). Fehlende Gebäudegruppe, IWS-Code, Schaltschrank, Anlagen, Controller, MS/TP-Geräte und Räume legt er aus der Datei an; ein neuer Schaltschrank kommt ins gewählte Projekt, neue Nummern sind provisorisch. Gebäudegruppe und IWS-Code anlegen oder verknüpfen darf nur, wer Stammdaten bearbeiten darf; einen Schaltschrank anlegen, wer ihn auch von Hand im Projekt anlegen darf; einen vorhandenen Schaltschrank ohne offenes Projekt aufnehmen nur, wer Projekte verwaltet. Sonst steht das als Fehler im Prüfbericht (geklärt am 9.12.2026)
 - Importieren darf, wer im Projekt Feldgeräte anlegen darf: Bauherr/MTE und Planer mit Bearbeitungsrecht in Phase 3; Unternehmer legen keine Feldgeräte an. Ein Controller, der nicht mehr im Entwurf ist, nimmt keine neuen Geräte, MS/TP-Geräte oder Anlagen aus dem Import auf; das steht als Fehler im Prüfbericht (geklärt am 9.12.2026)
+- Bei abweichenden Objektnamen zeigt die Vorschau den Namen aus der Datei und den aus der Gerätezuordnung gebildeten Zielnamen. Neue Geräte mit solchen Abweichungen werden nur übernommen, wenn alle zugehörigen Zielnamen ausdrücklich bestätigt wurden. Eine Grundwahl reicht dafür nicht aus. Bei Zielkollisionen (PR-01) bleibt das betroffene Gerät ausgelassen. Der fachliche Entscheid zum widersprüchlichen Raumcode im Referenzprojekt bleibt bei MTE offen (#122).
 - Die Übernahme läuft in einer Transaktion: scheitert Struktur oder Projektvorlage, bleibt nichts übernommen. Feldgeräte mit Fehlern aus der Datei (z. B. doppelter Objektname) legt der Import nicht an und meldet sie unter «Nicht übernommen». Die Live-Aktualisierung kommt als ein Ereignis pro Import
 - Bestehende Daten werden abgeglichen: Der Prüfbericht zeigt pro Controller, Feldgerät und Objekt, was neu, gleich, abweichend oder nur in InfraLink vorhanden ist. Bei Abweichungen wählt man pro Feld oder gesammelt, ob die Datei oder InfraLink gilt. Nur in InfraLink Vorhandenes bleibt und wird gemeldet. Gesperrte Feldgeräte (FA-706) und Datensätze, die sich seit der Vorschau geändert haben, werden nicht übernommen, sondern gemeldet (geklärt am 9.12.2026). Grundwahl ist InfraLink. Die Description ist nicht wählbar, sie folgt aus den Texten. Ein Objekt, das nur die Datei hat, kommt mit der Wahl «Datei» als Option der Vorlage oder als eigenes Objekt dazu (FA-507). Für den Abgleich gelten dieselben Rechte und Prüfregeln wie beim Speichern von Hand
 - Die Bezeichnung von Anlageteil und Apparat (Spalten J, K) übernimmt der Import aus der Datei, wenn sie von B3 abweicht, z. B. «Druckwaechter» statt «Druckfuehler». Sie gilt für das Feldgerät in Description und Export, auch nach späterem Speichern; ohne eigene Bezeichnung gilt B3. Die Grösse auf Objektzeilen (BA) wird zur Grösse des Objekts (geklärt am 9.12.2026)
+- Auf Objektzeilen bleiben abweichende Bezeichnungen in J und K und der für die Description verwendete Text in Q separat erhalten. Ein leeres R, das auch in der Description fehlt, unterdrückt den Gerätetext (FA-505). Die Description entsteht aus den wirksamen Texten, T zählt die Zeichen des Ergebnisses. Der Rückvergleich weist Rand-Leerzeichen gesondert aus (#123).
+- Zustandstexte behalten die Reihenfolge und die Positionen der Zustände. Beim Import leere D- und AO-Zellen bleiben bei fehlendem Zustandstext leer. Der Export verwendet die ursprüngliche Nummer aus AO nur, wenn sie in der ausgegebenen B2-Version genau zum Zustandstext passt. Abweichungen der Referenznummer bleiben im Rückvergleich sichtbar (PR-14, T-03, #125).
 - Unbekannte B4-Kombinationen prüft der Import gegen die Katalogversion des Projekts (gebunden, sonst die neueste veröffentlichte; geklärt am 8.12.2026)
 - Ungültige B4-Kombinationen, leere Anlagecodes und `#N/A` erscheinen im Prüfbericht und werden markiert übernommen
 
@@ -398,7 +403,9 @@ Regeln beim Lesen (Entscheid 8.12.2026):
 
 ### 6.4 Export B5-Excel
 
-Eine Datei pro Schaltschrank, ein Blatt pro SPS-Controller (bzw. MS/TP-Gerät), dazu die verwendeten Beilagen B2, B3, B4 und die Vorlagen der gebundenen Katalogversion. Im MVP als .xlsx ohne Makros. Später optional als .xlsm mit dem Makro-Paket der Mastervorlage, falls das ohne grossen Aufwand geht. Dateiname nach Nummerierungskatalog aus der Schaltschrank-Nr. (bei Medienschränken mit Zusatz, z. B. E_228_6500.01_42_…), Dokumentart 42: `E_228_1111_42_GA-Objektliste_2026_12_07.xlsx`.
+Für importierte Schränke gibt es zusätzlich eine ausdrücklich gekennzeichnete **B5-Referenzausgabe** (T-03, ADR 0008). Sie bewahrt bei unveränderten Daten die ursprünglichen Beschriftungen, Anlageblöcke, Stempel, Rand-Leerzeichen, Typmarkierungen und Summen sowie B4-Prüfergebnisse und B2-Verweise der Excel-Quelle. Das gilt auch bei widersprüchlichen Formelergebnissen. Quellnamen mit Mehrdeutigkeiten und Zeilen ohne Namen bleiben als Herkunft mit Blatt und Zeilennummer nachvollziehbar. Sie lösen keine automatische fachliche Umbenennung aus. Das zusätzliche Blatt «Quellzeilen» sichert für diese Fälle die Werte B–BG mit Excel-Zeilennummer und GA-Gerät, einschliesslich beider Vorkommen einer Dublette. Der Abgleich prüft die Herkunft jeder betroffenen Zeile und die zugeordnete Arbeitszeile getrennt. Der direkte Vergleich der Controllerblätter bleibt als Rohbefund sichtbar. Die Ausgabe enthält keine Makros. Arbeitsstand, Prüfung, regulärer Export, CSV und Revisionen verwenden weiterhin die Fachregeln. Geänderte Daten haben Vorrang vor historischen Werten.
+
+Eine Datei pro Schaltschrank, ein Blatt pro SPS-Controller (bzw. MS/TP-Gerät), dazu die verwendeten Beilagen B2, B3, B4 und die Vorlagen der gebundenen Katalogversion. XLSX ohne Makros genügt. Alle Rollen bearbeiten in InfraLink. Dort entstehen die Änderungsstempel gemäss FA-106. Lokale Änderungen an der exportierten Datei fliessen nicht in den Änderungsnachweis ein (#86, #144). Dateiname nach Nummerierungskatalog aus der Schaltschrank-Nr. (bei Medienschränken mit Zusatz, z. B. E_228_6500.01_42_…), Dokumentart 42: `E_228_1111_42_GA-Objektliste_2026_12_07.xlsx`.
 
 | Spalten | Inhalt |
 | --- | --- |
@@ -425,7 +432,7 @@ Zeile 14 enthält die Zähler pro Objekttyp und HW-Punkt. IP-Adressen werden ohn
 
 ### 6.6 Export EDE
 
-Nach KBOB-Empfehlung BACnet Anwendung 2021 (Kapitel 3.9): EDE der BACnet Interest Group Europe, mindestens Version 2.3, vier Tabellen, UTF-8, Einheiten als BACnet Engineering Units. InfraLink schreibt CSV mit Semikolon, vier Dateien pro Controller; die Aufteilung pro Controller bestätigt der GMS-Integrator noch (OP-02).
+Nach KBOB-Empfehlung BACnet Anwendung 2021 (Kapitel 3.9): EDE der BACnet Interest Group Europe, mindestens Version 2.3, vier Tabellen, UTF-8, Einheiten als BACnet Engineering Units. Für die gekennzeichnete EDE-Prüfausgabe schreibt InfraLink vier CSV-Dateien pro Controller mit Semikolon als Trennzeichen. Die verbindlichen Pflichtspalten und die Aufteilung für den Produktivimport bestätigt der GMS-Integrator noch (OP-02). Die Prüfausgabe ersetzt die Zielabnahme T-12 nicht.
 
 | Datei | Inhalt aus InfraLink |
 | --- | --- |
@@ -435,6 +442,8 @@ Nach KBOB-Empfehlung BACnet Anwendung 2021 (Kapitel 3.9): EDE der BACnet Interes
 | ObjectTypes | verwendete BACnet-Objekttypen |
 
 EDE verlangt eine Instanznummer, die pro Controller und Typ eindeutig ist. Die Adresse (AI01) reicht dazu nicht, weil sie sich in jedem Feldgerät wiederholt. InfraLink schlägt deshalb beim Anlegen die nächste freie Instanznummer pro Typ und Controller fortlaufend vor (höchste vorhandene + 1). Die Nummer ist von Hand änderbar; PR-12 verhindert Doubletten. Danach ändert InfraLink sie nicht mehr von selbst, auch nicht beim Umbenennen oder Verschieben, damit das GMS die Objekte wiedererkennt.
+
+Die B5-Arbeitsmappe liefert keine Objektinstanzen. Für den lokalen Vergleich behält die Prüfausgabe vorhandene Nummern bei und schlägt für fehlende Nummern je Typ in aufsteigender Reihenfolge der Object Names nach derselben Regel freie Nummern vor. Diese Vorschläge gelten nur im jeweiligen Paket und werden weder in den Arbeitsstand geschrieben noch für den Produktivimport freigegeben. Die Anzahl steht am Paket. Bei ungültigen oder doppelten Instanzen, fehlender Device Instance, fehlender Zuordnung eines Zustandstexts zu B2 oder unbekannter expliziter Einheit schlägt die Prüfausgabe mit Hinweis fehl. Die Prüfausgabe verwendet den gespeicherten Arbeitsstand, einschliesslich der Objekte der MS/TP-Blätter. Sie übernimmt numerische High_Limit und Low_Limit aus AN. Freie Platzhalter bleiben leer. Dazu gehört «Einheit Individuell» in AN der Excel-Referenz. Eine ausdrücklich genannte unbekannte Einheit in AN oder AT ist kein Platzhalter. Bei Analogobjekten ohne Einheit in AT gilt eine eindeutig angegebene Einheit in AN.
 
 ## 7 Nicht-funktionale Anforderungen
 
@@ -506,9 +515,9 @@ Referenz für alle Tests ist Schaltschrank 228 1111 00 «Klimazentrale Busgate S
 
 | Test | Ablauf | Erwartetes Ergebnis | Deckt |
 | --- | --- | --- | --- |
-| T-01 | Anlagedatenbank importieren | 228 1111 00 mit Raum-Nr. 1-125 und 18 Anlagen (1111 bis 5712); B15 ist Gebäudegruppe 228 zugeordnet | FA-201, FA-202 |
-| T-02 | Fertige Objektliste B015 importieren | 3 Controller (AAA, BAA, CAA), 1'890 BACnet-Objekte; Prüfbericht nennt 34 Feldgeräte mit unbekannter B4-Kombination (23 Kombinationen pro Anlageart-Bereich, u. a. Anl + Sol in 4211) und 1 Feldgerät ohne Anlagecode; «Optional»-Kopfzeilen zählen nicht als Feldgerät | Kapitel 6.2, PR-02, PR-06 |
-| T-03 | Import, dann B5-Export | Spalten B–BG inhaltlich gleich wie Original, ausser IP-Format, Optional-Kopfzeilen und Datumsformat | Kapitel 6.4 |
+| T-01 | Anlagedatenbank importieren | 228 1111 00 mit Raum-Nr. 1-125 und genau 21 Anlagen (1111, 1116, 1721–1729, 1731, 1741, 1811, 2111, 3611–3614, 4211, 5712); B15 ist Gebäudegruppe 228 zugeordnet | FA-201, FA-202 |
+| T-02 | Fertige Objektliste B015 importieren | 3 Controller (AAA, BAA, CAA), 1'890 BACnet-Objekte; Prüfbericht nennt 34 Excel-Quellzeilen für 33 eindeutige Feldgeräte mit unbekannter B4-Kombination (23 Kombinationen pro Anlageart-Bereich, u. a. Anl + Sol in 4211) und separat 1 Feldgerät ohne Anlagecode. Gleiche Gerätenamen erzeugen kein zweites Feldgerät. Bei fehlendem Anlagecode und vollständig übereinstimmenden Objektnamen wird der Bestand beim Wiederimport nur lesend zugeordnet. «Optional»-Kopfzeilen zählen nicht als Feldgerät | Kapitel 6.2, PR-02, PR-06 |
+| T-03 | Import, dann B5-Export | B5-Referenzausgabe gemäss 6.4. Spalten B–BG inhaltlich gleich wie Original, ausser IP-Format, Optional-Kopfzeilen und Datumsformat. Bei nicht eindeutigen Namen sind alle betroffenen Quellzeilen vollständig und die Zuordnungen zum Arbeitsstand getrennt nachzuweisen | Kapitel 6.4 |
 | T-04 | Neues Ventil in Anlage 2111, Raum R03, Controller BAA anlegen | Vorschlag Position 32 (höchste vorhandene: R07Vtl31); Name `B015_228_2111_BAA_R03Vtl32_AO01` | FA-501, FA-502 |
 | T-05 | In Anlage 4211 Anlageteil Anl + Apparat Sol wählen | Nicht wählbar; Antrag möglich; nach Freigabe wählbar, neue B4-Version vorhanden | FA-406, FA-407, PR-06 |
 | T-06 | Zwei Feldgeräte mit gleichem Namen anlegen | Zweites Speichern blockiert mit Hinweis auf das erste | PR-01 |
@@ -563,7 +572,7 @@ Geklärt am 8.12.2026:
 | Nr. | Punkt | Entscheid |
 | --- | --- | --- |
 | OP-01 | Vergabe der BACnet-Instanznummern | Fortlaufend pro Typ und Controller vorgeschlagen, von Hand änderbar (Kapitel 6.6) |
-| OP-03 | B5-Export ohne Makros | .xlsx im MVP; .xlsm mit Makro-Paket später, falls einfach (Kapitel 6.4) |
+| OP-03 | B5-Export ohne Makros | XLSX genügt. Bearbeitung und Stempel ausschliesslich in InfraLink (Kapitel 6.4, Entscheid vom 20.12.2026) |
 | OP-04 | Lizenz | Die FZAG zahlt als Mandant einen Abo-/Lizenzvertrag; eingeladene Planer und Unternehmer nutzen InfraLink in ihren Projekten ohne eigenen Vertrag. Weitere Bauherren werden eigene Mandanten mit eigenem Vertrag (Kapitel 2.5) |
 | OP-05 | Hosting und Betrieb | Infomaniak VPS in der Schweiz, Container, tägliche Backups, Support-Stufen im Vertrag (Kapitel 7.5, ADR 0001) |
 

@@ -28,11 +28,13 @@ import {
   dateTimeText,
   fieldLabel,
   historyChanges,
+  openDeviationSummary,
   historyLabel,
   statusLabel,
   valueText,
 } from "./review-labels.ts";
-import { FindingList } from "./ReviewBar.tsx";
+import type { ReviewTarget } from "./ReviewFindings.tsx";
+import { ReviewFindings } from "./ReviewFindings.tsx";
 
 type Section = "findings" | "deviations" | "comments" | "revisions" | "history";
 
@@ -56,12 +58,16 @@ function failure(error: unknown): string {
  * (FA-705), Revisionen vergleichen und exportieren (FA-703), Änderungshistorie (FA-704).
  */
 export function ReviewPanel({
+  away = false,
+  onOpen,
   id,
   tenantId,
   controllerId,
   state,
   devices,
 }: {
+  readonly away?: boolean;
+  readonly onOpen?: (target: ReviewTarget) => void;
   readonly id: string;
   readonly tenantId: string;
   readonly controllerId: string;
@@ -71,9 +77,7 @@ export function ReviewPanel({
   const [section, setSection] = useState<Section>("findings");
   const [commentTarget, setCommentTarget] = useState<CommentTarget>();
   const [history, setHistory] = useState<HistoryView>();
-  const openDeviations =
-    state.deviations.filter((entry) => !entry.confirmed).length +
-    state.projectTemplates.filter((entry) => entry.status === "open").length;
+  const { total: openDeviations, details } = openDeviationSummary(state);
   const sections: ReadonlyArray<readonly [Section, string]> = [
     ["findings", `Prüfbericht (${state.findings.length})`],
     ["deviations", `Abweichungen (${openDeviations} offen)`],
@@ -82,7 +86,7 @@ export function ReviewPanel({
     ...(state.canReadHistory ? [["history", "Historie"] as const] : []),
   ];
   return (
-    <section id={id} className="app-review" aria-label="Prüfansicht">
+    <section hidden={away} id={id} className="app-review" aria-label="Prüfansicht">
       <div className="app-chips" role="group" aria-label="Bereich der Prüfansicht">
         {sections.map(([key, label]) => (
           <Chip key={key} active={section === key} onClick={() => setSection(key)}>
@@ -91,12 +95,21 @@ export function ReviewPanel({
         ))}
       </div>
       {section === "findings" ? (
-        state.findings.length === 0 ? (
-          <EmptyState title="Keine Befunde" text="Alle Prüfregeln sind erfüllt." />
-        ) : (
-          <FindingList findings={state.findings} />
-        )
+        <ReviewFindings
+          findings={state.findings}
+          devices={devices}
+          templates={state.projectTemplates}
+          away={away}
+          onOpen={onOpen}
+          renderTemplate={(template) => (
+            <ProjectTemplateDeviations
+              tenantId={tenantId}
+              state={{ ...state, projectTemplates: [template] }}
+            />
+          )}
+        />
       ) : null}
+      {section === "deviations" ? <p>Offen · {details}</p> : null}
       {section === "deviations" && state.projectTemplates.length > 0 ? (
         <ProjectTemplateDeviations tenantId={tenantId} state={state} />
       ) : null}
@@ -504,6 +517,10 @@ function Comments({
       </div>
       {comments.isError ? (
         <LoadError error={comments.error} onRetry={() => void comments.refetch()} />
+      ) : comments.isPending || (comments.isFetching && list.length === 0) ? (
+        <p className="app-note" role="status">
+          Kommentare werden geladen …
+        </p>
       ) : list.length === 0 ? (
         <EmptyState title={onlyOpen ? "Keine offenen Kommentare" : "Keine Kommentare"} />
       ) : (

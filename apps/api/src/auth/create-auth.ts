@@ -1,3 +1,4 @@
+import { errorCategory } from "../error-category.ts";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 import { betterAuth } from "better-auth";
 import { magicLink } from "better-auth/plugins";
@@ -7,6 +8,7 @@ import type { Database } from "../db/database.ts";
 import { authAccounts, authSessions, authUsers, authVerifications } from "../db/schema/index.ts";
 import type { AccountRepository } from "../tenancy/account.repository.ts";
 import type { Mailer } from "../mail/mailer.ts";
+import { DevelopmentSignInLinkStore } from "./development-sign-in-link-store.ts";
 
 const DAY = 60 * 60 * 24;
 const MAGIC_LINK_LIFETIME = 15 * 60;
@@ -34,6 +36,7 @@ export function createAuth(
   settings: AppSettings,
   mailer: Mailer,
   accounts: AccountRepository,
+  developmentSignInLinks: DevelopmentSignInLinkStore,
 ) {
   const microsoft = settings.microsoft;
   const logger = new Logger("Auth");
@@ -105,6 +108,9 @@ export function createAuth(
           if (!(await accounts.exists(db, email))) {
             return;
           }
+          if (developmentSignInLinks.capture(email, url)) {
+            return;
+          }
           void mailer
             .send({
               to: email,
@@ -119,7 +125,7 @@ export function createAuth(
               ].join("\n"),
             })
             .catch((error: unknown) => {
-              logger.error(`Anmeldelink an ${email} nicht versandt: ${String(error)}`);
+              logger.error(`Anmeldelink nicht versandt: ${errorCategory(error)}`);
             });
         },
       }),

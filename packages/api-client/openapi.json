@@ -1,9 +1,58 @@
 {
   "openapi": "3.0.0",
   "paths": {
+    "/dev/auth/sign-in": {
+      "post": {
+        "description": "Nur in der lokalen Entwicklungsumgebung mit freigegebenem Konto verfügbar.",
+        "operationId": "DevelopmentAuthController_signIn",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "summary": "Explizit konfigurierte lokale Testsitzung starten",
+        "tags": [
+          "Nur lokale Entwicklung"
+        ]
+      }
+    },
     "/health": {
       "get": {
         "operationId": "HealthController_get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Health"
+        ]
+      }
+    },
+    "/ready": {
+      "get": {
+        "operationId": "HealthController_ready",
         "parameters": [],
         "responses": {
           "200": {
@@ -2351,6 +2400,9 @@
                     "canEdit": {
                       "type": "boolean"
                     },
+                    "hasB5Reference": {
+                      "type": "boolean"
+                    },
                     "buildingGroup": {
                       "type": "object",
                       "properties": {
@@ -2577,6 +2629,35 @@
                               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                             }
                           },
+                          "plantCounts": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "fieldDevices": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "objects": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "plantId": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                }
+                              },
+                              "required": [
+                                "fieldDevices",
+                                "objects",
+                                "plantId"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
                           "counts": {
                             "type": "object",
                             "properties": {
@@ -2654,6 +2735,7 @@
                           "version",
                           "deviceName",
                           "plantIds",
+                          "plantCounts",
                           "counts",
                           "mstpDevices"
                         ],
@@ -2677,6 +2759,7 @@
                     "version",
                     "counts",
                     "canEdit",
+                    "hasB5Reference",
                     "buildingGroup",
                     "iwsCode",
                     "plants",
@@ -6284,6 +6367,32 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "b4": {
+                      "type": "object",
+                      "properties": {
+                        "unknownRows": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "unknownDevices": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "missingPlant": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "unknownRows",
+                        "unknownDevices",
+                        "missingPlant"
+                      ],
+                      "additionalProperties": false
+                    },
                     "checksum": {
                       "type": "string"
                     },
@@ -6624,6 +6733,7 @@
                     }
                   },
                   "required": [
+                    "b4",
                     "checksum",
                     "catalogVersion",
                     "cabinet",
@@ -6713,6 +6823,32 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "b4": {
+                      "type": "object",
+                      "properties": {
+                        "unknownRows": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "unknownDevices": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "missingPlant": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "unknownRows",
+                        "unknownDevices",
+                        "missingPlant"
+                      ],
+                      "additionalProperties": false
+                    },
                     "checksum": {
                       "type": "string"
                     },
@@ -7053,6 +7189,7 @@
                     }
                   },
                   "required": [
+                    "b4",
                     "checksum",
                     "catalogVersion",
                     "cabinet",
@@ -7405,22 +7542,22 @@
                                     "DO": {
                                       "type": "integer",
                                       "minimum": 0,
-                                      "maximum": 99
+                                      "maximum": 32767
                                     },
                                     "AO": {
                                       "type": "integer",
                                       "minimum": 0,
-                                      "maximum": 99
+                                      "maximum": 32767
                                     },
                                     "DI": {
                                       "type": "integer",
                                       "minimum": 0,
-                                      "maximum": 99
+                                      "maximum": 32767
                                     },
                                     "AI": {
                                       "type": "integer",
                                       "minimum": 0,
-                                      "maximum": 99
+                                      "maximum": 32767
                                     }
                                   },
                                   "additionalProperties": false
@@ -7820,22 +7957,22 @@
                                     "DO": {
                                       "type": "integer",
                                       "minimum": 0,
-                                      "maximum": 99
+                                      "maximum": 32767
                                     },
                                     "AO": {
                                       "type": "integer",
                                       "minimum": 0,
-                                      "maximum": 99
+                                      "maximum": 32767
                                     },
                                     "DI": {
                                       "type": "integer",
                                       "minimum": 0,
-                                      "maximum": 99
+                                      "maximum": 32767
                                     },
                                     "AI": {
                                       "type": "integer",
                                       "minimum": 0,
-                                      "maximum": 99
+                                      "maximum": 32767
                                     }
                                   },
                                   "additionalProperties": false
@@ -8322,22 +8459,22 @@
                             "DO": {
                               "type": "integer",
                               "minimum": 0,
-                              "maximum": 99
+                              "maximum": 32767
                             },
                             "AO": {
                               "type": "integer",
                               "minimum": 0,
-                              "maximum": 99
+                              "maximum": 32767
                             },
                             "DI": {
                               "type": "integer",
                               "minimum": 0,
-                              "maximum": 99
+                              "maximum": 32767
                             },
                             "AI": {
                               "type": "integer",
                               "minimum": 0,
-                              "maximum": 99
+                              "maximum": 32767
                             }
                           }
                         },
@@ -8485,22 +8622,22 @@
                               "DO": {
                                 "type": "integer",
                                 "minimum": 0,
-                                "maximum": 99
+                                "maximum": 32767
                               },
                               "AO": {
                                 "type": "integer",
                                 "minimum": 0,
-                                "maximum": 99
+                                "maximum": 32767
                               },
                               "DI": {
                                 "type": "integer",
                                 "minimum": 0,
-                                "maximum": 99
+                                "maximum": 32767
                               },
                               "AI": {
                                 "type": "integer",
                                 "minimum": 0,
-                                "maximum": 99
+                                "maximum": 32767
                               }
                             },
                             "additionalProperties": false
@@ -11481,6 +11618,14 @@
             "schema": {}
           },
           {
+            "name": "errors",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "deviation",
             "required": false,
             "in": "query",
@@ -11770,6 +11915,16 @@
                           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                         }
                       },
+                      "versions": {
+                        "minItems": 1,
+                        "maxItems": 20000,
+                        "type": "array",
+                        "items": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        }
+                      },
                       "field": {
                         "type": "string",
                         "enum": [
@@ -11782,6 +11937,7 @@
                     },
                     "required": [
                       "ids",
+                      "versions",
                       "field",
                       "value"
                     ],
@@ -11798,6 +11954,16 @@
                           "type": "string",
                           "format": "uuid",
                           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        }
+                      },
+                      "versions": {
+                        "minItems": 1,
+                        "maxItems": 20000,
+                        "type": "array",
+                        "items": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
                         }
                       },
                       "field": {
@@ -11816,6 +11982,7 @@
                     },
                     "required": [
                       "ids",
+                      "versions",
                       "field",
                       "value"
                     ],
@@ -11834,6 +12001,16 @@
                           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                         }
                       },
+                      "versions": {
+                        "minItems": 1,
+                        "maxItems": 20000,
+                        "type": "array",
+                        "items": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        }
+                      },
                       "field": {
                         "type": "string",
                         "enum": [
@@ -11849,6 +12026,7 @@
                     },
                     "required": [
                       "ids",
+                      "versions",
                       "field",
                       "value"
                     ],
@@ -11865,6 +12043,16 @@
                           "type": "string",
                           "format": "uuid",
                           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        }
+                      },
+                      "versions": {
+                        "minItems": 1,
+                        "maxItems": 20000,
+                        "type": "array",
+                        "items": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
                         }
                       },
                       "field": {
@@ -11884,6 +12072,7 @@
                     },
                     "required": [
                       "ids",
+                      "versions",
                       "field",
                       "value"
                     ],
@@ -12750,22 +12939,22 @@
                             "DO": {
                               "type": "integer",
                               "minimum": 0,
-                              "maximum": 99
+                              "maximum": 32767
                             },
                             "AO": {
                               "type": "integer",
                               "minimum": 0,
-                              "maximum": 99
+                              "maximum": 32767
                             },
                             "DI": {
                               "type": "integer",
                               "minimum": 0,
-                              "maximum": 99
+                              "maximum": 32767
                             },
                             "AI": {
                               "type": "integer",
                               "minimum": 0,
-                              "maximum": 99
+                              "maximum": 32767
                             }
                           },
                           "additionalProperties": false
@@ -12852,22 +13041,22 @@
                             "DO": {
                               "type": "integer",
                               "minimum": 0,
-                              "maximum": 99
+                              "maximum": 32767
                             },
                             "AO": {
                               "type": "integer",
                               "minimum": 0,
-                              "maximum": 99
+                              "maximum": 32767
                             },
                             "DI": {
                               "type": "integer",
                               "minimum": 0,
-                              "maximum": 99
+                              "maximum": 32767
                             },
                             "AI": {
                               "type": "integer",
                               "minimum": 0,
-                              "maximum": 99
+                              "maximum": 32767
                             }
                           },
                           "additionalProperties": false
@@ -13606,22 +13795,22 @@
                                     "DO": {
                                       "type": "integer",
                                       "minimum": 0,
-                                      "maximum": 99
+                                      "maximum": 32767
                                     },
                                     "AO": {
                                       "type": "integer",
                                       "minimum": 0,
-                                      "maximum": 99
+                                      "maximum": 32767
                                     },
                                     "DI": {
                                       "type": "integer",
                                       "minimum": 0,
-                                      "maximum": 99
+                                      "maximum": 32767
                                     },
                                     "AI": {
                                       "type": "integer",
                                       "minimum": 0,
-                                      "maximum": 99
+                                      "maximum": 32767
                                     }
                                   },
                                   "additionalProperties": false
@@ -15790,7 +15979,8 @@
                   "kind": {
                     "type": "string",
                     "enum": [
-                      "b5-xlsx"
+                      "b5-xlsx",
+                      "b5-reference"
                     ]
                   }
                 },
@@ -15819,7 +16009,9 @@
                       "type": "string",
                       "enum": [
                         "b5-xlsx",
+                        "b5-reference",
                         "controller-csv",
+                        "controller-ede",
                         "tenant-json"
                       ]
                     },
@@ -15921,7 +16113,8 @@
                   "kind": {
                     "type": "string",
                     "enum": [
-                      "controller-csv"
+                      "controller-csv",
+                      "controller-ede"
                     ]
                   }
                 },
@@ -15950,7 +16143,9 @@
                       "type": "string",
                       "enum": [
                         "b5-xlsx",
+                        "b5-reference",
                         "controller-csv",
+                        "controller-ede",
                         "tenant-json"
                       ]
                     },
@@ -16082,7 +16277,9 @@
                       "type": "string",
                       "enum": [
                         "b5-xlsx",
+                        "b5-reference",
                         "controller-csv",
+                        "controller-ede",
                         "tenant-json"
                       ]
                     },
@@ -16183,7 +16380,9 @@
                       "type": "string",
                       "enum": [
                         "b5-xlsx",
+                        "b5-reference",
                         "controller-csv",
+                        "controller-ede",
                         "tenant-json"
                       ]
                     },
@@ -16286,7 +16485,9 @@
                         "type": "string",
                         "enum": [
                           "b5-xlsx",
+                          "b5-reference",
                           "controller-csv",
+                          "controller-ede",
                           "tenant-json"
                         ]
                       },
@@ -16396,7 +16597,9 @@
                       "type": "string",
                       "enum": [
                         "b5-xlsx",
+                        "b5-reference",
                         "controller-csv",
+                        "controller-ede",
                         "tenant-json"
                       ]
                     },
@@ -16680,22 +16883,22 @@
                                     "DO": {
                                       "type": "integer",
                                       "minimum": 0,
-                                      "maximum": 99
+                                      "maximum": 32767
                                     },
                                     "AO": {
                                       "type": "integer",
                                       "minimum": 0,
-                                      "maximum": 99
+                                      "maximum": 32767
                                     },
                                     "DI": {
                                       "type": "integer",
                                       "minimum": 0,
-                                      "maximum": 99
+                                      "maximum": 32767
                                     },
                                     "AI": {
                                       "type": "integer",
                                       "minimum": 0,
-                                      "maximum": 99
+                                      "maximum": 32767
                                     }
                                   },
                                   "additionalProperties": false
@@ -16976,22 +17179,22 @@
                                 "DO": {
                                   "type": "integer",
                                   "minimum": 0,
-                                  "maximum": 99
+                                  "maximum": 32767
                                 },
                                 "AO": {
                                   "type": "integer",
                                   "minimum": 0,
-                                  "maximum": 99
+                                  "maximum": 32767
                                 },
                                 "DI": {
                                   "type": "integer",
                                   "minimum": 0,
-                                  "maximum": 99
+                                  "maximum": 32767
                                 },
                                 "AI": {
                                   "type": "integer",
                                   "minimum": 0,
-                                  "maximum": 99
+                                  "maximum": 32767
                                 }
                               }
                             },
@@ -17123,22 +17326,22 @@
                                 "DO": {
                                   "type": "integer",
                                   "minimum": 0,
-                                  "maximum": 99
+                                  "maximum": 32767
                                 },
                                 "AO": {
                                   "type": "integer",
                                   "minimum": 0,
-                                  "maximum": 99
+                                  "maximum": 32767
                                 },
                                 "DI": {
                                   "type": "integer",
                                   "minimum": 0,
-                                  "maximum": 99
+                                  "maximum": 32767
                                 },
                                 "AI": {
                                   "type": "integer",
                                   "minimum": 0,
-                                  "maximum": 99
+                                  "maximum": 32767
                                 }
                               }
                             },
@@ -17361,22 +17564,22 @@
                               "DO": {
                                 "type": "integer",
                                 "minimum": 0,
-                                "maximum": 99
+                                "maximum": 32767
                               },
                               "AO": {
                                 "type": "integer",
                                 "minimum": 0,
-                                "maximum": 99
+                                "maximum": 32767
                               },
                               "DI": {
                                 "type": "integer",
                                 "minimum": 0,
-                                "maximum": 99
+                                "maximum": 32767
                               },
                               "AI": {
                                 "type": "integer",
                                 "minimum": 0,
-                                "maximum": 99
+                                "maximum": 32767
                               }
                             },
                             "additionalProperties": false
@@ -17710,22 +17913,22 @@
                               "DO": {
                                 "type": "integer",
                                 "minimum": 0,
-                                "maximum": 99
+                                "maximum": 32767
                               },
                               "AO": {
                                 "type": "integer",
                                 "minimum": 0,
-                                "maximum": 99
+                                "maximum": 32767
                               },
                               "DI": {
                                 "type": "integer",
                                 "minimum": 0,
-                                "maximum": 99
+                                "maximum": 32767
                               },
                               "AI": {
                                 "type": "integer",
                                 "minimum": 0,
-                                "maximum": 99
+                                "maximum": 32767
                               }
                             },
                             "additionalProperties": false
@@ -17984,22 +18187,22 @@
                             "DO": {
                               "type": "integer",
                               "minimum": 0,
-                              "maximum": 99
+                              "maximum": 32767
                             },
                             "AO": {
                               "type": "integer",
                               "minimum": 0,
-                              "maximum": 99
+                              "maximum": 32767
                             },
                             "DI": {
                               "type": "integer",
                               "minimum": 0,
-                              "maximum": 99
+                              "maximum": 32767
                             },
                             "AI": {
                               "type": "integer",
                               "minimum": 0,
-                              "maximum": 99
+                              "maximum": 32767
                             }
                           }
                         },
@@ -18202,22 +18405,22 @@
                               "DO": {
                                 "type": "integer",
                                 "minimum": 0,
-                                "maximum": 99
+                                "maximum": 32767
                               },
                               "AO": {
                                 "type": "integer",
                                 "minimum": 0,
-                                "maximum": 99
+                                "maximum": 32767
                               },
                               "DI": {
                                 "type": "integer",
                                 "minimum": 0,
-                                "maximum": 99
+                                "maximum": 32767
                               },
                               "AI": {
                                 "type": "integer",
                                 "minimum": 0,
-                                "maximum": 99
+                                "maximum": 32767
                               }
                             },
                             "additionalProperties": false
@@ -18616,22 +18819,22 @@
                               "DO": {
                                 "type": "integer",
                                 "minimum": 0,
-                                "maximum": 99
+                                "maximum": 32767
                               },
                               "AO": {
                                 "type": "integer",
                                 "minimum": 0,
-                                "maximum": 99
+                                "maximum": 32767
                               },
                               "DI": {
                                 "type": "integer",
                                 "minimum": 0,
-                                "maximum": 99
+                                "maximum": 32767
                               },
                               "AI": {
                                 "type": "integer",
                                 "minimum": 0,
-                                "maximum": 99
+                                "maximum": 32767
                               }
                             },
                             "additionalProperties": false
@@ -18987,22 +19190,22 @@
                               "DO": {
                                 "type": "integer",
                                 "minimum": 0,
-                                "maximum": 99
+                                "maximum": 32767
                               },
                               "AO": {
                                 "type": "integer",
                                 "minimum": 0,
-                                "maximum": 99
+                                "maximum": 32767
                               },
                               "DI": {
                                 "type": "integer",
                                 "minimum": 0,
-                                "maximum": 99
+                                "maximum": 32767
                               },
                               "AI": {
                                 "type": "integer",
                                 "minimum": 0,
-                                "maximum": 99
+                                "maximum": 32767
                               }
                             },
                             "additionalProperties": false

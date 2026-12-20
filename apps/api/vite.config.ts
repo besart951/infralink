@@ -7,6 +7,7 @@ export default defineConfig({
     entry: [
       "src/main.ts",
       "src/migrate-cli.ts",
+      "src/monitor-cli.ts",
       "src/tenant-cli.ts",
       "src/seed-cli.ts",
       "src/openapi-export.ts",

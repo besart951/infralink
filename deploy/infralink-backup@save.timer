@@ -1,0 +1,9 @@
+[Unit]
+Description=InfraLink zweimal täglich sichern
+
+[Timer]
+OnCalendar=*-*-* 00,12:20:00 Europe/Zurich
+Persistent=true
+
+[Install]
+WantedBy=timers.target

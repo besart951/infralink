@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vite-plus/test";
 import type { CatalogSheets, ParsedCatalog, Table } from "../src/catalog-import.ts";
-import { parseCatalog } from "../src/catalog-import.ts";
+import { parseCatalog, isB5Unit } from "../src/catalog-import.ts";
 import { diffCatalog, nextCatalogContent, searchTemplates } from "../src/catalog-diff.ts";
 
 /** Zeile mit Werten in bestimmten Spalten, z. B. { B: "…", AL: "BO01" }. */
@@ -168,6 +168,8 @@ describe("Mastervorlage lesen (Pflichtenheft 6.3, FA-401, FA-408)", () => {
   });
 
   test("reine Einheit wird zur Einheit, Bereiche bleiben Bemerkung (geklärt am 8.12.2026)", () => {
+    expect(isB5Unit("AI", "hPa")).toBe(true);
+    expect(isB5Unit("AI", "800–1100 hPa")).toBe(false);
     const templates = parsed().templates;
     const temperature = templates.find((template) => template.pattern === "AaaTemNN");
     expect(temperature?.objects[0]).toMatchObject({ unit: "°C" });
@@ -176,6 +178,17 @@ describe("Mastervorlage lesen (Pflichtenheft 6.3, FA-401, FA-408)", () => {
     expect(output).toMatchObject({ remark: "0 - 100%" });
     expect(output?.unit).toBeUndefined();
     expect(output?.stateText).toBeUndefined();
+  });
+
+  test("PR-14: B2 behält die Position einer Lücke zwischen Zuständen", () => {
+    const result = parseCatalog({
+      ...SHEETS,
+      stateTexts: [...SHEETS.stateTexts, row({ B: "1250", C: "Aus", D: "-", E: "Ein", F: "-" })],
+    });
+    expect(result.ok && result.value.stateTexts).toContainEqual({
+      reference: 1250,
+      text: "Aus; -; Ein",
+    });
   });
 
   test("Zustandstexte, Meldeklassen, Bezeichnungen, Bereiche und Kombinationen", () => {

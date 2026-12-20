@@ -110,6 +110,9 @@ const STRUCTURE_LABEL: Record<Report["structure"][number]["kind"], string> = {
 };
 
 const FIELD_LABEL: ReadonlyMap<string, string> = new Map([
+  ["systemPartText", "Anlageteil (J)"],
+  ["apparatusText", "Apparat (K)"],
+  ["columnQ", "Bezeichnung (Q)"],
   ["description", "Description"],
   ["textFix", "Text-Fix"],
   ["textIndividual", "Text-Individuell"],
@@ -150,6 +153,7 @@ export function B5ImportDialog({
   const notify = useNotify();
   const [file, setFile] = useState<File>();
   const [report, setReport] = useState<Report>();
+  const [namesChecked, setNamesChecked] = useState(false);
   const [error, setError] = useState<string>();
   const [side, setSide] = useState<Side>("infralink");
   const [fields, setFields] = useState<Readonly<Record<string, Side>>>({});
@@ -163,6 +167,7 @@ export function B5ImportDialog({
       readonly apply?: { readonly checksum: string; readonly choices: Choices };
     }) => send(tenantId, project.id, selected, apply),
     onSuccess: async (result) => {
+      setNamesChecked(false);
       setReport(result);
       setError(undefined);
       if (result.applied === null) {
@@ -185,12 +190,23 @@ export function B5ImportDialog({
   function preview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (file !== undefined) {
+      setReport(undefined);
       run.mutate({ selected: file });
     }
   }
 
+  // Unabhängig vom Gerätefilter und der gekürzten Tabelle alle Namensänderungen zeigen.
+  const nameChanges =
+    report?.devices.flatMap((device) =>
+      device.status === "new" && device.note === null
+        ? device.differences.filter((item) => item.field === "objectName")
+        : [],
+    ) ?? [];
   const applicable =
-    report !== undefined && report.applied === null && report.blockers.length === 0;
+    report !== undefined &&
+    run.variables?.selected === file &&
+    report.applied === null &&
+    report.blockers.length === 0;
   return (
     <Dialog
       open
@@ -203,13 +219,24 @@ export function B5ImportDialog({
           {applicable && file !== undefined ? (
             <Button
               variant="primary"
-              disabled={run.isPending}
+              disabled={run.isPending || (nameChanges.length > 0 && !namesChecked)}
               onClick={() =>
                 run.mutate({
                   selected: file,
                   apply: {
                     checksum: report.checksum,
-                    choices: { default: side, fields, versions: versionsOf(report) },
+                    choices: {
+                      default: side,
+                      fields: namesChecked
+                        ? {
+                            ...fields,
+                            ...Object.fromEntries(
+                              nameChanges.map((item) => [item.key, "infralink" as const]),
+                            ),
+                          }
+                        : fields,
+                      versions: versionsOf(report),
+                    },
                   },
                 })
               }
@@ -241,6 +268,30 @@ export function B5ImportDialog({
         </div>
         {run.isPending ? <progress aria-label="Datei wird verarbeitet" /> : null}
       </form>
+      {applicable && nameChanges.length > 0 ? (
+        <fieldset className="app-merge" disabled={run.isPending}>
+          <legend>Abweichende Objektnamen ({nameChanges.length})</legend>
+          <p>
+            Die Namen ergeben sich aus den Feldgeräten. Bei unklarer Zuordnung die Datei vor dem
+            Import mit MTE klären.
+          </p>
+          <ul className="app-plain-list">
+            {nameChanges.map((change, index) => (
+              <li key={`${change.key}-${index}`}>
+                Datei <code>{change.file}</code> → Ziel <code>{change.infralink}</code>
+              </li>
+            ))}
+          </ul>
+          <label className="app-merge-option">
+            <input
+              type="checkbox"
+              checked={namesChecked}
+              onChange={(event) => setNamesChecked(event.target.checked)}
+            />
+            Ich habe die Zuordnungen geprüft und möchte die Zielnamen übernehmen.
+          </label>
+        </fieldset>
+      ) : null}
       {report === undefined ? null : (
         <B5Report
           report={report}
@@ -278,6 +329,8 @@ function B5Report({ report, merge }: { readonly report: Report; readonly merge: 
     filter === "all" ? report.devices : report.devices.filter((entry) => entry.status === filter);
   const errors = count(report.issues, (issue) => issue.severity === "error");
   const warnings = report.issues.length - errors;
+  const { unknownRows, unknownDevices, missingPlant } = report.b4;
+  const withoutBase = count(report.variants, (variant) => variant.newApparatus);
   return (
     <section className="app-report" aria-labelledby="b5-report-title">
       <h3 id="b5-report-title" className="app-section-title">
@@ -298,8 +351,18 @@ function B5Report({ report, merge }: { readonly report: Report; readonly merge: 
           },
           { label: "Objekte", value: String(report.objectCount) },
           {
+            label: "B4 unbekannt",
+            value: `${unknownRows} ${unknownRows === 1 ? "Excel-Zeile" : "Excel-Zeilen"} · ${unknownDevices} ${unknownDevices === 1 ? "Feldgerät" : "Feldgeräte"}`,
+            tone: unknownRows > 0 ? "accent" : "ok",
+          },
+          {
+            label: "Ohne Anlagecode",
+            value: String(missingPlant),
+            tone: missingPlant > 0 ? "bad" : "ok",
+          },
+          {
             label: "Varianten",
-            value: `${count(report.variants, (variant) => !variant.exists)} neu · ${count(report.variants, (variant) => variant.newApparatus)} neuer Apparat`,
+            value: `${count(report.variants, (variant) => !variant.exists)} neu · ${withoutBase} ohne Basisvorlage`,
           },
           {
             label: "Befunde",
@@ -386,7 +449,11 @@ function B5Report({ report, merge }: { readonly report: Report; readonly merge: 
                     <td>{variant.objectCount}</td>
                     <td>
                       {variant.newApparatus ? (
-                        <Flag kind="deviation">neuer Apparat, B4-Antrag</Flag>
+                        <Flag kind="deviation">
+                          {variant.exists
+                            ? "vorhanden, ohne Basisvorlage"
+                            : "neuer Apparat, B4-Antrag"}
+                        </Flag>
                       ) : (
                         <Tag>{variant.exists ? "vorhanden" : "neu"}</Tag>
                       )}
@@ -401,7 +468,11 @@ function B5Report({ report, merge }: { readonly report: Report; readonly merge: 
 
       <details open>
         <summary>Feldgeräte ({report.devices.length})</summary>
-        <div className="app-actions" role="group" aria-label="Feldgeräte filtern">
+        <div
+          className="app-actions app-device-filters"
+          role="group"
+          aria-label="Feldgeräte filtern"
+        >
           {(["all", "new", "different", "same", "only-infralink"] as const).map((status) => (
             <Chip key={status} active={filter === status} onClick={() => setFilter(status)}>
               {status === "all" ? "Alle" : STATUS_LABEL[status]} (
@@ -413,7 +484,7 @@ function B5Report({ report, merge }: { readonly report: Report; readonly merge: 
           ))}
         </div>
         <TableScroll label="Feldgeräte">
-          <table className="il-table app-table">
+          <table className="il-table app-table app-b5-devices">
             <thead>
               <tr>
                 <th scope="col">Feldgerät</th>
@@ -427,17 +498,23 @@ function B5Report({ report, merge }: { readonly report: Report; readonly merge: 
               {devices.slice(0, LIST_LIMIT).map((entry, index) => (
                 // Die Datei kann einen Namen doppelt enthalten (PR-01).
                 <tr key={`${entry.name}-${index}`}>
-                  <td className="il-mono">{entry.name}</td>
-                  <td className="il-mono">{entry.gaDevice}</td>
-                  <td className="il-mono app-nowrap">{entry.template}</td>
-                  <td>
+                  <th scope="row" className="il-mono">
+                    {entry.name}
+                  </th>
+                  <td data-label="GA-Gerät" className="il-mono">
+                    {entry.gaDevice}
+                  </td>
+                  <td data-label="Vorlage" className="il-mono">
+                    {entry.template}
+                  </td>
+                  <td data-label="Stand">
                     <Tag>{STATUS_LABEL[entry.status]}</Tag>
                     {entry.note === null ? null : <Flag kind="deviation">{entry.note}</Flag>}
                     {entry.lockedBy === null ? null : (
                       <Flag kind="deviation">wird bearbeitet von {entry.lockedBy}</Flag>
                     )}
                   </td>
-                  <td>
+                  <td data-label="Abweichungen">
                     {entry.differences.length === 0 ? null : (
                       <details>
                         <summary>
@@ -591,6 +668,15 @@ function DifferenceItem({
   readonly blocked: string | undefined;
 }) {
   const name = useId();
+  if (difference.field === "objectName" || difference.field === "deviceName") {
+    return (
+      <li>
+        {difference.field === "deviceName" ? "Gerätename" : "Objektname"} aus Datei{" "}
+        <code>{difference.file}</code> · InfraLink <code>{difference.infralink}</code>
+        {blocked === undefined ? null : ` (${blocked})`}
+      </li>
+    );
+  }
   const [record = ""] = difference.key.split("|");
   const field = FIELD_LABEL.get(difference.field) ?? difference.field;
   if (!difference.selectable || blocked !== undefined) {

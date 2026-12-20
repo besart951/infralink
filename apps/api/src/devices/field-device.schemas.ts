@@ -19,10 +19,10 @@ const nullableText = (max: number) => text(max).nullable();
 const address = z.string().regex(/^[A-Z]{2}\d{2,3}$/, "Adresse wie AO01 oder NC007");
 const version = z.int().min(1);
 const hwPoints = z.strictObject({
-  DO: z.int().min(0).max(99).optional(),
-  AO: z.int().min(0).max(99).optional(),
-  DI: z.int().min(0).max(99).optional(),
-  AI: z.int().min(0).max(99).optional(),
+  DO: z.int().min(0).max(32_767).optional(),
+  AO: z.int().min(0).max(32_767).optional(),
+  DI: z.int().min(0).max(32_767).optional(),
+  AI: z.int().min(0).max(32_767).optional(),
 });
 
 const placeholderValues = z.record(
@@ -107,24 +107,30 @@ export type SaveDeviceBody = z.infer<typeof saveDeviceBody>;
 export const versionBody = z.strictObject({ version });
 export type VersionBody = z.infer<typeof versionBody>;
 
+// FA-514: Versionen in derselben Reihenfolge wie die IDs.
+const bulkSelection = {
+  ids: z.array(z.uuid()).min(1).max(20_000),
+  versions: z.array(version).min(1).max(20_000),
+};
+
 export const bulkBody = z.discriminatedUnion("field", [
   z.strictObject({
-    ids: z.array(z.uuid()).min(1).max(20_000),
+    ...bulkSelection,
     field: z.literal("gmsVisible"),
     value: z.boolean(),
   }),
   z.strictObject({
-    ids: z.array(z.uuid()).min(1).max(20_000),
+    ...bulkSelection,
     field: z.literal("responsibility"),
     value: z.enum(RESPONSIBILITIES),
   }),
   z.strictObject({
-    ids: z.array(z.uuid()).min(1).max(20_000),
+    ...bulkSelection,
     field: z.literal("notificationClass"),
     value: z.int().min(0).max(255).nullable(),
   }),
   z.strictObject({
-    ids: z.array(z.uuid()).min(1).max(20_000),
+    ...bulkSelection,
     field: z.enum(["bmk", "remark", "unit", "stateText"]),
     value: nullableText(2000),
   }),

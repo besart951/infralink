@@ -18,6 +18,7 @@ import { b5ImportReportSchema } from "../../src/imports/imports.schemas.ts";
 import { insertId } from "../db/database.fixture.ts";
 import type { Harness, JsonBody } from "../support/harness.ts";
 import { startHarness, WEB_ORIGIN } from "../support/harness.ts";
+import { checkObjectTimes } from "../support/nfa102.ts";
 import { master } from "../support/reference-master.ts";
 
 /**
@@ -202,15 +203,18 @@ describe("Lasttest mit synthetischem Projekt (T-11)", () => {
     const path = `/controllers/${ids.bigController}/objects`;
     const firstPage = await timed(planner, `${path}?limit=500`);
     const search = await timed(planner, `${path}?q=A17Vtl&type=AI&limit=500`);
-    const lastPage = await timed(planner, `${path}?offset=19500&limit=500`);
+    // Zusätzlich zu den 20'000 erzeugten Objekten gibt es das Vorlagenventil.
+    const total = objectPageSchema.parse(firstPage.body).total;
+    expect(total).toBeGreaterThan(20_000);
+    const fullPage = await timed(planner, `${path}?offset=19500&limit=500`);
+    const lastOffset = Math.floor((total - 1) / 500) * 500;
+    const lastPage = await timed(planner, `${path}?offset=${lastOffset}&limit=500`);
     const list = await timed(planner, `/controllers/${ids.bigController}/field-devices`);
-    expect(objectPageSchema.parse(firstPage.body).total).toBeGreaterThanOrEqual(20_000);
     expect(objectPageSchema.parse(search.body).total).toBe(990);
-    expect(objectPageSchema.parse(lastPage.body).rows).toHaveLength(500);
+    expect(objectPageSchema.parse(fullPage.body).rows).toHaveLength(500);
+    expect(objectPageSchema.parse(lastPage.body).rows).toHaveLength(total - lastOffset);
     expect(deviceListSchema.parse(list.body).devices).toHaveLength(BIG_DEVICES + 1);
-    for (const run of [firstPage, search, lastPage, list]) {
-      expect(run.ms).toBeLessThan(1000);
-    }
+    checkObjectTimes("T-11", { firstPage, search, fullPage, lastPage, list });
   });
 
   test("NFA-103: Feldgerät aus Vorlage anlegen inklusive Prüfregeln unter 2 s", async () => {
@@ -223,61 +227,79 @@ describe("Lasttest mit synthetischem Projekt (T-11)", () => {
     expect(ms).toBeLessThan(2000);
   });
 
-  let importedCabinet = "";
+  describe("B5 mit 2'000 Objekten", () => {
+    let importedCabinet: string;
+    let importMs: number;
 
-  test("NFA-105: B5-Import eines Schaltschranks mit 2'000 Objekten inklusive Prüfbericht unter 60 s", async () => {
-    const body = await importWorkbook();
-    const started = performance.now();
-    const preview = await h.upload(owner, `/projects/${project}/imports/b5/preview`, body);
-    expect(preview.status).toBe(200);
-    const report = b5ImportReportSchema.parse(preview.body);
-    const applied = await h.upload(
-      owner,
-      `/projects/${project}/imports/b5?checksum=${report.checksum}`,
-      body,
-    );
-    const ms = performance.now() - started;
-    expect(applied.status).toBe(200);
-    expect(b5ImportReportSchema.parse(applied.body).applied).toMatchObject({
-      devices: IMPORT_DEVICES,
-      skipped: [],
-    });
-    expect(ms).toBeLessThan(60_000);
-    const cabinet = await h.database.admin.query<{ id: string; objects: string }>(
-      `select k.id, count(o.id) as objects from control_cabinet k
-         join sps_controller c on c.control_cabinet_id = k.id
-         join bacnet_object o on o.controller_id = c.id
-       where k.tenant_id = $1 and k.first_plant = 1190 group by k.id`,
-      [h.tenant],
-    );
-    expect(Number(cabinet.rows[0]?.objects)).toBe(IMPORT_DEVICES * 2);
-    importedCabinet = cabinet.rows[0]?.id ?? "";
-  }, 120_000);
-
-  test("NFA-104: B5-Export eines Schaltschranks mit 2'000 Objekten als Hintergrundauftrag unter 30 s", async () => {
-    expect(importedCabinet).not.toBe("");
-    const started = performance.now();
-    const requested = await h.call(planner, "post", `/cabinets/${importedCabinet}/exports`, {
-      kind: "b5-xlsx",
-    });
-    expect(requested.status).toBe(201);
-    const id = exportJobSchema.parse(requested.body).id;
-    const progress: Array<number> = [];
-    for (;;) {
-      const job = exportJobSchema.parse((await h.call(planner, "get", `/export-jobs/${id}`)).body);
-      progress.push(job.progress);
-      if (job.status === "done" || job.status === "failed") {
-        expect(job.status).toBe("done");
-        break;
-      }
-      expect(performance.now() - started).toBeLessThan(30_000);
-      await new Promise((resolve) => {
-        setTimeout(resolve, 100);
+    beforeAll(async () => {
+      const body = await importWorkbook();
+      const started = performance.now();
+      const preview = await h.upload(owner, `/projects/${project}/imports/b5/preview`, body);
+      expect(preview.status).toBe(200);
+      const report = b5ImportReportSchema.parse(preview.body);
+      const applied = await h.upload(
+        owner,
+        `/projects/${project}/imports/b5?checksum=${report.checksum}`,
+        body,
+      );
+      importMs = performance.now() - started;
+      expect(applied.status).toBe(200);
+      expect(b5ImportReportSchema.parse(applied.body).applied).toMatchObject({
+        devices: IMPORT_DEVICES,
+        skipped: [],
       });
-    }
-    expect(performance.now() - started).toBeLessThan(30_000);
-    expect(progress.at(-1)).toBe(100);
-  }, 60_000);
+      const cabinet = await h.database.admin.query<{ id: string; objects: string }>(
+        `select k.id, count(o.id) as objects from control_cabinet k
+         left join sps_controller c on c.control_cabinet_id = k.id
+         left join bacnet_object o on o.controller_id = c.id
+       where k.tenant_id = $1 and k.first_plant = 1190 group by k.id`,
+        [h.tenant],
+      );
+      const row = cabinet.rows[0];
+      if (!row) {
+        throw new Error("B5-Import ohne Schaltschrank 1190");
+      }
+      expect(Number(row.objects)).toBe(IMPORT_DEVICES * 2);
+      importedCabinet = row.id;
+    }, 120_000);
+
+    test("NFA-105: B5-Import eines Schaltschranks mit 2'000 Objekten inklusive Prüfbericht unter 60 s", async ({
+      annotate,
+    }) => {
+      await annotate(`NFA-105 Import: ${Math.round(importMs)} ms`);
+      expect(importMs).toBeLessThan(60_000);
+    });
+
+    test("NFA-104: B5-Export eines Schaltschranks mit 2'000 Objekten als Hintergrundauftrag unter 30 s", async ({
+      annotate,
+    }) => {
+      const started = performance.now();
+      const requested = await h.call(planner, "post", `/cabinets/${importedCabinet}/exports`, {
+        kind: "b5-xlsx",
+      });
+      expect(requested.status).toBe(201);
+      const id = exportJobSchema.parse(requested.body).id;
+      const progress: Array<number> = [];
+      for (;;) {
+        const job = exportJobSchema.parse(
+          (await h.call(planner, "get", `/export-jobs/${id}`)).body,
+        );
+        progress.push(job.progress);
+        if (job.status === "done" || job.status === "failed") {
+          expect(job.status).toBe("done");
+          break;
+        }
+        expect(performance.now() - started).toBeLessThan(30_000);
+        await new Promise((resolve) => {
+          setTimeout(resolve, 100);
+        });
+      }
+      const exportMs = performance.now() - started;
+      await annotate(`NFA-104 Export: ${Math.round(exportMs)} ms`);
+      expect(exportMs).toBeLessThan(30_000);
+      expect(progress.at(-1)).toBe(100);
+    }, 60_000);
+  });
 
   test("NFA-106: Sperranzeige bei einer anderen Sitzung unter 1 s nach dem Fokus", async () => {
     const a = await connect("mte@fzag.example");

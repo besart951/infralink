@@ -2,12 +2,24 @@ import { describe, expect, test } from "vite-plus/test";
 import type { ControllerCheckInput, FieldDevice, Finding, RuleId } from "../src/index.ts";
 import {
   blockingFindings,
+  isBlockingSeverity,
+  SEVERITIES,
   checkCabinetRules,
   checkControllerRules,
+  hasNcAddressConflict,
   checkPlantRules,
   expandFieldDevice,
 } from "../src/index.ts";
 import { aaaPueNN, aaaTemNN } from "./fixtures/templates.ts";
+
+test("FA-552: Fehlerfilter umfasst Sperren in beiden Phasen und beim Speichern", () => {
+  expect(SEVERITIES.filter(isBlockingSeverity)).toEqual([
+    "blocks-save",
+    "blocks-submit",
+    "blocks-submit-phase-3",
+    "blocks-submit-phase-5",
+  ]);
+});
 
 const name = {
   iws: { letter: "B", number: 15 },
@@ -147,6 +159,15 @@ describe("Objektregeln", () => {
       input({ fieldDevices: [{ ...base, objects: numbered }] }),
     );
     expect(findings.filter((finding) => finding.rule === "PR-12").length).toBeGreaterThan(0);
+    const invalid = checkControllerRules(
+      input({ fieldDevices: [{ ...base, plant: 0, objects: numbered }] }),
+    );
+    const deviceName = invalid.find((item) => item.rule === "PR-02" && !item.target.objectName)
+      ?.target.fieldDevice;
+    expect(deviceName).toBe("VrlPue01");
+    expect(invalid.find((item) => item.target.field === "instanceNumber")?.target.fieldDevice).toBe(
+      deviceName,
+    );
   });
 
   test("PR-13: Ref.Obj. auf fehlendes Objekt", () => {
@@ -227,6 +248,15 @@ function withNc(address: number, notificationClass?: number) {
 }
 
 describe("NC-Objekte: Adresse = Meldeklasse (PR-14)", () => {
+  test("PR-14 – eine leere NC-Zuordnung sowie unabhängige Adressen anderer Typen sind zulässig", () => {
+    const nc = { type: "NC", address: 98 } as const;
+    expect(hasNcAddressConflict(nc, 98)).toBe(false);
+    expect(hasNcAddressConflict(nc, 0)).toBe(true);
+    expect(hasNcAddressConflict(nc, undefined)).toBe(false);
+    expect(hasNcAddressConflict(nc, null)).toBe(false);
+    expect(hasNcAddressConflict({ type: "AO", address: 1 }, 98)).toBe(false);
+  });
+
   test("NC098 mit Meldeklasse 98 ist gültig", () => {
     expect(checkControllerRules(withNc(98, 98))).toEqual([]);
   });
@@ -330,6 +360,45 @@ describe("Feldgeräte- und Phasenregeln", () => {
     const findings = checkControllerRules(input({ fieldDevices: [empty, empty] }));
     expect(rules(blockingFindings(findings, "submit-phase-3"))).toEqual(["PR-01"]);
     expect(rules(blockingFindings(findings, "submit-phase-5"))).toContain("PR-01");
+  });
+
+  test("PR-18: Verweis auf das tatsächliche Objekt der Abweichung", () => {
+    const deviations = new Map([
+      [
+        "B015_228_3614_AAA_VrlPue01",
+        [
+          {
+            kind: "overridden",
+            address: "BO01",
+            field: "textFix",
+            templateValue: "Start",
+            value: "Freigabe",
+          } as const,
+        ],
+      ],
+    ]);
+    expect(checkControllerRules(input({ deviations }))).toMatchObject([
+      {
+        rule: "PR-18",
+        target: { objectName: "B015_228_3614_AAA_VrlPue01_BO01", field: "textFix" },
+      },
+    ]);
+  });
+  test("PR-18: doppelte Adresse bleibt beim Gerät", () => {
+    const base = device();
+    const deviations = new Map([
+      ["B015_228_3614_AAA_VrlPue01", [{ kind: "custom-object", address: "BO01" } as const]],
+    ]);
+    const findings = checkControllerRules(
+      input({
+        deviations,
+        fieldDevices: [{ ...base, objects: [...base.objects, ...base.objects] }],
+      }),
+    );
+    expect(findings.find((entry) => entry.rule === "PR-18")?.target).toMatchObject({
+      objectName: undefined,
+      fieldDevice: "B015_228_3614_AAA_VrlPue01",
+    });
   });
 
   test("PR-18: Abweichungen sind Warnungen", () => {

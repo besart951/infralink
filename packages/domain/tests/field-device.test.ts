@@ -7,8 +7,10 @@ import type {
 } from "../src/index.ts";
 import {
   cabinetRole,
+  validObjectBmk,
   changedValues,
   editScopesOf,
+  normalizeCustomTexts,
   normalizeObjectValues,
   designationText,
   deviceDesignationText,
@@ -19,6 +21,17 @@ import {
   valuesOf,
 } from "../src/index.ts";
 import { aaaTemNN } from "./fixtures/templates.ts";
+
+test("FA-510: Nur bereits hardwarelose Importobjekte dürfen ihr altes BMK behalten", () => {
+  const hw = { hwPoints: { AO: 1 }, bmk: "Y1" };
+  const software = { hwPoints: {}, bmk: "Y1" };
+  expect(validObjectBmk(hw, undefined)).toBe(true);
+  expect(validObjectBmk(software, undefined)).toBe(false);
+  expect(validObjectBmk(software, hw)).toBe(false);
+  expect(validObjectBmk(software, software)).toBe(true);
+  expect(validObjectBmk({ ...software, bmk: "Y2" }, software)).toBe(false);
+  expect(validObjectBmk({ ...software, bmk: undefined }, hw)).toBe(true);
+});
 
 /** Vorlage AaaVtlNN, Auszug: Stellsignal und Rückmeldung (Referenzprojekt 228 1111 00, BAA). */
 const aaaVtlNN: ObjectDataTemplate = {
@@ -272,6 +285,55 @@ describe("Feldgerät materialisieren (FA-503 bis FA-511, T-04)", () => {
 });
 
 describe("Gesendeten Stand bereinigen (FA-505, FA-508)", () => {
+  test("T-03, PR-14: Teiländerung nur der Einheit behält die B2-Zuordnung des Vorlagenobjekts", () => {
+    const state = { stateSource: { reference: 1099 }, stateText: "Aus; Ein" };
+    const stored = room({ objectValues: { AO01: state } });
+    if (!stored.ok) {
+      throw new Error("erwartet ok");
+    }
+    const edits = normalizeObjectValues({ AO01: { unit: "V" } }, stored.value.objects, "1-146");
+    const saved = room({ objectValues: Object.fromEntries(edits) });
+    expect(saved.ok && saved.value.objects[0]).toMatchObject({ ...state, unit: "V" });
+  });
+
+  test("T-03, PR-14: eigene Objekte behalten bei einer Teiländerung Zustandstext und B2-Nummer", () => {
+    const state = { stateSource: { reference: 1099 }, stateText: "Aus; Ein" };
+    const stored = room({ customObjects: [{ type: "BI", address: 51, ...state }] });
+    if (!stored.ok) {
+      throw new Error("erwartet ok");
+    }
+    const customObjects = normalizeCustomTexts(
+      [{ type: "BI", address: 51, remark: "Test" }],
+      stored.value.objects,
+    );
+    const saved = room({ customObjects });
+    expect(
+      saved.ok && saved.value.objects.find((entry) => entry.origin === "custom"),
+    ).toMatchObject({ ...state, remark: "Test" });
+  });
+
+  test("T-03, FA-505: Teiländerung behält leeres R, eigenes S und Objektbezeichnung", () => {
+    const designation = { systemPartText: "Zone", apparatusText: "Regler", prefix: "Raum Klappe" };
+    const stored = room({
+      objectValues: { AO01: { designation, textIndividual: "", textFix: "Wert" } },
+    });
+    if (!stored.ok) {
+      throw new Error("erwartet ok");
+    }
+    const normalized = normalizeObjectValues(
+      { AO01: { unit: "%" } },
+      stored.value.objects,
+      "1-146",
+    );
+    const saved = room({ objectValues: Object.fromEntries(normalized) });
+    expect(saved.ok && saved.value.objects[0]).toMatchObject({
+      designation,
+      textIndividual: "",
+      description: "Raum Klappe Wert",
+      unit: "%",
+    });
+  });
+
   test("unveränderte Werte ohne Abweichung kommen aus der Vorlage, Überschreibungen bleiben", () => {
     const stored = room({ objectValues: { AO01: { textFix: "Stellsignal Kuehlen" } } });
     if (!stored.ok) {
@@ -346,6 +408,53 @@ describe("Rechte am Feldgerät (Pflichtenheft 2.3)", () => {
     expect(cabinetRole(planner, [open])).toBe("planner");
     expect(cabinetRole(planner, [{ ...open, projectStatus: "closed" }])).toBeUndefined();
     expect(cabinetRole({ ...planner, companyType: "owner" }, [])).toBe("owner");
+  });
+
+  test("FA-104, T-07: JSON-Schlüssel in beliebiger Reihenfolge, Alarmwerte bleiben geordnet", () => {
+    const state = {
+      plantId: "p",
+      systemPart: "R03",
+      apparatus: "Vtl",
+      position: 14,
+      roomNumber: "1-146",
+      textIndividual: "1-146",
+      responsibility: "P" as const,
+      enabledOptionals: [],
+      bmk: undefined,
+      specification: { kind: "Ventil", make: "Test", model: "V1" },
+      placeholderValues: {
+        AO01: { remark: ["A"], alarmDefinition: ["30", "5"] },
+        BO01: { remark: ["B"] },
+      },
+    };
+    const fromApi = {
+      ...state,
+      specification: { make: "Test", model: "V1", kind: "Ventil" },
+      placeholderValues: {
+        BO01: { remark: ["B"] },
+        AO01: { alarmDefinition: ["30", "5"], remark: ["A"] },
+      },
+    };
+    expect([...editScopesOf(state, fromApi, [], [])]).toEqual([]);
+    const swapped = {
+      ...fromApi,
+      placeholderValues: {
+        ...fromApi.placeholderValues,
+        AO01: { alarmDefinition: ["5", "30"], remark: ["A"] },
+      },
+    };
+    expect([...editScopesOf(state, swapped, [], [])]).toEqual(["execution-data"]);
+    expect([
+      ...editScopesOf(
+        state,
+        { ...fromApi, specification: { ...fromApi.specification, make: "" } },
+        [],
+        [],
+      ),
+    ]).toEqual(["execution-data"]);
+    expect([...editScopesOf(state, { ...fromApi, placeholderValues: {} }, [], [])]).toEqual([
+      "execution-data",
+    ]);
   });
 
   test("Platzhalter ausfüllen ist Ausführungsdaten, eine überschriebene Alarmdefinition ein P-Objekt", () => {

@@ -1,6 +1,6 @@
 import { canEditMasterData, lowerThanFirstPlant, suggestControllerLetter } from "@infralink/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getRouteApi } from "@tanstack/react-router";
+import { getRouteApi, Link } from "@tanstack/react-router";
 import type { FormEvent } from "react";
 import { useState } from "react";
 import { api, tenantHeader, unwrap } from "../api/client.ts";
@@ -90,6 +90,7 @@ export function CabinetPage() {
   if (cabinet.isError) {
     return (
       <section className="app-view">
+        <title>Schaltschrank · InfraLink</title>
         <LoadError error={cabinet.error} onRetry={() => void cabinet.refetch()} />
       </section>
     );
@@ -98,15 +99,36 @@ export function CabinetPage() {
   if (detail === undefined) {
     return (
       <section className="app-view">
+        <title>Schaltschrank · InfraLink</title>
         <EmptyState title="Wird geladen …" />
       </section>
     );
   }
   const owner = member !== undefined && canEditMasterData(member);
+  const controllerLink = (letter: string, plantCode?: number, plantId?: string) => (
+    <Link
+      className="il-mono"
+      key={letter}
+      to="/m/$tenantId/anlagen/$group/$cabinet/$controller"
+      params={{
+        tenantId,
+        group: String(detail.buildingGroup.number).padStart(3, "0"),
+        cabinet: detail.number.slice(4),
+        controller: letter + "AA",
+      }}
+      search={plantId ? { plantId } : {}}
+      aria-label={
+        plantCode ? "Anlage " + plantCode + " bei " + letter + "AA" : "Controller " + letter + "AA"
+      }
+    >
+      {letter}AA
+    </Link>
+  );
   const iws = detail.iwsCode === null ? "–" : `${detail.iwsCode.letter}${detail.iwsCode.number}`;
 
   return (
-    <section className="app-view" aria-labelledby="cabinet-title">
+    <section className="app-view app-cabinet" aria-labelledby="cabinet-title">
+      <title>{"Schaltschrank " + detail.number + " · InfraLink"}</title>
       <PanelHeader
         title={
           <span id="cabinet-title">
@@ -127,6 +149,21 @@ export function CabinetPage() {
                 )
               }
             />
+            {detail.hasB5Reference ? (
+              <ExportButton
+                tenantId={tenantId}
+                label="B5-Referenz"
+                accessibleName="B5-Referenz mit historischen Excel-Werten exportieren"
+                request={async () =>
+                  unwrap(
+                    await api.POST("/cabinets/{id}/exports", {
+                      params: { path: { id: detail.id }, header: tenantHeader(tenantId) },
+                      body: { kind: "b5-reference" },
+                    }),
+                  )
+                }
+              />
+            ) : null}
             {detail.canEdit ? <Button onClick={() => setEditOpen(true)}>Bearbeiten</Button> : null}
             {detail.canEdit &&
             detail.suffix === 0 &&
@@ -178,7 +215,7 @@ export function CabinetPage() {
       {detail.remark === null ? null : <p className="app-note">Bemerkung: {detail.remark}</p>}
 
       <div className="app-section-head">
-        <h2 className="il-panel-label">Anlagen</h2>
+        <h2 className="il-panel-label">Anlagen ({detail.plants.length})</h2>
         {detail.canEdit ? (
           <Button icon="plus" onClick={() => setPlantOpen(true)}>
             Anlage
@@ -193,6 +230,7 @@ export function CabinetPage() {
             <thead>
               <tr>
                 <th scope="col">Anlage</th>
+                <th scope="col">Controller</th>
                 <th scope="col">Bezeichnung</th>
                 <th scope="col">Raum</th>
                 <th scope="col">Nummer</th>
@@ -208,6 +246,17 @@ export function CabinetPage() {
               {detail.plants.map((plant) => (
                 <tr key={plant.id}>
                   <td className="il-mono">{plant.number}</td>
+                  <td>
+                    {detail.controllers.some((c) => c.plantIds.includes(plant.id)) ? (
+                      <div className="app-actions">
+                        {detail.controllers
+                          .filter((c) => c.plantIds.includes(plant.id))
+                          .map((c) => controllerLink(c.letter, plant.code, plant.id))}
+                      </div>
+                    ) : (
+                      "–"
+                    )}
+                  </td>
                   <td className="il-td-name">
                     {plant.name}
                     {plant.importIssue === null ? null : (
@@ -282,7 +331,7 @@ export function CabinetPage() {
               {detail.controllers.map((controller) => (
                 <tr key={controller.id}>
                   <td className="il-mono">
-                    {controller.letter}AA
+                    {controllerLink(controller.letter)}
                     {controller.mstpDevices.map((device) => (
                       <span key={device.id} className="il-field-hint app-row-issue">
                         {device.gaDevice} {device.name}

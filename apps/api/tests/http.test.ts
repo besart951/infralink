@@ -1,12 +1,12 @@
 import "reflect-metadata";
 import type { INestApplication } from "@nestjs/common";
-import { Body, Controller, Get, Module, Post } from "@nestjs/common";
+import { Body, Controller, Get, Logger, Module, Post } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import request from "supertest";
-import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vite-plus/test";
 import { z } from "zod";
 import { apiError } from "../src/http/api-error.ts";
-import { configureApp, createOpenApiDocument } from "../src/http/configure-app.ts";
+import { configureApp, createOpenApiDocument, monitorRequests } from "../src/http/configure-app.ts";
 
 const renameSchema = z.strictObject({
   name: z.string().trim().min(1).max(40),
@@ -37,10 +37,12 @@ class ProbeModule {}
 
 describe("Validierung und Fehlerformat (ADR 0002)", () => {
   let app: INestApplication;
+  const metrics = vi.fn<Parameters<typeof monitorRequests>[1]>();
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [ProbeModule] }).compile();
     app = moduleRef.createNestApplication({ logger: false });
+    monitorRequests(app, metrics);
     configureApp(app);
     await app.init();
   });
@@ -82,6 +84,32 @@ describe("Validierung und Fehlerformat (ADR 0002)", () => {
       statusCode: 500,
       code: "INTERNAL",
       message: "Interner Fehler",
+    });
+  });
+
+  test("FA-103, #96: Fehlerprotokolle enthalten weder interne Details noch URL-Parameter", async () => {
+    const log = vi.spyOn(Logger.prototype, "error").mockImplementation(() => undefined);
+    try {
+      const response = await request(app.getHttpServer()).get("/probe/crash?token=vertraulich");
+      expect(response.status).toBe(500);
+      expect(log).toHaveBeenCalled();
+      expect(JSON.stringify(log.mock.calls)).not.toMatch(/geheimes internes Detail|vertraulich/);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  test("#94 – HTTP-Status und Dauer ohne URL, Cookie oder Body protokollieren", async () => {
+    await request(app.getHttpServer())
+      .post("/probe?token=geheim")
+      .set("Cookie", "abc=geheim")
+      .send({ name: "geheim" });
+    const metric = metrics.mock.lastCall?.[0];
+    expect(metric).toEqual({
+      event: "http",
+      method: "POST",
+      status: 400,
+      durationMs: expect.any(Number),
     });
   });
 

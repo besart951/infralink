@@ -92,6 +92,7 @@ export function ProjectsPage() {
 
   return (
     <section className="app-view" aria-labelledby="projects-title">
+      <title>Projekte · InfraLink</title>
       <PanelHeader
         title={<span id="projects-title">Projekte</span>}
         actions={
@@ -117,35 +118,28 @@ export function ProjectsPage() {
         />
       ) : (
         <TableScroll label="Projekte">
-          <table className="il-table app-table">
+          <table className="il-table app-table app-projects">
             <thead>
               <tr>
                 <th scope="col">Projekt</th>
-                <th scope="col">Zeitraum</th>
-                <th scope="col">Phase</th>
-                <th scope="col">Status</th>
-                <th scope="col">Schaltschränke</th>
-                <th scope="col">Katalog</th>
-                <th scope="col">Vorlagen</th>
-                {manage ? (
-                  <th scope="col">
-                    <span className="il-visually-hidden">Aktionen</span>
-                  </th>
-                ) : null}
+                <th scope="col">Katalogversion</th>
+                <th scope="col">Aktionen</th>
               </tr>
             </thead>
             <tbody>
               {(projects.data ?? []).map((project) => (
                 <tr key={project.id}>
-                  <td className="il-td-name">{project.name}</td>
                   <td>
-                    {formatDate(project.startDate)} – {formatDate(project.endDate)}
-                  </td>
-                  <td>{PHASE_LABEL[project.phase]}</td>
-                  <td>
+                    <strong>{project.name}</strong>{" "}
                     <Tag>{project.status === "open" ? "aktiv" : "abgeschlossen"}</Tag>
+                    <div>
+                      {formatDate(project.startDate)} – {formatDate(project.endDate)}
+                    </div>
+                    <div>
+                      {PHASE_LABEL[project.phase]} · {project.cabinetIds.length}{" "}
+                      {project.cabinetIds.length === 1 ? "Schaltschrank" : "Schaltschränke"}
+                    </div>
                   </td>
-                  <td>{project.cabinetIds.length}</td>
                   <td>
                     <CatalogBinding
                       tenantId={tenantId}
@@ -154,51 +148,55 @@ export function ProjectsPage() {
                     />
                   </td>
                   <td>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      aria-label={`Projektvorlagen von «${project.name}»`}
-                      onClick={() => setTemplatesFor(project)}
-                    >
-                      Projektvorlagen
-                    </Button>
-                    {project.status === "open" ? (
+                    <div className="app-actions">
                       <Button
                         size="sm"
                         variant="ghost"
-                        aria-label={`B5-Import in «${project.name}»`}
-                        onClick={() => setImportFor(project)}
+                        aria-label={`Projektvorlagen von «${project.name}»`}
+                        onClick={() => setTemplatesFor(project)}
                       >
-                        B5-Import
+                        Projektvorlagen
                       </Button>
-                    ) : null}
-                  </td>
-                  {manage ? (
-                    <td>
-                      <div className="app-actions">
-                        <Button size="sm" variant="ghost" onClick={() => setDialog(project)}>
-                          Bearbeiten
-                        </Button>
-                        {project.status === "open" ? (
-                          <Button size="sm" variant="ghost" onClick={() => setCabinetsFor(project)}>
-                            Schaltschränke
-                          </Button>
-                        ) : null}
+                      {project.status === "open" ? (
                         <Button
                           size="sm"
                           variant="ghost"
-                          disabled={setStatus.isPending}
-                          onClick={() =>
-                            project.status === "open"
-                              ? setClosing(project)
-                              : setStatus.mutate({ project, close: false })
-                          }
+                          aria-label={`B5-Import in «${project.name}»`}
+                          onClick={() => setImportFor(project)}
                         >
-                          {project.status === "open" ? "Abschliessen" : "Wieder eröffnen"}
+                          B5-Import
                         </Button>
-                      </div>
-                    </td>
-                  ) : null}
+                      ) : null}
+                      {manage ? (
+                        <>
+                          <Button size="sm" variant="ghost" onClick={() => setDialog(project)}>
+                            Bearbeiten
+                          </Button>
+                          {project.status === "open" ? (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => setCabinetsFor(project)}
+                            >
+                              Schaltschränke
+                            </Button>
+                          ) : null}
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={setStatus.isPending}
+                            onClick={() =>
+                              project.status === "open"
+                                ? setClosing(project)
+                                : setStatus.mutate({ project, close: false })
+                            }
+                          >
+                            {project.status === "open" ? "Abschliessen" : "Wieder eröffnen"}
+                          </Button>
+                        </>
+                      ) : null}
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -510,26 +508,33 @@ function CatalogBinding({
     onError: (failure) => notify(message(failure), "bad"),
   });
   if (!editable || published.length === 0) {
-    return <>{bound?.label ?? "neueste"}</>;
+    return <>{bound?.label ?? published[0]?.label ?? "Neueste veröffentlichte Version"}</>;
   }
   return (
-    <select
-      className="il-select"
-      aria-label={`Katalogversion für «${project.name}»`}
-      value={project.catalogVersionId ?? ""}
-      disabled={bind.isPending}
-      onChange={(event) => {
-        if (event.target.value !== "") {
-          bind.mutate(event.target.value);
-        }
-      }}
-    >
-      {project.catalogVersionId === null ? <option value="">neueste veröffentlichte</option> : null}
-      {published.map((entry) => (
-        <option key={entry.id} value={entry.id}>
-          {entry.label}
-        </option>
-      ))}
-    </select>
+    <>
+      <span className="il-field-hint">
+        {bound?.label ?? published[0]?.label ?? "Neueste veröffentlichte Version"}
+      </span>
+      <select
+        className="il-select"
+        aria-label={`Katalogversion für «${project.name}»`}
+        value={project.catalogVersionId ?? ""}
+        disabled={bind.isPending}
+        onChange={(event) => {
+          if (event.target.value !== "") {
+            bind.mutate(event.target.value);
+          }
+        }}
+      >
+        {project.catalogVersionId === null ? (
+          <option value="">neueste veröffentlichte</option>
+        ) : null}
+        {published.map((entry) => (
+          <option key={entry.id} value={entry.id}>
+            {entry.label}
+          </option>
+        ))}
+      </select>
+    </>
   );
 }

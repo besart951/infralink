@@ -1,8 +1,9 @@
 import type { CatalogContent } from "@infralink/domain";
 import { Injectable } from "@nestjs/common";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import type { TenantTx } from "../db/database.ts";
 import {
+  b5References,
   authUsers,
   bacnetObjects,
   buildingGroupIwsCodes,
@@ -45,6 +46,7 @@ export type TenantData = {
   readonly controlCabinets: ReadonlyArray<Row<typeof controlCabinets>>;
   readonly plants: ReadonlyArray<Row<typeof plants>>;
   readonly rooms: ReadonlyArray<Row<typeof rooms>>;
+  readonly b5References: ReadonlyArray<Row<typeof b5References>>;
   readonly spsControllers: ReadonlyArray<Row<typeof spsControllers>>;
   readonly controllerPlants: ReadonlyArray<Row<typeof controllerPlants>>;
   readonly mstpDevices: ReadonlyArray<Row<typeof mstpDevices>>;
@@ -68,13 +70,30 @@ export type TenantData = {
  */
 @Injectable()
 export class ExportDataRepository {
+  async references(tx: TenantTx, cabinetId: string, tenantId: string) {
+    return tx
+      .select({ gaDevice: b5References.gaDevice, source: b5References.source })
+      .from(b5References)
+      .innerJoin(spsControllers, eq(spsControllers.id, b5References.controllerId))
+      .where(
+        and(
+          eq(spsControllers.controlCabinetId, cabinetId),
+          eq(spsControllers.tenantId, tenantId),
+          eq(b5References.tenantId, tenantId),
+        ),
+      );
+  }
   async tenantData(
     tx: TenantTx,
     tenantId: string,
     catalogContent: (versionId: string) => Promise<CatalogContent>,
   ): Promise<TenantData> {
     const [tenant] = await tx.select().from(tenants).where(eq(tenants.id, tenantId));
-    const companyRows = await tx.select().from(companies).orderBy(asc(companies.name));
+    const companyRows = await tx
+      .select()
+      .from(companies)
+      .where(eq(companies.tenantId, tenantId))
+      .orderBy(asc(companies.name));
     const members = await tx
       .select({
         member: tenantMembers,
@@ -84,37 +103,78 @@ export class ExportDataRepository {
       })
       .from(tenantMembers)
       .innerJoin(authUsers, eq(authUsers.id, tenantMembers.userId))
+      .where(eq(tenantMembers.tenantId, tenantId))
       .orderBy(asc(authUsers.email));
     const structure = {
-      buildingGroups: await tx.select().from(buildingGroups).orderBy(asc(buildingGroups.number)),
-      iwsCodes: await tx.select().from(iwsCodes),
-      buildingGroupIwsCodes: await tx.select().from(buildingGroupIwsCodes),
-      controlCabinets: await tx.select().from(controlCabinets),
-      plants: await tx.select().from(plants).orderBy(asc(plants.code)),
-      rooms: await tx.select().from(rooms),
-      spsControllers: await tx.select().from(spsControllers),
-      controllerPlants: await tx.select().from(controllerPlants),
-      mstpDevices: await tx.select().from(mstpDevices),
+      buildingGroups: await tx
+        .select()
+        .from(buildingGroups)
+        .where(eq(buildingGroups.tenantId, tenantId))
+        .orderBy(asc(buildingGroups.number)),
+      iwsCodes: await tx.select().from(iwsCodes).where(eq(iwsCodes.tenantId, tenantId)),
+      buildingGroupIwsCodes: await tx
+        .select()
+        .from(buildingGroupIwsCodes)
+        .where(eq(buildingGroupIwsCodes.tenantId, tenantId)),
+      controlCabinets: await tx
+        .select()
+        .from(controlCabinets)
+        .where(eq(controlCabinets.tenantId, tenantId)),
+      plants: await tx
+        .select()
+        .from(plants)
+        .where(eq(plants.tenantId, tenantId))
+        .orderBy(asc(plants.code)),
+      rooms: await tx.select().from(rooms).where(eq(rooms.tenantId, tenantId)),
+      b5References: await tx.select().from(b5References).where(eq(b5References.tenantId, tenantId)),
+      spsControllers: await tx
+        .select()
+        .from(spsControllers)
+        .where(eq(spsControllers.tenantId, tenantId)),
+      controllerPlants: await tx
+        .select()
+        .from(controllerPlants)
+        .where(eq(controllerPlants.tenantId, tenantId)),
+      mstpDevices: await tx.select().from(mstpDevices).where(eq(mstpDevices.tenantId, tenantId)),
     };
-    const fieldDeviceRows = await tx.select().from(fieldDevices);
-    const objectRows = await tx.select().from(bacnetObjects);
+    const fieldDeviceRows = await tx
+      .select()
+      .from(fieldDevices)
+      .where(eq(fieldDevices.tenantId, tenantId));
+    const objectRows = await tx
+      .select()
+      .from(bacnetObjects)
+      .where(eq(bacnetObjects.tenantId, tenantId));
     const projectData = {
-      projects: await tx.select().from(projects),
-      projectControlCabinets: await tx.select().from(projectControlCabinets),
-      projectMembers: await tx.select().from(projectMembers),
+      projects: await tx.select().from(projects).where(eq(projects.tenantId, tenantId)),
+      projectControlCabinets: await tx
+        .select()
+        .from(projectControlCabinets)
+        .where(eq(projectControlCabinets.tenantId, tenantId)),
+      projectMembers: await tx
+        .select()
+        .from(projectMembers)
+        .where(eq(projectMembers.tenantId, tenantId)),
     };
     const versions = await tx
       .select()
       .from(catalogVersions)
+      .where(eq(catalogVersions.tenantId, tenantId))
       .orderBy(asc(catalogVersions.createdAt));
     const catalogs: Array<Row<typeof catalogVersions> & { readonly content: CatalogContent }> = [];
     for (const version of versions) {
       catalogs.push({ ...version, content: await catalogContent(version.id) });
     }
     const review = {
-      controllerRevisions: await tx.select().from(controllerRevisions),
-      comments: await tx.select().from(comments),
-      deviationConfirmations: await tx.select().from(deviationConfirmations),
+      controllerRevisions: await tx
+        .select()
+        .from(controllerRevisions)
+        .where(eq(controllerRevisions.tenantId, tenantId)),
+      comments: await tx.select().from(comments).where(eq(comments.tenantId, tenantId)),
+      deviationConfirmations: await tx
+        .select()
+        .from(deviationConfirmations)
+        .where(eq(deviationConfirmations.tenantId, tenantId)),
     };
     return {
       tenant,

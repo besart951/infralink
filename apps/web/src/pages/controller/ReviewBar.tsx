@@ -1,6 +1,7 @@
 import type { ControllerAction } from "@infralink/domain";
 import { blockingFindings, suggestRevisionName } from "@infralink/domain";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { useState } from "react";
 import { api, tenantHeader, unwrap } from "../../api/client.ts";
 import { problemOf } from "../../api/problem.ts";
@@ -10,7 +11,14 @@ import { structureKey } from "../../api/structure-queries.ts";
 import { Button, Dialog, Field, MetaBar } from "../../design-system/index.ts";
 import { ExportButton } from "../../exports/ExportButton.tsx";
 import { useNotify } from "../../feedback/toaster.tsx";
-import { actionInfo, checkOf, severityLabel, statusLabel, statusTone } from "./review-labels.ts";
+import {
+  actionInfo,
+  checkOf,
+  openDeviationSummary,
+  severityLabel,
+  statusLabel,
+  statusTone,
+} from "./review-labels.ts";
 
 function failure(error: unknown): string {
   return problemOf(error)?.message ?? "Keine Verbindung. Bitte erneut versuchen.";
@@ -30,7 +38,13 @@ function findingRows(
 }
 
 /** Befunde als Liste mit Regel, Ort und Hinweis (Prüfbericht, FA-702). */
-export function FindingList({ findings }: { readonly findings: ReadonlyArray<FindingDto> }) {
+export function FindingList({
+  findings,
+  actions,
+}: {
+  readonly findings: ReadonlyArray<FindingDto>;
+  readonly actions?: (finding: FindingDto) => ReactNode;
+}) {
   return (
     <ul className="app-review-findings">
       {findingRows(findings).map(({ key, finding }) => (
@@ -44,6 +58,7 @@ export function FindingList({ findings }: { readonly findings: ReadonlyArray<Fin
               {finding.target.objectName ?? finding.target.fieldDevice}
             </span>
           )}
+          {actions?.(finding)}
           <span className="app-review-hint">{finding.hint}</span>
         </li>
       ))}
@@ -58,6 +73,7 @@ export function FindingList({ findings }: { readonly findings: ReadonlyArray<Fin
 export function ReviewBar({
   tenantId,
   controllerId,
+  gaDevice,
   state,
   panelOpen,
   panelId,
@@ -65,6 +81,7 @@ export function ReviewBar({
 }: {
   readonly tenantId: string;
   readonly controllerId: string;
+  readonly gaDevice: string;
   readonly state: ReviewStateDto;
   readonly panelOpen: boolean;
   /** `id` der Prüfansicht für `aria-controls`. */
@@ -72,7 +89,7 @@ export function ReviewBar({
   readonly onTogglePanel: () => void;
 }) {
   const [action, setAction] = useState<ControllerAction>();
-  const openDeviations = state.deviations.filter((entry) => !entry.confirmed).length;
+  const { total: openDeviations, details } = openDeviationSummary(state);
   return (
     <div className="app-review-bar">
       <MetaBar
@@ -85,7 +102,7 @@ export function ReviewBar({
           { label: "Revisionen", value: String(state.revisions.length) },
           {
             label: "Abweichungen offen",
-            value: String(openDeviations),
+            value: `${openDeviations} (${details})`,
             tone: openDeviations > 0 ? "accent" : undefined,
           },
           { label: "Kommentare offen", value: String(state.openComments) },
@@ -101,6 +118,35 @@ export function ReviewBar({
               await api.POST("/controllers/{id}/exports", {
                 params: { path: { id: controllerId }, header: tenantHeader(tenantId) },
                 body: { kind: "controller-csv" },
+              }),
+            )
+          }
+        />
+        <ExportButton
+          tenantId={tenantId}
+          label="EDE-Prüfausgabe"
+          variant="ghost"
+          confirmation={{
+            title: "EDE-Prüfausgabe für " + gaDevice,
+            action: "ZIP erstellen",
+            content: (
+              <>
+                <div>
+                  Die ZIP-Datei enthält vier CSV-Dateien zum gespeicherten Stand des gesamten
+                  Controllers. Ungespeicherte Änderungen bleiben im Entwurf.
+                </div>
+                <div>Fehlende Instanznummern erscheinen nur in dieser Datei als Vorschläge.</div>
+                <div className="app-note">
+                  <strong>Nur zur Prüfung.</strong> Die Freigabe für das Ziel-GMS steht noch aus.
+                </div>
+              </>
+            ),
+          }}
+          request={async () =>
+            unwrap(
+              await api.POST("/controllers/{id}/exports", {
+                params: { path: { id: controllerId }, header: tenantHeader(tenantId) },
+                body: { kind: "controller-ede" },
               }),
             )
           }
@@ -173,7 +219,7 @@ function ActionDialog({
       : check === undefined
         ? []
         : blockingFindings(state.findings, check);
-  const openDeviations = state.deviations.filter((entry) => !entry.confirmed).length;
+  const { total: openDeviations, details } = openDeviationSummary(state);
   const nameError = info.kind === "record" && name.trim() === "" ? "Namen eingeben." : undefined;
   const run = useMutation({
     mutationFn: async () => {
@@ -269,7 +315,7 @@ function ActionDialog({
           {openDeviations > 0 ? (
             <p className="app-review-warning">
               {openDeviations} Abweichung{openDeviations === 1 ? " ist" : "en sind"} noch nicht
-              bestätigt (PR-18). Sie blockieren nicht, bleiben aber offen.
+              bestätigt (PR-18). {details}. Diese Abweichungen blockieren den Übergang nicht.
             </p>
           ) : null}
           {state.openComments > 0 ? (

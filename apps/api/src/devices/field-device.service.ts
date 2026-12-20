@@ -25,11 +25,15 @@ import type {
   TemplateUpdatePlan,
 } from "@infralink/domain";
 import {
+  validObjectBmk,
+  b2ReferenceLookup,
   blockingFindings,
+  isBlockingSeverity,
   cabinetRole,
   canEdit,
   canonicalSystemPart,
   checkControllerRules,
+  hasNcAddressConflict,
   countController,
   designationText,
   deviceDesignationText,
@@ -46,6 +50,7 @@ import {
   ok,
   planTemplateUpdate,
   changedValues,
+  normalizeCustomTexts,
   normalizeObjectValues,
   selectableApparatus,
   selectableSystemParts,
@@ -90,13 +95,17 @@ import type {
   FieldDeviceValues,
   ObjectFilter,
 } from "./field-device.repository.ts";
-import { FieldDeviceRepository, toBacnetObject } from "./field-device.repository.ts";
+import { FieldDeviceRepository, hwPointsOf, toBacnetObject } from "./field-device.repository.ts";
 
 export type FieldDeviceError =
   | { readonly code: "FORBIDDEN"; readonly scope?: EditScope }
   | { readonly code: "NOT_FOUND" }
   | { readonly code: "VERSION_CONFLICT" }
-  | { readonly code: "DUPLICATE"; readonly constraint: string }
+  | {
+      readonly code: "DUPLICATE";
+      readonly constraint: string;
+      readonly existingDeviceName?: string;
+    }
   | { readonly code: "INVALID_REFERENCE"; readonly constraint: string }
   | { readonly code: "CHECK_FAILED"; readonly constraint: string }
   | { readonly code: "NO_CATALOG" }
@@ -105,7 +114,11 @@ export type FieldDeviceError =
   | { readonly code: "TEMPLATE_MISMATCH"; readonly pattern: string }
   | { readonly code: "PR-06"; readonly retiring: boolean }
   | { readonly code: "NO_FREE_POSITION" }
-  | { readonly code: "MATERIALIZE"; readonly error: DeviceError }
+  | {
+      readonly code: "MATERIALIZE";
+      readonly error: DeviceError;
+      readonly objectName?: string | undefined;
+    }
   | { readonly code: "RULES"; readonly findings: ReadonlyArray<Finding> }
   | { readonly code: "UP_TO_DATE" }
   /** Jemand anderes bearbeitet das Feldgerät gerade (FA-706). */
@@ -117,7 +130,12 @@ function actorOf(context: TenantContext): Actor {
   return { tenantId: context.tenantId, actorId: context.userId };
 }
 
-function fromWrite(error: WriteError): FieldDeviceError {
+function fromWrite(error: WriteError, deviceName?: string): FieldDeviceError {
+  // T-06: Der eindeutige Schlüssel enthält genau die Namensbestandteile im selben Controller.
+  // Der bereits materialisierte Name reicht auch bei zwei gleichzeitigen Anlegeversuchen.
+  if (error.code === "DUPLICATE" && error.constraint === "field_device_name_uq" && deviceName) {
+    return { ...error, existingDeviceName: deviceName };
+  }
   return error.code === "FA-304" ? { code: "CHECK_FAILED", constraint: "FA-304" } : error;
 }
 
@@ -128,7 +146,7 @@ function b5Device(
   names: ReadonlyMap<string, string>,
   byDevice: ReadonlyMap<string, ReadonlyArray<BacnetObjectRow>>,
   content: CatalogContent | undefined,
-  references: ReadonlyMap<string, number>,
+  references: ReturnType<typeof b2ReferenceLookup>,
 ): B5Device {
   // Die Bezeichnung aus der importierten Datei gilt vor B3 (Pflichtenheft 6.2, T-03).
   const systemPartText =
@@ -152,9 +170,7 @@ function b5Device(
     b4Known:
       content === undefined
         ? undefined
-        : selectableApparatus(content.combinations, plantCode, row.systemPart).includes(
-            row.apparatus,
-          ),
+        : findB4Combination(content.combinations, plantCode, row.systemPart, row.apparatus).ok,
     objects: (byDevice.get(row.id) ?? [])
       .toSorted((left, right) =>
         left.objectName < right.objectName ? -1 : left.objectName > right.objectName ? 1 : 0,
@@ -167,10 +183,12 @@ function b5Device(
           type: value.type,
           address: value.address,
           textIndividual: resolveTextIndividual(textIndividual, value.textIndividual),
+          designation: value.designation,
           textFix: value.textFix,
+          instanceNumber: value.instanceNumber,
           stateText: value.stateText,
-          stateTextReference:
-            value.stateText === undefined ? undefined : references.get(value.stateText),
+          blankState: value.stateSource?.blank,
+          stateTextReference: references(value.stateText, value.stateSource?.reference),
           notificationClass: value.notificationClass,
           bmk: value.bmk,
           gmsVisible: value.gmsVisible,
@@ -238,8 +256,9 @@ function withoutRepeatedHeader(findings: ReadonlyArray<Finding>): ReadonlyArray<
   });
 }
 
-/** Schreibende Zugriffe sperren den Controller gemeinsam, lesende nicht (M9). */
-type ScopeLock = "read" | "write";
+/** M9, FA-514: Massenänderungen sperren exklusiv, einzelne Speicherungen gemeinsam. */
+const SCOPE_LOCKS = { read: undefined, write: "share", bulk: "update" } as const;
+type ScopeLock = keyof typeof SCOPE_LOCKS;
 
 /** Stand der B4-Kombination eines Geräts für die Anzeige (PR-06, PR-07, FA-406). */
 export type B4State = "ok" | "retiring" | "pending" | "missing";
@@ -299,6 +318,10 @@ type ControllerScope = {
   readonly scheme: NamingScheme;
 };
 
+type ImportCache = {
+  readonly scopes: Map<string, ControllerScope>;
+  readonly catalogs: Map<string, Catalog>;
+};
 type Catalog = { readonly version: CatalogVersionRow; readonly content: CatalogContent };
 
 export type DeviceSummary = FieldDeviceRow & {
@@ -315,11 +338,17 @@ export type DeviceSummary = FieldDeviceRow & {
   readonly lockedBy: LockHolder | undefined;
 };
 
+/** Das unveränderte Muster erlaubt eine Vorschau mit noch nicht gespeicherten Platzhaltern. */
+type TemplateValues = Partial<BacnetObject> & {
+  readonly alarmPattern?: string;
+  readonly remarkPattern?: string;
+};
+
 export type DeviceDetail = {
   readonly device: FieldDeviceRow & { readonly plantCode: number; readonly name: string };
   readonly objects: ReadonlyArray<BacnetObjectRow>;
   /** Vorlagenwerte der überschriebenen Felder pro Objektadresse (FA-506). */
-  readonly templateValues: Readonly<Record<string, Partial<BacnetObject>>>;
+  readonly templateValues: Readonly<Record<string, TemplateValues>>;
   readonly optionals: ReadonlyArray<{
     readonly address: string;
     readonly textFix: string;
@@ -514,11 +543,11 @@ export class FieldDeviceService {
     controllerId: string,
     lock: ScopeLock = "read",
   ): Promise<Result<ControllerScope, FieldDeviceError>> {
-    // Schreibvorgänge sperren gemeinsam: ein Statusübergang wartet, bis sie abgeschlossen sind (M9). Lesen sperrt nicht.
+    const mode = SCOPE_LOCKS[lock];
     const controller =
-      lock === "write"
-        ? await this.controllers.findLocked(tx, controllerId, "share")
-        : await this.controllers.find(tx, controllerId);
+      mode === undefined
+        ? await this.controllers.find(tx, controllerId)
+        : await this.controllers.findLocked(tx, controllerId, mode);
     const cabinet =
       controller === undefined
         ? undefined
@@ -766,6 +795,7 @@ export class FieldDeviceService {
     lock: ScopeLock,
     /** B5-Import: Description-Text und Werte aus der Datei, unbekannte B4-Kombination markiert (6.2). */
     importing?: DeviceImport,
+    cache?: ImportCache,
   ): Promise<
     Result<
       {
@@ -780,7 +810,9 @@ export class FieldDeviceService {
       FieldDeviceError
     >
   > {
-    const scope = await this.scope(tx, context, controllerId, lock);
+    const cached = cache?.scopes.get(controllerId);
+    const scope =
+      cached === undefined ? await this.scope(tx, context, controllerId, lock) : ok(cached);
     if (!scope.ok) {
       return scope;
     }
@@ -788,10 +820,13 @@ export class FieldDeviceService {
     if (plant === undefined) {
       return err({ code: "PLANT_NOT_CONTROLLED" });
     }
-    const catalog = await this.catalogForCabinet(tx, scope.value.cabinet.id);
+    const cabinetId = scope.value.cabinet.id;
+    const catalog = cache?.catalogs.get(cabinetId) ?? (await this.catalogForCabinet(tx, cabinetId));
     if (catalog === undefined) {
       return err({ code: "NO_CATALOG" });
     }
+    cache?.scopes.set(controllerId, scope.value);
+    cache?.catalogs.set(cabinetId, catalog);
     const projectTemplateId = input.projectTemplateId ?? null;
     const candidates =
       projectTemplateId === null
@@ -895,29 +930,40 @@ export class FieldDeviceService {
    * Controllers prüft dieselbe Logik wie beim Anlegen von Hand; eine unbekannte B4-Kombination wird markiert
    * übernommen und erscheint in den Prüfregeln (PR-06).
    */
-  async importDevice(
-    tx: TenantTx,
-    context: TenantContext,
-    controllerId: string,
-    input: CreateInput,
-    importing: DeviceImport,
-  ): Promise<Result<FieldDeviceRow, FieldDeviceError>> {
-    const prepared = await this.prepareCreate(tx, context, controllerId, input, "write", importing);
-    if (!prepared.ok) {
-      return prepared;
-    }
-    const { scope, values, materialized } = prepared.value;
-    if (!this.allowed(scope, "structure")) {
-      return err({ code: "FORBIDDEN", scope: "structure" });
-    }
-    const created = await this.devices.create(
-      tx,
-      actorOf(context),
-      values,
-      materialized.objects,
-      importing.stamps,
-    );
-    return created.ok ? ok(created.value) : err(fromWrite(created.error));
+  beginDeviceImport(tx: TenantTx, context: TenantContext) {
+    // NFA-105. Erst nach dem Aufbau der Struktur starten. Die SHARE-Sperre bleibt bis zum
+    // Transaktionsende bestehen. Kein Zustand wird zwischen Konten oder Importen geteilt.
+    const cache: ImportCache = { scopes: new Map(), catalogs: new Map() };
+    return async (
+      controllerId: string,
+      input: CreateInput,
+      importing: DeviceImport,
+    ): Promise<Result<FieldDeviceRow, FieldDeviceError>> => {
+      const prepared = await this.prepareCreate(
+        tx,
+        context,
+        controllerId,
+        input,
+        "write",
+        importing,
+        cache,
+      );
+      if (!prepared.ok) {
+        return prepared;
+      }
+      const { scope, values, materialized } = prepared.value;
+      if (!this.allowed(scope, "structure")) {
+        return err({ code: "FORBIDDEN", scope: "structure" });
+      }
+      const created = await this.devices.create(
+        tx,
+        actorOf(context),
+        values,
+        materialized.objects,
+        importing.stamps,
+      );
+      return created.ok ? ok(created.value) : err(fromWrite(created.error));
+    };
   }
 
   /**
@@ -1038,7 +1084,7 @@ export class FieldDeviceService {
       }
       const created = await this.devices.create(tx, actorOf(context), values, materialized.objects);
       if (!created.ok) {
-        return err(fromWrite(created.error));
+        return err(fromWrite(created.error, materialized.fieldDeviceName));
       }
       const checked = await this.checkSaved(tx, scope, created.value.id);
       return checked.ok ? ok(created.value) : checked;
@@ -1071,8 +1117,8 @@ export class FieldDeviceService {
         tx,
         rows.map((row) => row.id),
       );
-      const objects = await this.devices.objectsOfController(tx, controllerId);
-      const byDevice = new Map<string, Array<BacnetObjectRow>>();
+      const objects = await this.devices.counterRows(tx, controllerId);
+      const byDevice = new Map<string, typeof objects>();
       for (const object of objects) {
         const list = byDevice.get(object.fieldDeviceId);
         if (list === undefined) {
@@ -1154,7 +1200,12 @@ export class FieldDeviceService {
       }
       return ok({
         devices,
-        counters: countController(objects.map(toBacnetObject)),
+        counters: countController(
+          objects.map((row) => ({
+            type: row.type,
+            hwPoints: hwPointsOf(row),
+          })),
+        ),
         canEdit: editableScopes(scope.value),
       });
     });
@@ -1231,7 +1282,7 @@ export class FieldDeviceService {
         },
         scope.scheme,
       );
-      const templateValues: Record<string, Partial<BacnetObject>> = {};
+      const templateValues: Record<string, TemplateValues> = {};
       if (base.ok) {
         const byAddress = new Map(
           base.value.objects.map((object) => [objectAddress(object.type, object.address), object]),
@@ -1244,6 +1295,18 @@ export class FieldDeviceService {
               object.overrides.map((field) => [field, original[field]]),
             );
           }
+        }
+      }
+      for (const entry of template.objects) {
+        const address = objectAddress(entry.type, entry.address);
+        if (entry.remark !== undefined) {
+          templateValues[address] = { ...templateValues[address], remarkPattern: entry.remark };
+        }
+        if (entry.alarmDefinition?.includes("???")) {
+          templateValues[address] = {
+            ...templateValues[address],
+            alarmPattern: entry.alarmDefinition,
+          };
         }
       }
       const findings = await this.findingsFor(tx, scope, device.id);
@@ -1325,6 +1388,10 @@ export class FieldDeviceService {
       return unlocked;
     }
     const ga = await this.gaDevice(tx, scope, device.mstpDeviceId);
+    const storedObjects = objects.map((object) => ({
+      ...toBacnetObject(object),
+      overrides: object.overrides,
+    }));
     const materialized = materializeDevice(
       {
         template,
@@ -1341,16 +1408,22 @@ export class FieldDeviceService {
         objectValues: Object.fromEntries(
           normalizeObjectValues(
             input.objectValues,
-            objects.map((object) => ({ ...toBacnetObject(object), overrides: object.overrides })),
+            storedObjects,
             device.textIndividual ?? undefined,
           ),
         ),
-        customObjects: input.customObjects,
+        customObjects: normalizeCustomTexts(input.customObjects, storedObjects),
       },
       scope.scheme,
     );
     if (!materialized.ok) {
-      return err({ code: "MATERIALIZE", error: materialized.error });
+      const address = materialized.error.address;
+      const failed = storedObjects.find((obj) => objectAddress(obj.type, obj.address) === address);
+      return err({
+        code: "MATERIALIZE",
+        error: materialized.error,
+        objectName: failed?.objectName,
+      });
     }
     // Wer hier nichts bearbeiten darf, speichert auch keinen unveränderten Stand (Version, Ereignis, Protokoll).
     if (editableScopes(scope).length === 0) {
@@ -1368,16 +1441,22 @@ export class FieldDeviceService {
       placeholderValues: input.placeholderValues,
       specification: { ...input.specification },
     };
-    const scopes = editScopesOf(
-      before,
-      after,
-      objects.map(toBacnetObject),
-      materialized.value.objects,
-    );
+    const scopes = editScopesOf(before, after, storedObjects, materialized.value.objects);
     for (const needed of scopes) {
       if (!this.allowed(scope, needed)) {
         return err({ code: "FORBIDDEN", scope: needed });
       }
+    }
+    // FA-510: Bestehende Importwerte unverändert erhalten, neue Kennzeichen nur mit HW-Punkten.
+    const previousByAddress = new Map(
+      storedObjects.map((obj) => [objectAddress(obj.type, obj.address), obj]),
+    );
+    if (
+      materialized.value.objects.some(
+        (obj) => !validObjectBmk(obj, previousByAddress.get(objectAddress(obj.type, obj.address))),
+      )
+    ) {
+      return err({ code: "CHECK_FAILED", constraint: "object_bmk_requires_hw" });
     }
     const saved = await this.devices.update(
       tx,
@@ -1406,7 +1485,7 @@ export class FieldDeviceService {
       materialized.value.objects,
     );
     if (!saved.ok) {
-      return err(fromWrite(saved.error));
+      return err(fromWrite(saved.error, materialized.value.fieldDeviceName));
     }
     const checked = await this.checkSaved(tx, scope, device.id);
     return checked.ok ? ok(saved.value) : checked;
@@ -1478,7 +1557,7 @@ export class FieldDeviceService {
         materialized.value.objects,
       );
       if (!created.ok) {
-        return err(fromWrite(created.error));
+        return err(fromWrite(created.error, materialized.value.fieldDeviceName));
       }
       const checked = await this.checkSaved(tx, scope, created.value.id);
       return checked.ok ? ok(created.value) : checked;
@@ -1601,7 +1680,7 @@ export class FieldDeviceService {
   async objects(
     context: TenantContext,
     controllerId: string,
-    filter: ObjectFilter,
+    filter: ObjectFilter & { readonly errors: boolean },
     page: { readonly offset: number; readonly limit: number },
   ): Promise<
     Result<
@@ -1614,27 +1693,55 @@ export class FieldDeviceService {
       if (!scope.ok) {
         return scope;
       }
-      return ok(await this.devices.objectPage(tx, controllerId, filter, page));
+      if (!filter.errors) {
+        return ok(await this.devices.objectPage(tx, controllerId, filter, page));
+      }
+      const report = await this.controllerFindings(tx, scope.value, { candidates: filter });
+      // Ein Gerätefehler betrifft alle zugehörigen Objekte. Kopfmeldungen bleiben im Prüfbericht.
+      const objectNames = new Set<string>();
+      const deviceNames = new Set<string>();
+      for (const { severity, target } of report.findings) {
+        if (!isBlockingSeverity(severity)) {
+          continue;
+        }
+        if (target.objectName !== undefined) {
+          objectNames.add(target.objectName);
+        } else if (target.fieldDevice !== undefined) {
+          deviceNames.add(target.fieldDevice);
+        }
+      }
+      const deviceIds = [...report.names].flatMap(([id, name]) =>
+        deviceNames.has(name) ? [id] : [],
+      );
+      return ok(
+        await this.devices.objectPage(
+          tx,
+          controllerId,
+          { ...filter, failures: { deviceIds, objectNames: [...objectNames] } },
+          page,
+        ),
+      );
     });
   }
 
   async bulk(
     context: TenantContext,
     controllerId: string,
-    ids: ReadonlyArray<string>,
+    selection: ReadonlyArray<{ readonly id: string; readonly version: number }>,
     change: BulkField,
   ): Promise<Result<{ readonly updated: number }, FieldDeviceError>> {
     return this.write(context, async (tx) => {
-      const scope = await this.scope(tx, context, controllerId, "write");
+      // Während Prüfung und Änderung keine parallelen Gerätespeicherungen (FA-514).
+      const scope = await this.scope(tx, context, controllerId, "bulk");
       if (!scope.ok) {
         return scope;
       }
-      const rows = await this.devices.objectsByIds(tx, controllerId, ids);
+      const expected = new Map(selection.map((row) => [row.id, row.version]));
+      const rows = await this.devices.objectsByIds(tx, controllerId, [...expected.keys()]);
       if (rows.length === 0) {
-        // Nichts gefunden: keine Änderung, kein Ereignis; ohne Objektrecht trotzdem verweigern.
         const objectScopes: ReadonlyArray<EditScope> = ["p-object", "u-object", "execution-data"];
         return objectScopes.some((edit) => this.allowed(scope.value, edit))
-          ? ok({ updated: 0 })
+          ? err({ code: "VERSION_CONFLICT" })
           : err({ code: "FORBIDDEN", scope: "p-object" });
       }
       // PR-14 wie beim Speichern: Zustandstext aus B2, Meldeklasse aus B3.
@@ -1665,6 +1772,38 @@ export class FieldDeviceService {
       ]);
       if (!unlocked.ok) {
         return unlocked;
+      }
+      if (
+        rows.length !== selection.length ||
+        rows.some((row) => expected.get(row.id) !== row.version)
+      ) {
+        return err({ code: "VERSION_CONFLICT" });
+      }
+      if (
+        change.field === "bmk" &&
+        rows.some((row) => {
+          const previous = toBacnetObject(row);
+          return !validObjectBmk({ hwPoints: previous.hwPoints, bmk: change.value }, previous);
+        })
+      ) {
+        return err({ code: "CHECK_FAILED", constraint: "object_bmk_requires_hw" });
+      }
+      if (
+        change.field === "notificationClass" &&
+        rows.some((row) => hasNcAddressConflict(row, change.value))
+      ) {
+        return err({
+          code: "RULES",
+          findings: [
+            {
+              rule: "PR-14",
+              severity: "blocks-save",
+              message: "Die Meldeklasse eines NC-Objekts muss seiner Adresse entsprechen.",
+              hint: "NC-Objekte aus der Auswahl entfernen oder die passende Meldeklasse wählen.",
+              target: { field: "notificationClass" },
+            },
+          ],
+        });
       }
       const updated = await this.devices.bulkUpdate(
         tx,
@@ -1761,7 +1900,7 @@ export class FieldDeviceService {
     scope: ControllerScope,
     deviceId: string,
   ): Promise<ReadonlyArray<Finding>> {
-    const result = await this.controllerFindings(tx, scope, deviceId);
+    const result = await this.controllerFindings(tx, scope, { onlyDevice: deviceId });
     const name = result.names.get(deviceId);
     return name === undefined
       ? []
@@ -1808,12 +1947,16 @@ export class FieldDeviceService {
 
   /**
    * Prüfregeln über den ganzen Controller, je MS/TP-Gerät eine Liste (Kapitel 5). Mit `onlyDevice` nur die
-   * Liste dieses Geräts, damit Speichern schnell bleibt.
+   * Liste dieses Geräts, damit Speichern schnell bleibt. Nur bei der Fehlersuche mit
+   * `candidates` können Objekte unbeteiligter Geräte fehlen.
    */
   private async controllerFindings(
     tx: TenantTx,
     scope: ControllerScope,
-    onlyDevice?: string,
+    {
+      onlyDevice,
+      candidates,
+    }: { readonly onlyDevice?: string; readonly candidates?: ObjectFilter } = {},
   ): Promise<{
     readonly findings: ReadonlyArray<Finding>;
     readonly names: ReadonlyMap<string, string>;
@@ -1821,7 +1964,7 @@ export class FieldDeviceService {
     readonly objects: ReadonlyArray<BacnetObjectRow>;
   }> {
     const { rows, names, gaCache } = await this.deviceNames(tx, scope);
-    const objects = await this.devices.objectsOfController(tx, scope.controller.id);
+    const objects = await this.devices.objectsOfController(tx, scope.controller.id, candidates);
     const target = onlyDevice === undefined ? undefined : rows.find((row) => row.id === onlyDevice);
     if (scope.iws === undefined || (onlyDevice !== undefined && target === undefined)) {
       return { findings: [], names, rows, objects };
@@ -2028,9 +2171,7 @@ export class FieldDeviceService {
   ): Promise<ReadonlyArray<B5Controller>> {
     const { rows, names, gaCache } = await this.deviceNames(tx, scope);
     const objects = await this.devices.objectsOfController(tx, scope.controller.id);
-    const references = new Map(
-      (content?.stateTexts ?? []).map((entry) => [entry.text, entry.reference]),
-    );
+    const references = b2ReferenceLookup(content?.stateTexts ?? []);
     const byDevice = new Map<string, Array<BacnetObjectRow>>();
     for (const object of objects) {
       const list = byDevice.get(object.fieldDeviceId);

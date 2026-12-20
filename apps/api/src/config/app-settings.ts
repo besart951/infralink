@@ -24,8 +24,12 @@ const environmentSchema = z.object({
   SMTP_PASSWORD: optional,
   SMTP_FROM: z.string().trim().min(3).default("InfraLink <noreply@infralink.ch>"),
   NODE_ENV: optional,
-  /** Nur zum Testen einer Produktionsumgebung: Mails ohne SMTP ins Log (Anmeldelinks sind gültige Tokens). */
-  MAIL_LOG: optional,
+  DEV_AUTO_LOGIN_EMAIL: z
+    .string()
+    .trim()
+    .transform((value) => (value === "" ? undefined : value.toLowerCase()))
+    .pipe(z.email().optional())
+    .optional(),
 });
 
 export type MicrosoftSettings = {
@@ -53,6 +57,7 @@ export class AppSettings {
     readonly microsoft: MicrosoftSettings | undefined,
     readonly smtp: SmtpSettings | undefined,
     readonly mailFrom: string,
+    readonly developmentLoginEmail: string | undefined,
   ) {}
 }
 
@@ -98,10 +103,18 @@ export function readSettings(
   }
   const env = parsed.data;
   // Ohne SMTP landen Anmeldelinks im Log; in Produktion wäre das ein Zugang für alle, die Logs lesen (Review #91).
-  if (env.NODE_ENV === "production" && env.SMTP_HOST === undefined && env.MAIL_LOG !== "1") {
-    throw new Error(
-      "SMTP_HOST fehlt: in Produktion gehen Anmeldelinks nur per Mail (MAIL_LOG=1 nur für lokale Tests)",
-    );
+  if (env.NODE_ENV === "production") {
+    if (env.SMTP_HOST === undefined) {
+      throw new Error("SMTP_HOST fehlt. In Produktion gehen Anmeldelinks nur per Mail.");
+    }
+    for (const address of [env.WEB_ORIGIN, env.BETTER_AUTH_URL]) {
+      const url = new URL(address);
+      if (url.protocol !== "https:" || url.origin !== address) {
+        throw new Error(
+          "WEB_ORIGIN und BETTER_AUTH_URL müssen HTTPS-Adressen ohne Pfad, Anmeldedaten oder Parameter sein.",
+        );
+      }
+    }
   }
   const smtp =
     env.SMTP_HOST === undefined
@@ -120,5 +133,15 @@ export function readSettings(
     microsoftOf(env),
     smtp,
     env.SMTP_FROM,
+    env.NODE_ENV === "development" &&
+      [env.BETTER_AUTH_URL, env.WEB_ORIGIN].every((address) => {
+        const url = new URL(address);
+        return (
+          ["http:", "https:"].includes(url.protocol) &&
+          ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+        );
+      })
+      ? env.DEV_AUTO_LOGIN_EMAIL
+      : undefined,
   );
 }

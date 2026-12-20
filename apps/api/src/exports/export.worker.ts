@@ -1,3 +1,4 @@
+import { errorCategory } from "../error-category.ts";
 import type { BeforeApplicationShutdown, OnApplicationBootstrap } from "@nestjs/common";
 import { Injectable, Logger } from "@nestjs/common";
 import pg from "pg";
@@ -56,7 +57,7 @@ export class ExportWorker implements OnApplicationBootstrap, BeforeApplicationSh
     this.ticks += 1;
     if (this.ticks % PRUNE_EVERY === 0) {
       this.jobs.prune(this.database.db).catch((error: unknown) => {
-        this.logger.warn(`Abgelaufene Exporte löschen fehlgeschlagen: ${String(error)}`);
+        this.logger.warn(`Abgelaufene Exporte löschen fehlgeschlagen: ${errorCategory(error)}`);
       });
     }
     this.wake();
@@ -93,7 +94,7 @@ export class ExportWorker implements OnApplicationBootstrap, BeforeApplicationSh
         await this.exports.run(job);
       }
     } catch (error: unknown) {
-      this.logger.warn(`Exportaufträge holen fehlgeschlagen: ${String(error)}`);
+      this.logger.warn(`Exportaufträge holen fehlgeschlagen: ${errorCategory(error)}`);
     }
   }
 
@@ -104,7 +105,7 @@ export class ExportWorker implements OnApplicationBootstrap, BeforeApplicationSh
     const client = new pg.Client({ connectionString: this.settings.databaseUrl });
     client.on("notification", () => this.wake());
     client.on("error", (error) => {
-      this.logger.warn(`LISTEN export_job getrennt: ${error.message}`);
+      this.logger.warn(`LISTEN export_job getrennt: ${errorCategory(error)}`);
       void client.end().catch(() => undefined);
       if (this.listener === client) {
         this.listener = undefined;

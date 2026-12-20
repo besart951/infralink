@@ -1,0 +1,12 @@
+[Unit]
+Description=InfraLink PostgreSQL %i
+Requires=docker.service
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+User=infralink
+WorkingDirectory=/srv/infralink/current
+ExecStart=/bin/bash deploy/operate.sh %i
+TimeoutStartSec=8h
+UMask=0077

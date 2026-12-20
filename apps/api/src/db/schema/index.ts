@@ -1,6 +1,10 @@
+import { b5References } from "./b5-reference.ts";
+import { exportJobs } from "./exports.ts";
 import { authAccounts, authSessions, authUsers, authVerifications } from "./auth.ts";
 import {
   b4Combinations,
+  b4Requests,
+  designations,
   catalogVersions,
   notificationClasses,
   objectDataTemplates,
@@ -59,6 +63,10 @@ export const schema = {
   notificationClasses,
   plantCodeRanges,
   b4Combinations,
+  b4Requests,
+  designations,
+  b5References,
+  exportJobs,
   projects,
   projectControlCabinets,
   projectTemplates,
@@ -79,3 +87,4 @@ export const schema = {
   comments,
 };
 export * from "./exports.ts";
+export * from "./b5-reference.ts";

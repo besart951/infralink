@@ -55,6 +55,10 @@ export type ObjectFilter = {
   readonly plantId: string | undefined;
   readonly responsibility: Responsibility | undefined;
   readonly deviation: boolean | undefined;
+  readonly failures?: {
+    readonly deviceIds: ReadonlyArray<string>;
+    readonly objectNames: ReadonlyArray<string>;
+  };
   readonly fieldDeviceIds: ReadonlyArray<string> | undefined;
   readonly query: string | undefined;
 };
@@ -81,17 +85,22 @@ function updateAudit(
   after: BacnetObject,
 ): ReadonlyArray<ObjectAudit> {
   const changes = objectAuditChanges(snapshotOf(id, before), snapshotOf(id, after));
-  if (changes.length === 0) {
+  const oldState = JSON.stringify(before.stateSource ?? {});
+  const newState = JSON.stringify(after.stateSource ?? {});
+  if (changes.length === 0 && oldState === newState) {
     return [];
   }
-  return [
-    {
-      objectId: id,
-      operation: "update",
-      oldValues: Object.fromEntries(changes.map((change) => [change.field, change.from])),
-      newValues: Object.fromEntries(changes.map((change) => [change.field, change.to])),
-    },
-  ];
+  const oldValues: Record<string, string> = Object.fromEntries(
+    changes.map((change) => [change.field, change.from]),
+  );
+  const newValues: Record<string, string> = Object.fromEntries(
+    changes.map((change) => [change.field, change.to]),
+  );
+  if (oldState !== newState) {
+    oldValues["stateSource"] = oldState;
+    newValues["stateSource"] = newState;
+  }
+  return [{ objectId: id, operation: "update", oldValues, newValues }];
 }
 
 function createAudit(row: { readonly id: string; readonly objectName: string }): ObjectAudit {
@@ -114,6 +123,8 @@ function columns(object: MaterializedObject) {
     address: object.address,
     objectName: object.objectName,
     description: object.description,
+    stateSource: object.stateSource ?? null,
+    designation: object.designation ?? null,
     textFix: object.textFix,
     textIndividual: object.textIndividual ?? null,
     stateText: object.stateText ?? null,
@@ -140,6 +151,10 @@ function optional<T>(value: T | null): T | undefined {
   return value === null ? undefined : value;
 }
 
+export function hwPointsOf(row: Pick<BacnetObjectRow, "hwDo" | "hwAo" | "hwDi" | "hwAi">) {
+  return { DO: row.hwDo, AO: row.hwAo, DI: row.hwDi, AI: row.hwAi };
+}
+
 /** Gespeicherte Zeile als Fachobjekt. */
 export function toBacnetObject(row: BacnetObjectRow): BacnetObject {
   return {
@@ -147,13 +162,15 @@ export function toBacnetObject(row: BacnetObjectRow): BacnetObject {
     address: row.address,
     objectName: row.objectName,
     description: row.description,
+    stateSource: optional(row.stateSource),
+    designation: optional(row.designation),
     textFix: row.textFix,
     textIndividual: optional(row.textIndividual),
     stateText: optional(row.stateText),
     notificationClass: optional(row.notificationClass),
     alarmDefinition: optional(row.alarmDefinition),
     refObject: optional(row.refObject),
-    hwPoints: { DO: row.hwDo, AO: row.hwAo, DI: row.hwDi, AI: row.hwAi },
+    hwPoints: hwPointsOf(row),
     gmsVisible: row.gmsVisible,
     bmk: optional(row.bmk),
     unit: optional(row.unit),
@@ -275,14 +292,55 @@ export class FieldDeviceRepository {
       .orderBy(asc(bacnetObjects.type), asc(bacnetObjects.address));
   }
 
+  /** FA-553: Für die Zähler weder alle Texte und Zeitstempel laden noch 20'000 Namen sortieren. */
+  async counterRows(tx: TenantTx, controllerId: string) {
+    const o = bacnetObjects;
+    return tx
+      .select({
+        fieldDeviceId: o.fieldDeviceId,
+        type: o.type,
+        hwDo: o.hwDo,
+        hwAo: o.hwAo,
+        hwDi: o.hwDi,
+        hwAi: o.hwAi,
+        origin: o.origin,
+        overrides: o.overrides,
+        alarmDefinition: o.alarmDefinition,
+        remark: o.remark,
+      })
+      .from(o)
+      .where(eq(o.controllerId, controllerId));
+  }
+
   async objectsOfController(
     tx: TenantTx,
     controllerId: string,
+    candidates?: ObjectFilter,
   ): Promise<ReadonlyArray<BacnetObjectRow>> {
+    // NFA-102: Bei kombinierter Fehlersuche alle Objekte der passenden Geräte prüfen
+    // (Referenzen PR-13, HW-Punkte PR-17). Namen und Instanzen sind pro Controller
+    // per UNIQUE gesichert. Die Prüfung der Gerätenamen behält sämtliche Geräte.
+    const o = bacnetObjects;
+    const restrict =
+      candidates &&
+      (candidates.query?.trim() ||
+        candidates.type ||
+        candidates.plantId ||
+        candidates.responsibility ||
+        candidates.deviation ||
+        candidates.fieldDeviceIds);
+    const devices =
+      candidates && restrict
+        ? tx
+            .select({ id: o.fieldDeviceId })
+            .from(o)
+            .innerJoin(fieldDevices, eq(fieldDevices.id, o.fieldDeviceId))
+            .where(this.filter(controllerId, candidates))
+        : undefined;
     return tx
       .select()
       .from(bacnetObjects)
-      .where(eq(bacnetObjects.controllerId, controllerId))
+      .where(and(eq(o.controllerId, controllerId), devices && inArray(o.fieldDeviceId, devices)))
       .orderBy(asc(bacnetObjects.objectName));
   }
 
@@ -556,6 +614,13 @@ export class FieldDeviceRepository {
       filter.deviation === true
         ? or(eq(bacnetObjects.origin, "custom"), sql`cardinality(${bacnetObjects.overrides}) > 0`)
         : undefined,
+      filter.failures === undefined
+        ? undefined
+        : or(
+            // Nur zwei gebundene Parameter, auch bei Tausenden von PR-06-Befunden.
+            sql`${bacnetObjects.fieldDeviceId} = any(${sql.param(filter.failures.deviceIds)}::uuid[])`,
+            sql`${bacnetObjects.objectName} = any(${sql.param(filter.failures.objectNames)}::text[])`,
+          ),
       filter.fieldDeviceIds === undefined
         ? undefined
         : inArray(
@@ -579,20 +644,25 @@ export class FieldDeviceRepository {
     page: { readonly offset: number; readonly limit: number },
   ): Promise<{ readonly total: number; readonly rows: ReadonlyArray<BacnetObjectRow> }> {
     const where = this.filter(controllerId, filter);
-    const [total] = await tx
-      .select({ value: count() })
-      .from(bacnetObjects)
-      .innerJoin(fieldDevices, eq(fieldDevices.id, bacnetObjects.fieldDeviceId))
-      .where(where);
+    // Gesamtzahl und Treffer aus demselben Scan, auch bei teurer Freitextsuche.
     const rows = await tx
-      .select({ object: bacnetObjects })
+      .select({ object: bacnetObjects, total: sql<number>`count(*) over ()`.mapWith(Number) })
       .from(bacnetObjects)
       .innerJoin(fieldDevices, eq(fieldDevices.id, bacnetObjects.fieldDeviceId))
       .where(where)
       .orderBy(asc(bacnetObjects.objectName))
       .offset(page.offset)
       .limit(page.limit);
-    return { total: Number(total?.value ?? 0), rows: rows.map((row) => row.object) };
+    if (rows.length === 0 && page.offset > 0) {
+      // Hinter der letzten Seite fehlt die Fensterzahl. Die UI benötigt sie für den Rücksprung.
+      const [total] = await tx
+        .select({ value: count() })
+        .from(bacnetObjects)
+        .innerJoin(fieldDevices, eq(fieldDevices.id, bacnetObjects.fieldDeviceId))
+        .where(where);
+      return { total: total?.value ?? 0, rows: [] };
+    }
+    return { total: rows[0]?.total ?? 0, rows: rows.map((row) => row.object) };
   }
 
   /** Objekt-IDs eines Controllers, die zu den angegebenen gehören; fremde IDs fallen weg. */

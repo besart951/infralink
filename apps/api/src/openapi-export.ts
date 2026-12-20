@@ -12,6 +12,6 @@ if (target === undefined) {
   console.error("Zieldatei fehlt");
   process.exit(1);
 }
-const app = await createDocumentationApp();
+const app = await createDocumentationApp({ development: true });
 await writeFile(target, `${JSON.stringify(createOpenApiDocument(app), null, 2)}\n`);
 await app.close();

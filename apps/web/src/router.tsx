@@ -1,45 +1,61 @@
-import type { BacnetObjectType } from "@infralink/domain";
-import { BACNET_OBJECT_TYPES, isOneOf } from "@infralink/domain";
+import { api } from "./api/client.ts";
+import { parseControllerSearch } from "./pages/controller/controller-search.ts";
 import type { QueryClient } from "@tanstack/react-query";
 import {
   createRootRouteWithContext,
   createRoute,
   createRouter,
+  lazyRouteComponent,
   Outlet,
   redirect,
 } from "@tanstack/react-router";
 import { sessionQuery, tenantsQuery } from "./api/queries.ts";
 import { EmptyState } from "./design-system/index.ts";
 import { Toaster } from "./feedback/toaster.tsx";
-import { AdministrationPage } from "./pages/AdministrationPage.tsx";
-import { CabinetPage } from "./pages/CabinetPage.tsx";
-import { CatalogPage } from "./pages/CatalogPage.tsx";
-import { ControllerView } from "./pages/ControllerView.tsx";
-import { ProjectsPage } from "./pages/ProjectsPage.tsx";
 import { SignInPage } from "./pages/SignInPage.tsx";
-import { StructurePage } from "./pages/StructurePage.tsx";
 import { TenantChooser } from "./pages/TenantChooser.tsx";
 import { AppShell } from "./shell/AppShell.tsx";
 
 type RouterContext = { readonly queryClient: QueryClient };
 
 const rootRoute = createRootRouteWithContext<RouterContext>()({
-  component: () => (
-    <Toaster>
-      <Outlet />
-    </Toaster>
-  ),
+  component: Outlet,
 });
 
 const signInRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/anmelden",
-  component: SignInPage,
+  validateSearch: (search): { ended?: boolean } => (search.ended === true ? { ended: true } : {}),
+  component: () => (
+    <>
+      <title>Anmelden · InfraLink</title>
+      <SignInPage sessionEnded={signInRoute.useSearch().ended === true} />
+    </>
+  ),
 });
 
 async function requireSession(queryClient: QueryClient): Promise<void> {
   // Veraltete Sitzung neu prüfen, damit eine anderswo beendete Sitzung nicht 60 s lang als gültig gilt.
   const session = await queryClient.ensureQueryData({ ...sessionQuery, revalidateIfStale: true });
+  if (
+    session === null &&
+    import.meta.env.DEV &&
+    import.meta.env.VITE_DEV_AUTO_LOGIN === "1" &&
+    ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname)
+  ) {
+    // Nur beim Einstieg in einen geschützten Bereich. /anmelden bleibt nach der Abmeldung erreichbar.
+    try {
+      const { response } = await api.POST("/dev/auth/sign-in", {
+        redirect: "error",
+        signal: AbortSignal.timeout(5000),
+      });
+      if (response.ok && (await queryClient.fetchQuery({ ...sessionQuery, staleTime: 0 }))) {
+        return;
+      }
+    } catch {
+      // Eine fehlende lokale API darf die reguläre Anmeldung nicht verhindern.
+    }
+  }
   if (session === null) {
     // TanStack Router leitet über ein geworfenes redirect() um; das ist kein Fehlerobjekt.
     // oxlint-disable-next-line typescript/only-throw-error
@@ -51,7 +67,12 @@ const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
   beforeLoad: ({ context }) => requireSession(context.queryClient),
-  component: TenantChooser,
+  component: () => (
+    <>
+      <title>Mandant wählen · InfraLink</title>
+      <TenantChooser />
+    </>
+  ),
 });
 
 /** Alles unter `/m/$tenantId` läuft im gewählten Mandanten; Mitgliedschaft prüft der Server bei jeder Anfrage. */
@@ -66,73 +87,66 @@ const tenantRoute = createRoute({
       throw redirect({ to: "/" });
     }
   },
-  component: AppShell,
+  // Auch dauerhafte Fehlermeldungen gehören nur zum aktuellen Mandanten und zur Sitzung.
+  component: () => (
+    <Toaster key={tenantRoute.useParams().tenantId}>
+      <AppShell />
+    </Toaster>
+  ),
 });
 
 const tenantHomeRoute = createRoute({
   getParentRoute: () => tenantRoute,
   path: "/",
   component: () => (
-    <EmptyState
-      title="Nichts ausgewählt"
-      text="Wählen Sie links einen Schaltschrank oder Controller."
-    />
+    <>
+      <title>Anlagen · InfraLink</title>
+      <EmptyState
+        title="Nichts ausgewählt"
+        text="Wählen Sie links einen Schaltschrank oder Controller."
+      />
+    </>
   ),
 });
 
 const administrationRoute = createRoute({
   getParentRoute: () => tenantRoute,
   path: "/verwaltung",
-  component: AdministrationPage,
+  component: lazyRouteComponent(
+    () => import("./pages/AdministrationPage.tsx"),
+    "AdministrationPage",
+  ),
 });
 
 const structureRoute = createRoute({
   getParentRoute: () => tenantRoute,
   path: "/struktur",
-  component: StructurePage,
+  component: lazyRouteComponent(() => import("./pages/StructurePage.tsx"), "StructurePage"),
 });
 
 const projectsRoute = createRoute({
   getParentRoute: () => tenantRoute,
   path: "/projekte",
-  component: ProjectsPage,
+  component: lazyRouteComponent(() => import("./pages/ProjectsPage.tsx"), "ProjectsPage"),
 });
 
 const catalogRoute = createRoute({
   getParentRoute: () => tenantRoute,
   path: "/katalog",
-  component: CatalogPage,
+  component: lazyRouteComponent(() => import("./pages/CatalogPage.tsx"), "CatalogPage"),
 });
 
 const cabinetRoute = createRoute({
   getParentRoute: () => tenantRoute,
   path: "/schraenke/$cabinetId",
-  component: CabinetPage,
+  component: lazyRouteComponent(() => import("./pages/CabinetPage.tsx"), "CabinetPage"),
 });
-
-/** Filter einer Controller-Ansicht in der URL (#32): Text und Objekttyp. */
-export type ControllerSearch = { readonly q?: string; readonly typ?: BacnetObjectType };
-
-export function parseControllerSearch(search: {
-  readonly q?: unknown;
-  readonly typ?: unknown;
-}): ControllerSearch {
-  const q = typeof search.q === "string" && search.q !== "" ? search.q : undefined;
-  const typ =
-    typeof search.typ === "string" && isOneOf(BACNET_OBJECT_TYPES, search.typ)
-      ? search.typ
-      : undefined;
-  if (q === undefined) {
-    return typ === undefined ? {} : { typ };
-  }
-  return typ === undefined ? { q } : { q, typ };
-}
 
 const controllerRoute = createRoute({
   getParentRoute: () => tenantRoute,
   path: "/anlagen/$group/$cabinet/$controller",
   validateSearch: parseControllerSearch,
-  component: ControllerView,
+  component: lazyRouteComponent(() => import("./pages/ControllerView.tsx"), "ControllerView"),
 });
 
 export const routeTree = rootRoute.addChildren([

@@ -61,13 +61,11 @@ services:
       MICROSOFT_CLIENT_SECRET: ${MICROSOFT_CLIENT_SECRET:-}
       MICROSOFT_TENANT_ID: ${MICROSOFT_TENANT_ID:-}
       MICROSOFT_ALLOWED_DOMAINS: ${MICROSOFT_ALLOWED_DOMAINS:-zrh.ch}
-      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_HOST: ${SMTP_HOST:?SMTP_HOST für den Versand von Anmeldelinks setzen}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_FROM: ${SMTP_FROM:-InfraLink <noreply@infralink.ch>}
-      # Ohne SMTP startet die API in Produktion nicht; MAIL_LOG=1 nur für einen lokalen Test (Links im Log).
-      MAIL_LOG: ${MAIL_LOG:-}
     depends_on:
       migrate:
         condition: service_completed_successfully

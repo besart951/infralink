@@ -158,6 +158,7 @@ export function AdministrationPage() {
 
   return (
     <section className="app-view" aria-labelledby="admin-title">
+      <title>Firmen und Benutzer · InfraLink</title>
       <PanelHeader
         title={<span id="admin-title">Firmen und Benutzer</span>}
         subtitle={membership?.tenantName}

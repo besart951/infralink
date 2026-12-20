@@ -81,3 +81,24 @@ describe("Live-Verbindung (FA-707, ADR 0004)", () => {
     vi.useRealTimers();
   });
 });
+
+test("T-13: Nach Zuklappen die ausstehende Sperre erst nach Bestätigung freigeben", () => {
+  const socket = new FakeSocket();
+  const connection = new LiveConnection("ws://x/realtime", () => socket);
+  connection.start();
+  socket.emitMessage({ type: "ready", cursor: "1:1", userId: "u" });
+  const lock = { type: "lock", fieldDeviceId: "d" } as const;
+  const result = { type: "lock-result", fieldDeviceId: "d", ok: true, holder: null } as const;
+  connection.send(lock);
+  connection.cancelPendingLock("d");
+  expect(socket.sent).toHaveLength(1);
+  socket.emitMessage(result);
+  expect(socket.sent[1]).toBe(JSON.stringify({ type: "unlock", fieldDeviceId: "d" }));
+  // Wird das Gerät neu fokussiert, gilt die neue Anforderung.
+  connection.send(lock);
+  connection.cancelPendingLock("d");
+  connection.send(lock);
+  socket.emitMessage(result);
+  expect(socket.sent).toHaveLength(4);
+  connection.stop();
+});

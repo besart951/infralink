@@ -1,6 +1,6 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { StrictMode, useState } from "react";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vite-plus/test";
 import { expectAccessible } from "../test/accessibility.ts";
 import {
@@ -8,6 +8,7 @@ import {
   Button,
   Chip,
   Dialog,
+  DraftStatus,
   Field,
   FieldDeviceRow,
   IconButton,
@@ -26,6 +27,16 @@ import {
 } from "./index.ts";
 
 afterEach(cleanup);
+
+test("FA-554: Entwurfsgrenze, Anzahl und Rücknahme bleiben zusammen erkennbar", async () => {
+  const { container, rerender } = render(<DraftStatus fields={1000} saving={false} />);
+  const status = screen.getByRole("status");
+  expect(status.textContent).toMatch(/1['’]000 Felder ungespeichert/);
+  expect(status.textContent).toContain("nur in diesem Tab");
+  await expectAccessible(container);
+  rerender(<DraftStatus fields={0} saving={false} />);
+  expect(status.textContent).toContain("Keine offenen Änderungen");
+});
 
 function showModal(this: HTMLDialogElement) {
   this.setAttribute("open", "");
@@ -68,6 +79,20 @@ const rows = [
     active: false,
   },
 ] as const;
+
+function View() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>Alle 4 bearbeiten</Button>
+      {open ? (
+        <Dialog open title="Objekte bearbeiten">
+          <Button onClick={() => setOpen(false)}>Abbrechen</Button>
+        </Dialog>
+      ) : null}
+    </>
+  );
+}
 
 describe("Design System: Grundkomponenten (#31)", () => {
   test("alle Komponenten zusammen ohne Verstösse gegen WCAG 2.1 AA (#36)", async () => {
@@ -148,6 +173,53 @@ describe("Design System: Grundkomponenten (#31)", () => {
     expect(screen.getByRole("columnheader", { name: "BACnet Object Name" })).toBeDefined();
   });
 
+  test("FA-551/FA-552: Code, voller Name und Unterzeile gehören auch vor dem Öffnen zusammen", async () => {
+    const user = userEvent.setup();
+    const prefix = "TEST_228_2111_BAA_Lueftungszentrale_Nord_";
+    const toggle = vi.fn();
+    render(
+      <main>
+        <FieldDeviceRow
+          code="R03Vtl14"
+          name={prefix + "R03Vtl14"}
+          subtitle="Raum Nord"
+          onToggle={toggle}
+        />
+        <FieldDeviceRow
+          code="R03Vtl15"
+          name={prefix + "R03Vtl15"}
+          subtitle="Raum Süd"
+          onToggle={toggle}
+        />
+        <FieldDeviceRow code="R03Vtl16" name="Ventil" />
+      </main>,
+    );
+    const first = screen.getByRole("button", {
+      name: "R03Vtl14 " + prefix + "R03Vtl14",
+      description: "Raum Nord",
+      expanded: false,
+    });
+    const second = screen.getByRole("button", {
+      name: "R03Vtl15 " + prefix + "R03Vtl15",
+      description: "Raum Süd",
+      expanded: false,
+    });
+    expect(first.getAttribute("aria-describedby")).not.toBe(
+      second.getAttribute("aria-describedby"),
+    );
+    expect(
+      screen.getByRole("button", { name: "R03Vtl16 Ventil" }).hasAttribute("aria-describedby"),
+    ).toBe(false);
+    expect(screen.getAllByText("Ventil")).toHaveLength(1);
+    await user.tab();
+    expect(document.activeElement).toBe(first);
+    await user.hover(screen.getByText(prefix + "R03Vtl15"));
+    expect(document.activeElement).toBe(first);
+    expect(toggle).not.toHaveBeenCalled();
+    await user.click(screen.getByText("Raum Süd"));
+    expect(toggle).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
   test("FieldDeviceRow klappt per Tastatur auf", async () => {
     const user = userEvent.setup();
     render(
@@ -160,6 +232,49 @@ describe("Design System: Grundkomponenten (#31)", () => {
     await user.keyboard("{Enter}");
     expect(screen.getByText("Objekte")).toBeDefined();
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  test("FA-554: Abbrechen beim Aushängen gibt den Fokus an den Auslöser zurück", async () => {
+    const user = userEvent.setup();
+    render(
+      <StrictMode>
+        <View />
+      </StrictMode>,
+    );
+    const trigger = screen.getByRole("button", { name: "Alle 4 bearbeiten" });
+    await user.click(trigger);
+    await user.click(screen.getByRole("button", { name: "Abbrechen" }));
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  test("FA-554: InlineInput trennt Entwurf, Fehler und Schreibschutz beim Fokuswechsel", async () => {
+    const user = userEvent.setup();
+    render(
+      <main>
+        <InlineInput
+          aria-label="Zustand"
+          dirty
+          aria-invalid="true"
+          aria-describedby="problem"
+          defaultValue="Test"
+        />
+        <span id="problem">In B2 fehlt dieser Wert.</span>
+        <InlineInput aria-label="Vorlage" readOnly value="Vorgabe" />
+      </main>,
+    );
+    const field = screen.getByRole("textbox", {
+      name: "Zustand",
+      description: "In B2 fehlt dieser Wert.",
+    });
+    await user.tab();
+    expect(document.activeElement).toBe(field);
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(field.getAttribute("data-dirty")).toBe("true");
+    const fixed = screen.getByRole("textbox", { name: "Vorlage" });
+    await user.click(fixed);
+    await user.keyboard("Test");
+    expect(screen.getByDisplayValue("Vorgabe")).toBe(fixed);
+    expect(fixed.hasAttribute("data-dirty")).toBe(false);
   });
 
   test("Dialog nutzt natives <dialog> modal und meldet das Schliessen", async () => {

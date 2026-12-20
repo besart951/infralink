@@ -5,6 +5,7 @@ import type { ReviewStateDto } from "../../api/review-queries.ts";
 import { Toaster } from "../../feedback/toaster.tsx";
 import { expectAccessible } from "../../test/accessibility.ts";
 import { ReviewBar } from "./ReviewBar.tsx";
+import { ReviewPanel } from "./ReviewPanel.tsx";
 
 afterEach(cleanup);
 
@@ -41,24 +42,58 @@ function state(values: Partial<ReviewStateDto> = {}): ReviewStateDto {
   };
 }
 
-function show(review: ReviewStateDto) {
-  return render(
-    <QueryClientProvider client={new QueryClient()}>
+function reviewView(review: ReviewStateDto, client: QueryClient, panelOpen = true) {
+  return (
+    <QueryClientProvider client={client}>
       <Toaster>
         <ReviewBar
+          gaDevice="BAA"
           tenantId="t1"
           controllerId="c1"
           state={review}
-          panelOpen={false}
+          panelOpen={panelOpen}
           panelId="review"
           onTogglePanel={() => undefined}
         />
+        {panelOpen ? (
+          <ReviewPanel id="review" tenantId="t1" controllerId="c1" state={review} devices={[]} />
+        ) : null}
       </Toaster>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
 }
 
+function show(review: ReviewStateDto) {
+  return render(reviewView(review, new QueryClient(), false));
+}
+
 describe("Status und Übergänge (FA-701, FA-702)", () => {
+  test("6.6 / T-12 – Zweck und Grenzen der EDE-Prüfausgabe vor dem Start erklären", async () => {
+    const { container } = show(state());
+    const trigger = screen.getByRole("button", { name: "EDE-Prüfausgabe" });
+    trigger.focus();
+    fireEvent.click(trigger);
+    const modal = screen.getByRole("dialog", { name: "EDE-Prüfausgabe für BAA" });
+    expect(modal.textContent).toContain("vier CSV-Dateien");
+    expect(modal.textContent).toContain("gespeicherten Stand");
+    expect(modal.textContent).toContain("Vorschläge");
+    expect(modal.textContent).toContain("GMS");
+    const cancel = screen.getByRole("button", { name: "Abbrechen" });
+    expect(document.activeElement).toBe(cancel);
+    expect(screen.getByRole("button", { name: "ZIP erstellen" })).toBeDefined();
+    await expectAccessible(container);
+    fireEvent.click(cancel);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    expect(screen.getByRole("button", { name: "CSV exportieren" })).toBeDefined();
+  });
+  test("FA-705 – beim Öffnen der Kommentare keine falsche Leermeldung zeigen", () => {
+    const client = new QueryClient({ defaultOptions: { queries: { enabled: false } } });
+    render(reviewView(state({ openComments: 1 }), client));
+    fireEvent.click(screen.getByRole("button", { name: "Kommentare (1 offen)" }));
+    expect(screen.queryByText("Keine offenen Kommentare")).toBeNull();
+    expect(screen.getByText("Kommentare werden geladen …")).toBeDefined();
+  });
   test("Einreichen mit blockierendem Fehler zeigt den Prüfbericht ohne Bestätigen", async () => {
     const { container } = show(
       state({
@@ -91,26 +126,72 @@ describe("Status und Übergänge (FA-701, FA-702)", () => {
   });
 
   test("Freigabe schlägt den Revisionsnamen vor und nennt offene Abweichungen (FA-703, PR-18)", () => {
-    show(
-      state({
-        controller: { id: "c1", status: "review-phase-3", version: 4 },
-        actions: ["release-phase-3", "reject-phase-3"],
-        deviations: [
-          {
-            objectId: "o1",
-            objectName: "B015_228_2111_BAA_R03Vtl14_AO01",
-            fieldDevice: "B015_228_2111_BAA_R03Vtl14",
-            field: "gmsVisible",
-            display: "false",
-            confirmed: false,
-          },
-        ],
-      }),
-    );
+    const review = state({
+      controller: { id: "c1", status: "review-phase-3", version: 4 },
+      actions: ["release-phase-3", "reject-phase-3"],
+      projectTemplates: [
+        {
+          id: "pt1",
+          version: 1,
+          projectId: "p1",
+          pattern: "AaaVtlNN",
+          variant: 2,
+          label: "Variante 2",
+          title: "Ventil",
+          category: "Ventil",
+          systemPart: "Aaa",
+          apparatus: "Vtl",
+          position: "NN",
+          revision: 1,
+          baseVersion: 1,
+          status: "open",
+          confirmedAt: null,
+          confirmedRevision: null,
+          b4RequestId: null,
+          deviceCount: 5,
+          olderDeviceCount: 0,
+          objects: [],
+          changes: [],
+          latestBase: null,
+        },
+      ],
+      deviations: [
+        {
+          objectId: "o1",
+          objectName: "B015_228_2111_BAA_R03Vtl14_AO01",
+          fieldDevice: "B015_228_2111_BAA_R03Vtl14",
+          field: "gmsVisible",
+          display: "false",
+          confirmed: false,
+        },
+      ],
+    });
+    const client = new QueryClient();
+    const view = render(reviewView(review, client));
+    fireEvent.click(screen.getByRole("button", { name: "Abweichungen (2 offen)" }));
+    expect(screen.getByText("Offen · Objektabweichungen: 1 · Varianten: 1")).toBeDefined();
+    expect(screen.getByText("2 (Objektabweichungen: 1 · Varianten: 1)")).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "Freigeben" }));
     expect(screen.getByLabelText<HTMLInputElement>("Name der Revision *").value).toBe(
       "Rev. A Freigabe Phase 3",
     );
+    expect(screen.getByText(/2 Abweichungen sind noch nicht bestätigt/)).toBeDefined();
+    // Aktualisierter Serverstand nach Bestätigung der Variante (FA-707).
+    view.rerender(
+      reviewView(
+        {
+          ...review,
+          projectTemplates: review.projectTemplates.map((entry) => ({
+            ...entry,
+            status: "confirmed",
+          })),
+        },
+        client,
+      ),
+    );
+    expect(screen.getByText("1 (Objektabweichungen: 1 · Varianten: 0)")).toBeDefined();
+    expect(screen.getByText("Abweichungen (1 offen)")).toBeDefined();
+    expect(screen.getByText("Offen · Objektabweichungen: 1 · Varianten: 0")).toBeDefined();
     expect(screen.getByText(/1 Abweichung ist noch nicht bestätigt/)).toBeDefined();
   });
 });

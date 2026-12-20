@@ -245,6 +245,7 @@ export const controllerSchema = z.object({
 const controllerViewSchema = controllerSchema.extend({
   deviceName: z.string().nullable(),
   plantIds: z.array(z.uuid()),
+  plantCounts: z.array(countsSchema.extend({ plantId: z.uuid() })),
   counts: countsSchema,
   mstpDevices: z.array(mstpSchema),
 });
@@ -278,6 +279,7 @@ export const renameMstpBody = z.strictObject({ name: singleLine(120), version })
 export type RenameMstpBody = z.infer<typeof renameMstpBody>;
 
 export const cabinetDetailSchema = cabinetSummarySchema.extend({
+  hasB5Reference: z.boolean(),
   buildingGroup: buildingGroupSchema,
   iwsCode: iwsCodeSchema.nullable(),
   plants: z.array(plantViewSchema),

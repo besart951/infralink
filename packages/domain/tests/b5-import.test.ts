@@ -121,6 +121,7 @@ const AaaVtlNN: CatalogTemplate = {
 
 const catalog: B5ImportCatalog = {
   templates: [AaaVtlNN],
+  stateTexts: [],
   combinations: [
     {
       plantCodeRange: { from: 2111, to: 2199 },
@@ -177,6 +178,34 @@ function ulh(position: number, textFix: string): B5ReadDevice {
 }
 
 describe("B5-Import planen (Pflichtenheft 6.2, T-02)", () => {
+  test("T-02, PR-06: zwei Excel-Zeilen für ein unbekanntes Gerät und ein bekanntes Gerät mit abweichender zweiter Zeile", () => {
+    const first = valve(14, true);
+    const second = valve(15, true);
+    const plan = planB5Import(
+      [
+        controllerWith([
+          {
+            ...first,
+            apparatus: "Xyz",
+            additionalHeaders: [{ row: 201, systemPart: first.systemPart, apparatus: "Xyz" }],
+          },
+          {
+            ...second,
+            additionalHeaders: [{ row: 202, systemPart: second.systemPart, apparatus: "Xyz" }],
+          },
+        ]),
+      ],
+      catalog,
+    );
+    expect(plan.b4).toEqual({ unknownRows: 3, unknownDevices: 2, missingPlant: 0 });
+    expect(plan.issues.filter((i) => i.message.includes("(PR-06)")).map((i) => i.row)).toEqual([
+      first.row,
+      201,
+      202,
+    ]);
+    expect(plan.devices).toHaveLength(2);
+  });
+
   test("IWS-Code aus dem Kopf", () => {
     expect(parseB5Iws("B015")).toEqual({ letter: "B", number: 15 });
     expect(parseB5Iws("B15")).toEqual({ letter: "B", number: 15 });
@@ -234,6 +263,29 @@ describe("B5-Import planen (Pflichtenheft 6.2, T-02)", () => {
     };
     const plan = planB5Import([controllerWith([changed])], catalog);
     expect(plan.devices[0]?.objectValues).toEqual({ AO01: { unit: "V", notificationClass: 98 } });
+  });
+
+  test("PR-06, PR-07: auslaufend ist bekannt, eine Kombination nur im fremden Bereich nicht", () => {
+    const controller = controllerWith([valve(14, true)]);
+    const retiring = planB5Import([controller], {
+      ...catalog,
+      combinations: catalog.combinations.map((entry) => ({ ...entry, status: "retiring" })),
+    });
+    expect(retiring.devices[0]?.b4Known).toBe(true);
+    expect(retiring.issues.map((issue) => issue.message)).toEqual([
+      expect.stringContaining("PR-07"),
+    ]);
+    const elsewhere = planB5Import([controller], {
+      ...catalog,
+      combinations: catalog.combinations.map((entry) => ({
+        ...entry,
+        plantCodeRange: { from: 1111, to: 1399 },
+      })),
+    });
+    expect(elsewhere.devices[0]?.b4Known).toBe(false);
+    expect(elsewhere.issues.map((issue) => issue.message)).toEqual([
+      expect.stringContaining("PR-06"),
+    ]);
   });
 
   test("neuer Apparat ohne Vorlage: Projektvorlage mit B4-Antrag, PR-06 im Bericht (FA-411)", () => {
@@ -312,6 +364,27 @@ describe("Bezeichnung und Grösse aus der Datei (6.2, T-03)", () => {
       [null, null],
       [null, "Stellventil"],
     ]);
+  });
+
+  test("T-03, FA-505: abweichendes J/K und Q mit bewusst leerem R bleiben am Objekt", () => {
+    const device = valve(14, true);
+    const designation = { systemPartText: "Zone", apparatusText: "Regler", prefix: "Raum Klappe" };
+    const mixed = {
+      ...device,
+      objects: device.objects.map((entry) =>
+        entry.type === "AI"
+          ? {
+              ...entry,
+              designation,
+              textIndividual: "",
+              description: "Raum Klappe Rückmeldung",
+            }
+          : entry,
+      ),
+    };
+    const [entry] = planB5Import([controllerWith([mixed])], catalog).devices;
+    expect(entry?.objectValues["AI01"]).toMatchObject({ designation, textIndividual: "" });
+    expect(entry?.objectValues["AO01"]).toBeUndefined();
   });
 
   test("Text der Description gilt vor J/K, damit Speichern die Description nicht ändert", () => {

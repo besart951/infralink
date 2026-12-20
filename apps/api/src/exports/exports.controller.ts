@@ -99,7 +99,7 @@ export class ExportsController {
     return toJob(unwrap(await this.exports.request(context, body.kind, { cabinetId: id })));
   }
 
-  /** CSV eines Controllers wie B5 (Pflichtenheft 6.5). */
+  /** CSV wie B5 oder EDE-Prüfpaket eines Controllers (Pflichtenheft 6.5 und 6.6). */
   @Post("controllers/:id/exports")
   @ZodResponse(201, exportJobSchema)
   async exportController(

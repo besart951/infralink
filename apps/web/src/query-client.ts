@@ -9,7 +9,10 @@ import { sessionQuery } from "./api/queries.ts";
  */
 export function createQueryClient(onSignedOut: () => void): QueryClient {
   function handle(error: unknown) {
-    if (problemOf(error)?.status === 401) {
+    if (
+      problemOf(error)?.status === 401 &&
+      queryClient.getQueryData(sessionQuery.queryKey) !== null
+    ) {
       queryClient.clear();
       queryClient.setQueryData(sessionQuery.queryKey, null);
       onSignedOut();

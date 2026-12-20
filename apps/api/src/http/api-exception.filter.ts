@@ -1,3 +1,4 @@
+import { errorCategory } from "../error-category.ts";
 import type { ArgumentsHost, ExceptionFilter } from "@nestjs/common";
 import { Catch, HttpException, HttpStatus, Logger } from "@nestjs/common";
 import type { Response } from "express";
@@ -72,9 +73,7 @@ export class ApiExceptionFilter implements ExceptionFilter {
           : messageOf(nestPayload);
       return { statusCode: status, code: codeFor(status), message };
     }
-    this.logger.error(
-      exception instanceof Error ? (exception.stack ?? exception.message) : String(exception),
-    );
+    this.logger.error("HTTP 500 " + errorCategory(exception));
     return {
       statusCode: HttpStatus.INTERNAL_SERVER_ERROR,
       code: "INTERNAL",

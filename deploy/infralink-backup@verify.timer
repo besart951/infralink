@@ -1,0 +1,9 @@
+[Unit]
+Description=InfraLink täglich zur Probe wiederherstellen
+
+[Timer]
+OnCalendar=*-*-* 04:15:00 Europe/Zurich
+Persistent=true
+
+[Install]
+WantedBy=timers.target

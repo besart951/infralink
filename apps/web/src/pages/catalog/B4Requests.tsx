@@ -96,12 +96,22 @@ function designations(entries: ReadonlyArray<{ readonly code: string; readonly n
 }
 
 /** Progressive Disclosure: Apparat erst nach dem Anlageteil, beide aus der Liste B4 «Bezeichnung». */
-function NewRequest({ tenantId }: { readonly tenantId: string }) {
+export function NewRequest({
+  tenantId,
+  initialPlantCode,
+  initialSystemPart,
+  onClose,
+}: {
+  readonly tenantId: string;
+  readonly initialPlantCode?: number;
+  readonly initialSystemPart?: string | undefined;
+  readonly onClose?: () => void;
+}) {
   const queryClient = useQueryClient();
   const notify = useNotify();
   const catalog = useQuery(currentCatalogQuery(tenantId));
-  const [plantCode, setPlantCode] = useState("");
-  const [systemPart, setSystemPart] = useState("");
+  const [plantCode, setPlantCode] = useState(initialPlantCode?.toString() ?? "");
+  const [systemPart, setSystemPart] = useState(initialSystemPart ?? "");
   const [apparatus, setApparatus] = useState("");
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string>();
@@ -127,6 +137,7 @@ function NewRequest({ tenantId }: { readonly tenantId: string }) {
       setReason("");
       await queryClient.invalidateQueries({ queryKey: catalogKey(tenantId) });
       notify("B4-Antrag gestellt", "ok");
+      onClose?.();
     },
     onError: (failure) => setError(failureText(failure)),
   });
@@ -135,16 +146,29 @@ function NewRequest({ tenantId }: { readonly tenantId: string }) {
   const ready = plantValid && systemPart !== "" && apparatus !== "" && reason.trim().length >= 3;
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (ready) {
+    if (ready && !create.isPending) {
       create.mutate();
     }
   }
 
-  return (
-    <form className="app-form" aria-labelledby="b4-new-title" onSubmit={submit}>
+  const form = (
+    <form
+      inert={create.isPending}
+      className="app-form"
+      aria-labelledby="b4-new-title"
+      onSubmit={submit}
+    >
       <h3 id="b4-new-title" className="app-section-title">
         Fehlende Kombination beantragen
       </h3>
+      {catalog.isError ? (
+        <div role="alert">
+          Katalog konnte nicht geladen werden.{" "}
+          <Button type="button" onClick={() => void catalog.refetch()}>
+            Erneut versuchen
+          </Button>
+        </div>
+      ) : null}
       <div className="app-form-row">
         <Field
           label="Anlageart (4-stellig)"
@@ -188,11 +212,31 @@ function NewRequest({ tenantId }: { readonly tenantId: string }) {
       )}
       {apparatus === "" && error !== undefined ? <p className="il-field-error">{error}</p> : null}
       <div className="app-actions">
+        {onClose ? (
+          <Button type="button" disabled={create.isPending} onClick={onClose}>
+            Zurück zum Feldgerät
+          </Button>
+        ) : null}
         <Button type="submit" variant="primary" disabled={!ready || create.isPending}>
           Antrag stellen
         </Button>
       </div>
     </form>
+  );
+  return onClose ? (
+    <Dialog
+      open
+      title="B4-Antrag"
+      onRequestClose={() => {
+        if (!create.isPending) {
+          onClose();
+        }
+      }}
+    >
+      {form}
+    </Dialog>
+  ) : (
+    form
   );
 }
 

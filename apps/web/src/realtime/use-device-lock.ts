@@ -35,6 +35,7 @@ export function useDeviceLock(
 ): DeviceLock {
   const connection = useLive();
   const { enabled, keep, serverHolderId } = options;
+  const focused = useRef(false);
   const held = useRef(false);
   const pending = useRef(false);
   const lastBeat = useRef(0);
@@ -46,8 +47,17 @@ export function useDeviceLock(
     }
     return connection.onMessage((message) => {
       if (message.type === "lock-result" && message.fieldDeviceId === fieldDeviceId) {
+        // Zeile und Dialog können gleichzeitig dasselbe Gerät anzeigen. Eine passive
+        // Ansicht darf die von der anderen Ansicht angeforderte Sperre nicht freigeben.
+        if (!pending.current && !held.current) {
+          return;
+        }
         pending.current = false;
-        held.current = message.ok;
+        // Bei schnellem Tab kann der Fokus schon vor der Antwort weitergezogen sein.
+        held.current = message.ok && (focused.current || keep);
+        if (message.ok && !held.current) {
+          connection.send({ type: "unlock", fieldDeviceId });
+        }
         lastBeat.current = Date.now();
         setDeniedBy(message.ok ? undefined : (message.holder ?? undefined));
       } else if (message.type === "error") {
@@ -59,10 +69,13 @@ export function useDeviceLock(
         pending.current = false;
       }
     });
-  }, [connection, fieldDeviceId]);
+  }, [connection, fieldDeviceId, keep]);
 
   useEffect(
     () => () => {
+      if (pending.current) {
+        connection?.cancelPendingLock(fieldDeviceId);
+      }
       if (held.current) {
         connection?.send({ type: "unlock", fieldDeviceId });
       }
@@ -81,7 +94,6 @@ export function useDeviceLock(
   }
 
   // Nach dem Speichern ohne weitere Änderungen: Sperre freigeben, wenn der Fokus nicht mehr im Gerät ist.
-  const focused = useRef(false);
   useEffect(() => {
     if (!keep && !focused.current && held.current) {
       held.current = false;
@@ -96,6 +108,13 @@ export function useDeviceLock(
     pending.current = true;
     connection.send({ type: "lock", fieldDeviceId });
   }, [enabled, connection, fieldDeviceId]);
+
+  // Redo und Einfügen können den Entwurf ausserhalb eines Eingabefelds wiederherstellen.
+  useEffect(() => {
+    if (keep) {
+      acquire();
+    }
+  }, [keep, acquire]);
 
   const activity = useCallback(() => {
     if (!enabled || connection === undefined) {
