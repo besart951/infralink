@@ -384,11 +384,20 @@ async function roundTrip(h: Harness, master: Buffer, original: Buffer) {
     version: version.version,
   });
   expect(published.status).toBeLessThan(300);
+  // FA-202, T-01 / T-02: Herkunft vor und nach dem B5-Schritt getrennt belegen.
+  const plantCodes = async () => {
+    const rows = await h.database.admin.query<{ code: number }>(
+      "select p.code from plant p join control_cabinet c on c.id=p.control_cabinet_id join building_group g on g.id=c.building_group_id where c.tenant_id=$1 and g.number=228 and c.first_plant=1111 and c.suffix=0 order by p.code",
+      [h.tenant],
+    );
+    return rows.rows.map((row) => row.code);
+  };
   const plants = process.env.T03_PLANTS;
   if (plants) {
     const result = await h.upload(owner, "/imports/plant-database", await readFile(plants));
     expect(result.status).toBe(200);
   }
+  const beforeB5 = await plantCodes();
   const project = await insertId(
     h.database.admin,
     "insert into project (tenant_id, name, start_date, end_date) values ($1, 'T-03', current_date, current_date + 365)",
@@ -417,7 +426,22 @@ async function roundTrip(h: Harness, master: Buffer, original: Buffer) {
   if (!cabinet || result.rows.length !== 1) {
     throw new Error("Genau ein Schaltschrank erwartet");
   }
+  const afterB5 = await plantCodes();
   const exported = await exportCabinet(h, owner, cabinet);
+  const repeated = b5ImportReportSchema.parse(
+    (await h.upload(owner, path + "/preview", original)).body,
+  );
+  const repeat = await h
+    .upload(owner, path + "?checksum=" + repeated.checksum, original)
+    .field("choices", JSON.stringify(developmentNameChoices(repeated)));
+  const afterRepeat = await plantCodes();
+  const structure = {
+    beforeB5,
+    afterB5,
+    added: afterB5.filter((code) => !beforeB5.includes(code)),
+    afterRepeat,
+    repeatStatus: repeat.status,
+  };
   const file = process.env.T03_XLSX;
   if (file) {
     if (!isAbsolute(file) || !file.endsWith(".xlsx")) {
@@ -433,7 +457,13 @@ async function roundTrip(h: Harness, master: Buffer, original: Buffer) {
     preview.issues,
     comparison.differences,
   );
-  return { imported: imported.applied, catalogVersion: preview.catalogVersion, b4, ...comparison };
+  return {
+    structure,
+    imported: imported.applied,
+    catalogVersion: preview.catalogVersion,
+    b4,
+    ...comparison,
+  };
 }
 
 if (process.env.T03_MASTER || process.env.T03_INPUT || process.env.T03_REPORT) {
@@ -446,6 +476,13 @@ if (process.env.T03_MASTER || process.env.T03_INPUT || process.env.T03_REPORT) {
     try {
       const report = await roundTrip(h, await readFile(master), await readFile(input));
       await writeFile(output, JSON.stringify(report, null, 2), { flag: "wx", mode: 0o600 });
+      expect.soft(report.structure.repeatStatus, "T-02: erneuter Import").toBeLessThan(300);
+      expect
+        .soft(report.structure.afterRepeat, "FA-202: stabile Zuordnungen")
+        .toEqual(report.structure.afterB5);
+      if (process.env.T03_PLANTS) {
+        expect.soft(report.structure.beforeB5, "T-01: Anlagen vor B5").toHaveLength(18);
+      }
       expect(report.imported?.objects).toBe(1890);
       expect(report.imported?.skipped.length).toBe(0);
       expect(report.counts).toHaveLength(3);
