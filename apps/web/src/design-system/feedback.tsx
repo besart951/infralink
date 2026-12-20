@@ -9,6 +9,8 @@ export type DialogProps = {
   wide?: boolean;
   /** Nicht modal im Seitenfluss (Vorschau), sonst modal über der Seite. */
   inline?: boolean;
+  /** Bei Formularen vor dem Schliessen über Escape oder das Kreuz rückfragen. */
+  onRequestClose?: () => void;
   onClose?: () => void;
   footer?: ReactNode;
   children?: ReactNode;
@@ -18,7 +20,16 @@ export type DialogProps = {
  * InfraLink Design System: Dialog auf Basis von `<dialog>` (Modern Web Guidance «dialog»): `showModal()` macht die
  * Seite inert, hält den Fokus und schliesst mit Esc; den Fokus gibt der Browser an den Auslöser zurück.
  */
-export function Dialog({ open, title, wide, inline, onClose, footer, children }: DialogProps) {
+export function Dialog({
+  open,
+  title,
+  wide,
+  inline,
+  onRequestClose,
+  onClose,
+  footer,
+  children,
+}: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const trigger = useRef<HTMLElement | null>(null);
@@ -65,13 +76,37 @@ export function Dialog({ open, title, wide, inline, onClose, footer, children }:
         inline === true && "il-dialog-inline",
       )}
       aria-labelledby={titleId}
-      onClose={onClose}
+      onCancel={(event) => {
+        if (onRequestClose && event.cancelable) {
+          event.preventDefault();
+          onRequestClose();
+        }
+      }}
+      onClose={(event) => {
+        // Wiederholtes Escape kann den Dialog trotz cancel schliessen. Erst dann
+        // erneut öffnen und nachfragen, damit das Formular erreichbar bleibt.
+        const element = event.currentTarget;
+        if (open && onRequestClose && !element.open && element.isConnected) {
+          if (inline) {
+            element.show();
+          } else {
+            element.showModal();
+          }
+          onRequestClose();
+          return;
+        }
+        onClose?.();
+      }}
     >
       <div className="il-dialog-head">
         <h1 id={titleId} className="il-dialog-title">
           {title}
         </h1>
-        <IconButton icon="close" label="Schliessen" onClick={() => ref.current?.close()} />
+        <IconButton
+          icon="close"
+          label="Schliessen"
+          onClick={onRequestClose ?? (() => ref.current?.close())}
+        />
       </div>
       <div className="il-dialog-body">{children}</div>
       {footer === undefined ? null : <div className="il-dialog-foot">{footer}</div>}

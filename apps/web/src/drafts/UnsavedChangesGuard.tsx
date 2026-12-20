@@ -17,6 +17,7 @@ export function UnsavedChangesGuard({
   readonly allowSamePathNavigation?: boolean;
   readonly onDiscard: () => void;
   readonly controllerDraft?: {
+    readonly formDirty?: boolean;
     readonly fields: number;
     readonly devices: number;
     readonly saving: boolean;
@@ -73,6 +74,14 @@ export function UnsavedChangesGuard({
         <p>Speichern läuft. Bitte warten Sie, bis der Vorgang abgeschlossen ist.</p>
       ) : !dirty ? (
         <p>Keine ungespeicherten Änderungen mehr.</p>
+      ) : controllerDraft?.formDirty ? (
+        <p>
+          Beim Verlassen gehen die Eingaben im Dialog
+          {controllerDraft.fields > 0
+            ? " und alle ungespeicherten Änderungen der Objektliste"
+            : ""}{" "}
+          verloren.
+        </p>
       ) : controllerDraft ? (
         <p>
           {controllerDraft.fields === 1
