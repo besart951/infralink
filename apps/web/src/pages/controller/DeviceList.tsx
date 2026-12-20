@@ -57,7 +57,7 @@ export type DeviceActions = {
   readonly onTemplateUpdate: (detail: DeviceDetailDto) => void;
   readonly onAddObject: (detail: DeviceDetailDto) => void;
   readonly onResolveVersion: (deviceId: string, version: number) => void;
-  readonly onDiscardDevice: (deviceId: string) => void;
+  readonly onDiscardDevice: ((deviceId: string) => void) | undefined;
   /** Anzahl ungelöster Konflikte eines Geräts (FA-708); «Alle speichern» wartet, bis alle gelöst sind. */
   readonly onConflicts: (deviceId: string, count: number) => void;
   /** Gerät mit Fokus, für die Präsenz (Pflichtenheft 7.4). */
@@ -525,7 +525,12 @@ function DeviceBody({
             >
               Meine Änderungen behalten
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => actions.onDiscardDevice(device.id)}>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={!actions.onDiscardDevice}
+              onClick={() => actions.onDiscardDevice?.(device.id)}
+            >
               Verwerfen
             </Button>
           </span>

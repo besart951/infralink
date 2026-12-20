@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { beforeAll, expect, test, vi } from "vite-plus/test";
 import { UnsavedChangesGuard } from "./UnsavedChangesGuard.tsx";
 
@@ -62,5 +63,53 @@ test("FA-552, FA-554: Filter erhalten Entwurf, anderer Controller verlangt Best�
     history.destroy();
     scroll.mockRestore();
     window.history.replaceState(null, "", "/");
+  }
+});
+
+test("FA-554: Alle Entwürfe erst nach Bestätigung verwerfen, sicheren Fokus setzen", async () => {
+  const user = userEvent.setup();
+  const discard = vi.fn();
+  function Controller() {
+    const [requested, setRequested] = useState(false);
+    return (
+      <>
+        <button type="button" onClick={() => setRequested(true)}>
+          Verwerfen
+        </button>
+        <UnsavedChangesGuard
+          dirty
+          onDiscard={discard}
+          controllerDraft={{
+            devices: 2,
+            fields: 3,
+            saving: false,
+            discardRequested: requested,
+            onDismiss: () => setRequested(false),
+          }}
+        />
+      </>
+    );
+  }
+  const root = createRootRoute({ component: Controller });
+  const history = createBrowserHistory();
+  const router = createRouter({ history, routeTree: root });
+  const scroll = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+  try {
+    render(<RouterProvider router={router} />);
+    const trigger = await screen.findByRole("button", { name: "Verwerfen" });
+    await user.click(trigger);
+    const safe = await screen.findByRole("button", { name: "Weiter bearbeiten" });
+    expect(document.activeElement).toBe(safe);
+    expect(screen.getByRole("dialog").textContent).toContain("3 geänderte Felder an 2 Feldgeräten");
+    await user.click(safe);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await user.click(trigger);
+    expect(discard).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Alle Änderungen verwerfen" }));
+    expect(discard).toHaveBeenCalledOnce();
+  } finally {
+    cleanup();
+    history.destroy();
+    scroll.mockRestore();
   }
 });
