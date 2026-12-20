@@ -452,12 +452,59 @@ describe("Bearbeiten, Abweichungen, eigene Objekte (FA-504 bis FA-512)", () => {
     );
   });
 
+  test("FA-514: Zwei von vier ändern, veraltete Auswahl vollständig ablehnen", async () => {
+    const path = `/controllers/${ids.controllerB}/objects`;
+    const read = async () =>
+      objectPageSchema.parse((await h.call(owner, "get", path + "?limit=4")).body).rows;
+    const before = await read();
+    expect(before).toHaveLength(4);
+    const selected = before
+      .filter((entry) => entry.gmsVisible)
+      .slice(0, 2)
+      .reverse();
+    expect(selected).toHaveLength(2);
+    const body = {
+      ids: selected.map((entry) => entry.id),
+      versions: selected.map((entry) => entry.version),
+      field: "gmsVisible",
+      value: false,
+    };
+    const bulk = path + "/bulk";
+    expect(
+      (await h.call(owner, "post", bulk, { ids: body.ids, field: body.field, value: body.value }))
+        .status,
+    ).toBe(400);
+    expect((await h.call(owner, "post", bulk, { ...body, versions: [1] })).status).toBe(400);
+    expect((await h.call(contractor, "post", bulk, body)).status).toBe(403);
+    expect((await h.call(owner, "post", bulk, body)).body).toEqual({ updated: 2 });
+    const after = await read();
+    expect(after.filter((entry) => !body.ids.includes(entry.id))).toEqual(
+      before.filter((entry) => !body.ids.includes(entry.id)),
+    );
+    const changed = after.filter((entry) => body.ids.includes(entry.id));
+    expect(changed.map((entry) => entry.gmsVisible)).toEqual([false, false]);
+    const reset = {
+      ...body,
+      ids: changed.map((entry) => entry.id),
+      value: true,
+      versions: changed.map((entry) => entry.version),
+    };
+    const stale = await h.call(owner, "post", bulk, {
+      ...reset,
+      versions: reset.versions.map((v, index) => (index === 0 ? v : v - 1)),
+    });
+    expect(stale.status).toBe(409);
+    expect(await read()).toEqual(after);
+    expect((await h.call(owner, "post", bulk, reset)).body).toEqual({ updated: 2 });
+  });
+
   test("Massenbearbeitung setzt GMS sichtbar für eine Auswahl (FA-514)", async () => {
     const page = objectPageSchema.parse(
       (await h.call(owner, "get", `/controllers/${ids.controllerB}/objects?type=AI`)).body,
     );
     const result = await h.call(owner, "post", `/controllers/${ids.controllerB}/objects/bulk`, {
       ids: page.rows.map((object) => object.id),
+      versions: page.rows.map((row) => row.version),
       field: "gmsVisible",
       value: false,
     });
@@ -519,6 +566,7 @@ describe("Gesendeter Gesamtstand (Review M7)", () => {
     const objectIds = page.rows.map((object) => object.id);
     const wrong = await h.call(owner, "post", `/controllers/${ids.controllerB}/objects/bulk`, {
       ids: objectIds,
+      versions: page.rows.map((row) => row.version),
       field: "notificationClass",
       value: 77,
     });
@@ -526,6 +574,7 @@ describe("Gesendeter Gesamtstand (Review M7)", () => {
     const stale = await detail(ids.valve32);
     await h.call(owner, "post", `/controllers/${ids.controllerB}/objects/bulk`, {
       ids: objectIds,
+      versions: page.rows.map((row) => row.version),
       field: "notificationClass",
       value: 98,
     });
@@ -538,6 +587,7 @@ describe("Gesendeter Gesamtstand (Review M7)", () => {
     expect(conflict.body).toMatchObject({ code: "VERSION_CONFLICT" });
     const reset = await h.call(owner, "post", `/controllers/${ids.controllerB}/objects/bulk`, {
       ids: objectIds,
+      versions: page.rows.map((row) => row.version + 1),
       field: "notificationClass",
       value: null,
     });
@@ -549,10 +599,11 @@ describe("Gesendeter Gesamtstand (Review M7)", () => {
     });
     const none = await h.call(owner, "post", `/controllers/${ids.controllerB}/objects/bulk`, {
       ids: ["00000000-0000-4000-8000-000000000000"],
+      versions: [1],
       field: "gmsVisible",
       value: true,
     });
-    expect(none.body).toEqual({ updated: 0 });
+    expect(none.body).toMatchObject({ code: "VERSION_CONFLICT" });
   });
 
   test("Duplikat ohne Instanznummern und BMK der Ausführung (FA-512)", async () => {

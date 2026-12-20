@@ -14,6 +14,12 @@ export type ObjectTarget = {
   readonly objectId: string;
   readonly restored?: boolean;
 };
+export type BulkSelection = {
+  readonly entries: ReadonlyMap<string, number>;
+  readonly offset: number;
+  readonly limit: number;
+  readonly clear: () => void;
+};
 type Props = {
   readonly focusFrom?: HTMLInputElement | undefined;
   readonly hidden: boolean;
@@ -21,8 +27,8 @@ type Props = {
   readonly tenantId: string;
   readonly controllerId: string;
   readonly filter: Omit<ObjectQuery, "offset" | "limit">;
-  /** Massenbearbeitung für alle gefilterten Objekte (FA-514); nur mit Recht. */
-  readonly onBulk: ((total: number) => void) | undefined;
+  /** Massenbearbeitung für die Auswahl oder alle Treffer (FA-514); nur mit Recht. */
+  readonly onBulk: ((total: number, selection?: BulkSelection) => void) | undefined;
 };
 
 /**
@@ -44,7 +50,7 @@ export function ObjectList({
     top: number;
     filterKey: string;
   } | null>(null);
-  const filterKey = JSON.stringify([controllerId, filter]);
+  const filterKey = JSON.stringify([tenantId, controllerId, filter]);
   const region = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const saved = origin.current;
@@ -64,11 +70,20 @@ export function ObjectList({
     }
   }, [hidden, filterKey, focusFrom]);
   const [page, setPage] = useState(0);
+  const [selection, setSelection] = useState<{
+    entries: ReadonlyMap<string, number>;
+    anchor: string;
+  }>();
+  const clear = () => setSelection(undefined);
+  const changePage = (next: number) => {
+    clear();
+    setPage(next);
+  };
   const [seenFilter, setSeenFilter] = useState(filterKey);
   // Neuer Filter: zurück auf die erste Seite (React «adjusting state»).
   if (seenFilter !== filterKey) {
     setSeenFilter(filterKey);
-    setPage(0);
+    changePage(0);
   }
   const objects = useQuery(
     objectPageQuery(tenantId, controllerId, {
@@ -113,7 +128,7 @@ export function ObjectList({
   const pages = Math.ceil(data.total / PAGE_SIZE);
   // Nach Bearbeitung oder Live-Update kann die letzte Seite entfallen.
   if (!objects.isPlaceholderData && page > Math.max(0, pages - 1)) {
-    setPage(Math.max(0, pages - 1));
+    changePage(Math.max(0, pages - 1));
   }
   if (data.total === 0) {
     return wrap(<EmptyState title="Keine Objekte" text="Kein Objekt passt zum Filter." />);
@@ -132,6 +147,23 @@ export function ObjectList({
     role: object.responsibility,
     deviation: object.origin === "custom" || object.overrides.length > 0,
   }));
+  const selected = selection?.entries;
+  const stale =
+    selected && [...selected].some(([id, version]) => byId.get(id)?.version !== version);
+  const toggle = (id: string, checked: boolean, range: boolean) => {
+    const entries = new Map(selected);
+    const end = data.rows.findIndex((row) => row.id === id);
+    const anchor = range ? data.rows.findIndex((row) => row.id === selection?.anchor) : -1;
+    const start = anchor < 0 ? end : anchor;
+    for (const row of data.rows.slice(Math.min(start, end), Math.max(start, end) + 1)) {
+      if (checked) {
+        entries.set(row.id, row.version);
+      } else {
+        entries.delete(row.id);
+      }
+    }
+    setSelection(entries.size ? { entries, anchor: id } : undefined);
+  };
   const first = page * PAGE_SIZE + 1;
   const last = Math.min(data.total, (page + 1) * PAGE_SIZE);
   return wrap(
@@ -141,11 +173,45 @@ export function ObjectList({
           {data.total === 1 ? "1 Objekt" : `${first}–${last} von ${data.total} Objekten`}
         </span>
         {onBulk === undefined ? null : (
-          <Button size="sm" disabled={objects.isPlaceholderData} onClick={() => onBulk(data.total)}>
-            Alle {data.total} bearbeiten …
-          </Button>
+          <>
+            {selected ? (
+              <>
+                <span role="status">
+                  {selected.size} von {data.total} ausgewählt
+                </span>
+                <Button size="sm" onClick={clear}>
+                  Auswahl löschen
+                </Button>
+              </>
+            ) : null}
+            <Button
+              size="sm"
+              disabled={objects.isPlaceholderData || stale}
+              onClick={() =>
+                onBulk(
+                  data.total,
+                  selected
+                    ? { entries: selected, offset: page * PAGE_SIZE, limit: PAGE_SIZE, clear }
+                    : undefined,
+                )
+              }
+            >
+              {selected ? "Auswahl bearbeiten …" : `Alle ${data.total} bearbeiten …`}
+            </Button>
+          </>
         )}
       </div>
+      {onBulk ? (
+        <span className="il-td-meta">
+          Bereich mit Umschalt + Klick oder Umschalt + Leertaste markieren. Filter- und
+          Seitenwechsel leeren die Auswahl.
+        </span>
+      ) : null}
+      {stale ? (
+        <span role="alert">
+          Ausgewählte Objekte haben sich geändert. Auswahl löschen und erneut markieren.
+        </span>
+      ) : null}
       <div className="app-table-scroll" tabIndex={0} role="region" aria-label="Gefilterte Objekte">
         <ObjectTable
           rows={rows}
@@ -174,6 +240,30 @@ export function ObjectList({
                 >
                   Öffnen
                 </Button>{" "}
+                {onBulk ? (
+                  <input
+                    type="checkbox"
+                    className="app-object-select"
+                    aria-label={`Auswählen ${row.name}`}
+                    disabled={objects.isPlaceholderData || stale}
+                    checked={selected?.has(object.id) ?? false}
+                    onChange={(event) =>
+                      toggle(
+                        object.id,
+                        event.currentTarget.checked,
+                        "shiftKey" in event.nativeEvent && event.nativeEvent.shiftKey === true,
+                      )
+                    }
+                    onKeyDown={(event) => {
+                      if (event.shiftKey && event.key === " ") {
+                        event.preventDefault();
+                        if (!event.repeat) {
+                          toggle(object.id, !event.currentTarget.checked, true);
+                        }
+                      }
+                    }}
+                  />
+                ) : null}
                 {row.description}
               </>
             );
@@ -185,7 +275,7 @@ export function ObjectList({
           <Button
             size="sm"
             disabled={objects.isPlaceholderData || page === 0}
-            onClick={() => setPage(page - 1)}
+            onClick={() => changePage(page - 1)}
           >
             Zurück
           </Button>
@@ -195,7 +285,7 @@ export function ObjectList({
           <Button
             size="sm"
             disabled={objects.isPlaceholderData || page + 1 >= pages}
-            onClick={() => setPage(page + 1)}
+            onClick={() => changePage(page + 1)}
           >
             Weiter
           </Button>

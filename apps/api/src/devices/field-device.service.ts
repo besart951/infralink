@@ -239,8 +239,9 @@ function withoutRepeatedHeader(findings: ReadonlyArray<Finding>): ReadonlyArray<
   });
 }
 
-/** Schreibende Zugriffe sperren den Controller gemeinsam, lesende nicht (M9). */
-type ScopeLock = "read" | "write";
+/** M9, FA-514: Massenänderungen sperren exklusiv, einzelne Speicherungen gemeinsam. */
+const SCOPE_LOCKS = { read: undefined, write: "share", bulk: "update" } as const;
+type ScopeLock = keyof typeof SCOPE_LOCKS;
 
 /** Stand der B4-Kombination eines Geräts für die Anzeige (PR-06, PR-07, FA-406). */
 export type B4State = "ok" | "retiring" | "pending" | "missing";
@@ -515,11 +516,11 @@ export class FieldDeviceService {
     controllerId: string,
     lock: ScopeLock = "read",
   ): Promise<Result<ControllerScope, FieldDeviceError>> {
-    // Schreibvorgänge sperren gemeinsam: ein Statusübergang wartet, bis sie abgeschlossen sind (M9). Lesen sperrt nicht.
+    const mode = SCOPE_LOCKS[lock];
     const controller =
-      lock === "write"
-        ? await this.controllers.findLocked(tx, controllerId, "share")
-        : await this.controllers.find(tx, controllerId);
+      mode === undefined
+        ? await this.controllers.find(tx, controllerId)
+        : await this.controllers.findLocked(tx, controllerId, mode);
     const cabinet =
       controller === undefined
         ? undefined
@@ -1654,20 +1655,21 @@ export class FieldDeviceService {
   async bulk(
     context: TenantContext,
     controllerId: string,
-    ids: ReadonlyArray<string>,
+    selection: ReadonlyArray<{ readonly id: string; readonly version: number }>,
     change: BulkField,
   ): Promise<Result<{ readonly updated: number }, FieldDeviceError>> {
     return this.write(context, async (tx) => {
-      const scope = await this.scope(tx, context, controllerId, "write");
+      // Während Prüfung und Änderung keine parallelen Gerätespeicherungen (FA-514).
+      const scope = await this.scope(tx, context, controllerId, "bulk");
       if (!scope.ok) {
         return scope;
       }
-      const rows = await this.devices.objectsByIds(tx, controllerId, ids);
+      const expected = new Map(selection.map((row) => [row.id, row.version]));
+      const rows = await this.devices.objectsByIds(tx, controllerId, [...expected.keys()]);
       if (rows.length === 0) {
-        // Nichts gefunden: keine Änderung, kein Ereignis; ohne Objektrecht trotzdem verweigern.
         const objectScopes: ReadonlyArray<EditScope> = ["p-object", "u-object", "execution-data"];
         return objectScopes.some((edit) => this.allowed(scope.value, edit))
-          ? ok({ updated: 0 })
+          ? err({ code: "VERSION_CONFLICT" })
           : err({ code: "FORBIDDEN", scope: "p-object" });
       }
       // PR-14 wie beim Speichern: Zustandstext aus B2, Meldeklasse aus B3.
@@ -1698,6 +1700,12 @@ export class FieldDeviceService {
       ]);
       if (!unlocked.ok) {
         return unlocked;
+      }
+      if (
+        rows.length !== selection.length ||
+        rows.some((row) => expected.get(row.id) !== row.version)
+      ) {
+        return err({ code: "VERSION_CONFLICT" });
       }
       const updated = await this.devices.bulkUpdate(
         tx,
