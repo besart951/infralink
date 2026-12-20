@@ -8,6 +8,11 @@ services:
     networks:
       default:
         aliases: [app.ilqa.localhost, api.ilqa.localhost]
+  backup:
+    environment:
+      LOCAL_DRILL: "yes"
+    volumes:
+      - test-backups:/repository
   certs:
     image: postgres:18
     volumes:
@@ -56,4 +61,5 @@ networks:
       config:
         - subnet: ${PROBE_SUBNET:-10.249.221.0/24}
 volumes:
+  test-backups:
   test-certs:

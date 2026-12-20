@@ -34,6 +34,21 @@ jobs:
       - name: Build
         run: vp run -r build
 
+  operations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Container bauen und den Betrieb isoliert proben
+        run: |
+          set -euo pipefail
+          docker build -f apps/api/Dockerfile -t "infralink-api:$GITHUB_SHA" .
+          docker build -f apps/web/Dockerfile --build-arg VITE_API_URL=https://api.ilqa.localhost -t "infralink-web:$GITHUB_SHA" .
+          docker build -f deploy/backup.Dockerfile -t "infralink-backup:$GITHUB_SHA" .
+          bash deploy/probe.sh "$GITHUB_SHA"
+
   security:
     runs-on: ubuntu-latest
     steps:

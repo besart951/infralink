@@ -1,0 +1,27 @@
+# Als zweite Datei nach compose.prod.yaml laden, nur für die Sicherung und die Wiederherstellungsprobe.
+services:
+  backup:
+    profiles: [backup]
+    image: infralink-backup:${INFRALINK_VERSION:?Image-Tag setzen}
+    build:
+      context: .
+      dockerfile: deploy/backup.Dockerfile
+    environment:
+      RESTIC_REPOSITORY: ${RESTIC_REPOSITORY:?Getrennten Speicher konfigurieren}
+      RESTIC_PASSWORD: ${RESTIC_PASSWORD:?Repository-Passwort setzen}
+      RESTIC_CACHE_DIR: /tmp/cache
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-}
+      PGHOST: db
+      PGDATABASE: infralink
+      PGUSER: infralink
+      PGPASSWORD: ${OWNER_DB_PASSWORD:?Eigentümerpasswort setzen}
+      PGCONNECT_TIMEOUT: 10
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777
+      - /var/lib/postgresql:mode=0700,uid=999,gid=999
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true

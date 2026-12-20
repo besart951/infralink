@@ -11,13 +11,15 @@ COPY . .
 RUN pnpm install --frozen-lockfile
 RUN pnpm --filter @infralink/api run build
 # Nur Laufzeitabhängigkeiten der API; Fachlogik aus packages/domain ist im Build gebündelt.
-RUN pnpm --filter @infralink/api deploy --prod --legacy /out \
-  && cp -r apps/api/dist apps/api/drizzle /out/
+RUN pnpm --filter @infralink/api deploy --prod --legacy /out
 
 FROM node:22-bookworm-slim
 ENV NODE_ENV=production PORT=3000
 WORKDIR /app
-COPY --from=build --chown=node:node /out /app
+COPY --from=build /out/node_modules ./node_modules
+COPY --from=build /out/package.json ./package.json
+COPY --from=build /repo/apps/api/dist ./dist
+COPY --from=build /repo/apps/api/drizzle ./drizzle
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
