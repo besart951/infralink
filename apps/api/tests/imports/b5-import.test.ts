@@ -497,7 +497,7 @@ describe("B5-Import (6.2, T-02, ADR 0007)", () => {
   test("T-03, FA-505: Objektbezeichnung und leeres R überstehen eine Änderung der Einheit und den XLSX-Export", async () => {
     const base = secondValve("ABA", "R02", 25);
     const target = base.name + "_AO01";
-    const input = (unit: string) =>
+    const input = (unit: string, rename = false) =>
       workbook(
         secondCabinet([
           {
@@ -505,11 +505,14 @@ describe("B5-Import (6.2, T-02, ADR 0007)", () => {
             objects: base.objects.map((item) => ({
               ...item,
               unit,
-              designation: {
-                systemPartText: "Zone",
-                apparatusText: "Regler",
-                prefix: "Raum Klappe",
-              },
+              designation: rename
+                ? {
+                    systemPartText: "Bereich",
+                    apparatusText: "Antrieb",
+                    prefix: "Raum Klappe",
+                    columnQ: "Anderer Text",
+                  }
+                : { systemPartText: "Zone", apparatusText: "Regler", prefix: "Raum Klappe" },
               textIndividual: "",
               description: "Raum Klappe Stellsignal",
             })),
@@ -519,6 +522,30 @@ describe("B5-Import (6.2, T-02, ADR 0007)", () => {
     const original = await input("V");
     expect(b5ImportReportSchema.parse((await applyAs(owner, original)).body).applied).toMatchObject(
       { devices: 1, skipped: [] },
+    );
+    const renamed = await previewOf(await input("V", true));
+    const differences = renamed.devices.find((entry) => entry.name === base.name)?.differences;
+    expect(differences).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          field: "systemPartText",
+          file: "Bereich",
+          infralink: "Zone",
+          selectable: false,
+        }),
+        expect.objectContaining({
+          field: "apparatusText",
+          file: "Antrieb",
+          infralink: "Regler",
+          selectable: false,
+        }),
+        expect.objectContaining({
+          field: "columnQ",
+          file: "Anderer Text",
+          infralink: "Raum Klappe",
+          selectable: false,
+        }),
+      ]),
     );
     const changedFile = await input("%");
     const preview = await previewOf(changedFile);

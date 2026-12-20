@@ -8,6 +8,7 @@ import {
   catalogVersionSchema,
 } from "../../src/catalog/catalog.schemas.ts";
 import {
+  saveDeviceBody,
   createdDeviceSchema,
   deviceDetailSchema,
   deviceListSchema,
@@ -513,6 +514,36 @@ describe("Bearbeiten, Abweichungen, eigene Objekte (FA-504 bis FA-512)", () => {
       },
     );
     expect(result.body).toMatchObject({ code: "VERSION_CONFLICT" });
+  });
+
+  test("PR-20: importierte HW-Anzahlen sind bis zur B5-Grenze speicherbar", () => {
+    const values = saveDeviceBody.shape.objectValues;
+    expect(values.safeParse({ MI01: { hwPoints: { DI: 32_767 } } }).success).toBe(true);
+    expect(values.safeParse({ MI01: { hwPoints: { DI: 32_768 } } }).success).toBe(false);
+  });
+
+  test("FA-514 / PR-14: NC-Objekt behält bei Sammeländerung seine eigene Klasse", async () => {
+    const id = await insertId(
+      h.database.admin,
+      "insert into bacnet_object (tenant_id,field_device_id,controller_id,type,address,object_name,description,text_fix,notification_class) values ($1,$2,$3,'NC',7,'B015_228_2111_BAA_R03Vtl32_NC007','Meldeklasse','Meldeklasse',7)",
+      [h.tenant, ids.valve32, ids.controllerB],
+    );
+    try {
+      const response = await h.call(
+        owner,
+        "post",
+        "/controllers/" + ids.controllerB + "/objects/bulk",
+        {
+          ids: [id],
+          versions: [1],
+          field: "notificationClass",
+          value: 98,
+        },
+      );
+      expect(response.body).toMatchObject({ code: "RULES" });
+    } finally {
+      await h.database.admin.query("delete from bacnet_object where id=$1", [id]);
+    }
   });
 
   test("Massenbearbeitung setzt GMS sichtbar für eine Auswahl (FA-514)", async () => {

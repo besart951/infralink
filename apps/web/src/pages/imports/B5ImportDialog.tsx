@@ -110,6 +110,9 @@ const STRUCTURE_LABEL: Record<Report["structure"][number]["kind"], string> = {
 };
 
 const FIELD_LABEL: ReadonlyMap<string, string> = new Map([
+  ["systemPartText", "Anlageteil (J)"],
+  ["apparatusText", "Apparat (K)"],
+  ["columnQ", "Bezeichnung (Q)"],
   ["description", "Description"],
   ["textFix", "Text-Fix"],
   ["textIndividual", "Text-Individuell"],

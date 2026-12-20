@@ -15,10 +15,10 @@ export const catalogVersionSchema = z.object({
 });
 
 const hwPoints = z.object({
-  DO: z.int().min(0).max(99).optional(),
-  AO: z.int().min(0).max(99).optional(),
-  DI: z.int().min(0).max(99).optional(),
-  AI: z.int().min(0).max(99).optional(),
+  DO: z.int().min(0).max(32_767).optional(),
+  AO: z.int().min(0).max(32_767).optional(),
+  DI: z.int().min(0).max(32_767).optional(),
+  AI: z.int().min(0).max(32_767).optional(),
 });
 
 /** Objekt einer Vorlage (FA-401, FA-408); NC-Adressen dreistellig = Meldeklasse. */

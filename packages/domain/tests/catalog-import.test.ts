@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vite-plus/test";
 import type { CatalogSheets, ParsedCatalog, Table } from "../src/catalog-import.ts";
-import { parseCatalog } from "../src/catalog-import.ts";
+import { parseCatalog, isB5Unit } from "../src/catalog-import.ts";
 import { diffCatalog, nextCatalogContent, searchTemplates } from "../src/catalog-diff.ts";
 
 /** Zeile mit Werten in bestimmten Spalten, z. B. { B: "…", AL: "BO01" }. */
@@ -168,6 +168,8 @@ describe("Mastervorlage lesen (Pflichtenheft 6.3, FA-401, FA-408)", () => {
   });
 
   test("reine Einheit wird zur Einheit, Bereiche bleiben Bemerkung (geklärt am 8.12.2026)", () => {
+    expect(isB5Unit("AI", "hPa")).toBe(true);
+    expect(isB5Unit("AI", "800–1100 hPa")).toBe(false);
     const templates = parsed().templates;
     const temperature = templates.find((template) => template.pattern === "AaaTemNN");
     expect(temperature?.objects[0]).toMatchObject({ unit: "°C" });

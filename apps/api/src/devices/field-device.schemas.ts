@@ -19,10 +19,10 @@ const nullableText = (max: number) => text(max).nullable();
 const address = z.string().regex(/^[A-Z]{2}\d{2,3}$/, "Adresse wie AO01 oder NC007");
 const version = z.int().min(1);
 const hwPoints = z.strictObject({
-  DO: z.int().min(0).max(99).optional(),
-  AO: z.int().min(0).max(99).optional(),
-  DI: z.int().min(0).max(99).optional(),
-  AI: z.int().min(0).max(99).optional(),
+  DO: z.int().min(0).max(32_767).optional(),
+  AO: z.int().min(0).max(32_767).optional(),
+  DI: z.int().min(0).max(32_767).optional(),
+  AI: z.int().min(0).max(32_767).optional(),
 });
 
 const placeholderValues = z.record(

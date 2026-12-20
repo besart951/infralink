@@ -13,6 +13,7 @@ import type {
   Role,
 } from "@infralink/domain";
 import {
+  designationName,
   auditB5Counters,
   b2ReferenceLookup,
   b5StateLabel,
@@ -234,37 +235,70 @@ const OBJECT_FIELDS = [
   "responsibility",
 ] as const;
 
+/** Effektive Excel-Spalten J, K und Q wie im B5-Export vergleichen (T-03). */
+function designationColumns(
+  object: Pick<BacnetObject, "designation">,
+  device: { systemPartText: string; apparatusText: string },
+) {
+  return {
+    systemPartText: object.designation?.systemPartText ?? device.systemPartText,
+    apparatusText: object.designation?.apparatusText ?? device.apparatusText,
+    columnQ:
+      object.designation?.columnQ ??
+      object.designation?.prefix ??
+      device.systemPartText + " " + device.apparatusText,
+  };
+}
+
 function objectDifferences(
   file: B5ReadObject,
   own: BacnetObject,
+  source: ReturnType<typeof designationColumns>,
+  target: ReturnType<typeof designationColumns>,
   reference: ReturnType<typeof b2ReferenceLookup>,
 ): ReadonlyArray<FieldDifference> {
-  return OBJECT_FIELDS.flatMap((field) => {
-    let left = text(file[field]);
-    let right = text(own[field]);
-    if (field === "hwPoints") {
-      left = hwPointsText(file.hwPoints);
-      right = hwPointsText(own.hwPoints);
-    } else if (field === "stateText") {
-      left = b5StateLabel(
-        file.stateText,
-        { reference: file.stateTextReference, blank: file.blankState },
-        reference,
-      );
-      right = b5StateLabel(own.stateText, own.stateSource, reference);
-    }
-    return left === right
+  const labels = (["systemPartText", "apparatusText", "columnQ"] as const).flatMap((field) =>
+    source[field] === target[field]
       ? []
       : [
           {
-            key: `${file.objectName}|${field}`,
+            key: file.objectName + "|" + field,
             field,
-            file: left,
-            infralink: right,
-            selectable: isB5MergeField(field),
+            file: source[field],
+            infralink: target[field],
+            selectable: false,
           },
-        ];
-  });
+        ],
+  );
+  return [
+    ...labels,
+    ...OBJECT_FIELDS.flatMap((field) => {
+      let left = text(file[field]);
+      let right = text(own[field]);
+      if (field === "hwPoints") {
+        left = hwPointsText(file.hwPoints);
+        right = hwPointsText(own.hwPoints);
+      } else if (field === "stateText") {
+        left = b5StateLabel(
+          file.stateText,
+          { reference: file.stateTextReference, blank: file.blankState },
+          reference,
+        );
+        right = b5StateLabel(own.stateText, own.stateSource, reference);
+      }
+      return left === right
+        ? []
+        : [
+            {
+              key: `${file.objectName}|${field}`,
+              field,
+              file: left,
+              infralink: right,
+              selectable: isB5MergeField(field),
+            },
+          ];
+    }),
+  ];
 }
 
 function stampOf(
@@ -798,6 +832,10 @@ export class B5ImportService {
           differences,
         };
       }
+      const labels = {
+        systemPartText: own.systemPartText ?? designationName(content.systemParts, own.systemPart),
+        apparatusText: own.apparatusText ?? designationName(content.apparatus, own.apparatus),
+      };
       const objects = new Map(
         own.objects.map((object) => [object.objectName, toBacnetObject(object)]),
       );
@@ -812,7 +850,15 @@ export class B5ImportService {
             selectable: true,
           });
         } else {
-          differences.push(...objectDifferences(object, match, reference));
+          differences.push(
+            ...objectDifferences(
+              object,
+              match,
+              designationColumns(object, entry.device),
+              designationColumns(match, labels),
+              reference,
+            ),
+          );
         }
       }
       const fileNames = new Set(entry.device.objects.map((object) => object.objectName));

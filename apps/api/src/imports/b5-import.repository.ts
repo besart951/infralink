@@ -11,6 +11,10 @@ export type ExistingDevice = {
   readonly version: number;
   /** Name wie in der Datei: Objektname ohne Typ und Adresse. */
   readonly name: string;
+  readonly systemPart: string;
+  readonly apparatus: string;
+  readonly systemPartText: string | null;
+  readonly apparatusText: string | null;
   readonly textIndividual: string | null;
   readonly bmk: string | null;
   readonly objects: ReadonlyArray<ExistingObject>;
@@ -27,6 +31,10 @@ export class B5ImportRepository {
         id: fieldDevices.id,
         controllerId: fieldDevices.controllerId,
         version: fieldDevices.version,
+        systemPart: fieldDevices.systemPart,
+        apparatus: fieldDevices.apparatus,
+        systemPartText: fieldDevices.systemPartText,
+        apparatusText: fieldDevices.apparatusText,
         textIndividual: fieldDevices.textIndividual,
         bmk: fieldDevices.bmk,
       })

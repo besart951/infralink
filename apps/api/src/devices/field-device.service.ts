@@ -1756,6 +1756,24 @@ export class FieldDeviceService {
       ) {
         return err({ code: "CHECK_FAILED", constraint: "object_bmk_requires_hw" });
       }
+      if (
+        change.field === "notificationClass" &&
+        change.value !== null &&
+        rows.some((row) => row.type === "NC" && row.address !== change.value)
+      ) {
+        return err({
+          code: "RULES",
+          findings: [
+            {
+              rule: "PR-14",
+              severity: "blocks-save",
+              message: "Die Meldeklasse eines NC-Objekts muss seiner Adresse entsprechen.",
+              hint: "NC-Objekte aus der Auswahl entfernen oder die passende Meldeklasse wählen.",
+              target: { field: "notificationClass" },
+            },
+          ],
+        });
+      }
       const updated = await this.devices.bulkUpdate(
         tx,
         actorOf(context),

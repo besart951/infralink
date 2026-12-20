@@ -112,7 +112,7 @@ const PATTERN_PART = /^[A-Za-z0-9]{3}$/;
  * Bemerkung, damit keine Information verloren geht.
  */
 const UNIT =
-  /^(?:°[CF]|%(?: ?rF)?|[kMmunµ]?(?:Wh?|VA?|A|Hz|J|Pa|bar|g|s|m[²³23]?|l|L|K|Ω|var|mol)(?:[·/](?:s|min|h|d|K|kg|m[²³23]?))?|lux|lx|ppm|ppb|min|h|d|rpm|[U1]\/min|dB|pH|°)$/;
+  /^(?:°[CF]|%(?: ?rF)?|[kMmunµ]?(?:Wh?|VA?|A|Hz|J|Pa|bar|g|s|m[²³23]?|l|L|K|Ω|var|mol)(?:[·/](?:s|min|h|d|K|kg|m[²³23]?))?|hPa|lux|lx|ppm|ppb|min|h|d|rpm|[U1]\/min|dB|pH|°)$/;
 const ANALOG: ReadonlySet<BacnetObjectType> = new Set(["AI", "AO", "AV"]);
 
 export function isB5Unit(type: BacnetObjectType, text: string): boolean {
