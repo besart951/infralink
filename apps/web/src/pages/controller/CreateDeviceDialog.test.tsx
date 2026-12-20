@@ -1,0 +1,135 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeAll, expect, test, vi } from "vite-plus/test";
+import { sessionQuery, tenantsQuery } from "../../api/queries.ts";
+import { Toaster } from "../../feedback/toaster.tsx";
+import { CreateDeviceDialog } from "./CreateDeviceDialog.tsx";
+
+beforeAll(() => {
+  HTMLDialogElement.prototype.showModal ??= function () {
+    this.setAttribute("open", "");
+  };
+  HTMLDialogElement.prototype.close ??= function () {
+    this.removeAttribute("open");
+  };
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function setup(code = 2111) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  client.setQueryData(sessionQuery.queryKey, null);
+  client.setQueryData(tenantsQuery.queryKey, []);
+  const options = {
+    catalogVersion: { label: "V1" },
+    plants: [{ id: "p", code, name: "Anlage" }],
+    systemParts:
+      code === 4211
+        ? []
+        : [
+            { code: "R01", name: "Raum" },
+            { code: "Z01", name: "Zone" },
+          ],
+    rooms: [
+      { code: "R03", name: "1-146", roomNumber: "1-146" },
+      { code: "Z01", name: "Süd", roomNumber: "1-120" },
+      { code: "Z02", name: "", roomNumber: "1-121" },
+    ],
+    apparatus: [{ code: "Vtl", name: "Ventil" }],
+    templates: [{ pattern: "AaaVtl01", title: "Ventil", objectCount: 2, optionalCount: 0 }],
+    projectTemplates: [],
+    position: 32,
+  };
+  const preview = {
+    fieldDeviceName: "B015_228_2111_BAA_R03Vtl32",
+    objects: [
+      {
+        type: "AO",
+        objectName: "B015_228_2111_BAA_R03Vtl32_AO01",
+        description: "Stellwert",
+        notificationClass: 0,
+      },
+      {
+        type: "TL",
+        objectName: "B015_228_2111_BAA_R03Vtl32_TL01",
+        description: "Trend",
+        notificationClass: null,
+      },
+    ],
+    optionals: [],
+    openPlaceholders: [],
+    b4: "ok",
+  };
+  const send = vi.fn(async (request: Request) =>
+    Response.json(request.url.endsWith("/preview") ? preview : options),
+  );
+  vi.stubGlobal("fetch", send);
+  const close = vi.fn();
+  render(
+    <QueryClientProvider client={client}>
+      <Toaster>
+        <CreateDeviceDialog
+          tenantId="t"
+          controllerId="c"
+          initialPlantId="p"
+          onClose={close}
+          onCreated={vi.fn()}
+          onStateChange={vi.fn()}
+          canFillPlaceholders
+        />
+      </Toaster>
+    </QueryClientProvider>,
+  );
+  return { close, send };
+}
+
+test("FA-501: Vorauswahl ist kein Entwurf. Raum und Zone enthalten keine doppelte Nummer", async () => {
+  const { close } = setup();
+  await screen.findByRole("option", { name: "R03 1-146" });
+  expect(screen.getByRole("option", { name: "Z01 Süd 1-120" })).toBeTruthy();
+  expect(screen.getByRole("option", { name: "Z02 1-121" })).toBeTruthy();
+  expect(screen.getByDisplayValue("2111 Anlage")).toBeTruthy();
+  fireEvent.click(screen.getByText("Abbrechen"));
+  expect(close).toHaveBeenCalledOnce();
+});
+
+test("FA-502, FA-503, T-04: Meldeklasse null, 0 und ungültige Position unterscheiden", async () => {
+  const { send } = setup();
+  await screen.findByRole("option", { name: "R03 1-146" });
+  fireEvent.change(screen.getByLabelText("Anlageteil, Raum oder Zone"), {
+    target: { value: "R03" },
+  });
+  fireEvent.change(await screen.findByLabelText("Apparat"), { target: { value: "Vtl" } });
+  const table = within(await screen.findByRole("table"));
+  expect(table.getByRole("cell", { name: "0" })).toBeTruthy();
+  expect(table.getByRole("cell", { name: "–" })).toBeTruthy();
+  const position = screen.getByLabelText("Position");
+  const submit = screen.getByRole("button", { name: "Anlegen" });
+  expect(submit.hasAttribute("disabled")).toBe(false);
+  const requests = send.mock.calls.length;
+  for (const value of ["00", "100", "1e1", "1.5"]) {
+    fireEvent.change(position, { target: { value } });
+    expect(position.getAttribute("aria-invalid")).toBe("true");
+    const message = screen.getByText(/Position von 01 bis 99/);
+    expect(position.getAttribute("aria-describedby")?.split(" ")).toContain(message.id);
+    expect(submit.hasAttribute("disabled")).toBe(true);
+    expect(screen.queryByRole("table")).toBeNull();
+  }
+  expect(send).toHaveBeenCalledTimes(requests);
+  fireEvent.change(position, { target: { value: "" } });
+  expect(await screen.findByText("B015_228_2111_BAA_R03Vtl32_AO01")).toBeTruthy();
+  fireEvent.click(screen.getByText("Abbrechen"));
+  expect(screen.getByRole("dialog", { name: "Eingaben verwerfen?" })).toBeTruthy();
+});
+
+test("T-05, FA-406: Keine Auswahl und kein Antrag ohne Recht bei fehlendem B4-Bereich", async () => {
+  setup(4211);
+  await screen.findByText(/Für Anlage 4211/);
+  expect(screen.queryByLabelText("Anlageteil, Raum oder Zone")).toBeNull();
+  expect(screen.queryByRole("button", { name: /beantragen/ })).toBeNull();
+  expect(screen.getByRole("button", { name: "Anlegen" }).hasAttribute("disabled")).toBe(true);
+});
