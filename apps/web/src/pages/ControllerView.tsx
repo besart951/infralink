@@ -78,6 +78,11 @@ function failureText(error: unknown): string {
  * zeigt die Ansicht die flache, seitenweise Objektliste (NFA-102).
  */
 export function ControllerView() {
+  // Auch bei leerem Entwurf kann ein lokaler Wiederholungsschritt existieren.
+  const { tenantId, group, cabinet, controller } = controllerRoute.useParams();
+  return <ControllerWorkspace key={JSON.stringify([tenantId, group, cabinet, controller])} />;
+}
+function ControllerWorkspace() {
   const { tenantId, group, cabinet, controller: gaDevice } = controllerRoute.useParams();
   const search = controllerRoute.useSearch();
   const navigate = useNavigate({ from: "/m/$tenantId/anlagen/$group/$cabinet/$controller" });
@@ -110,8 +115,12 @@ export function ControllerView() {
     }
   };
   const [overlay, setOverlay] = useState<Overlay>();
-  const draft = useListDraft<DraftField>();
-  const [bases, setBases] = useState<ReadonlyMap<string, number>>(new Map());
+  const draft = useListDraft<DraftField>({ history: true });
+  // FA-708: Die Geräteversion gehört zum jeweiligen Entwurfsstand, auch nach Wiederholen.
+  const bases = new Map(
+    [...draft.changes].map(([key, row]) => [deviceOfKey(key), row.baseVersion]),
+  );
+  const dirtyDevices = new Set(bases.keys());
   const [issues, setIssues] = useState<ReadonlyMap<string, DeviceIssue>>(new Map());
   const [conflicts, setConflicts] = useState<ReadonlyMap<string, number>>(new Map());
   const conflictTotal = [...conflicts.values()].reduce((sum, count) => sum + count, 0);
@@ -187,12 +196,12 @@ export function ControllerView() {
         byDevice.set(deviceId, entries);
       }
       // Sammelspeichern prüft zuerst alles und sendet nur, wenn alles gültig ist (FA-554).
+      const versions = new Map<string, number>();
       if (found.size > 0) {
-        return { saved: [], sent: new Map(), devices: 0, issues: found };
+        return { saved: [], sent: new Map(), versions, issues: found };
       }
       const saved: Array<string> = [];
       const sent = new Map<string, ReadonlyMap<DraftField, string>>();
-      let devices = 0;
       for (const [deviceId, changes] of byDevice) {
         try {
           const detail = await detailOf(deviceId);
@@ -207,9 +216,8 @@ export function ControllerView() {
           for (const [key, fields] of changes) {
             sent.set(key, fields);
           }
-          devices += 1;
           // Während des PUT können weitere Änderungen im Entwurf bleiben (FA-708).
-          setBases((current) => new Map(current).set(deviceId, written.version));
+          versions.set(deviceId, written.version);
         } catch (error: unknown) {
           const problem = problemOf(error);
           if (problem?.status === 401) {
@@ -226,12 +234,16 @@ export function ControllerView() {
           );
         }
       }
-      return { saved, sent, devices, issues: found };
+      return { saved, sent, versions, issues: found };
     },
-    onSuccess: async ({ saved, sent, devices, issues: found }) => {
+    onSuccess: async ({ saved, sent, versions, issues: found }) => {
+      const devices = versions.size;
       const active = document.activeElement;
       beforeSettle.current = active?.closest(".app-device-body") ? active : null;
       draft.settle(saved, sent);
+      if (devices > 0) {
+        draft.rebaseRows((key) => versions.get(deviceOfKey(key)));
+      }
       setIssues(found);
       await invalidate();
       if (devices > 0) {
@@ -253,11 +265,7 @@ export function ControllerView() {
         draft.discardRow(key);
       }
     }
-    setBases((current) => {
-      const updated = new Map(current);
-      updated.delete(deviceId);
-      return updated;
-    });
+    draft.clearHistory();
     forget(deviceId);
   };
 
@@ -288,22 +296,22 @@ export function ControllerView() {
     [],
   );
 
-  const rememberBase = (detail: DeviceDetailDto) => {
-    const deviceId = detail.device.id;
-    if (!dirtyDevices.has(deviceId) || !bases.has(deviceId)) {
-      setBases((current) => new Map(current).set(deviceId, detail.device.version));
+  const editVersion = (detail: DeviceDetailDto) => {
+    const id = detail.device.id;
+    if (issues.has(id) && (!dirtyDevices.has(id) || issues.get(id)?.kind === "error")) {
+      forget(id);
     }
+    return bases.get(id) ?? detail.device.version;
   };
   const actions: DeviceActions = {
     onPasteCells: (detail, cells) => {
-      rememberBase(detail);
-      draft.setMany(cells);
+      const version = editVersion(detail);
+      draft.setMany(cells.map((cell) => ({ ...cell, row: { ...cell.row, version } })));
     },
     onConflicts,
     onActive: setActiveDevice,
     onEdit: (detail, key, row, field, value) => {
-      rememberBase(detail);
-      draft.set(key, row, field, value);
+      draft.set(key, { ...row, version: editVersion(detail) }, field, value, field !== "active");
     },
     onDuplicate: (device) =>
       void run(async () => {
@@ -336,7 +344,7 @@ export function ControllerView() {
       setOverlay({ kind: "custom", detail });
     },
     onResolveVersion: (deviceId, version) => {
-      setBases((current) => new Map(current).set(deviceId, version));
+      draft.rebaseRows((key) => (deviceOfKey(key) === deviceId ? version : undefined));
       forget(deviceId);
     },
     onDiscardDevice: discardDevice,
@@ -417,6 +425,7 @@ export function ControllerView() {
         body: { ids, versions, ...change },
       }),
     );
+    draft.clearHistory();
     await invalidate();
     selection?.clear();
     notify(result.updated === 1 ? "1 Objekt geändert" : `${result.updated} Objekte geändert`, "ok");
@@ -427,7 +436,6 @@ export function ControllerView() {
   const filtered = Object.values(filter).some((value) => value !== undefined);
   const plants = new Map(data?.devices.map((device) => [device.plantId, device.plantCode]));
   // Entwürfe bleiben mit derselben Geräteinstanz und Sperre sichtbar (FA-554, FA-706).
-  const dirtyDevices = new Set([...draft.changes.keys()].map(deviceOfKey));
   const [seenFilter, setSeenFilter] = useState(filterKey);
   if (filterKey !== seenFilter) {
     setSeenFilter(filterKey);
@@ -440,22 +448,56 @@ export function ControllerView() {
   const canCreate = data?.canEdit.includes("structure") === true;
   const counters = data?.counters;
   const canSave = draft.dirtyCount > 0 && !saveAll.isPending;
+  const canUndo = draft.canUndo && !saveAll.isPending;
+  const canRedo = draft.canRedo && !saveAll.isPending;
+  const moveHistory = (direction: "undo" | "redo") => {
+    if (!(direction === "undo" ? canUndo : canRedo)) {
+      return;
+    }
+    beforeSettle.current = document.activeElement;
+    draft[direction]();
+    setIssues((current) => new Map([...current].filter(([, issue]) => issue.kind === "conflict")));
+  };
 
   return (
     <section
       className="app-view"
       aria-labelledby="controller-title"
+      onBlurCapture={(event) => {
+        if (event.target.tagName === "INPUT") {
+          draft.endTyping();
+        }
+      }}
       onKeyDown={(event) => {
         if (
           event.defaultPrevented ||
           event.nativeEvent.isComposing ||
           document.activeElement?.closest("dialog") ||
-          event.altKey ||
-          event.shiftKey
+          event.altKey
         ) {
           return;
         }
-        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+        const key = event.key.toLowerCase();
+        const modifier = event.ctrlKey || event.metaKey;
+        if (modifier && (key === "z" || (!event.shiftKey && key === "y"))) {
+          // Textfelder, Suche und IME behalten den nativen Eingabeverlauf.
+          if (
+            document.activeElement?.closest(
+              "textarea, input:not([type=checkbox]), select, [role=textbox], [contenteditable]:not([contenteditable=false])",
+            )
+          ) {
+            return;
+          }
+          event.preventDefault();
+          if (!event.repeat) {
+            moveHistory(key === "y" || event.shiftKey ? "redo" : "undo");
+          }
+          return;
+        }
+        if (event.shiftKey) {
+          return;
+        }
+        if (modifier && key === "s") {
           event.preventDefault();
           if (canSave && !event.repeat) {
             saveButton.current?.click();
@@ -477,14 +519,38 @@ export function ControllerView() {
         title={<span id="controller-title">Controller {gaDevice}</span>}
         subtitle={resolved.cabinet?.name}
         actions={
-          <div className="app-actions">
+          <div className="app-actions app-controller-actions">
+            {data?.canEdit.length || draft.canUndo || draft.canRedo ? (
+              <>
+                <Button
+                  variant="ghost"
+                  aria-disabled={!canUndo}
+                  tabIndex={canUndo ? 0 : -1}
+                  aria-keyshortcuts="Control+Z Meta+Z"
+                  title="Entwurf rückgängig machen (Strg+Z oder ⌘Z ausserhalb von Textfeldern)"
+                  onClick={() => moveHistory("undo")}
+                >
+                  Rückgängig
+                </Button>
+                <Button
+                  variant="ghost"
+                  aria-disabled={!canRedo}
+                  tabIndex={canRedo ? 0 : -1}
+                  aria-keyshortcuts="Control+Y Control+Shift+Z Meta+Shift+Z"
+                  title="Entwurf wiederholen (Strg+Y oder ⇧⌘Z ausserhalb von Textfeldern)"
+                  onClick={() => moveHistory("redo")}
+                >
+                  Wiederholen
+                </Button>
+              </>
+            ) : null}
             {draft.dirtyCount > 0 ? (
               <Button
                 variant="ghost"
                 onClick={() => {
                   saveButton.current?.focus();
                   draft.discard();
-                  setBases(new Map());
+
                   setIssues(new Map());
                 }}
               >
@@ -544,7 +610,6 @@ export function ControllerView() {
         dirty={draft.dirtyCount > 0}
         onDiscard={() => {
           draft.discard();
-          setBases(new Map());
         }}
       />
       <Breadcrumb
@@ -805,7 +870,7 @@ export function ControllerView() {
               }
               canEdit={data.canEdit}
               draft={draft}
-              issues={issues}
+              issues={new Map([...issues].filter(([id]) => dirtyDevices.has(id)))}
               actions={actions}
               userId={userId}
             />

@@ -71,3 +71,105 @@ describe("Entwurfsstand einer Liste (FA-554, #35)", () => {
     expect(result.current.changes.size).toBe(0);
   });
 });
+
+const signal = { textFix: "Stellsignal", version: 1 };
+const setup = () => renderHook(() => useListDraft<"textFix">({ history: true })).result;
+describe("FA-554 #137: lokaler Verlauf", () => {
+  test("FA-708: Neuer Stand von Gerät A bewahrt den Verlauf von B", () => {
+    const result = setup();
+    const a = "R03Vtl32/AO01";
+    const b = "R03Vtl33/AO01";
+    act(() => result.current.set(b, signal, "textFix", "B"));
+    act(() => result.current.set(a, signal, "textFix", "A"));
+    act(() => result.current.undo());
+    act(() => result.current.set(a, { ...signal, version: 2 }, "textFix", "Neu"));
+    expect(result.current.changes.get(a)?.baseVersion).toBe(2);
+    act(() => result.current.undo());
+    expect(result.current.changes.get(b)?.baseVersion).toBe(1);
+    act(() => result.current.undo());
+    expect(result.current.dirtyCount).toBe(0);
+  });
+  test("FA-708: Weitergetippte Felder übernehmen nur die Version des gespeicherten Geräts", () => {
+    const result = setup();
+    const a = "R03Vtl32/AO01";
+    const b = "R03Vtl33/AO01";
+    act(() => result.current.set(a, signal, "textFix", "A"));
+    const sent = new Map([[a, new Map([["textFix" as const, "A"]])]]);
+    act(() => result.current.set(a, signal, "textFix", "AB"));
+    act(() => result.current.set(b, signal, "textFix", "B"));
+    act(() => {
+      result.current.settle([a], sent);
+      result.current.rebaseRows((key) => (key === a ? 2 : undefined));
+    });
+    expect(result.current.changes.get(a)?.baseVersion).toBe(2);
+    expect(result.current.changes.get(b)?.baseVersion).toBe(1);
+    expect(result.current.value(a, signal, "textFix")).toBe("AB");
+    expect(result.current.canUndo).toBe(false);
+  });
+  test("Einfügen ist ein Schritt, neue Änderung verwirft die Wiederholung", () => {
+    const result = setup();
+    act(() => result.current.set("R03Vtl32/AO01", signal, "textFix", "A"));
+    act(() =>
+      result.current.setMany([
+        { id: "R03Vtl32/AO01", row: signal, field: "textFix", value: "B" },
+        { id: "R03Vtl33/AO01", row: signal, field: "textFix", value: "C" },
+      ]),
+    );
+    expect(result.current.dirtyCount).toBe(2);
+    act(() => result.current.undo());
+    expect(result.current.value("R03Vtl32/AO01", signal, "textFix")).toBe("A");
+    expect(result.current.dirtyCount).toBe(1);
+    act(() => result.current.redo());
+    expect(result.current.dirtyCount).toBe(2);
+    act(() => result.current.undo());
+    act(() => result.current.set("R03Vtl33/AO01", signal, "textFix", "D"));
+    expect(result.current.canRedo).toBe(false);
+    act(() => result.current.redo());
+    expect(result.current.value("R03Vtl33/AO01", signal, "textFix")).toBe("D");
+  });
+  test("Eingaben bis zum Fokuswechsel zusammenfassen, Rückkehr zum Ausgangswert überspringen", () => {
+    const result = setup();
+    const type = (value: string) =>
+      act(() => result.current.set("R03Vtl32/AO01", signal, "textFix", value, true));
+    type("A");
+    type("AB");
+    type(signal.textFix);
+    expect(result.current.canUndo).toBe(false);
+    type("A");
+    type("AB");
+    act(() => result.current.endTyping());
+    type("ABC");
+    act(() => result.current.undo());
+    expect(result.current.value("R03Vtl32/AO01", signal, "textFix")).toBe("AB");
+    act(() => result.current.undo());
+    expect(result.current.canUndo).toBe(false);
+    expect(result.current.dirtyCount).toBe(0);
+  });
+  test("FA-708: Rückgängig zeigt den neuen Serverstand, Wiederholen bewahrt die alte Basis", () => {
+    const result = setup();
+    const newer = { textFix: "Fremd", version: 2 };
+    act(() => result.current.set("R03Vtl32/AO01", signal, "textFix", "Ich"));
+    act(() => result.current.undo());
+    expect(result.current.value("R03Vtl32/AO01", newer, "textFix")).toBe("Fremd");
+    act(() => result.current.redo());
+    expect(result.current.isConflict("R03Vtl32/AO01", newer, "textFix")).toBe(true);
+    expect(result.current.changes.get("R03Vtl32/AO01")?.baseVersion).toBe(1);
+    act(() => result.current.takeTheirs("R03Vtl32/AO01", "textFix"));
+    expect(result.current.canUndo).toBe(false);
+  });
+  test("Speichern, Verwerfen und Teil-Erfolg setzen den Verlauf zurück, abgelehnte Versuche behalten ihn", () => {
+    const result = setup();
+    act(() => result.current.set("R03Vtl32/AO01", signal, "textFix", "A"));
+    act(() => result.current.settle([]));
+    expect(result.current.canUndo).toBe(true);
+    act(() => result.current.set("R03Vtl33/AO01", signal, "textFix", "B"));
+    act(() => result.current.settle(["R03Vtl32/AO01"]));
+    expect(result.current.canUndo).toBe(false);
+    expect(result.current.dirtyCount).toBe(1);
+    act(() => result.current.set("R03Vtl33/AO01", signal, "textFix", "C"));
+    act(() => result.current.undo());
+    act(() => result.current.discard());
+    expect(result.current.canRedo).toBe(false);
+    expect(result.current.dirtyCount).toBe(0);
+  });
+});
