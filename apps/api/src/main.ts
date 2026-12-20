@@ -18,7 +18,7 @@ async function bootstrap(): Promise<void> {
   if (settings.developmentLoginEmail === undefined) {
     await app.listen(port);
   } else {
-    await app.listen(port, new URL(settings.authUrl).hostname.replace(/^\[|\]$/g, ""));
+    await app.listen(port, new URL(settings.authUrl).hostname.replaceAll(/^\[|\]$/g, ""));
   }
 }
 

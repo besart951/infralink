@@ -251,10 +251,11 @@ describe("Exporte (Pflichtenheft Kapitel 6)", () => {
     const name = (await load()).device.name;
     const b5 = async () => {
       const job = await finished(
+        h,
         planner,
         await requestJob(planner, "/cabinets/" + ids.cabinet + "/exports", { kind: "b5-xlsx" }),
       );
-      const file = await download(planner, job);
+      const file = await download(h, planner, job);
       const rows = await readSheet(file.content, "Projekt Controller BAA");
       return ["AO01", "AI01"].map((address) => {
         const line = rows.findIndex((row) => row[1] === name + "_" + address) + 1;
@@ -357,10 +358,11 @@ describe("Exporte (Pflichtenheft Kapitel 6)", () => {
     ).toBe(200);
     expect(await missingBmk()).toBe(false);
     const job = await finished(
+      h,
       owner,
       await requestJob(owner, "/cabinets/" + ids.cabinet + "/exports", { kind: "b5-xlsx" }),
     );
-    const rows = await readSheet((await download(owner, job)).content, "Projekt Controller BAA");
+    const rows = await readSheet((await download(h, owner, job)).content, "Projekt Controller BAA");
     const cells = (code: string) => {
       const line = rows.findIndex((row) => row[1] === changed.device.name + "_" + code) + 1;
       expect(line).toBeGreaterThan(0);
