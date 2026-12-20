@@ -235,12 +235,16 @@ export function ObjectTable({
     }
   }
   return (
-    <table className="il-table">
+    <table className="il-table app-objects">
       <thead>
         <tr>
           {columns.map((column) => (
-            <th key={column} scope="col">
-              {column}
+            <th
+              key={column}
+              className={column === "BACnet Object Name" ? "app-name-heading" : undefined}
+              scope="col"
+            >
+              {column === "NC" ? <abbr title="Meldeklasse">NC</abbr> : column}
             </th>
           ))}
         </tr>

@@ -50,6 +50,36 @@ export function placeholderKey(
   return `${deviceId}/ph:${address}:${field}`;
 }
 
+/** FA-708: Lokale Platzhalter bleiben auch nach dem Leeren im anderen Entwurf sichtbar. */
+export function changedPlaceholders(id: string, keys: Iterable<string>) {
+  const result: Array<{ address: string; field: "alarmDefinition" | "remark" }> = [];
+  for (const key of keys) {
+    if (!key.startsWith(id + "/ph:")) {
+      continue;
+    }
+    const [, address, field] = key.split(":");
+    if (address && (field === "alarmDefinition" || field === "remark")) {
+      result.push({ address, field });
+    }
+  }
+  return result;
+}
+
+/** Nie Eingaben für ein zwischenzeitlich entferntes Objekt als gespeichert quittieren. */
+export function missingDraftTarget(detail: DeviceDetailDto, keys: Iterable<string>) {
+  const id = detail.device.id;
+  const valid = new Set([
+    deviceKey(id),
+    ...detail.optionals.map((item) => optionalKey(id, item.address)),
+  ]);
+  for (const object of detail.objects) {
+    valid.add(objectKey(id, object.id));
+    valid.add(placeholderKey(id, addressOf(object), "alarmDefinition"));
+    valid.add(placeholderKey(id, addressOf(object), "remark"));
+  }
+  return [...keys].some((key) => !valid.has(key));
+}
+
 export function deviceOfKey(key: string): string {
   return key.slice(0, key.indexOf("/"));
 }
@@ -211,6 +241,9 @@ export function parseNc(text: string): number | null | undefined {
   const trimmed = text.trim();
   if (trimmed === "") {
     return null;
+  }
+  if (!/^\d{1,3}$/.test(trimmed)) {
+    return undefined;
   }
   const value = Number(trimmed);
   return Number.isInteger(value) && value >= 0 && value <= 255 ? value : undefined;

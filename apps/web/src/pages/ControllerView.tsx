@@ -31,7 +31,7 @@ import { expectOk } from "./catalog/shared.ts";
 import type { FormState } from "./controller/DeviceFormDialog.tsx";
 import { CreateDeviceDialog } from "./controller/CreateDeviceDialog.tsx";
 import type { DraftField } from "./controller/device-draft.ts";
-import { deviceOfKey, parseNc, saveBodyOf } from "./controller/device-draft.ts";
+import { deviceOfKey, missingDraftTarget, parseNc, saveBodyOf } from "./controller/device-draft.ts";
 import type { BulkChange, CustomObject, SpecificationKey } from "./controller/DeviceDialogs.tsx";
 import {
   BulkDialog,
@@ -239,6 +239,10 @@ function ControllerWorkspace() {
           detail = await detailOf(deviceId);
           // Ein Kontowechsel kann auch zwischen zwei Geräten stattfinden.
           await verifyDraftSession(queryClient, session.data);
+          if (missingDraftTarget(detail, changes.keys())) {
+            found.set(deviceId, { kind: "missing" });
+            continue;
+          }
           const base = bases.get(deviceId) ?? detail.device.version;
           const written = unwrap(
             await api.PUT("/field-devices/{id}", {
@@ -486,7 +490,12 @@ function ControllerWorkspace() {
   };
   const hasFilters = Object.values(filter).some((value) => value !== undefined);
   const filtered = columns !== undefined || hasFilters;
-  const plants = new Map(data?.devices.map((device) => [device.plantId, device.plantCode]));
+  const plants = new Map(
+    resolved.cabinet?.plants
+      .filter((plant) => resolved.controller?.plantIds.includes(plant.id))
+      .map((plant) => [plant.id, plant.code]),
+  );
+  const selectedPlant = search.plantId ? plants.get(search.plantId) : undefined;
   // Entwürfe bleiben mit derselben Geräteinstanz und Sperre sichtbar (FA-554, FA-706).
   const [seenFilter, setSeenFilter] = useState(filterKey);
   if (filterKey !== seenFilter) {
@@ -691,11 +700,25 @@ function ControllerWorkspace() {
           saveButton.current?.focus();
         }}
       />
+      <title>
+        {(controllerId
+          ? "Controller " +
+            gaDevice +
+            " · " +
+            group +
+            " " +
+            cabinet +
+            (selectedPlant ? " · Anlage " + selectedPlant : "")
+          : "Controller") + " · InfraLink"}
+      </title>
       <Breadcrumb
         items={[
           { label: group, kind: "code" },
           { label: cabinet, kind: "code" },
           { label: gaDevice, kind: "sps" },
+          ...(selectedPlant === undefined
+            ? []
+            : [{ label: "Anlage " + selectedPlant, kind: "current" as const }]),
         ]}
       />
       {controllerId === undefined || review.data === undefined ? null : (
@@ -816,7 +839,7 @@ function ControllerWorkspace() {
               options={[
                 { value: "", label: "Alle Anlagen" },
                 ...(search.plantId && !plants.has(search.plantId)
-                  ? [{ value: search.plantId, label: "Anlage ohne Geräte" }]
+                  ? [{ value: search.plantId, label: "Anlage nicht zugeordnet" }]
                   : []),
                 ...[...plants]
                   .toSorted((a, b) => a[1] - b[1])
@@ -884,6 +907,14 @@ function ControllerWorkspace() {
         <LoadError error={undefined} onRetry={resolved.retry} />
       ) : resolved.state === "missing" ? (
         <EmptyState title="Controller nicht gefunden" text="Der Pfad passt zu keinem Controller." />
+      ) : controllerId !== undefined && search.plantId && selectedPlant === undefined ? (
+        <EmptyState
+          title="Anlage nicht zugeordnet"
+          text="Diese Anlage gehört nicht zum gewählten Controller."
+          action={
+            <Button onClick={() => changeFilter({ plantId: undefined })}>Alle Anlagen</Button>
+          }
+        />
       ) : list.isError ? (
         <LoadError error={list.error} onRetry={() => void list.refetch()} />
       ) : controllerId === undefined || data === undefined ? (
@@ -944,6 +975,7 @@ function ControllerWorkspace() {
             />
           ) : (
             <DeviceList
+              saving={saveAll.isPending}
               phaseLocked={review.data !== undefined && isLocked(review.data.controller.status)}
               tenantId={tenantId}
               controllerId={controllerId}
@@ -967,6 +999,7 @@ function ControllerWorkspace() {
       )}
       {overlay?.kind === "create" && controllerId !== undefined ? (
         <CreateDeviceDialog
+          initialPlantId={selectedPlant === undefined ? undefined : search.plantId}
           onStateChange={setFormState}
           tenantId={tenantId}
           controllerId={controllerId}

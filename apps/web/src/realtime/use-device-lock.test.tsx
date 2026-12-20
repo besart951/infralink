@@ -66,3 +66,21 @@ test("FA-706: Zuklappen vor Sperrbestätigung meldet den Abbruch an die Verbindu
   view.unmount();
   expect(live.cancelPendingLock).toHaveBeenCalledWith("d");
 });
+
+test("FA-706: Wiederholen fordert ohne neuen Fokus wieder die Sperre an", () => {
+  const view = render(<View keep={false} />);
+  view.rerender(<View keep />);
+  expect(live.send).toHaveBeenCalledWith({ type: "lock", fieldDeviceId: "d" });
+  act(() =>
+    live.onMessage.mock.calls.at(-1)?.[0]({
+      type: "lock-result",
+      fieldDeviceId: "d",
+      ok: true,
+      holder: null,
+    }),
+  );
+  view.rerender(<View keep={false} />);
+  expect(live.send).toHaveBeenLastCalledWith({ type: "unlock", fieldDeviceId: "d" });
+  view.rerender(<View keep />);
+  expect(live.send).toHaveBeenLastCalledWith({ type: "lock", fieldDeviceId: "d" });
+});

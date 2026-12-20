@@ -215,7 +215,12 @@ export function ObjectList({
           Ausgewählte Objekte haben sich geändert. Auswahl löschen und erneut markieren.
         </span>
       ) : null}
-      <div className="app-table-scroll" tabIndex={0} role="region" aria-label="Gefilterte Objekte">
+      <div
+        className="app-table-scroll app-object-scroll"
+        tabIndex={0}
+        role="region"
+        aria-label="Gefilterte Objekte"
+      >
         <ObjectTable
           rows={rows}
           renderFlags={(row, flags) => {

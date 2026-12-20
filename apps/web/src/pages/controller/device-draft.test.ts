@@ -2,6 +2,8 @@ import { describe, expect, test } from "vite-plus/test";
 import type { DeviceDetailDto } from "../../api/device-queries.ts";
 import type { DraftField } from "./device-draft.ts";
 import {
+  changedPlaceholders,
+  missingDraftTarget,
   deviceKey,
   objectKey,
   ownValue,
@@ -19,6 +21,15 @@ function changes(entries: ReadonlyArray<[string, ReadonlyArray<[DraftField, stri
 }
 
 describe("Speicherstand aus dem Entwurf (FA-554)", () => {
+  test("FA-708: fehlende Objekte und geleerte Platzhalter bleiben im Entwurf erkennbar", () => {
+    const key = placeholderKey(DEVICE, "AO01", "remark");
+    expect(changedPlaceholders(DEVICE, [key, placeholderKey("anderes", "AO01", "remark")])).toEqual(
+      [{ address: "AO01", field: "remark" }],
+    );
+    expect(missingDraftTarget(detail, [objectKey(DEVICE, "entfernt")])).toBe(true);
+    expect(missingDraftTarget(detail, [deviceKey(DEVICE), key])).toBe(false);
+  });
+
   test("ohne Änderung bleibt alles, eigene Objekte gehen mit", () => {
     const body = saveBodyOf(detail, 4, new Map());
     expect(Object.keys(body.objectValues)).toEqual(["AO01"]);
@@ -232,5 +243,8 @@ describe("Speicherstand aus dem Entwurf (FA-554)", () => {
     expect(parseNc("98")).toBe(98);
     expect(parseNc("9a")).toBeUndefined();
     expect(parseNc("300")).toBeUndefined();
+    expect(parseNc("1e2")).toBeUndefined();
+    expect(parseNc("0x10")).toBeUndefined();
+    expect(parseNc("007")).toBe(7);
   });
 });

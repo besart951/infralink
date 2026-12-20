@@ -1132,3 +1132,82 @@ body {
   align-items: baseline;
   gap: var(--space-1);
 }
+
+/* FA-301: Der Versionsname bleibt auch bei langen Dateinamen lesbar. */
+.app-projects {
+  table-layout: fixed;
+}
+.app-projects td {
+  overflow-wrap: anywhere;
+  vertical-align: top;
+  line-height: 1.6;
+}
+.app-projects .app-actions {
+  flex-wrap: wrap;
+  justify-content: start;
+}
+.app-projects .il-field-hint {
+  display: block;
+  margin-block-end: var(--space-2);
+}
+.app-table-scroll:has(> .app-projects) {
+  container-type: inline-size;
+}
+@container (width < 38rem) {
+  .app-projects thead {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  .app-projects,
+  .app-projects tbody,
+  .app-projects tr,
+  .app-projects td {
+    display: block;
+  }
+  .app-projects td {
+    border: 0;
+    padding-inline: var(--space-4);
+  }
+  .app-projects tr {
+    border-block-end: 1px solid var(--line);
+    padding-block: var(--space-2);
+  }
+}
+
+/* FA-552: Kopfzeile und Object Name bleiben beim Scrollen sichtbar. */
+.app-object-scroll {
+  container-type: inline-size;
+  max-block-size: 60dvh;
+  scroll-padding-block-start: 3rem;
+}
+.app-objects {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.app-objects th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  background: var(--bg-panel);
+}
+@container (width >= 32rem) {
+  .app-objects :is(.il-td-name, .app-name-heading) {
+    position: sticky;
+    inset-inline-start: 0;
+    background: var(--bg-panel);
+    z-index: 1;
+    max-inline-size: 40cqi;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .app-objects th.app-name-heading {
+    z-index: 3;
+  }
+  .app-objects :is(input, button, select, textarea) {
+    scroll-margin-inline-start: 42cqi;
+  }
+}
+.app-table a {
+  color: var(--accent);
+  text-underline-offset: 0.2em;
+}

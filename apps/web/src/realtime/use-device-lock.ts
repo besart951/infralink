@@ -104,6 +104,13 @@ export function useDeviceLock(
     connection.send({ type: "lock", fieldDeviceId });
   }, [enabled, connection, fieldDeviceId]);
 
+  // Redo und Einfügen können den Entwurf ausserhalb eines Eingabefelds wiederherstellen.
+  useEffect(() => {
+    if (keep) {
+      acquire();
+    }
+  }, [keep, acquire]);
+
   const activity = useCallback(() => {
     if (!enabled || connection === undefined) {
       return;

@@ -31,7 +31,12 @@ const signInRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/anmelden",
   validateSearch: (search): { ended?: boolean } => (search.ended === true ? { ended: true } : {}),
-  component: () => <SignInPage sessionEnded={signInRoute.useSearch().ended === true} />,
+  component: () => (
+    <>
+      <title>Anmelden · InfraLink</title>
+      <SignInPage sessionEnded={signInRoute.useSearch().ended === true} />
+    </>
+  ),
 });
 
 async function requireSession(queryClient: QueryClient): Promise<void> {
@@ -69,7 +74,12 @@ const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
   beforeLoad: ({ context }) => requireSession(context.queryClient),
-  component: TenantChooser,
+  component: () => (
+    <>
+      <title>Mandant wählen · InfraLink</title>
+      <TenantChooser />
+    </>
+  ),
 });
 
 /** Alles unter `/m/$tenantId` läuft im gewählten Mandanten; Mitgliedschaft prüft der Server bei jeder Anfrage. */
@@ -96,35 +106,58 @@ const tenantHomeRoute = createRoute({
   getParentRoute: () => tenantRoute,
   path: "/",
   component: () => (
-    <EmptyState
-      title="Nichts ausgewählt"
-      text="Wählen Sie links einen Schaltschrank oder Controller."
-    />
+    <>
+      <title>Anlagen · InfraLink</title>
+      <EmptyState
+        title="Nichts ausgewählt"
+        text="Wählen Sie links einen Schaltschrank oder Controller."
+      />
+    </>
   ),
 });
 
 const administrationRoute = createRoute({
   getParentRoute: () => tenantRoute,
   path: "/verwaltung",
-  component: AdministrationPage,
+  component: () => (
+    <>
+      <title>Firmen und Benutzer · InfraLink</title>
+      <AdministrationPage />
+    </>
+  ),
 });
 
 const structureRoute = createRoute({
   getParentRoute: () => tenantRoute,
   path: "/struktur",
-  component: StructurePage,
+  component: () => (
+    <>
+      <title>Struktur · InfraLink</title>
+      <StructurePage />
+    </>
+  ),
 });
 
 const projectsRoute = createRoute({
   getParentRoute: () => tenantRoute,
   path: "/projekte",
-  component: ProjectsPage,
+  component: () => (
+    <>
+      <title>Projekte · InfraLink</title>
+      <ProjectsPage />
+    </>
+  ),
 });
 
 const catalogRoute = createRoute({
   getParentRoute: () => tenantRoute,
   path: "/katalog",
-  component: CatalogPage,
+  component: () => (
+    <>
+      <title>Kataloge · InfraLink</title>
+      <CatalogPage />
+    </>
+  ),
 });
 
 const cabinetRoute = createRoute({

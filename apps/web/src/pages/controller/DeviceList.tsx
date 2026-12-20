@@ -28,6 +28,7 @@ import type { DraftField, DraftRow } from "./device-draft.ts";
 import {
   addressOf,
   descriptionPrefix,
+  changedPlaceholders,
   deviceKey,
   deviceRowOf,
   draftRowOf,
@@ -103,6 +104,7 @@ type Props = {
   readonly controllerId: string;
   readonly devices: ReadonlyArray<DeviceSummaryDto>;
   readonly canEdit: ReadonlyArray<EditScope>;
+  readonly saving?: boolean;
   readonly draft: ListDraft<DraftField>;
   readonly issues: ReadonlyMap<string, DeviceIssue>;
   readonly actions: DeviceActions;
@@ -136,7 +138,7 @@ function DeviceFlags({
       ) : null}
       {device.b4 === "pending" ? <Flag kind="alarm">wartet auf B4-Freigabe</Flag> : null}
       {device.b4 === "retiring" ? <Flag kind="alarm">Kombination läuft aus</Flag> : null}
-      {device.b4 === "missing" ? <Flag kind="alarm">PR-06 nicht in B4</Flag> : null}
+      {device.b4 === "missing" ? <Flag kind="alarm">Kombination fehlt in B4</Flag> : null}
       {outdated ? (
         <Flag kind="deviation">{`Vorlage v${device.latestTemplateVersion} verfügbar`}</Flag>
       ) : null}
@@ -152,6 +154,7 @@ function DeviceFlags({
 
 /** Feldgeräte als flache Zeilen; aufgeklappt lädt das Gerät seine Objekte (Pflichtenheft 4.5, FA-552). */
 export function DeviceList({
+  saving = false,
   phaseLocked = false,
   target,
   onBack,
@@ -166,7 +169,7 @@ export function DeviceList({
 }: Props) {
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   return (
-    <div className="app-device-list">
+    <div className="app-device-list" inert={saving} aria-busy={saving}>
       {devices.map((device) => {
         const isOpen =
           target?.deviceId === device.id ||
@@ -662,6 +665,19 @@ function DeviceBody({
           {`${conflictCount} ${conflictCount === 1 ? "Feld wurde" : "Felder wurden"} inzwischen von jemand anderem gespeichert. Bitte pro Feld wählen.`}
         </p>
       )}
+      {issue?.kind === "missing" ? (
+        <div role="alert" className="il-field-error app-row-issue">
+          Ein bearbeitetes Objekt wurde inzwischen entfernt. Der Geräteentwurf wurde nicht
+          gespeichert.
+          <Button
+            size="sm"
+            disabled={!actions.onDiscardDevice}
+            onClick={() => actions.onDiscardDevice?.(device.id)}
+          >
+            Geräteentwurf verwerfen
+          </Button>
+        </div>
+      ) : null}
       {issue?.kind === "conflict" ? (
         <p className="il-field-error app-row-issue" role="alert">
           Das Feldgerät wurde inzwischen geändert. Ihre Änderungen sind noch da.
@@ -927,6 +943,11 @@ function DeviceFields({
   const placeholders = [
     ...detail.openPlaceholders.map((entry) => ({ address: entry.address, field: entry.field })),
     ...stored.filter((entry) => !open.has(`${entry.address}:${entry.field}`)),
+    ...changedPlaceholders(id, draft.changes.keys()).filter(
+      ({ address, field }) =>
+        !open.has(address + ":" + field) &&
+        detail.device.placeholderValues[address]?.[field] === undefined,
+    ),
   ];
   const resolve = (entryKey: string, entryRow: DraftRow, field: DraftField, label: string) =>
     draft.isConflict(entryKey, entryRow, field) ? (
@@ -1064,18 +1085,15 @@ function conflictsOf(detail: DeviceDetailDto, draft: ListDraft<DraftField>): Rea
       found.push(`device:${field}`);
     }
   }
-  for (const [address, values] of Object.entries(detail.device.placeholderValues)) {
-    for (const field of ["alarmDefinition", "remark"] as const) {
-      if (
-        values[field] !== undefined &&
-        draft.isConflict(
-          placeholderKey(id, address, field),
-          placeholderRowOf(detail, address, field),
-          "placeholder",
-        )
-      ) {
-        found.push(`${address}:${field}`);
-      }
+  for (const { address, field } of changedPlaceholders(id, draft.changes.keys())) {
+    if (
+      draft.isConflict(
+        placeholderKey(id, address, field),
+        placeholderRowOf(detail, address, field),
+        "placeholder",
+      )
+    ) {
+      found.push(address + ":" + field);
     }
   }
   return found;

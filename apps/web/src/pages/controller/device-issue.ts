@@ -18,6 +18,7 @@ type CellFinding = Finding & {
 };
 
 export type DeviceIssue =
+  | { readonly kind: "missing" }
   | { readonly kind: "conflict" }
   | {
       readonly kind: "error";

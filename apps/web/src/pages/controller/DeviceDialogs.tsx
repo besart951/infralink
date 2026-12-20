@@ -223,17 +223,23 @@ export function BulkDialog({
     <Dialog
       open
       title={`${scope} bearbeiten`}
-      onClose={onClose}
+      onRequestClose={() => {
+        if (!apply.isPending) {
+          onClose();
+        }
+      }}
       footer={
         <>
-          <Button onClick={onClose}>Abbrechen</Button>
+          <Button disabled={apply.isPending} onClick={onClose}>
+            Abbrechen
+          </Button>
           <Button variant="primary" disabled={apply.isPending} onClick={confirmChange}>
             Für {scope} setzen
           </Button>
         </>
       }
     >
-      <div className="app-form">
+      <div inert={apply.isPending} className="app-form">
         <p className="il-field-error app-form-alert" role="alert">
           {error ?? ""}
         </p>

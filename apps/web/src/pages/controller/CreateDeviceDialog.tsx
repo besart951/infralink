@@ -1,9 +1,12 @@
+import { canRequestB4 } from "@infralink/domain";
+import { useMember } from "../../api/use-member.ts";
+import { NewRequest } from "../catalog/B4Requests.tsx";
 import type { paths } from "@infralink/api-client";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { FormState } from "./DeviceFormDialog.tsx";
 import { DeviceFormDialog } from "./DeviceFormDialog.tsx";
 import type { FormEvent } from "react";
-import { useDeferredValue, useState } from "react";
+import { useState } from "react";
 import { api, tenantHeader, unwrap } from "../../api/client.ts";
 import { deviceOptionsQuery, devicesKey } from "../../api/device-queries.ts";
 import { sessionQuery, verifyDraftSession } from "../../api/queries.ts";
@@ -15,6 +18,7 @@ import { useNotify } from "../../feedback/toaster.tsx";
 type Props = {
   readonly tenantId: string;
   readonly controllerId: string;
+  readonly initialPlantId: string | undefined;
   readonly onStateChange: (state: FormState) => void;
   readonly onClose: () => void;
   readonly onCreated: (id: string) => void;
@@ -41,6 +45,7 @@ function placeholderKey(address: string, field: string): string {
 export function CreateDeviceDialog({
   tenantId,
   controllerId,
+  initialPlantId,
   onClose,
   onCreated,
   onStateChange,
@@ -49,7 +54,10 @@ export function CreateDeviceDialog({
   const queryClient = useQueryClient();
   const session = useQuery(sessionQuery);
   const notify = useNotify();
-  const [plantId, setPlantId] = useState(NONE);
+  const member = useMember(tenantId);
+  const [requestOpen, setRequestOpen] = useState(false);
+  const [initialPlant] = useState(initialPlantId ?? NONE);
+  const [plantId, setPlantId] = useState(initialPlant);
   const [systemPart, setSystemPart] = useState(NONE);
   const [apparatus, setApparatus] = useState(NONE);
   const [templatePattern, setTemplatePattern] = useState(NONE);
@@ -71,6 +79,7 @@ export function CreateDeviceDialog({
   }
   const options = useQuery(deviceOptionsQuery(tenantId, controllerId, selection));
   const data = options.data;
+  const plant = data?.plants.find((entry) => entry.id === plantId);
   const room = data?.rooms.find((entry) => entry.code === systemPart);
   // Auswahl als «catalog:Muster» oder «project:ID»: Katalogvorlage oder Variante des Projekts (FA-410).
   const firstTemplate = data?.templates[0];
@@ -90,8 +99,19 @@ export function CreateDeviceDialog({
     projectTemplate?.pattern ??
     (selected?.startsWith("catalog:") === true ? selected.slice("catalog:".length) : undefined);
   const text = textIndividual ?? room?.roomNumber ?? "";
+  const positionError =
+    position !== NONE && !/^(?:0?[1-9]|[1-9][0-9])$/.test(position)
+      ? "Position von 01 bis 99 eingeben oder für den Vorschlag leer lassen."
+      : undefined;
   const ready =
-    plantId !== NONE && systemPart !== NONE && apparatus !== NONE && template !== undefined;
+    plant !== undefined &&
+    !options.isPlaceholderData &&
+    !options.isError &&
+    systemPart !== NONE &&
+    apparatus !== NONE &&
+    template !== undefined &&
+    !positionError &&
+    (position !== NONE || data?.position !== null);
 
   const placeholderValues: Record<
     string,
@@ -117,30 +137,25 @@ export function CreateDeviceDialog({
     enabledOptionals: [...optionals],
     placeholderValues,
   };
-  if (position.trim() !== "") {
+  if (position !== NONE && !positionError) {
     body.position = Number(position);
   }
-  const deferredBody = useDeferredValue(body);
   const preview = useQuery({
-    queryKey: [...devicesKey(tenantId, controllerId), "preview", deferredBody],
+    queryKey: [...devicesKey(tenantId, controllerId), "preview", body],
     queryFn: async () =>
       unwrap(
         await api.POST("/controllers/{id}/field-devices/preview", {
           params: { path: { id: controllerId }, header: tenantHeader(tenantId) },
-          body: deferredBody,
+          body,
         }),
       ),
-    // Die verzögerte Auswahl kann noch eine frühere Stufe sein: erst mit vollständiger Auswahl anfragen.
-    enabled:
-      ready &&
-      deferredBody.plantId !== NONE &&
-      deferredBody.systemPart !== NONE &&
-      deferredBody.apparatus !== NONE &&
-      deferredBody.templatePattern !== NONE,
+    enabled: ready,
     retry: false,
     placeholderData: keepPreviousData,
   });
 
+  const currentPreview =
+    ready && preview.isSuccess && !preview.isFetching && !preview.isPlaceholderData;
   const create = useMutation({
     mutationFn: async () => {
       await verifyDraftSession(queryClient, session.data);
@@ -163,7 +178,9 @@ export function CreateDeviceDialog({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    create.mutate();
+    if (currentPreview && !create.isPending) {
+      create.mutate();
+    }
   }
 
   const roomPart = data?.systemParts.some((part) => part.code === "R01") === true;
@@ -172,21 +189,38 @@ export function CreateDeviceDialog({
     { value: NONE, label: "Bitte wählen" },
     ...(data?.systemParts ?? [])
       .filter((part) => part.code !== "R01" && part.code !== "Z01")
-      .map((part) => ({ value: part.code, label: `${part.code} ${part.name}` })),
+      .map((part) => ({
+        value: part.code,
+        label: part.code === part.name ? part.code : `${part.code} ${part.name}`,
+      })),
     ...(data?.rooms ?? [])
       .filter((entry) => (entry.code.startsWith("R") ? roomPart : zonePart))
       .map((entry) => ({
         value: entry.code,
-        label: `${entry.code} ${entry.name} ${entry.roomNumber}`,
+        label: [
+          ...new Set([entry.code, entry.name.trim(), entry.roomNumber.trim()].filter(Boolean)),
+        ].join(" "),
       })),
   ];
-  const previewError = preview.isError ? problemOf(preview.error)?.message : undefined;
+  const previewError =
+    ready && preview.isError
+      ? (problemOf(preview.error)?.message ?? "Vorschau konnte nicht geladen werden.")
+      : undefined;
+  const noParts =
+    plant !== undefined && !options.isPlaceholderData && systemPartOptions.length === 1;
+  function resetTemplate() {
+    setTemplatePattern(NONE);
+    setOptionals(new Set());
+    setPlaceholders(new Map());
+    setError(undefined);
+  }
 
   return (
     <DeviceFormDialog
       onStateChange={onStateChange}
       dirty={
-        plantId !== NONE ||
+        plantId !== initialPlant ||
+        systemPart !== NONE ||
         position !== NONE ||
         textIndividual !== undefined ||
         optionals.size > 0 ||
@@ -201,7 +235,7 @@ export function CreateDeviceDialog({
           type="submit"
           form="device-form"
           variant="primary"
-          disabled={!ready || create.isPending || preview.isError}
+          disabled={!currentPreview || create.isPending}
         >
           Anlegen
         </Button>
@@ -226,26 +260,53 @@ export function CreateDeviceDialog({
           ]}
           onChange={(event) => {
             setPlantId(event.target.value);
+            setTextIndividual(undefined);
             setSystemPart(NONE);
             setApparatus(NONE);
-            setTemplatePattern(NONE);
+            resetTemplate();
           }}
         />
-        {plantId === NONE ? null : (
+        {options.isError ? (
+          <div role="alert">
+            Auswahl konnte nicht geladen werden.{" "}
+            <Button type="button" onClick={() => void options.refetch()}>
+              Erneut versuchen
+            </Button>
+          </div>
+        ) : options.isPending || options.isPlaceholderData ? (
+          <p role="status">Auswahl wird geladen …</p>
+        ) : plantId === NONE ? null : plant === undefined ? (
+          <p role="alert">
+            Diese Anlage ist nicht mehr zugeordnet. Bitte eine andere Anlage wählen.
+          </p>
+        ) : noParts ? (
+          <p role="status">
+            {data?.systemParts.length === 0
+              ? "Für Anlage " +
+                plant.code +
+                " sind in dieser Katalogversion keine Anlageteile in B4 freigegeben."
+              : "Für diese Anlage sind noch keine passenden Räume oder Zonen erfasst."}
+          </p>
+        ) : (
           <Field
-            label="Anlageteil bzw. Raum/Zone"
-            hint="Nur Anlageteile, die B4 für diese Anlage erlaubt (FA-501)."
+            label="Anlageteil, Raum oder Zone"
+            hint="Wählen Sie einen für diese Anlage in B4 freigegebenen Eintrag."
             value={systemPart}
             options={systemPartOptions}
             onChange={(event) => {
               setSystemPart(event.target.value);
               setApparatus(NONE);
-              setTemplatePattern(NONE);
+              resetTemplate();
               setTextIndividual(undefined);
             }}
           />
         )}
-        {systemPart === NONE ? null : (
+        {plant && !options.isPlaceholderData && member && canRequestB4(member) ? (
+          <Button type="button" onClick={() => setRequestOpen(true)}>
+            Fehlende B4-Kombination beantragen
+          </Button>
+        ) : null}
+        {systemPart === NONE || options.isPlaceholderData || options.isError ? null : (
           <Field
             label="Apparat"
             value={apparatus}
@@ -253,16 +314,19 @@ export function CreateDeviceDialog({
               { value: NONE, label: "Bitte wählen" },
               ...(data?.apparatus ?? []).map((entry) => ({
                 value: entry.code,
-                label: `${entry.code} ${entry.name}`,
+                label: entry.code === entry.name ? entry.code : `${entry.code} ${entry.name}`,
               })),
             ]}
             onChange={(event) => {
               setApparatus(event.target.value);
-              setTemplatePattern(NONE);
+              resetTemplate();
             }}
           />
         )}
-        {apparatus === NONE || data === undefined ? null : data.templates.length === 0 &&
+        {apparatus === NONE ||
+        data === undefined ||
+        options.isPlaceholderData ||
+        options.isError ? null : data.templates.length === 0 &&
           data.projectTemplates.length === 0 ? (
           <p className="il-field-error">Keine Vorlage für diese Kombination im Katalog.</p>
         ) : (
@@ -285,7 +349,10 @@ export function CreateDeviceDialog({
                   label: `${entry.label} ${entry.title} (${entry.objectCount} + ${entry.optionalCount} opt.)`,
                 })),
               ]}
-              onChange={(event) => setTemplatePattern(event.target.value)}
+              onChange={(event) => {
+                resetTemplate();
+                setTemplatePattern(event.target.value);
+              }}
             />
             <div className="app-form-row">
               <Field
@@ -298,29 +365,37 @@ export function CreateDeviceDialog({
                     : `Vorschlag ${data.position}`
                 }
                 placeholder={data.position === null ? "" : String(data.position)}
+                error={positionError}
                 value={position}
                 onChange={(event) => setPosition(event.target.value)}
               />
               <Field
                 label="Text individuell"
-                hint={room === undefined ? undefined : "Raum-Nr. des Raums (FA-505)"}
+                hint={
+                  room === undefined
+                    ? undefined
+                    : "Die Raumnummer wird übernommen. Sie können den Text anpassen."
+                }
                 value={text}
                 onChange={(event) => setTextIndividual(event.target.value)}
               />
             </div>
           </>
         )}
+        {ready && preview.isFetching ? <p role="status">Vorschau wird geladen …</p> : null}
         {ready && preview.data !== undefined ? (
           <section className="app-preview" aria-label="Vorschau" aria-busy={preview.isFetching}>
-            <p>
-              <Tag>{preview.data.fieldDeviceName}</Tag>{" "}
-              {preview.data.b4 === "pending" ? (
-                <Flag kind="alarm">wartet auf B4-Freigabe</Flag>
-              ) : null}
-              {preview.data.b4 === "retiring" ? (
-                <Flag kind="alarm">Kombination läuft aus</Flag>
-              ) : null}
-            </p>
+            {currentPreview ? (
+              <p>
+                <Tag>{preview.data.fieldDeviceName}</Tag>{" "}
+                {preview.data.b4 === "pending" ? (
+                  <Flag kind="alarm">wartet auf B4-Freigabe</Flag>
+                ) : null}
+                {preview.data.b4 === "retiring" ? (
+                  <Flag kind="alarm">Kombination läuft aus</Flag>
+                ) : null}
+              </p>
+            ) : null}
             {preview.data.optionals.length === 0 ? null : (
               <fieldset className="app-fieldset">
                 <legend className="il-panel-label">Optionale Objekte</legend>
@@ -351,7 +426,7 @@ export function CreateDeviceDialog({
                 <Field
                   key={key}
                   label={`${open.address} ${open.field === "alarmDefinition" ? "Alarmdefinition" : "Bemerkung"}`}
-                  hint={`${open.text} – ${open.open} Wert${open.open === 1 ? "" : "e"} für «???», mit «;» getrennt (FA-508)`}
+                  hint={`${open.text} – ${open.open} Wert${open.open === 1 ? "" : "e"} für «???», mit Strichpunkt trennen`}
                   value={placeholders.get(key) ?? ""}
                   onChange={(event) => {
                     const updated = new Map(placeholders);
@@ -361,31 +436,43 @@ export function CreateDeviceDialog({
                 />
               );
             })}
-            <table className="il-table">
-              <caption className="il-visually-hidden">Objekte des neuen Feldgeräts</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Typ</th>
-                  <th scope="col">BACnet Object Name</th>
-                  <th scope="col">Description</th>
-                </tr>
-              </thead>
-              <tbody>
-                {preview.data.objects.map((object) => (
-                  <tr key={object.objectName}>
-                    <td>
-                      <TypeBadge type={object.type} />
-                    </td>
-                    <td className="il-td-name">{object.objectName}</td>
-                    <td>{object.description}</td>
+            {currentPreview ? (
+              <table className="il-table">
+                <caption className="il-visually-hidden">Objekte des neuen Feldgeräts</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Typ</th>
+                    <th scope="col">BACnet Object Name</th>
+                    <th scope="col">Description</th>
+                    <th scope="col">Meldeklasse (NC)</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {preview.data.objects.map((object) => (
+                    <tr key={object.objectName}>
+                      <td>
+                        <TypeBadge type={object.type} />
+                      </td>
+                      <td className="il-td-name">{object.objectName}</td>
+                      <td>{object.description}</td>
+                      <td className="il-mono">{object.notificationClass ?? "–"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : null}
           </section>
         ) : null}
         {previewError === undefined ? null : <p className="il-field-error">{previewError}</p>}
       </form>
+      {requestOpen && plant && member && canRequestB4(member) ? (
+        <NewRequest
+          tenantId={tenantId}
+          initialPlantCode={plant.code}
+          initialSystemPart={data?.systemParts.find((part) => part.code === systemPart)?.code}
+          onClose={() => setRequestOpen(false)}
+        />
+      ) : null}
     </DeviceFormDialog>
   );
 }
