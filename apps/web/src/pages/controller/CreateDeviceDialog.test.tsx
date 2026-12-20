@@ -5,6 +5,15 @@ import { sessionQuery, tenantsQuery } from "../../api/queries.ts";
 import { Toaster } from "../../feedback/toaster.tsx";
 import { CreateDeviceDialog } from "./CreateDeviceDialog.tsx";
 
+const dates = { createdAt: new Date(), updatedAt: new Date() };
+const signedIn = {
+  user: { id: "u", name: "Testkonto", email: "test@example.org", emailVerified: true, ...dates },
+  session: { id: "s", userId: "u", expiresAt: new Date(), token: "test", ...dates },
+};
+vi.mock("../../auth/auth-client.ts", () => ({
+  authClient: { getSession: async () => ({ data: signedIn, error: null }) },
+}));
+
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal ??= function () {
     this.setAttribute("open", "");
@@ -22,7 +31,7 @@ function setup(code = 2111) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
-  client.setQueryData(sessionQuery.queryKey, null);
+  client.setQueryData(sessionQuery.queryKey, signedIn);
   client.setQueryData(tenantsQuery.queryKey, []);
   const options = {
     catalogVersion: { label: "V1" },
@@ -124,6 +133,51 @@ test("FA-502, FA-503, T-04: Meldeklasse null, 0 und ungültige Position untersch
   expect(await screen.findByText("B015_228_2111_BAA_R03Vtl32_AO01")).toBeTruthy();
   fireEvent.click(screen.getByText("Abbrechen"));
   expect(screen.getByRole("dialog", { name: "Eingaben verwerfen?" })).toBeTruthy();
+});
+
+test("T-06, PR-01: belegte Position fokussieren, nach der Korrektur wieder freigeben", async () => {
+  const { send, close } = setup();
+  await screen.findByRole("option", { name: "R03 1-146" });
+  fireEvent.change(screen.getByLabelText("Anlageteil, Raum oder Zone"), {
+    target: { value: "R03" },
+  });
+  fireEvent.change(await screen.findByLabelText("Apparat"), { target: { value: "Vtl" } });
+  await screen.findByRole("table");
+  const position = screen.getByLabelText("Position");
+  const submit = screen.getByRole("button", { name: "Anlegen" });
+  const name = "B015_228_2111_BAA_R03Vtl32";
+  const message = `Das Feldgerät «${name}» ist bereits vorhanden.`;
+  send.mockResolvedValueOnce(
+    Response.json(
+      {
+        code: "DUPLICATE",
+        message,
+        findings: [
+          {
+            rule: "PR-01",
+            severity: "blocks-save",
+            message,
+            hint: "Andere Position wählen.",
+            target: { fieldDevice: name, field: "position" },
+          },
+        ],
+      },
+      { status: 409 },
+    ),
+  );
+  fireEvent.click(submit);
+  const error = await screen.findByText(`PR-01: ${message} Andere Position wählen.`);
+  expect(close).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(position);
+  expect(position.getAttribute("aria-invalid")).toBe("true");
+  expect(position.getAttribute("aria-describedby")?.split(" ")).toContain(error.id);
+  expect(submit.hasAttribute("disabled")).toBe(true);
+  expect(screen.getByRole("table")).toBeDefined();
+  fireEvent.change(position, { target: { value: "33" } });
+  expect(error.isConnected).toBe(false);
+  expect(position.getAttribute("aria-invalid")).toBe("false");
+  await screen.findByRole("table");
+  expect(submit.hasAttribute("disabled")).toBe(false);
 });
 
 test("T-05, FA-406: Keine Auswahl und kein Antrag ohne Recht bei fehlendem B4-Bereich", async () => {

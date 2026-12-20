@@ -81,6 +81,19 @@ function httpError(error: FieldDeviceError): never {
         "Das Feldgerät wurde inzwischen geändert. Bitte neu laden.",
       );
     case "DUPLICATE":
+      if (error.existingDeviceName) {
+        const message = `Das Feldgerät «${error.existingDeviceName}» ist in diesem Controller bereits vorhanden.`;
+        const hint = "Eine andere Position wählen.";
+        throw apiError(409, "DUPLICATE", `${message} (PR-01) ${hint}`, [
+          {
+            rule: "PR-01",
+            severity: "blocks-save",
+            target: { fieldDevice: error.existingDeviceName, field: "position" },
+            message,
+            hint,
+          },
+        ]);
+      }
       throw apiError(
         409,
         "DUPLICATE",

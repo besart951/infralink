@@ -299,6 +299,30 @@ describe("Feldgerät aus Vorlage anlegen (FA-501 bis FA-503, T-04)", () => {
     expect(current.findings.filter((finding) => finding.severity === "blocks-save")).toEqual([]);
   });
 
+  test("T-06, PR-01: identischer Gerätename liefert den bestehenden Namen und lässt das erste Gerät unverändert", async () => {
+    const first = await detail(ids.valve32);
+    const duplicate = await h.call(
+      planner,
+      "post",
+      `/controllers/${ids.controllerB}/field-devices`,
+      body({ position: 32, textIndividual: "Zweites Ventil" }),
+    );
+    expect(duplicate.status).toBe(409);
+    expect(duplicate.body).toMatchObject({
+      code: "DUPLICATE",
+      message: expect.stringContaining(first.device.name),
+      findings: [
+        expect.objectContaining({
+          rule: "PR-01",
+          severity: "blocks-save",
+          target: { fieldDevice: first.device.name, field: "position" },
+        }),
+      ],
+    });
+    expect(duplicate.body).toMatchObject({ message: expect.stringContaining("PR-01") });
+    expect(await detail(ids.valve32)).toEqual(first);
+  });
+
   test("fehlende Kombination ist PR-06; mit offenem B4-Antrag wartet das Gerät auf Freigabe (FA-406)", async () => {
     const missing = await h.call(
       planner,

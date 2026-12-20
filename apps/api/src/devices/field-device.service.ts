@@ -101,7 +101,11 @@ export type FieldDeviceError =
   | { readonly code: "FORBIDDEN"; readonly scope?: EditScope }
   | { readonly code: "NOT_FOUND" }
   | { readonly code: "VERSION_CONFLICT" }
-  | { readonly code: "DUPLICATE"; readonly constraint: string }
+  | {
+      readonly code: "DUPLICATE";
+      readonly constraint: string;
+      readonly existingDeviceName?: string;
+    }
   | { readonly code: "INVALID_REFERENCE"; readonly constraint: string }
   | { readonly code: "CHECK_FAILED"; readonly constraint: string }
   | { readonly code: "NO_CATALOG" }
@@ -126,7 +130,12 @@ function actorOf(context: TenantContext): Actor {
   return { tenantId: context.tenantId, actorId: context.userId };
 }
 
-function fromWrite(error: WriteError): FieldDeviceError {
+function fromWrite(error: WriteError, deviceName?: string): FieldDeviceError {
+  // T-06: Der eindeutige Schlüssel enthält genau die Namensbestandteile im selben Controller.
+  // Der bereits materialisierte Name reicht auch bei zwei gleichzeitigen Anlegeversuchen.
+  if (error.code === "DUPLICATE" && error.constraint === "field_device_name_uq" && deviceName) {
+    return { ...error, existingDeviceName: deviceName };
+  }
   return error.code === "FA-304" ? { code: "CHECK_FAILED", constraint: "FA-304" } : error;
 }
 
@@ -1075,7 +1084,7 @@ export class FieldDeviceService {
       }
       const created = await this.devices.create(tx, actorOf(context), values, materialized.objects);
       if (!created.ok) {
-        return err(fromWrite(created.error));
+        return err(fromWrite(created.error, materialized.fieldDeviceName));
       }
       const checked = await this.checkSaved(tx, scope, created.value.id);
       return checked.ok ? ok(created.value) : checked;
@@ -1476,7 +1485,7 @@ export class FieldDeviceService {
       materialized.value.objects,
     );
     if (!saved.ok) {
-      return err(fromWrite(saved.error));
+      return err(fromWrite(saved.error, materialized.value.fieldDeviceName));
     }
     const checked = await this.checkSaved(tx, scope, device.id);
     return checked.ok ? ok(saved.value) : checked;
@@ -1548,7 +1557,7 @@ export class FieldDeviceService {
         materialized.value.objects,
       );
       if (!created.ok) {
-        return err(fromWrite(created.error));
+        return err(fromWrite(created.error, materialized.value.fieldDeviceName));
       }
       const checked = await this.checkSaved(tx, scope, created.value.id);
       return checked.ok ? ok(created.value) : checked;

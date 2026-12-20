@@ -6,11 +6,11 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import type { FormState } from "./DeviceFormDialog.tsx";
 import { DeviceFormDialog } from "./DeviceFormDialog.tsx";
 import type { FormEvent } from "react";
-import { useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { api, tenantHeader, unwrap } from "../../api/client.ts";
 import { deviceOptionsQuery, devicesKey } from "../../api/device-queries.ts";
 import { sessionQuery, verifyDraftSession } from "../../api/queries.ts";
-import { problemOf } from "../../api/problem.ts";
+import { fieldErrors, problemOf } from "../../api/problem.ts";
 import { structureKey } from "../../api/structure-queries.ts";
 import { Button, Field, Flag, Tag, Toggle, TypeBadge } from "../../design-system/index.ts";
 import { useNotify } from "../../feedback/toaster.tsx";
@@ -65,7 +65,9 @@ export function CreateDeviceDialog({
   const [position, setPosition] = useState(NONE);
   const [optionals, setOptionals] = useState<ReadonlySet<string>>(new Set());
   const [placeholders, setPlaceholders] = useState<ReadonlyMap<string, string>>(new Map());
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<{ message: string; atPosition: boolean }>();
+  const positionId = useId();
+  const positionConflict = error?.atPosition ? error.message : undefined;
 
   const selection: Selection = {};
   if (plantId !== NONE) {
@@ -172,13 +174,26 @@ export function CreateDeviceDialog({
       onCreated(created.id);
       onClose();
     },
-    onError: (failure) =>
-      setError(problemOf(failure)?.message ?? "Keine Verbindung. Bitte erneut versuchen."),
+    onError: (failure) => {
+      const problem = problemOf(failure);
+      const atPosition = problem && fieldErrors(problem).get("position");
+      setError({
+        atPosition: atPosition !== undefined,
+        message: atPosition ?? problem?.message ?? "Keine Verbindung. Bitte erneut versuchen.",
+      });
+    },
   });
+
+  const canSubmit = currentPreview && !create.isPending && !positionConflict;
+  useEffect(() => {
+    if (positionConflict && !create.isPending) {
+      document.getElementById(positionId)?.focus();
+    }
+  }, [positionConflict, positionId, create.isPending]);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (currentPreview && !create.isPending) {
+    if (canSubmit) {
       create.mutate();
     }
   }
@@ -231,19 +246,14 @@ export function CreateDeviceDialog({
       title="Feldgerät anlegen"
       onClose={onClose}
       submit={
-        <Button
-          type="submit"
-          form="device-form"
-          variant="primary"
-          disabled={!currentPreview || create.isPending}
-        >
+        <Button type="submit" form="device-form" variant="primary" disabled={!canSubmit}>
           Anlegen
         </Button>
       }
     >
       <form inert={create.isPending} id="device-form" className="app-form" onSubmit={submit}>
         <p className="il-field-error app-form-alert" role="alert">
-          {error ?? ""}
+          {error?.atPosition ? "" : (error?.message ?? "")}
         </p>
         {data === undefined ? null : (
           <p className="il-td-meta">Katalog {data.catalogVersion.label}</p>
@@ -361,6 +371,7 @@ export function CreateDeviceDialog({
             />
             <div className="app-form-row">
               <Field
+                id={positionId}
                 label="Position"
                 mono
                 inputMode="numeric"
@@ -370,9 +381,14 @@ export function CreateDeviceDialog({
                     : `Vorschlag ${data.position}`
                 }
                 placeholder={data.position === null ? "" : String(data.position)}
-                error={positionError}
+                error={positionError ?? positionConflict}
                 value={position}
-                onChange={(event) => setPosition(event.target.value)}
+                onChange={(event) => {
+                  setPosition(event.target.value);
+                  if (positionConflict) {
+                    setError(undefined);
+                  }
+                }}
               />
               <Field
                 label="Text individuell"
