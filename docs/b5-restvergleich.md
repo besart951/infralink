@@ -1,4 +1,40 @@
-# B5-Restvergleich zu #126
+# B5-Rückvergleich zu #127 und #214
+
+## Stand nach dem Referenzexport vom 20.12.2026
+
+Die 362 Befunde betreffen 17 Kategorien aus den Controllerblättern B–BG. Ein Befund kann eine einzelne Zelle, eine ganze Zeile oder einen doppelten Namen bezeichnen. Im lokalen Vergleich wurden alle 1’890 BACnet-Objekte übernommen. Die Referenzausgabe hat 339 Abweichungen weniger. Bei allen eindeutig zugeordneten Zeilen stimmen die verglichenen Werte überein. Die 23 verbleibenden Befunde bleiben im strengen Vergleich sichtbar.
+
+| Issue | Kategorie | Arbeitsstand | Referenzausgabe |
+| --- | --- | ---: | ---: |
+| #210 | Kopf 7, Revisionsdatum 3, Überschriften 6, Randabstand in AV 3, Beschriftungen L/M 6 | 25 | 0 |
+| #211 | Teilblöcke 38, Namen im ersten Block 2 | 40 | 0 |
+| #212 | AU und AV an Kopfzeilen, je 64 | 128 | 0 |
+| #212 | Trennzeilen ohne Namen | 11 | 11 |
+| #213, #123 | Randabstände in C/S 8, Länge in T 4 | 12 | 0 |
+| #124 | Historische B4-Prüfergebnisse | 104 | 0 |
+| #125 | AO mit anderer Nummer für dieselbe Zustandsfolge 14, widersprüchliche Nummer 1 | 15 | 0 |
+| #126 | Typmarkierungen 4, Typsummen 11 | 15 | 0 |
+| #122 | Identität 10, Doppelungen 2 | 12 | 12 |
+| **Gesamt** | **Controllerblätter** | **362** | **23** |
+
+Die 23 Meldungen ergeben sich aus 17 Quellzeilen. Elf Trennzeilen tragen nur AU und AV. Vier Zeilen betreffen zwei doppelt verwendete Gerätenamen, zwei weitere einen fehlenden Anlagecode und einen abweichenden Raumcode. Der Vergleich zählt bei Mehrdeutigkeit auch die Gegenseite und die Doppelungen. Das erste Blatt «Referenzausgabe» führt die ursprünglichen Zeilennummern, Namen und Stempel auf. Bei abweichenden Namen steht das Importziel daneben. Die Auswahl von Zielnamen im isolierten Test ist keine fachliche Freigabe.
+
+**Beilagen und Fachprüfung.** Von zwei separat gezählten Abweichungen bei Apparatebezeichnungen bleibt ein mehrdeutiges Kürzel. Alle drei Quellbezeichnungen stehen im Herkunftsblatt. Die Referenzausgabe ergänzt fehlende B2-Nummern aus der Quelle. Ein ungültiger Quellverweis sowie 15 fehlerhafte Typmarkierungen und Summen sind wie vereinbart reproduzierbar. Der reguläre Export hat keine dieser Prüfverletzungen. T-01 (21 statt 18 Anlagen) und T-02 (33 unbekannte Kombinationen plus ein fehlender Anlagecode) bleiben getrennt offen.
+
+## Bedienung und Nachweis
+
+Nach Migration 0023 und vollständigem Erstimport im Schrank «B5 exportieren» für den Arbeitsstand oder «B5-Referenz» für den historischen Vergleich wählen. Ein bestehender Import ohne Herkunftsdaten lässt sich durch die Migration allein nicht rekonstruieren. Für den Nachweis die Quelldatei in eine getrennte, leere Testumgebung importieren. Ein selektiver Folgeimport ersetzt die erste Referenz nicht. Spätere Ergänzungen erscheinen mit ihren aktuellen Werten.
+
+In der [lokalen Prüfung](../README.md#b5-rückvergleich-t-03) wählt `$env:T03_REFERENCE = '1'` den zusätzlichen Auftrag. Die Prüfung bleibt absichtlich streng. Sie meldet auch die bewahrten Fehler. Die folgende ergänzende Prüfung liest die tatsächlich heruntergeladenen Arbeitsmappen in einer eigenen PowerShell-Sitzung. Sie prüft die Herkunft jeder nicht paarbaren Zeile und die Trennung der Fachprüfung.
+
+```powershell
+$env:T03_UI_SOURCE = 'C:\Daten\Objektliste.xlsm'
+$env:T03_UI_REFERENCE = 'C:\Daten\Referenz.xlsx'
+$env:T03_UI_REGULAR = 'C:\Daten\Arbeitsstand.xlsx'
+vp test apps/api/tests/imports/b5-comparison.test.ts
+```
+
+## Ausgangsstand am 14.12.2026
 
 Lokaler Lauf vom 14.12.2026 gemäss [README](../README.md#b5-rückvergleich-t-03). Alle 1890 Objekte wurden im isolierten Test übernommen. Die Testauswahl für Namenswechsel ist keine fachliche Bestätigung. T-02 bleibt bei 33 statt 34 unbekannten Kombinationen und einem zusätzlich fehlenden Anlagecode. T-03 zählt 362 Befunde. Ein Befund kann eine ganze Zeile, einen doppelten Namen oder eine einzelne Zelle betreffen.
 
@@ -14,7 +50,7 @@ AL stimmt auf allen drei Blättern mit den Namensendungen überein. Je ein BV tr
 
 Bei ungültigen HW-Einzelwerten sperrt die Vorschau die Übernahme der Datei bis zur Korrektur. Der Wertebereich pro Zelle reicht technisch bis 32 767. Leere Felder und «-» stehen für null Punkte. Abweichende Summen und Markierungen erscheinen als Warnungen.
 
-## Restliche Entscheide für MTE
+## Damals offene Entscheide für MTE
 
 | Kategorie und Anzahl | Behandlung und offene Prüfung |
 | --- | --- |

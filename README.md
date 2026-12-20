@@ -47,6 +47,8 @@ API. Neu beginnen: `docker compose down -v`, `docker compose up -d`, migrieren, 
 
 ### B5-Rückvergleich (T-03)
 
+Die [Auswertung der 362 Befunde](docs/b5-restvergleich.md) erläutert die separate Referenzausgabe und die Prüfung beider Browserdownloads.
+
 Der normale Testlauf prüft den Vergleich mit synthetischen Daten. Für die lokale Abnahme von 228 1111 00 startet der folgende Test eine eigene PostgreSQL-Testinstanz mit Docker. Er veröffentlicht die Mastervorlage, importiert die B5-Datei und lädt den unveränderten Stand über den Exportauftrag als XLSX herunter. Die Anlagedatenbank ist optional.
 
 In einer eigenen PowerShell-Sitzung im Repository ausführen und die Pfade anpassen. Originale und Bericht ausserhalb des Repositorys aufbewahren. Der Bericht enthält Zellwerte und darf nicht in öffentliche Logs oder Issues gelangen.

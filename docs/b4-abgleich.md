@@ -27,7 +27,7 @@ Für jede Gruppe in `b4.groups` die Anzahl Geräte (`devices`) mit den Meldungen
 
 - [ ] MTE bestätigt, ob PR-06 für M massgebend bleibt. Empfehlung ist die Prüfung je Bereich gemäss T-05. Für gewünschte zusätzliche Freigaben die betroffenen Gruppen einzeln als B4-Anträge behandeln. Ein globaler Treffer allein erteilt keine Freigabe.
 - [ ] MTE klärt die Sollzahl in T-02 oder benennt das zusätzlich erwartete Gerät. Die fehlende Anlagenummer separat berichtigen.
-- [ ] MTE legt fest, wie im Rückvergleich mit den absichtlich unterschiedlichen Prüfwerten umzugehen ist. Bis dahin bleiben alle Differenzen sichtbar.
+- [x] Für unveränderte Zeilen erhält die [B5-Referenzausgabe](b5-restvergleich.md) die ursprünglichen Prüfwerte. Der Arbeitsstand prüft weiterhin die gebundene Katalogversion.
 - [ ] Entscheider, Datum und betroffene Katalogversion in #124 festhalten und T-02 sowie T-03 wiederholen.
 
 Auslaufende Kombinationen sind gemäss PR-07 bekannt und erhalten eine Warnung. Für neue Geräte bleiben sie von der Auswahl ausgeschlossen.

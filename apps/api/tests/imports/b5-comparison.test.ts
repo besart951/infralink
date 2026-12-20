@@ -1,9 +1,11 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { b5SheetName, columnIndex } from "@infralink/domain";
+import readXlsxFile from "read-excel-file/node";
 import { expect, test } from "vite-plus/test";
 import { catalogImportReportSchema } from "../../src/catalog/catalog.schemas.ts";
 import { writeWorkbook } from "../../src/exports/workbook.ts";
+import { fromSwissWallClock } from "../../src/imports/workbook.ts";
 import { developmentNameChoices } from "../../src/imports/development-b5-choices.ts";
 import { b5ImportReportSchema } from "../../src/imports/imports.schemas.ts";
 import { insertId } from "../db/database.fixture.ts";
@@ -427,7 +429,12 @@ async function roundTrip(h: Harness, master: Buffer, original: Buffer) {
     throw new Error("Genau ein Schaltschrank erwartet");
   }
   const afterB5 = await plantCodes();
-  const exported = await exportCabinet(h, owner, cabinet);
+  const exported = await exportCabinet(
+    h,
+    owner,
+    cabinet,
+    process.env.T03_REFERENCE === "1" ? "b5-reference" : "b5-xlsx",
+  );
   const repeated = b5ImportReportSchema.parse(
     (await h.upload(owner, path + "/preview", original)).body,
   );
@@ -464,6 +471,88 @@ async function roundTrip(h: Harness, master: Buffer, original: Buffer) {
     b4,
     ...comparison,
   };
+}
+
+// Zusätzliche Abnahme der beiden Browserdownloads. Die strenge Prüfung unten bleibt unverändert.
+if (process.env.T03_UI_REFERENCE) {
+  test("T-03, PR-14, FA-553 – Excel-Herkunft und Arbeitsstand der Browserdownloads", async () => {
+    const paths = [
+      process.env.T03_UI_SOURCE,
+      process.env.T03_UI_REFERENCE,
+      process.env.T03_UI_REGULAR,
+    ];
+    const [original, historical, regular] = await Promise.all(
+      paths.map(async (path) => {
+        if (!path || !isAbsolute(path)) {
+          throw new Error(
+            "Absolute Pfade für T03_UI_SOURCE, T03_UI_REFERENCE und T03_UI_REGULAR erforderlich",
+          );
+        }
+        return readXlsxFile(await readFile(path), { trim: false });
+      }),
+    );
+    if (!original || !historical || !regular) {
+      throw new Error("Drei Dateien erforderlich");
+    }
+    const notes = historical[0];
+    expect(notes?.sheet).toBe("Referenzausgabe");
+    expect(regular.some((s) => s.sheet === "Referenzausgabe")).toBe(false);
+    const ref = compareSheets(original, historical);
+    const live = compareSheets(original, regular);
+    expect(ref.counts).toEqual(live.counts);
+    expect(ref.counts.reduce((sum, row) => sum + row.exported, 0)).toBe(1890);
+    for (const row of ref.counts) {
+      expect(row.exported).toBe(row.original);
+    }
+    expect(live.b2.exported.invalid).toHaveLength(0);
+    for (const audit of live.counters) {
+      expect(audit.exported.findings).toHaveLength(0);
+    }
+    expect(ref.b2.exported.invalid.map((x) => x.reference)).toEqual(
+      ref.b2.original.invalid.map((x) => x.reference),
+    );
+    for (const audit of ref.counters) {
+      expect(audit.exported.findings.length).toBe(audit.original.findings.length);
+    }
+    // Keine Ausnahme für Wertdifferenzen. Für Mehrdeutigkeiten beide Seiten einzeln über die Herkunft nachweisen.
+    expect(ref.differences.some((d) => d.kind === "value" || d.kind === "sheet")).toBe(false);
+    for (const diff of ref.differences) {
+      const ga = diff.sheet.split(" ").at(-1);
+      const found = notes?.data.some((row) => {
+        if (row[0] !== ga || typeof row[1] !== "number") {
+          return false;
+        }
+        if (diff.originalLine !== null) {
+          const source = original.find((s) => s.sheet === diff.sheet)?.data[diff.originalLine - 1];
+          const stamp = source?.[columnIndex("AU")];
+          return (
+            row[1] === diff.originalLine &&
+            (row[3] ?? "") === (diff.original ?? "") &&
+            (row[5] ?? "") === (source?.[columnIndex("AV")] ?? "") &&
+            (typeof stamp !== "object" ||
+              stamp === null ||
+              row[4] === fromSwissWallClock(stamp).toISOString())
+          );
+        }
+        return (
+          diff.kind === "added" &&
+          (row[6] === diff.exported || (row[2] === "Doppelter Name" && row[3] === diff.exported))
+        );
+      });
+      expect(
+        found,
+        "Herkunft für " + ga + " Zeile " + String(diff.originalLine ?? diff.exportedLine),
+      ).toBe(true);
+    }
+    for (const item of ref.appendices.apparatus.differences) {
+      expect(item.before.length).toBeGreaterThan(1);
+      expect(
+        notes?.data.some((row) => row[3] === item.key && row[4] === item.before.join(" / ")),
+      ).toBe(true);
+    }
+    expect(ref.appendices.systemParts.differences).toHaveLength(0);
+    expect(ref.appendices.notificationClasses.differences).toHaveLength(0);
+  }, 60_000);
 }
 
 if (process.env.T03_MASTER || process.env.T03_INPUT || process.env.T03_REPORT) {

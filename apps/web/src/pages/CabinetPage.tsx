@@ -127,7 +127,7 @@ export function CabinetPage() {
   const iws = detail.iwsCode === null ? "–" : `${detail.iwsCode.letter}${detail.iwsCode.number}`;
 
   return (
-    <section className="app-view" aria-labelledby="cabinet-title">
+    <section className="app-view app-cabinet" aria-labelledby="cabinet-title">
       <title>{"Schaltschrank " + detail.number + " · InfraLink"}</title>
       <PanelHeader
         title={
@@ -149,6 +149,21 @@ export function CabinetPage() {
                 )
               }
             />
+            {detail.hasB5Reference ? (
+              <ExportButton
+                tenantId={tenantId}
+                label="B5-Referenz"
+                accessibleName="B5-Referenz mit historischen Excel-Werten exportieren"
+                request={async () =>
+                  unwrap(
+                    await api.POST("/cabinets/{id}/exports", {
+                      params: { path: { id: detail.id }, header: tenantHeader(tenantId) },
+                      body: { kind: "b5-reference" },
+                    }),
+                  )
+                }
+              />
+            ) : null}
             {detail.canEdit ? <Button onClick={() => setEditOpen(true)}>Bearbeiten</Button> : null}
             {detail.canEdit &&
             detail.suffix === 0 &&

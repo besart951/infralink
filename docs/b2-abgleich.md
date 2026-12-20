@@ -12,7 +12,7 @@ Von 1’890 Objektzeilen tragen 571 eine numerische Referenz in AO. Im Rückexpo
 | 1 | Bereits im Ausgangsblatt verweist AO auf eine andere Zustandsfolge als D. Der Export folgt D und verwendet eine dazu passende Nummer. | MTE muss die fachlich richtige Liste bestätigen. Bei abweichender Entscheidung D und AO gemeinsam berichtigen. |
 | 1 | D ist leer. Die Quellformel in AO liefert einen Excel-Fehler. Der verwendete Leser liefert dafür eine leere Zelle. Beide Exportzellen bleiben leer. | Fehler in der Quelldatei prüfen. Der Export enthält weder eine künstliche Zustandsliste noch einen ungültigen Verweis. |
 
-Die 15 geänderten Nummern bleiben im vollständigen Rückvergleich sichtbar. Die zwei weggefallenen Unterschiede betreffen das leere Zellenpaar. Die Quellformel wurde lokal separat geprüft. Der Vergleich liest gespeicherte Werte und kann den Fehlerwert nicht von einer leeren Zelle unterscheiden.
+Die 15 geänderten Nummern bleiben im Rückvergleich des regulären Exports sichtbar. Die [Referenzausgabe](b5-restvergleich.md) erhält die historischen Verweise und ergänzt fehlende B2-Nummern aus der Quelldatei. Die zwei weggefallenen Unterschiede betreffen das leere Zellenpaar. Die Quellformel wurde lokal separat geprüft. Der Vergleich liest gespeicherte Werte und kann den Fehlerwert nicht von einer leeren Zelle unterscheiden.
 
 ## Technische Prüfung
 
