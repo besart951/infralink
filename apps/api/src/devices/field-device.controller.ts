@@ -95,6 +95,13 @@ function httpError(error: FieldDeviceError): never {
         "Ein Bezug ist ungültig, z. B. eine Anlage, die der Controller nicht steuert.",
       );
     case "CHECK_FAILED":
+      if (error.constraint === "object_bmk_requires_hw") {
+        throw apiError(
+          422,
+          "VALIDATION",
+          "Ein Objekt-BMK ist nur bei HW-Punkten möglich. Das BMK des Feldgeräts verwenden.",
+        );
+      }
       throw apiError(422, "VALIDATION", "Ein Wert liegt ausserhalb des erlaubten Bereichs.");
     case "NO_CATALOG":
       throw apiError(409, "NO_CATALOG", "Es ist noch keine Katalogversion veröffentlicht.");
@@ -131,6 +138,18 @@ function httpError(error: FieldDeviceError): never {
         "Für diesen Apparat ist keine Position 01–99 mehr frei.",
       );
     case "MATERIALIZE":
+      if (error.error.code === "PR-03" && error.objectName) {
+        const message = materializeMessage(error);
+        throw apiError(422, "PR-03", message, [
+          {
+            rule: "PR-03",
+            message,
+            severity: "blocks-save",
+            hint: "Text individuell oder Text fix kürzen.",
+            target: { objectName: error.objectName, field: "description" },
+          },
+        ]);
+      }
       throw apiError(422, error.error.code, materializeMessage(error));
     case "RULES":
       throw apiError(

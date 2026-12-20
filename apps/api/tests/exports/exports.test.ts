@@ -310,6 +310,110 @@ describe("Exporte (Pflichtenheft Kapitel 6)", () => {
     expect(removed.status).toBe(204);
   });
 
+  test("FA-506/510/511: BMK nur an HW, GMS und Bemerkung je Objekt bis B5", async () => {
+    const added = await h.call(
+      owner,
+      "post",
+      "/controllers/" + ids.controllerB + "/field-devices",
+      body({ position: 17, enabledOptionals: ["AI01"] }),
+    );
+    const path = "/field-devices/" + createdDeviceSchema.parse(added.body).id;
+    const load = async () => deviceDetailSchema.parse((await h.call(owner, "get", path)).body);
+    const save = async (
+      values: JsonBody,
+      software: JsonBody,
+      other: JsonBody = {},
+      agent = owner,
+    ) => {
+      const { device } = await load();
+      return h.call(agent, "put", path, {
+        version: device.version,
+        position: device.position,
+        textIndividual: device.textIndividual,
+        roomNumber: device.roomNumber,
+        bmk: device.bmk,
+        responsibility: device.responsibility,
+        enabledOptionals: device.enabledOptionals,
+        placeholderValues: device.placeholderValues,
+        specification: device.specification,
+        objectValues: { AO01: values, AI01: other },
+        customObjects: [{ type: "BV", address: 5, textFix: "Sperre", ...software }],
+      });
+    };
+    const missingBmk = async () =>
+      (await load()).findings.some((f) => f.rule === "PR-17" && f.target.field === "bmk");
+    expect((await save({}, {})).status).toBe(200);
+    const original = await load();
+    expect((await save({}, { bmk: "Falsch" })).status).toBe(422);
+    expect((await save({ remark: "Nicht erlaubt" }, {}, {}, planner)).status).toBe(403);
+    const hw = { bmk: "1020Y2", remark: "Ventil Nord", gmsVisible: false };
+    expect((await save(hw, {})).status).toBe(200);
+    expect(await missingBmk()).toBe(true);
+    expect((await save({ ...hw, hwPoints: {} }, {})).status).toBe(422);
+    const beforeBulk = await load();
+    const invalidBulk = await h.call(
+      owner,
+      "post",
+      "/controllers/" + ids.controllerB + "/objects/bulk",
+      {
+        ids: beforeBulk.objects.map((row) => row.id),
+        versions: beforeBulk.objects.map((row) => row.version),
+        field: "bmk",
+        value: "Y4",
+      },
+    );
+    expect(invalidBulk.status).toBe(422);
+    const tooLong = await save(
+      { ...hw, textIndividual: "A".repeat(120), textFix: "B".repeat(120) },
+      {},
+    );
+    expect(tooLong.body).toMatchObject({
+      code: "PR-03",
+      findings: [{ target: { objectName: original.device.name + "_AO01", field: "description" } }],
+    });
+    const changed = await load();
+    expect(changed.objects.find((row) => row.type === "AO")).toMatchObject(hw);
+    expect(changed.templateValues["AO01"]?.["gmsVisible"]).toBe(true);
+    for (const type of ["AI", "BV"]) {
+      const sibling = original.objects.find((row) => row.type === type);
+      expect(sibling).toBeDefined();
+      const reloaded = changed.objects.find((row) => row.type === type);
+      expect(reloaded).toMatchObject({
+        bmk: sibling?.bmk,
+        remark: sibling?.remark,
+        gmsVisible: sibling?.gmsVisible,
+      });
+    }
+    expect(
+      (await save(hw, { remark: "Betrieb", gmsVisible: false }, { bmk: "1020Y3" })).status,
+    ).toBe(200);
+    expect(await missingBmk()).toBe(false);
+    const job = await finished(
+      owner,
+      await requestJob(owner, "/cabinets/" + ids.cabinet + "/exports", { kind: "b5-xlsx" }),
+    );
+    const rows = await readSheet((await download(owner, job)).content, "Projekt Controller BAA");
+    const cells = (code: string) => {
+      const line = rows.findIndex((row) => row[1] === changed.device.name + "_" + code) + 1;
+      expect(line).toBeGreaterThan(0);
+      return ["F", "G", "AT"].map((column) => cellAt(rows, line, column));
+    };
+    expect(cells("AO01")).toEqual(["1020Y2", "Nein", "% Ventil Nord"]);
+    expect(cells("AI01")).toEqual(["1020Y3", "", "%"]);
+    expect(cells("BV05")).toEqual(["", "Nein", "Betrieb"]);
+    expect((await save({ gmsVisible: true }, {})).status).toBe(200);
+    const reset = await load();
+    expect(reset.objects.find((row) => row.type === "AO")).toMatchObject({
+      gmsVisible: true,
+      bmk: null,
+      remark: null,
+      overrides: [],
+    });
+    expect((await h.call(owner, "delete", path + "?version=" + reset.device.version)).status).toBe(
+      204,
+    );
+  });
+
   test("nur der Ersteller sieht Auftrag und Datei; ohne Zugriff kein Export", async () => {
     const job = await requestJob(planner, `/controllers/${ids.controllerB}/exports`, {
       kind: "controller-csv",

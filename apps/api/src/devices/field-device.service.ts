@@ -25,6 +25,7 @@ import type {
   TemplateUpdatePlan,
 } from "@infralink/domain";
 import {
+  validObjectBmk,
   blockingFindings,
   isBlockingSeverity,
   cabinetRole,
@@ -106,7 +107,11 @@ export type FieldDeviceError =
   | { readonly code: "TEMPLATE_MISMATCH"; readonly pattern: string }
   | { readonly code: "PR-06"; readonly retiring: boolean }
   | { readonly code: "NO_FREE_POSITION" }
-  | { readonly code: "MATERIALIZE"; readonly error: DeviceError }
+  | {
+      readonly code: "MATERIALIZE";
+      readonly error: DeviceError;
+      readonly objectName?: string | undefined;
+    }
   | { readonly code: "RULES"; readonly findings: ReadonlyArray<Finding> }
   | { readonly code: "UP_TO_DATE" }
   /** Jemand anderes bearbeitet das Feldgerät gerade (FA-706). */
@@ -317,8 +322,11 @@ export type DeviceSummary = FieldDeviceRow & {
   readonly lockedBy: LockHolder | undefined;
 };
 
-/** Das unveränderte Alarmmuster erlaubt eine Vorschau mit noch nicht gespeicherten Platzhaltern. */
-type TemplateValues = Partial<BacnetObject> & { readonly alarmPattern?: string };
+/** Das unveränderte Muster erlaubt eine Vorschau mit noch nicht gespeicherten Platzhaltern. */
+type TemplateValues = Partial<BacnetObject> & {
+  readonly alarmPattern?: string;
+  readonly remarkPattern?: string;
+};
 
 export type DeviceDetail = {
   readonly device: FieldDeviceRow & { readonly plantCode: number; readonly name: string };
@@ -1257,8 +1265,11 @@ export class FieldDeviceService {
         }
       }
       for (const entry of template.objects) {
+        const address = objectAddress(entry.type, entry.address);
+        if (entry.remark !== undefined) {
+          templateValues[address] = { ...templateValues[address], remarkPattern: entry.remark };
+        }
         if (entry.alarmDefinition?.includes("???")) {
-          const address = objectAddress(entry.type, entry.address);
           templateValues[address] = {
             ...templateValues[address],
             alarmPattern: entry.alarmDefinition,
@@ -1373,7 +1384,13 @@ export class FieldDeviceService {
       scope.scheme,
     );
     if (!materialized.ok) {
-      return err({ code: "MATERIALIZE", error: materialized.error });
+      const address = materialized.error.address;
+      const failed = storedObjects.find((obj) => objectAddress(obj.type, obj.address) === address);
+      return err({
+        code: "MATERIALIZE",
+        error: materialized.error,
+        objectName: failed?.objectName,
+      });
     }
     // Wer hier nichts bearbeiten darf, speichert auch keinen unveränderten Stand (Version, Ereignis, Protokoll).
     if (editableScopes(scope).length === 0) {
@@ -1396,6 +1413,17 @@ export class FieldDeviceService {
       if (!this.allowed(scope, needed)) {
         return err({ code: "FORBIDDEN", scope: needed });
       }
+    }
+    // FA-510: Bestehende Importwerte unverändert erhalten, neue Kennzeichen nur mit HW-Punkten.
+    const previousByAddress = new Map(
+      storedObjects.map((obj) => [objectAddress(obj.type, obj.address), obj]),
+    );
+    if (
+      materialized.value.objects.some(
+        (obj) => !validObjectBmk(obj, previousByAddress.get(objectAddress(obj.type, obj.address))),
+      )
+    ) {
+      return err({ code: "CHECK_FAILED", constraint: "object_bmk_requires_hw" });
     }
     const saved = await this.devices.update(
       tx,
@@ -1717,6 +1745,15 @@ export class FieldDeviceService {
         rows.some((row) => expected.get(row.id) !== row.version)
       ) {
         return err({ code: "VERSION_CONFLICT" });
+      }
+      if (
+        change.field === "bmk" &&
+        rows.some((row) => {
+          const previous = toBacnetObject(row);
+          return !validObjectBmk({ hwPoints: previous.hwPoints, bmk: change.value }, previous);
+        })
+      ) {
+        return err({ code: "CHECK_FAILED", constraint: "object_bmk_requires_hw" });
       }
       const updated = await this.devices.bulkUpdate(
         tx,

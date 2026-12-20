@@ -1,5 +1,5 @@
 import type { Result } from "@infralink/domain";
-import { err, ok, isOneOf, RESPONSIBILITIES } from "@infralink/domain";
+import { err, ok, isLocked, isOneOf, RESPONSIBILITIES } from "@infralink/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -195,6 +195,7 @@ function ControllerWorkspace() {
         if (nc !== undefined && parseNc(nc) === undefined) {
           found.set(deviceId, {
             kind: "error",
+            invalidNc: key,
             message: "Meldeklasse leer lassen oder 0–255 eingeben (PR-14).",
           });
         }
@@ -237,6 +238,7 @@ function ControllerWorkspace() {
               ? { kind: "conflict" }
               : {
                   kind: "error",
+                  findings: problem?.findings ?? [],
                   message: problem?.message ?? "Keine Verbindung. Bitte erneut speichern.",
                 },
           );
@@ -319,7 +321,13 @@ function ControllerWorkspace() {
     onConflicts,
     onActive: setActiveDevice,
     onEdit: (detail, key, row, field, value) => {
-      draft.set(key, { ...row, version: editVersion(detail) }, field, value, field !== "active");
+      draft.set(
+        key,
+        { ...row, version: editVersion(detail) },
+        field,
+        value,
+        field !== "active" && field !== "gmsVisible",
+      );
     },
     onDuplicate: (device) =>
       void run(async () => {
@@ -900,6 +908,7 @@ function ControllerWorkspace() {
             />
           ) : (
             <DeviceList
+              phaseLocked={review.data !== undefined && isLocked(review.data.controller.status)}
               tenantId={tenantId}
               controllerId={controllerId}
               target={target}
