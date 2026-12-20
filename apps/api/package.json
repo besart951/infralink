@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "vp pack",
-    "dev": "vp pack --watch --on-success \"node dist/main.mjs\"",
+    "dev": "vp pack --watch --on-success \"node --env-file-if-exists=../../.env dist/main.mjs\"",
     "start": "node dist/main.mjs",
     "test": "vp test",
     "t12:compare": "node tests/exports/t12-cli.ts",

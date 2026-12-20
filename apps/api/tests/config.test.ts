@@ -19,10 +19,35 @@ describe("Einstellungen aus der Umgebung (ADR 0003)", () => {
     expect(() => readSettings({ ...base, NODE_ENV: "production" })).toThrow(/SMTP_HOST fehlt/);
     expect(readSettings({ ...base, NODE_ENV: "production", MAIL_LOG: "1" }).smtp).toBeUndefined();
     expect(
+      readSettings({
+        ...base,
+        NODE_ENV: "production",
+        MAIL_LOG: "1",
+        DEV_AUTO_LOGIN_EMAIL: "admin@example.ch",
+      }).developmentLoginEmail,
+    ).toBeUndefined();
+    expect(
       readSettings({ ...base, NODE_ENV: "production", SMTP_HOST: "mail.example.ch" }).smtp,
     ).toMatchObject({
       host: "mail.example.ch",
     });
+  });
+
+  test("Dev-Anmeldung ist nur in Entwicklung aktiv und normalisiert die E-Mail", () => {
+    expect(
+      readSettings({
+        ...base,
+        WEB_ORIGIN: "http://localhost:5173",
+        BETTER_AUTH_URL: "http://localhost:3000",
+        NODE_ENV: "development",
+        DEV_AUTO_LOGIN_EMAIL: " Admin@Example.ch ",
+      }).developmentLoginEmail,
+    ).toBe("admin@example.ch");
+    expect(
+      readSettings({ ...base, NODE_ENV: "development", DEV_AUTO_LOGIN_EMAIL: "admin@example.ch" })
+        .developmentLoginEmail,
+    ).toBeUndefined();
+    expect(readSettings(base).developmentLoginEmail).toBeUndefined();
   });
 
   test("Entra ID nur mit einem festen Entra-Mandanten, nie «common»", () => {

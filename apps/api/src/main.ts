@@ -15,7 +15,11 @@ async function bootstrap(): Promise<void> {
   serveOpenApi(app);
   app.enableShutdownHooks();
   const port = Number(process.env["PORT"] ?? DEFAULT_PORT);
-  await app.listen(port);
+  if (settings.developmentLoginEmail === undefined) {
+    await app.listen(port);
+  } else {
+    await app.listen(port, new URL(settings.authUrl).hostname.replace(/^\[|\]$/g, ""));
+  }
 }
 
 await bootstrap();

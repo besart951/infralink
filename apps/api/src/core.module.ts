@@ -3,6 +3,7 @@ import { Global, Module } from "@nestjs/common";
 import { AppSettings } from "./config/app-settings.ts";
 import { DatabaseClient } from "./db/database.client.ts";
 import { connectDatabase } from "./db/database.ts";
+import { DevelopmentSignInLinkStore } from "./auth/development-sign-in-link-store.ts";
 import { LogMailer, Mailer, SmtpMailer } from "./mail/mailer.ts";
 
 export type CoreOptions = {
@@ -26,13 +27,14 @@ export class CoreModule {
       module: CoreModule,
       providers: [
         { provide: AppSettings, useValue: options.settings },
+        DevelopmentSignInLinkStore,
         {
           provide: DatabaseClient,
           useFactory: () => new DatabaseClient(connectDatabase(options.settings.databaseUrl)),
         },
         { provide: Mailer, useValue: options.mailer ?? defaultMailer(options.settings) },
       ],
-      exports: [AppSettings, DatabaseClient, Mailer],
+      exports: [AppSettings, DatabaseClient, DevelopmentSignInLinkStore, Mailer],
     };
   }
 }

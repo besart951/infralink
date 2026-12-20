@@ -6,6 +6,8 @@ import { AppSettings } from "./config/app-settings.ts";
 import type { CoreOptions } from "./core.module.ts";
 import { CoreModule } from "./core.module.ts";
 import { DatabaseClient } from "./db/database.client.ts";
+import { DevelopmentAuthModule } from "./auth/development-auth.module.ts";
+import { DevelopmentSignInLinkStore } from "./auth/development-sign-in-link-store.ts";
 import { HealthModule } from "./health/health.module.ts";
 import { Mailer } from "./mail/mailer.ts";
 import { AccountRepository } from "./tenancy/account.repository.ts";
@@ -33,13 +35,25 @@ export class AppModule implements OnApplicationShutdown {
       imports: [
         CoreModule.register(options),
         AuthModule.forRootAsync({
-          inject: [DatabaseClient, AppSettings, Mailer],
-          useFactory: (database: DatabaseClient, settings: AppSettings, mailer: Mailer) => ({
-            auth: createAuth(database.db, settings, mailer, new AccountRepository()),
+          inject: [DatabaseClient, AppSettings, Mailer, DevelopmentSignInLinkStore],
+          useFactory: (
+            database: DatabaseClient,
+            settings: AppSettings,
+            mailer: Mailer,
+            developmentSignInLinks: DevelopmentSignInLinkStore,
+          ) => ({
+            auth: createAuth(
+              database.db,
+              settings,
+              mailer,
+              new AccountRepository(),
+              developmentSignInLinks,
+            ),
             // CORS setzt configureCors mit allen Methoden inklusive PATCH (main.ts).
             disableTrustedOriginsCors: true,
           }),
         }),
+        ...(options.settings.developmentLoginEmail === undefined ? [] : [DevelopmentAuthModule]),
         HealthModule,
         TenancyModule,
         StructureModule,

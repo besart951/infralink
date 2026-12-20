@@ -1,3 +1,4 @@
+import { API_URL } from "./config.ts";
 import { parseControllerSearch } from "./pages/controller/controller-search.ts";
 import type { QueryClient } from "@tanstack/react-query";
 import {
@@ -36,6 +37,27 @@ const signInRoute = createRoute({
 async function requireSession(queryClient: QueryClient): Promise<void> {
   // Veraltete Sitzung neu prüfen, damit eine anderswo beendete Sitzung nicht 60 s lang als gültig gilt.
   const session = await queryClient.ensureQueryData({ ...sessionQuery, revalidateIfStale: true });
+  if (
+    session === null &&
+    import.meta.env.DEV &&
+    import.meta.env.VITE_DEV_AUTO_LOGIN === "1" &&
+    ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname)
+  ) {
+    // Nur beim Einstieg in einen geschützten Bereich. /anmelden bleibt nach der Abmeldung erreichbar.
+    try {
+      const response = await fetch(API_URL + "/dev/auth/sign-in", {
+        method: "POST",
+        credentials: "include",
+        redirect: "error",
+        signal: AbortSignal.timeout(5000),
+      });
+      if (response.ok && (await queryClient.fetchQuery({ ...sessionQuery, staleTime: 0 }))) {
+        return;
+      }
+    } catch {
+      // Eine fehlende lokale API darf die reguläre Anmeldung nicht verhindern.
+    }
+  }
   if (session === null) {
     // TanStack Router leitet über ein geworfenes redirect() um; das ist kein Fehlerobjekt.
     // oxlint-disable-next-line typescript/only-throw-error

@@ -110,6 +110,8 @@ beforeAll(async () => {
     BETTER_AUTH_SECRET: "test-secret-test-secret-test-secret-1234",
     BETTER_AUTH_URL: AUTH_URL,
     WEB_ORIGIN,
+    NODE_ENV: "development",
+    DEV_AUTO_LOGIN_EMAIL: "admin@fzag.example",
   });
   app = await NestFactory.create(AppModule.register({ settings, mailer }), {
     logger: false,
@@ -127,6 +129,20 @@ afterAll(async () => {
 });
 
 describe("Anmeldung per Magic Link (FA-103, ADR 0003)", () => {
+  test("Dev-Anmeldung erstellt eine normale Sitzung für das konfigurierte Konto", async () => {
+    const agent = request.agent(app.getHttpServer());
+    const signIn = () => agent.post("/dev/auth/sign-in").set("Host", new URL(AUTH_URL).host);
+    await signIn().expect(404);
+    await signIn().set("Origin", "https://example.org").expect(404);
+    await signIn().set("Origin", WEB_ORIGIN).set("X-Forwarded-For", "127.0.0.1").expect(404);
+    await signIn().set("Origin", WEB_ORIGIN).set("Host", "example.org").expect(404);
+    const response = await signIn().set("Origin", WEB_ORIGIN).expect(200);
+    expect(response.body).toEqual({ ok: true });
+    expect(response.headers.location).toBeUndefined();
+    expect(response.headers["set-cookie"]).toBeDefined();
+    expect((await agent.get("/me/tenants")).status).toBe(200);
+  });
+
   test("ohne Anmeldung ist die API gesperrt, /health bleibt offen", async () => {
     const server = app.getHttpServer();
     expect((await request(server).get("/me/tenants")).status).toBe(401);

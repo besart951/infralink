@@ -24,6 +24,12 @@ const environmentSchema = z.object({
   SMTP_PASSWORD: optional,
   SMTP_FROM: z.string().trim().min(3).default("InfraLink <noreply@infralink.ch>"),
   NODE_ENV: optional,
+  DEV_AUTO_LOGIN_EMAIL: z
+    .string()
+    .trim()
+    .transform((value) => (value === "" ? undefined : value.toLowerCase()))
+    .pipe(z.email().optional())
+    .optional(),
   /** Nur zum Testen einer Produktionsumgebung: Mails ohne SMTP ins Log (Anmeldelinks sind gültige Tokens). */
   MAIL_LOG: optional,
 });
@@ -53,6 +59,7 @@ export class AppSettings {
     readonly microsoft: MicrosoftSettings | undefined,
     readonly smtp: SmtpSettings | undefined,
     readonly mailFrom: string,
+    readonly developmentLoginEmail: string | undefined,
   ) {}
 }
 
@@ -120,5 +127,15 @@ export function readSettings(
     microsoftOf(env),
     smtp,
     env.SMTP_FROM,
+    env.NODE_ENV === "development" &&
+      [env.BETTER_AUTH_URL, env.WEB_ORIGIN].every((address) => {
+        const url = new URL(address);
+        return (
+          ["http:", "https:"].includes(url.protocol) &&
+          ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+        );
+      })
+      ? env.DEV_AUTO_LOGIN_EMAIL
+      : undefined,
   );
 }
