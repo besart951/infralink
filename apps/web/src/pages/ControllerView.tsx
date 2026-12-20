@@ -2,7 +2,7 @@ import type { Result } from "@infralink/domain";
 import { err, ok, isOneOf, RESPONSIBILITIES } from "@infralink/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, tenantHeader, unwrap } from "../api/client.ts";
 import type { DeviceDetailDto, DeviceSummaryDto } from "../api/device-queries.ts";
 import { deviceDetailQuery, deviceListQuery, objectPageQuery } from "../api/device-queries.ts";
@@ -77,6 +77,17 @@ export function ControllerView() {
   const navigate = useNavigate({ from: "/m/$tenantId/anlagen/$group/$cabinet/$controller" });
   const queryClient = useQueryClient();
   const notify = useNotify();
+  const beforeSettle = useRef<Element | null>(null);
+  const saveButton = useRef<HTMLButtonElement>(null);
+  // Beim Speichern kann der letzte offene Entwurf aus der gefilterten Liste fallen.
+  useLayoutEffect(() => {
+    const field = beforeSettle.current;
+    beforeSettle.current = null;
+    if (field && !field.isConnected && document.activeElement === document.body) {
+      saveButton.current?.focus();
+    }
+  });
+  const [focusFrom, setFocusFrom] = useState<HTMLInputElement>();
   const [text, setText] = useState(search.q ?? "");
   const [seenQuery, setSeenQuery] = useState(search.q);
   const [searchTarget, setTarget] = useState<ObjectTarget>();
@@ -215,6 +226,8 @@ export function ControllerView() {
       return { saved, sent, devices, issues: found };
     },
     onSuccess: async ({ saved, sent, devices, issues: found }) => {
+      const active = document.activeElement;
+      beforeSettle.current = active?.closest(".app-device-body") ? active : null;
       draft.settle(saved, sent);
       setIssues(found);
       await invalidate();
@@ -380,9 +393,40 @@ export function ControllerView() {
   }
   const canCreate = data?.canEdit.includes("structure") === true;
   const counters = data?.counters;
+  const canSave = draft.dirtyCount > 0 && !saveAll.isPending;
 
   return (
-    <section className="app-view" aria-labelledby="controller-title">
+    <section
+      className="app-view"
+      aria-labelledby="controller-title"
+      onKeyDown={(event) => {
+        if (
+          event.defaultPrevented ||
+          event.nativeEvent.isComposing ||
+          document.activeElement?.closest("dialog") ||
+          event.altKey ||
+          event.shiftKey
+        ) {
+          return;
+        }
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+          event.preventDefault();
+          if (canSave && !event.repeat) {
+            saveButton.current?.click();
+          }
+        } else if (
+          event.key === "Escape" &&
+          target &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.repeat &&
+          document.activeElement?.closest(".app-device-list")
+        ) {
+          event.preventDefault();
+          back();
+        }
+      }}
+    >
       <PanelHeader
         title={<span id="controller-title">Controller {gaDevice}</span>}
         subtitle={resolved.cabinet?.name}
@@ -392,6 +436,7 @@ export function ControllerView() {
               <Button
                 variant="ghost"
                 onClick={() => {
+                  saveButton.current?.focus();
                   draft.discard();
                   setBases(new Map());
                   setIssues(new Map());
@@ -402,8 +447,22 @@ export function ControllerView() {
             ) : null}
             <Button
               variant="primary"
-              disabled={draft.dirtyCount === 0 || saveAll.isPending}
+              ref={saveButton}
+              aria-keyshortcuts="Control+S Meta+S"
+              title="Alle speichern (Strg+S oder ⌘S)"
+              aria-disabled={!canSave}
+              tabIndex={canSave ? 0 : -1}
               onClick={() => {
+                if (!canSave) {
+                  return;
+                }
+                const invalid = saveButton.current
+                  ?.closest(".app-view")
+                  ?.querySelector<HTMLInputElement>(".app-device-body input[aria-invalid=true]");
+                if (invalid) {
+                  invalid.focus();
+                  return;
+                }
                 // Nichts wird still überschrieben: erst pro Konflikt wählen (FA-708, T-15).
                 if (conflictTotal > 0) {
                   notify(
@@ -426,6 +485,15 @@ export function ControllerView() {
           </div>
         }
       />
+      <span role="status" aria-atomic="true" className="il-visually-hidden">
+        {saveAll.isPending
+          ? "Änderungen werden gespeichert."
+          : draft.dirtyCount === 0
+            ? "Keine ungespeicherten Änderungen."
+            : draft.dirtyCount === 1
+              ? "Ein Feld im Entwurf geändert."
+              : draft.dirtyCount + " Felder im Entwurf geändert."}
+      </span>
       <UnsavedChangesGuard
         dirty={draft.dirtyCount > 0}
         onDiscard={() => {
@@ -464,7 +532,7 @@ export function ControllerView() {
       ) : null}
       {reviewTarget ? (
         <div className="app-list-toolbar">
-          <Button ref={focusReturn} size="sm" onClick={back}>
+          <Button ref={focusReturn} size="sm" onClick={back} aria-keyshortcuts="Escape">
             Zurück zum Prüfbericht
           </Button>
           {data && !data.devices.some((device) => device.id === reviewTarget.deviceId) ? (
@@ -473,6 +541,11 @@ export function ControllerView() {
             </span>
           ) : null}
         </div>
+      ) : null}
+      {target ? (
+        <span className="il-td-meta">
+          Tab zum nächsten Feld · Strg+S oder ⌘S zum Speichern · Esc zurück aus dem Gerät
+        </span>
       ) : null}
       <PresenceLine entries={presence} userId={userId} devices={data?.devices ?? []} />
       {reviewTarget || counters === undefined ? null : (
@@ -509,9 +582,23 @@ export function ControllerView() {
         <div className="app-filterbar" role="search">
           <SearchInput
             label="Objekte filtern"
+            aria-description="Mit Enter zum ersten Treffer."
+            onBlur={() => setFocusFrom(undefined)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.nativeEvent.isComposing && !event.repeat) {
+                event.preventDefault();
+                setFocusFrom(event.currentTarget);
+                if (!pendingText) {
+                  setTarget(undefined);
+                }
+              }
+            }}
             placeholder="Object Name oder Description …"
             value={text}
-            onChange={(event) => setText(event.target.value)}
+            onChange={(event) => {
+              setFocusFrom(undefined);
+              setText(event.target.value);
+            }}
           />
           <div className="app-chips" role="group" aria-label="Objekttyp">
             {BACNET_TYPES.map((type) => (
@@ -610,7 +697,7 @@ export function ControllerView() {
             <>
               {target && !reviewTarget ? (
                 <div className="app-list-toolbar">
-                  <Button size="sm" onClick={() => setTarget(undefined)}>
+                  <Button size="sm" onClick={back} aria-keyshortcuts="Escape">
                     Zurück zu den Treffern
                   </Button>
                   {!data.devices.some((device) => device.id === target.deviceId) ? (
@@ -619,6 +706,7 @@ export function ControllerView() {
                 </div>
               ) : null}
               <ObjectList
+                focusFrom={pendingText ? undefined : focusFrom}
                 hidden={target !== undefined}
                 onOpen={setTarget}
                 tenantId={tenantId}

@@ -15,6 +15,7 @@ export type ObjectTarget = {
   readonly restored?: boolean;
 };
 type Props = {
+  readonly focusFrom?: HTMLInputElement | undefined;
   readonly hidden: boolean;
   readonly onOpen: (target: ObjectTarget) => void;
   readonly tenantId: string;
@@ -28,7 +29,15 @@ type Props = {
  * Flache Objektliste mit Filtern, seitenweise vom Server (FA-552, FA-553, NFA-102). Auch bei 20'000 Objekten lädt
  * jede Seite nur 200 Zeilen.
  */
-export function ObjectList({ tenantId, controllerId, filter, onBulk, hidden, onOpen }: Props) {
+export function ObjectList({
+  tenantId,
+  controllerId,
+  filter,
+  onBulk,
+  hidden,
+  onOpen,
+  focusFrom,
+}: Props) {
   const origin = useRef<{
     button: HTMLButtonElement;
     main: HTMLElement | null;
@@ -41,7 +50,7 @@ export function ObjectList({ tenantId, controllerId, filter, onBulk, hidden, onO
     const saved = origin.current;
     if (!hidden && saved) {
       origin.current = null;
-      if (saved.filterKey !== filterKey) {
+      if (saved.filterKey !== filterKey || (focusFrom && document.activeElement === focusFrom)) {
         return;
       }
       if (saved.main) {
@@ -53,7 +62,7 @@ export function ObjectList({ tenantId, controllerId, filter, onBulk, hidden, onO
         region.current?.focus();
       }
     }
-  }, [hidden, filterKey]);
+  }, [hidden, filterKey, focusFrom]);
   const [page, setPage] = useState(0);
   const [seenFilter, setSeenFilter] = useState(filterKey);
   // Neuer Filter: zurück auf die erste Seite (React «adjusting state»).
@@ -68,6 +77,20 @@ export function ObjectList({ tenantId, controllerId, filter, onBulk, hidden, onO
       limit: PAGE_SIZE,
     }),
   );
+  // Enter in der Suche wartet auf die neue Seite. Nach Tab bleibt der Fokus beim Benutzer.
+  useLayoutEffect(() => {
+    if (
+      !focusFrom ||
+      hidden ||
+      objects.isPending ||
+      objects.isPlaceholderData ||
+      document.activeElement !== focusFrom
+    ) {
+      return;
+    }
+    const results = region.current;
+    (results?.querySelector<HTMLButtonElement>(".app-object-link:enabled") ?? results)?.focus();
+  }, [focusFrom, hidden, objects.isPending, objects.isPlaceholderData]);
   const wrap = (content: React.ReactNode) => (
     <div
       className="app-results"
