@@ -37,6 +37,13 @@ dc config --quiet
 dc up -d --no-build --wait --wait-timeout 160 mail web maintenance
 dc exec -T api node -e 'fetch("http://localhost:3000/ready").then(async r=>{ if(!r.ok||(await r.json()).status!=="ok")process.exit(1) })'
 
+# FA-103. Die lokale Entwicklungsanmeldung ist im Produktionsmodus weder registriert noch dokumentiert.
+dc exec -T api node -e '
+  fetch("http://localhost:3000/openapi.json").then(async response=>{
+    if(!response.ok || Object.hasOwn((await response.json()).paths, "/dev/auth/sign-in")) process.exit(1)
+  })'
+echo "OK – Keine lokale Anmelderoute in der Produktions-API"
+
 # #93. Unterbruch des Dumps und falsches Repository-Passwort dürfen nie als Erfolg gelten.
 backup() {
   dc run -T --rm --no-deps backup "$@"

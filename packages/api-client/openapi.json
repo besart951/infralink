@@ -1,6 +1,41 @@
 {
   "openapi": "3.0.0",
   "paths": {
+    "/dev/auth/sign-in": {
+      "post": {
+        "description": "Nur in der lokalen Entwicklungsumgebung mit freigegebenem Konto verfügbar.",
+        "operationId": "DevelopmentAuthController_signIn",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "summary": "Explizit konfigurierte lokale Testsitzung starten",
+        "tags": [
+          "Nur lokale Entwicklung"
+        ]
+      }
+    },
     "/health": {
       "get": {
         "operationId": "HealthController_get",

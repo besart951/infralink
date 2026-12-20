@@ -1,4 +1,4 @@
-import { API_URL } from "./config.ts";
+import { api } from "./api/client.ts";
 import { parseControllerSearch } from "./pages/controller/controller-search.ts";
 import type { QueryClient } from "@tanstack/react-query";
 import {
@@ -50,9 +50,7 @@ async function requireSession(queryClient: QueryClient): Promise<void> {
   ) {
     // Nur beim Einstieg in einen geschützten Bereich. /anmelden bleibt nach der Abmeldung erreichbar.
     try {
-      const response = await fetch(API_URL + "/dev/auth/sign-in", {
-        method: "POST",
-        credentials: "include",
+      const { response } = await api.POST("/dev/auth/sign-in", {
         redirect: "error",
         signal: AbortSignal.timeout(5000),
       });

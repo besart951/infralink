@@ -1,7 +1,7 @@
 import { AppSettings } from "../config/app-settings.ts";
 import { AllowAnonymous } from "@thallesp/nestjs-better-auth";
 import { Controller, HttpCode, Post, Req, Res } from "@nestjs/common";
-import { ApiExcludeController } from "@nestjs/swagger";
+import { ApiTags, ApiOperation } from "@nestjs/swagger";
 import type { Request, Response } from "express";
 import { z } from "zod";
 import { apiError } from "../http/api-error.ts";
@@ -27,7 +27,7 @@ function httpError(error: "IN_PROGRESS" | "UNAVAILABLE"): never {
   }
 }
 
-@ApiExcludeController()
+@ApiTags("Nur lokale Entwicklung")
 @AllowAnonymous()
 @Controller("dev/auth")
 export class DevelopmentAuthController {
@@ -37,6 +37,10 @@ export class DevelopmentAuthController {
   ) {}
 
   @Post("sign-in")
+  @ApiOperation({
+    summary: "Explizit konfigurierte lokale Testsitzung starten",
+    description: "Nur in der lokalen Entwicklungsumgebung mit freigegebenem Konto verfügbar.",
+  })
   @HttpCode(200)
   @ZodResponse(200, z.object({ ok: z.literal(true) }))
   async signIn(
