@@ -1,8 +1,52 @@
 import type { ReactNode, RefObject } from "react";
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { IconButton } from "../design-system/index.ts";
 
+/** Desktop-Spalten behalten ihren Zustand unabhängig von den temporären Schubladen. */
+export function usePanel(query: string) {
+  const ref = useRef<HTMLElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [media] = useState(() => window.matchMedia(query));
+  const [compact, setCompact] = useState(media.matches);
+  const [expanded, setExpanded] = useState(true);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const close = useCallback(() => setDrawerOpen(false), []);
+  useEffect(() => {
+    function resize() {
+      if (ref.current?.contains(document.activeElement)) {
+        trigger.current?.focus();
+      }
+      setCompact(media.matches);
+      close();
+    }
+    media.addEventListener("change", resize);
+    return () => media.removeEventListener("change", resize);
+  }, [media, close]);
+  const toggle = () => {
+    if (compact) {
+      setDrawerOpen((value) => !value);
+    } else {
+      setExpanded((value) => !value);
+    }
+  };
+  const open = compact ? drawerOpen : expanded;
+  return {
+    trigger,
+    open,
+    toggle,
+    drawer: { ref, visible: open, open: drawerOpen, onClose: close, trigger },
+    onNavigate: () => {
+      if (drawerOpen) {
+        close();
+        trigger.current?.focus();
+      }
+    },
+  };
+}
+
 type DrawerProps = {
+  readonly ref: RefObject<HTMLElement | null>;
+  readonly visible: boolean;
   readonly id: string;
   readonly className: string;
   readonly label: string;
@@ -17,20 +61,20 @@ type DrawerProps = {
 /**
  * Seitenleiste, die unter dem Breakpoint zur Schublade wird (Modern Web Guidance «navigation-drawer», Variante
  * «drawer that also acts as a sidebar»): offen holt sie den Fokus, Esc und ein Klick daneben schliessen, der Fokus
- * geht zurück zum Auslöser. Über dem Breakpoint ist sie eine normale Spalte und der Schliessen-Knopf verborgen.
+ * geht zurück zum Auslöser. Über dem Breakpoint ist sie eine einblendbare Spalte und der Schliessen-Knopf verborgen.
  */
 export function Drawer({
+  ref,
   id,
   className,
   label,
   element,
+  visible,
   open,
   onClose,
   trigger,
   children,
 }: DrawerProps) {
-  const ref = useRef<HTMLElement>(null);
-
   useEffect(() => {
     if (!open) {
       return;
@@ -60,11 +104,11 @@ export function Drawer({
       document.removeEventListener("keydown", onKey);
       document.removeEventListener("pointerdown", onPointer);
     };
-  }, [open, onClose, trigger]);
+  }, [open, onClose, trigger, ref]);
 
   const Element = element;
   return (
-    <Element id={id} ref={ref} className={className} aria-label={label}>
+    <Element hidden={!visible} id={id} ref={ref} className={className} aria-label={label}>
       <IconButton
         className="app-drawer-close"
         icon="close"

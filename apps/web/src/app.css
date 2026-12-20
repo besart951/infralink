@@ -11,15 +11,29 @@ body {
 
 .app-shell {
   display: grid;
-  grid-template-columns: var(--size-explorer) minmax(0, 1fr) var(--size-catalog);
-  grid-template-rows: var(--size-header) minmax(0, 1fr);
+  --explorer-width: var(--size-explorer);
+  --catalog-width: var(--size-catalog);
+  grid-template-columns: var(--explorer-width) minmax(0, 1fr) var(--catalog-width);
+  grid-template-rows: minmax(var(--size-header), auto) minmax(0, 1fr);
   grid-template-areas:
     "header header header"
     "explorer main catalog";
   block-size: 100%;
 }
 
+.app-shell[data-explorer-open="false"] {
+  --explorer-width: 0px;
+}
+.app-shell[data-catalog-open="false"] {
+  --catalog-width: 0px;
+}
+.app-explorer[hidden],
+.app-catalog[hidden] {
+  display: none;
+}
+
 .app-header {
+  flex-wrap: wrap;
   grid-area: header;
   display: flex;
   align-items: center;
@@ -53,6 +67,7 @@ body {
 
 .app-header-nav {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-1);
 }
 
@@ -71,7 +86,7 @@ body {
 .app-menu {
   position: fixed;
   inset: auto;
-  inset-block-start: calc(var(--size-header) - var(--space-1));
+  inset-block-start: calc(var(--header-height, var(--size-header)) - var(--space-1));
   margin: 0;
   min-inline-size: 240px;
   padding: var(--space-3);
@@ -163,6 +178,21 @@ body {
   border-inline-end: 1px solid var(--line);
 }
 
+.app-explorer .il-tree-name {
+  flex: 1 1 16ch;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  overflow: visible;
+  min-inline-size: 0;
+}
+.app-explorer .il-tree-node {
+  flex-wrap: wrap;
+}
+.app-explorer .il-tree-count {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-inline-size: 100%;
+}
 .app-catalog {
   grid-area: catalog;
   border-inline-start: 1px solid var(--line);
@@ -270,7 +300,6 @@ body {
   gap: var(--space-3);
 }
 
-.app-drawer-toggle,
 .app-drawer-close {
   display: none;
 }
@@ -294,14 +323,10 @@ body {
 /* Unter 1280 px wird der Katalog zur Schublade über der Hauptspalte. */
 @media (width < 1280px) {
   .app-shell {
-    grid-template-columns: var(--size-explorer) minmax(0, 1fr);
+    grid-template-columns: var(--explorer-width) minmax(0, 1fr);
     grid-template-areas:
       "header header"
       "explorer main";
-  }
-
-  .app-drawer-toggle-catalog {
-    display: inline-flex;
   }
 
   .app-catalog .app-drawer-close {
@@ -312,14 +337,10 @@ body {
 
   .app-catalog {
     position: fixed;
-    inset: var(--size-header) 0 0 auto;
+    inset: var(--header-height, var(--size-header)) 0 0 auto;
     inline-size: min(var(--size-catalog), 100vw);
     box-shadow: var(--shadow-dialog);
     z-index: 1;
-  }
-
-  .app-shell:not([data-catalog-open="true"]) .app-catalog {
-    display: none;
   }
 }
 
@@ -330,10 +351,6 @@ body {
     grid-template-areas:
       "header"
       "main";
-  }
-
-  .app-drawer-toggle-explorer {
-    display: inline-grid;
   }
 
   .app-explorer .app-drawer-close {
@@ -348,14 +365,10 @@ body {
 
   .app-explorer {
     position: fixed;
-    inset: var(--size-header) auto 0 0;
+    inset: var(--header-height, var(--size-header)) auto 0 0;
     inline-size: min(var(--size-explorer), 100vw);
     box-shadow: var(--shadow-dialog);
     z-index: 1;
-  }
-
-  .app-shell:not([data-explorer-open="true"]) .app-explorer {
-    display: none;
   }
 }
 
