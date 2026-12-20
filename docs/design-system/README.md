@@ -77,7 +77,9 @@ Inter für die Oberfläche, JetBrains Mono für Codes, beide von Google Fonts.
 | Domain | `FieldDeviceRow`, `ObjectTable`, `TemplateCard` |
 
 `ObjectTable.renderFlags` bündelt die Kennzeichen einer Objektzeile inklusive P/U in einer einzigen Detailaktion. Kurzhilfe über Hover und Tastaturfokus, längere Vergleiche über «Details» im Dialog. Ohne die Option bleiben die Kennzeichen in Vorschauen statisch.
-| Feedback | `Dialog`, `Toast`, `EmptyState` |
+| Feedback | `Dialog`, `Toast`, `EmptyState`, `DraftStatus` |
+
+`DraftStatus` zeigt die Anzahl der geänderten Felder in einer Liste oder den Bearbeitungsstand im Dialog. Der Hinweis auf die Lebensdauer im Tab bleibt auch ohne Änderungen sichtbar, damit das erste Tippen die Eingabe nicht verschiebt. Die Web-App ergänzt damit die statische Vorschau.
 
 Regeln, die für alle gelten:
 

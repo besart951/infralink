@@ -28,7 +28,7 @@ followOtherTabs(() => {});
 
 const queryClient = createQueryClient(() => {
   // Ohne Sitzung lässt sich nichts speichern; die Rückfrage bei ungespeicherten Änderungen gilt hier nicht.
-  void router.navigate({ to: "/anmelden", ignoreBlocker: true });
+  void router.navigate({ to: "/anmelden", search: { ended: true }, ignoreBlocker: true });
 });
 const router = createAppRouter(queryClient);
 

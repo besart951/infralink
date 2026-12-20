@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useId, useLayoutEffect, useState } from "react";
-import { Button, Dialog } from "../../design-system/index.ts";
+import { Button, Dialog, DraftStatus } from "../../design-system/index.ts";
 
 export type FormState = { readonly dirty: boolean; readonly saving: boolean } | undefined;
 
@@ -59,7 +59,7 @@ export function DeviceFormDialog({
         }
       >
         {children}
-        {saving ? <p role="status">Speichern läuft …</p> : null}
+        {submit ? <DraftStatus dirty={dirty} saving={saving} /> : null}
       </Dialog>
       <Dialog
         open={confirm}

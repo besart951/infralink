@@ -8,13 +8,14 @@ import type { DeviceDetailDto, DeviceSummaryDto } from "../api/device-queries.ts
 import { deviceDetailQuery, deviceListQuery, objectPageQuery } from "../api/device-queries.ts";
 import { problemOf } from "../api/problem.ts";
 import { reviewKey, reviewStateQuery } from "../api/review-queries.ts";
-import { sessionQuery } from "../api/queries.ts";
+import { sessionQuery, verifyDraftSession } from "../api/queries.ts";
 import { structureKey } from "../api/structure-queries.ts";
 import {
   BACNET_TYPES,
   Breadcrumb,
   Button,
   Chip,
+  DraftStatus,
   EmptyState,
   Field,
   MetaBar,
@@ -153,7 +154,7 @@ function ControllerWorkspace() {
   }, [issues, notify]);
   const [conflicts, setConflicts] = useState<ReadonlyMap<string, number>>(new Map());
   const conflictTotal = [...conflicts.values()].reduce((sum, count) => sum + count, 0);
-  const session = useQuery(sessionQuery);
+  const session = useQuery({ ...sessionQuery, refetchOnWindowFocus: "always" });
   const [activeDevice, setActiveDevice] = useState<string | null>(null);
   const userId = session.data?.user.id;
   const resolved = useController(tenantId, group, cabinet, gaDevice);
@@ -236,6 +237,8 @@ function ControllerWorkspace() {
         let detail: DeviceDetailDto | undefined;
         try {
           detail = await detailOf(deviceId);
+          // Ein Kontowechsel kann auch zwischen zwei Geräten stattfinden.
+          await verifyDraftSession(queryClient, session.data);
           const base = bases.get(deviceId) ?? detail.device.version;
           const written = unwrap(
             await api.PUT("/field-devices/{id}", {
@@ -274,7 +277,11 @@ function ControllerWorkspace() {
         notify(`${devices} Feldgerät${devices === 1 ? "" : "e"} gespeichert`, "ok");
       }
     },
-    onError: () => notify("Speichern fehlgeschlagen. Ihre Änderungen sind noch da.", "bad"),
+    onError: (error) => {
+      if (problemOf(error)?.status !== 401) {
+        notify("Speichern fehlgeschlagen. Ihre Änderungen sind noch da.", "bad");
+      }
+    },
   });
 
   const discardDevice = (deviceId: string) => {
@@ -452,6 +459,7 @@ function ControllerWorkspace() {
     }
     const ids = [...current.value.keys()];
     const versions = [...current.value.values()];
+    await verifyDraftSession(queryClient, session.data);
     const result = unwrap(
       await api.POST("/controllers/{id}/objects/bulk", {
         params: { path: { id }, header: tenantHeader(tenantId) },
@@ -651,7 +659,8 @@ function ControllerWorkspace() {
                 saveAll.mutate();
               }}
             >
-              Alle speichern{draft.dirtyCount > 0 ? ` (${draft.dirtyCount})` : ""}
+              Alle speichern
+              {draft.dirtyCount > 0 ? ` (${draft.dirtyCount.toLocaleString("de-CH")})` : ""}
             </Button>
             {canCreate ? (
               <Button variant="accent" onClick={() => setOverlay({ kind: "create" })}>
@@ -661,15 +670,9 @@ function ControllerWorkspace() {
           </div>
         }
       />
-      <span role="status" aria-atomic="true" className="il-visually-hidden">
-        {saveAll.isPending
-          ? "Änderungen werden gespeichert."
-          : draft.dirtyCount === 0
-            ? "Keine ungespeicherten Änderungen."
-            : draft.dirtyCount === 1
-              ? "Ein Feld im Entwurf geändert."
-              : draft.dirtyCount + " Felder im Entwurf geändert."}
-      </span>
+      {data?.canEdit.length || draft.dirtyCount > 0 ? (
+        <DraftStatus fields={draft.dirtyCount} saving={saveAll.isPending} />
+      ) : null}
       <UnsavedChangesGuard
         allowSamePathNavigation
         dirty={draft.dirtyCount > 0 || formState?.dirty === true || formState?.saving === true}
@@ -999,6 +1002,7 @@ function ControllerWorkspace() {
           editable={overlay.detail.canEdit.includes("execution-data")}
           onClose={() => setOverlay(undefined)}
           onSave={async (specification: Partial<Record<SpecificationKey, string>>) => {
+            await verifyDraftSession(queryClient, session.data);
             const detail = overlay.detail;
             unwrap(
               await api.PUT("/field-devices/{id}", {
@@ -1017,6 +1021,7 @@ function ControllerWorkspace() {
           detail={overlay.detail}
           onClose={() => setOverlay(undefined)}
           onSave={async (object: CustomObject) => {
+            await verifyDraftSession(queryClient, session.data);
             const detail = overlay.detail;
             const body = saveBodyOf(detail, detail.device.version, new Map());
             unwrap(

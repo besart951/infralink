@@ -114,6 +114,30 @@ export function Dialog({
   );
 }
 
+export type DraftStatusProps = { saving: boolean } & ({ fields: number } | { dirty: boolean });
+
+/** FA-554: Der Hinweis belegt bereits vor der ersten Eingabe Platz. */
+export function DraftStatus(props: DraftStatusProps) {
+  const dirty = "fields" in props ? props.fields > 0 : props.dirty;
+  let label = "Keine offenen Änderungen";
+  if (props.saving) {
+    label = "Speichern läuft …";
+  } else if (dirty) {
+    label =
+      "fields" in props
+        ? props.fields === 1
+          ? "1 Feld ungespeichert"
+          : props.fields.toLocaleString("de-CH") + " Felder ungespeichert"
+        : "Ungespeichert";
+  }
+  return (
+    <div className="il-draft-status" role="status" aria-atomic="true" data-dirty={dirty}>
+      <strong>{label}</strong>
+      {" · Entwürfe nur in diesem Tab. Nach Neuladen oder Sitzungsende verloren."}
+    </div>
+  );
+}
+
 export type ToastProps = {
   tone?: "info" | "ok" | "bad";
   onClose?: () => void;

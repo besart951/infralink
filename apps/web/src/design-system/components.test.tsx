@@ -8,6 +8,7 @@ import {
   Button,
   Chip,
   Dialog,
+  DraftStatus,
   Field,
   FieldDeviceRow,
   IconButton,
@@ -26,6 +27,16 @@ import {
 } from "./index.ts";
 
 afterEach(cleanup);
+
+test("FA-554: Entwurfsgrenze, Anzahl und Rücknahme bleiben zusammen erkennbar", async () => {
+  const { container, rerender } = render(<DraftStatus fields={1000} saving={false} />);
+  const status = screen.getByRole("status");
+  expect(status.textContent).toMatch(/1['’]000 Felder ungespeichert/);
+  expect(status.textContent).toContain("nur in diesem Tab");
+  await expectAccessible(container);
+  rerender(<DraftStatus fields={0} saving={false} />);
+  expect(status.textContent).toContain("Keine offenen Änderungen");
+});
 
 function showModal(this: HTMLDialogElement) {
   this.setAttribute("open", "");

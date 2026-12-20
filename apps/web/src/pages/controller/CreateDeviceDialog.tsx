@@ -6,6 +6,7 @@ import type { FormEvent } from "react";
 import { useDeferredValue, useState } from "react";
 import { api, tenantHeader, unwrap } from "../../api/client.ts";
 import { deviceOptionsQuery, devicesKey } from "../../api/device-queries.ts";
+import { sessionQuery, verifyDraftSession } from "../../api/queries.ts";
 import { problemOf } from "../../api/problem.ts";
 import { structureKey } from "../../api/structure-queries.ts";
 import { Button, Field, Flag, Tag, Toggle, TypeBadge } from "../../design-system/index.ts";
@@ -46,6 +47,7 @@ export function CreateDeviceDialog({
   canFillPlaceholders,
 }: Props) {
   const queryClient = useQueryClient();
+  const session = useQuery(sessionQuery);
   const notify = useNotify();
   const [plantId, setPlantId] = useState(NONE);
   const [systemPart, setSystemPart] = useState(NONE);
@@ -140,13 +142,15 @@ export function CreateDeviceDialog({
   });
 
   const create = useMutation({
-    mutationFn: async () =>
-      unwrap(
+    mutationFn: async () => {
+      await verifyDraftSession(queryClient, session.data);
+      return unwrap(
         await api.POST("/controllers/{id}/field-devices", {
           params: { path: { id: controllerId }, header: tenantHeader(tenantId) },
           body,
         }),
-      ),
+      );
+    },
     onSuccess: async (created) => {
       await queryClient.invalidateQueries({ queryKey: structureKey(tenantId) });
       notify(`${preview.data?.fieldDeviceName ?? "Feldgerät"} angelegt`, "ok");
