@@ -16,6 +16,7 @@
     "@tanstack/react-query": "catalog:",
     "@tanstack/react-router": "catalog:",
     "better-auth": "catalog:",
+    "interestfor": "catalog:",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

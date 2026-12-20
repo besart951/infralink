@@ -4,6 +4,7 @@ import type { ObjectQuery } from "../../api/device-queries.ts";
 import { objectPageQuery } from "../../api/device-queries.ts";
 import type { ObjectColumn, ObjectRow } from "../../design-system/index.ts";
 import { Button, EmptyState, ObjectTable } from "../../design-system/index.ts";
+import { ObjectFlagHelp } from "./ObjectFlagHelp.tsx";
 import { LoadError } from "../../feedback/LoadError.tsx";
 import { addressOf } from "./device-draft.ts";
 
@@ -217,6 +218,14 @@ export function ObjectList({
       <div className="app-table-scroll" tabIndex={0} role="region" aria-label="Gefilterte Objekte">
         <ObjectTable
           rows={rows}
+          renderFlags={(row, flags) => {
+            const object = row.id === undefined ? undefined : byId.get(row.id);
+            return object && !objects.isPlaceholderData ? (
+              <ObjectFlagHelp object={object} tenantId={tenantId} controllerId={controllerId}>
+                {flags}
+              </ObjectFlagHelp>
+            ) : undefined;
+          }}
           columns={columns}
           renderActions={(row) => {
             const object = row.id === undefined ? undefined : byId.get(row.id);
