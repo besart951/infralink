@@ -1,3 +1,4 @@
+import type { ObjectTarget } from "./ObjectList.tsx";
 import type { EditScope, LockHolder } from "@infralink/domain";
 import { BACNET_OBJECT_TYPES, isOneOf } from "@infralink/domain";
 import { useQuery } from "@tanstack/react-query";
@@ -55,7 +56,15 @@ export type DeviceActions = {
   readonly onActive: (deviceId: string) => void;
 };
 
+function focusObject(node: HTMLSpanElement | null) {
+  if (node) {
+    (node.querySelector<HTMLElement>("input:enabled,button:enabled") ?? node).focus();
+  }
+}
+
 type Props = {
+  readonly target: ObjectTarget | undefined;
+  readonly onBack: () => void;
   readonly tenantId: string;
   readonly controllerId: string;
   readonly devices: ReadonlyArray<DeviceSummaryDto>;
@@ -109,6 +118,8 @@ function DeviceFlags({
 
 /** Feldgeräte als flache Zeilen; aufgeklappt lädt das Gerät seine Objekte (Pflichtenheft 4.5, FA-552). */
 export function DeviceList({
+  target,
+  onBack,
   tenantId,
   controllerId,
   devices,
@@ -123,6 +134,7 @@ export function DeviceList({
     <div className="app-device-list">
       {devices.map((device) => {
         const isOpen =
+          target?.deviceId === device.id ||
           open.has(device.id) ||
           [...draft.changes.keys()].some((key) => key.startsWith(`${device.id}/`));
         return (
@@ -134,15 +146,17 @@ export function DeviceList({
             objectCount={device.objectCount}
             open={isOpen}
             onToggle={(next) =>
-              setOpen((current) => {
-                const updated = new Set(current);
-                if (next) {
-                  updated.add(device.id);
-                } else {
-                  updated.delete(device.id);
-                }
-                return updated;
-              })
+              target?.deviceId === device.id
+                ? onBack()
+                : setOpen((current) => {
+                    const updated = new Set(current);
+                    if (next) {
+                      updated.add(device.id);
+                    } else {
+                      updated.delete(device.id);
+                    }
+                    return updated;
+                  })
             }
             onSpec={() => actions.onSpec(device)}
             onDuplicate={
@@ -152,6 +166,9 @@ export function DeviceList({
           >
             <DeviceFlags device={device} userId={userId} />
             <DeviceBody
+              focusId={
+                target?.deviceId === device.id ? objectKey(device.id, target.objectId) : undefined
+              }
               lockedBy={
                 device.lockedBy !== null && device.lockedBy.userId !== userId
                   ? device.lockedBy
@@ -182,6 +199,7 @@ function canEditObject(
 }
 
 function DeviceBody({
+  focusId,
   tenantId,
   controllerId,
   device,
@@ -197,6 +215,7 @@ function DeviceBody({
   readonly issue: DeviceIssue | undefined;
   readonly actions: DeviceActions;
   readonly lockedBy: LockHolder | undefined;
+  readonly focusId: string | undefined;
 }) {
   const detail = useQuery(deviceDetailQuery(tenantId, controllerId, device.id));
   const lock = useDeviceLock(device.id, {
@@ -431,9 +450,22 @@ function DeviceBody({
         </p>
       )}
       <DeviceFields detail={data} draft={draft} actions={actions} />
+      {focusId !== undefined && !byKey.has(focusId) ? (
+        <p role="status">Das gesuchte Objekt ist nicht mehr vorhanden.</p>
+      ) : null}
       <ObjectTable
         rows={rows}
-        renderEdit={renderEdit}
+        renderEdit={(row, column) => {
+          const cell = renderEdit(row, column);
+          if (focusId === undefined || row.id !== focusId || column !== "description") {
+            return cell;
+          }
+          return (
+            <span ref={focusObject} className="app-object-target" tabIndex={-1}>
+              {cell ?? row.description}
+            </span>
+          );
+        }}
         onToggle={
           data.canEdit.includes("p-object")
             ? (row, active) => {

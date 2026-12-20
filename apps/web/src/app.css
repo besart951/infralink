@@ -533,6 +533,25 @@ body {
 }
 
 /* Feldgeräte und Objekte (M7): flache Zeilen, Hinweise, Inline-Bearbeitung, Seiten der Objektliste. */
+.app-results:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.il-btn.app-object-link {
+  color: var(--accent-ink);
+  text-decoration: underline;
+}
+
+.app-object-target:focus {
+  outline: 2px solid var(--accent);
+}
+
+.il-table tr:has(.app-object-target) td {
+  background: var(--accent-soft);
+}
+
 .app-device-list {
   display: flex;
   flex-direction: column;

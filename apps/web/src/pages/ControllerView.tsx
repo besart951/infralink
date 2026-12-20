@@ -36,6 +36,7 @@ import {
 } from "./controller/DeviceDialogs.tsx";
 import type { DeviceActions, DeviceIssue } from "./controller/DeviceList.tsx";
 import { DeviceList } from "./controller/DeviceList.tsx";
+import type { ObjectTarget } from "./controller/ObjectList.tsx";
 import { ObjectList } from "./controller/ObjectList.tsx";
 import { useController } from "./controller/use-controller.ts";
 import { PresenceLine } from "./controller/PresenceLine.tsx";
@@ -71,6 +72,7 @@ export function ControllerView() {
   const notify = useNotify();
   const [text, setText] = useState(search.q ?? "");
   const [seenQuery, setSeenQuery] = useState(search.q);
+  const [target, setTarget] = useState<ObjectTarget>();
   const [overlay, setOverlay] = useState<Overlay>();
   const draft = useListDraft<DraftField>();
   const [bases, setBases] = useState<ReadonlyMap<string, number>>(new Map());
@@ -318,6 +320,17 @@ export function ControllerView() {
 
   const data = list.data;
   const filtered = search.q !== undefined || search.typ !== undefined;
+  // Entwürfe bleiben mit derselben Geräteinstanz und Sperre sichtbar (FA-554, FA-706).
+  const dirtyDevices = new Set([...draft.changes.keys()].map(deviceOfKey));
+  const [seenFilter, setSeenFilter] = useState({ controllerId, q: search.q, typ: search.typ });
+  if (
+    seenFilter.controllerId !== controllerId ||
+    seenFilter.q !== search.q ||
+    seenFilter.typ !== search.typ
+  ) {
+    setSeenFilter({ controllerId, q: search.q, typ: search.typ });
+    setTarget(undefined);
+  }
   const canCreate = data?.canEdit.includes("structure") === true;
   const counters = data?.counters;
 
@@ -465,44 +478,74 @@ export function ControllerView() {
         <LoadError error={list.error} onRetry={() => void list.refetch()} />
       ) : controllerId === undefined || data === undefined ? (
         <EmptyState title="Wird geladen …" />
-      ) : filtered ? (
-        <ObjectList
-          tenantId={tenantId}
-          controllerId={controllerId}
-          filter={{ type: search.typ, q: search.q }}
-          onBulk={
-            data.canEdit.includes("p-object") || data.canEdit.includes("u-object")
-              ? (total) => setOverlay({ kind: "bulk", total })
-              : undefined
-          }
-        />
-      ) : data.devices.length === 0 ? (
-        <EmptyState
-          title="Keine Feldgeräte"
-          text={
-            canCreate
-              ? "Legen Sie das erste Feldgerät aus einer Vorlage an."
-              : "Dieser Controller hat noch keine Feldgeräte."
-          }
-          action={
-            canCreate ? (
-              <Button variant="accent" onClick={() => setOverlay({ kind: "create" })}>
-                Feldgerät anlegen
-              </Button>
-            ) : undefined
-          }
-        />
       ) : (
-        <DeviceList
-          tenantId={tenantId}
-          controllerId={controllerId}
-          devices={data.devices}
-          canEdit={data.canEdit}
-          draft={draft}
-          issues={issues}
-          actions={actions}
-          userId={userId}
-        />
+        <>
+          {filtered ? (
+            <>
+              {target ? (
+                <div className="app-list-toolbar">
+                  <Button size="sm" onClick={() => setTarget(undefined)}>
+                    Zurück zu den Treffern
+                  </Button>
+                  {!data.devices.some((device) => device.id === target.deviceId) ? (
+                    <span role="status">Feldgerät nicht mehr vorhanden.</span>
+                  ) : null}
+                </div>
+              ) : null}
+              <ObjectList
+                hidden={target !== undefined}
+                onOpen={setTarget}
+                tenantId={tenantId}
+                controllerId={controllerId}
+                filter={{ type: search.typ, q: search.q }}
+                onBulk={
+                  data.canEdit.includes("p-object") || data.canEdit.includes("u-object")
+                    ? (total) => setOverlay({ kind: "bulk", total })
+                    : undefined
+                }
+              />
+            </>
+          ) : null}
+          {filtered && !target && dirtyDevices.size > 0 ? (
+            <span className="il-td-meta">Offene Entwürfe</span>
+          ) : null}
+          {!filtered && data.devices.length === 0 ? (
+            <EmptyState
+              title="Keine Feldgeräte"
+              text={
+                canCreate
+                  ? "Legen Sie das erste Feldgerät aus einer Vorlage an."
+                  : "Dieser Controller hat noch keine Feldgeräte."
+              }
+              action={
+                canCreate ? (
+                  <Button variant="accent" onClick={() => setOverlay({ kind: "create" })}>
+                    Feldgerät anlegen
+                  </Button>
+                ) : undefined
+              }
+            />
+          ) : (
+            <DeviceList
+              tenantId={tenantId}
+              controllerId={controllerId}
+              target={target}
+              onBack={() => setTarget(undefined)}
+              devices={
+                filtered
+                  ? data.devices.filter(
+                      (device) => device.id === target?.deviceId || dirtyDevices.has(device.id),
+                    )
+                  : data.devices
+              }
+              canEdit={data.canEdit}
+              draft={draft}
+              issues={issues}
+              actions={actions}
+              userId={userId}
+            />
+          )}
+        </>
       )}
       {overlay?.kind === "create" && controllerId !== undefined ? (
         <CreateDeviceDialog
