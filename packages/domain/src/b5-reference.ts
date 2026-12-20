@@ -141,7 +141,9 @@ export function captureB5Reference(
     }
     const sourceName = cell(data, "B").trim();
     if (!sourceName) {
-      if (cell(data, "AU") || cell(data, "AV")) {
+      if (
+        data.some((value, index) => index > 0 && index <= B5_LAST_COLUMN && value.trim() !== "")
+      ) {
         notes.push(note(line, "Ohne Namen", data));
       }
       continue;

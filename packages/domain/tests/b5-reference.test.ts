@@ -110,3 +110,28 @@ test("T-03 #122 #212 – beide BMK der Dublette und die leere Trennzeile bleiben
   expect(saved.sourceRows?.[2]?.cells[57]).toBe(12);
   expect(referenceRows(current, saved).filter((r) => r[1] === name)).toHaveLength(1);
 });
+
+test("T-03 #212 – namenlose Inhalte in B–BG auch ohne Stempel erhalten, leere Zeilen auslassen", () => {
+  const typed = [
+    row({ AT: " Nur Herkunft " }),
+    row({ BG: 0 }),
+    row({ M: false }),
+    row({}),
+    row({ A: "Rand" }),
+    row({ C: "  " }),
+  ];
+  const raw = typed.map((entry) => entry.map((v) => String(v ?? "")));
+  const saved = captureB5Reference(
+    [...source.slice(0, 18), ...raw],
+    current,
+    new Map(),
+    [],
+    [],
+    (line) => typed[line - 19] ?? [],
+  );
+  expect(saved.notes.map(([line]) => line)).toEqual([19, 20, 21]);
+  expect(saved.sourceRows?.map((entry) => entry.line)).toEqual([19, 20, 21]);
+  expect(saved.sourceRows?.[0]?.cells[columnIndex("AT") - 1]).toBe(" Nur Herkunft ");
+  expect(saved.sourceRows?.[1]?.cells[columnIndex("BG") - 1]).toBe(0);
+  expect(saved.sourceRows?.[2]?.cells[columnIndex("M") - 1]).toBe(false);
+});

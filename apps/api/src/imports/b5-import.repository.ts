@@ -1,4 +1,4 @@
-import { asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import type { TenantTx } from "../db/database.ts";
 import { b5References, bacnetObjects, fieldDevices, spsControllers } from "../db/schema/index.ts";
 
@@ -8,6 +8,7 @@ type ExistingObject = typeof bacnetObjects.$inferSelect;
 export type ExistingDevice = {
   readonly id: string;
   readonly controllerId: string;
+  readonly mstpDeviceId: string | null;
   readonly version: number;
   /** Name wie in der Datei: Objektname ohne Typ und Adresse. */
   readonly name: string;
@@ -33,11 +34,16 @@ export class B5ImportRepository {
       });
   }
   /** Feldgeräte aller Controller eines Schaltschranks, mit Objekten. */
-  async devicesOfCabinet(tx: TenantTx, cabinetId: string): Promise<ReadonlyArray<ExistingDevice>> {
+  async devicesOfCabinet(
+    tx: TenantTx,
+    tenantId: string,
+    cabinetId: string,
+  ): Promise<ReadonlyArray<ExistingDevice>> {
     const devices = await tx
       .select({
         id: fieldDevices.id,
         controllerId: fieldDevices.controllerId,
+        mstpDeviceId: fieldDevices.mstpDeviceId,
         version: fieldDevices.version,
         systemPart: fieldDevices.systemPart,
         apparatus: fieldDevices.apparatus,
@@ -48,7 +54,13 @@ export class B5ImportRepository {
       })
       .from(fieldDevices)
       .innerJoin(spsControllers, eq(spsControllers.id, fieldDevices.controllerId))
-      .where(eq(spsControllers.controlCabinetId, cabinetId));
+      .where(
+        and(
+          eq(spsControllers.controlCabinetId, cabinetId),
+          eq(spsControllers.tenantId, tenantId),
+          eq(fieldDevices.tenantId, tenantId),
+        ),
+      );
     if (devices.length === 0) {
       return [];
     }
@@ -56,9 +68,12 @@ export class B5ImportRepository {
       .select()
       .from(bacnetObjects)
       .where(
-        inArray(
-          bacnetObjects.fieldDeviceId,
-          devices.map((device) => device.id),
+        and(
+          eq(bacnetObjects.tenantId, tenantId),
+          inArray(
+            bacnetObjects.fieldDeviceId,
+            devices.map((device) => device.id),
+          ),
         ),
       )
       .orderBy(asc(bacnetObjects.objectName));

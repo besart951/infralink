@@ -314,7 +314,7 @@ function stampOf(
   return changedAt === undefined ? undefined : { changedAt, changedBy: changedBy ?? null };
 }
 
-type Skipped = { readonly name: string; readonly reason: string };
+type Skipped = { readonly gaDevice: string; readonly name: string; readonly reason: string };
 type MergeOutcome = { readonly updated: number; readonly skipped: ReadonlyArray<Skipped> };
 
 const COLLISION = "Zielname mehrfach belegt (PR-01)";
@@ -630,7 +630,10 @@ export class B5ImportService {
         ownControllers.map((row) => row.id),
       ),
       plants: cabinet === undefined ? [] : await this.plants.listByCabinet(tx, cabinet.id),
-      devices: cabinet === undefined ? [] : await this.reads.devicesOfCabinet(tx, cabinet.id),
+      devices:
+        cabinet === undefined
+          ? []
+          : await this.reads.devicesOfCabinet(tx, context.tenantId, cabinet.id),
     };
     const cabinetLabel = `${String(number.buildingGroup).padStart(3, "0")} ${number.firstPlant}${
       number.suffix === 0 ? " 00" : `.${String(number.suffix).padStart(2, "0")}`
@@ -1044,7 +1047,7 @@ export class B5ImportService {
   > {
     const actor = actorOf(context);
     const { controllers, number, plan, existing, project } = analysis;
-    const skipped: Array<{ readonly name: string; readonly reason: string }> = [];
+    const skipped: Array<Skipped> = [];
     let structureCount = 0;
     const [first] = controllers;
     const iws = first === undefined ? undefined : parseB5Iws(first.iws);
@@ -1194,7 +1197,7 @@ export class B5ImportService {
         return false;
       }
       if (entry.nameCollision) {
-        skipped.push({ name: entry.device.name, reason: COLLISION });
+        skipped.push({ gaDevice: entry.gaDevice, name: entry.device.name, reason: COLLISION });
         return false;
       }
       // Eine Grundwahl bestätigt keine Namensänderung. Die Einzelwahl bindet Quelle und Ziel.
@@ -1204,6 +1207,7 @@ export class B5ImportService {
       );
       if (pending) {
         skipped.push({
+          gaDevice: entry.gaDevice,
           name: entry.device.name,
           reason: "Abweichende Objektnamen nicht bestätigt",
         });
@@ -1321,17 +1325,29 @@ export class B5ImportService {
       } else if (created.error.fatal) {
         return failed(`${entry.device.name}: ${created.error.reason}`);
       } else {
-        skipped.push({ name: entry.device.name, reason: created.error.reason });
+        skipped.push({
+          gaDevice: entry.gaDevice,
+          name: entry.device.name,
+          reason: created.error.reason,
+        });
       }
     }
     const deviceMerge = await this.mergeDevices(tx, context, analysis, choices);
     skipped.push(...deviceMerge.skipped);
     // Die Referenz gilt für den Erstimport, nie für einen selektiven Abgleich (ADR 0008).
-    const initial = controllers.filter((sheet) => {
-      const id = controllerRows.get(sheet.gaDevice.charAt(0))?.id;
-      return id && !existing.devices.some((device) => device.controllerId === id);
+    const incomplete = new Set(skipped.map((entry) => entry.gaDevice));
+    const initial = controllers.filter(({ gaDevice }) => {
+      const id = controllerRows.get(gaDevice.charAt(0))?.id;
+      const mstpId = mstpIds.get(gaDevice) ?? null;
+      return (
+        id &&
+        !incomplete.has(gaDevice) &&
+        !existing.devices.some(
+          (device) => device.controllerId === id && device.mstpDeviceId === mstpId,
+        )
+      );
     });
-    if (initial.length && skipped.length === 0) {
+    if (initial.length) {
       const exported = await this.devices.cabinetExport(tx, context, cabinet.id);
       if (!exported.ok) {
         return failed("Die B5-Herkunft konnte nicht zugeordnet werden.");
@@ -1384,7 +1400,7 @@ export class B5ImportService {
         variants: variantCount,
         structure: structureCount,
         updated: controllerMerge.updated + deviceMerge.updated,
-        skipped,
+        skipped: skipped.map(({ name, reason }) => ({ name, reason })),
       },
     });
   }
@@ -1415,7 +1431,11 @@ export class B5ImportService {
         continue;
       }
       if (version !== own.version) {
-        skipped.push({ name: report.gaDevice, reason: "seit der Vorschau geändert" });
+        skipped.push({
+          gaDevice: report.gaDevice,
+          name: report.gaDevice,
+          reason: "seit der Vorschau geändert",
+        });
         continue;
       }
       const fields = new Set(chosen.map((difference) => difference.field));
@@ -1439,6 +1459,7 @@ export class B5ImportService {
         updated += 1;
       } else {
         skipped.push({
+          gaDevice: report.gaDevice,
           name: report.gaDevice,
           reason: `Kopfdaten: ${headerFailure(merged.error)}`,
         });
@@ -1481,13 +1502,18 @@ export class B5ImportService {
       }
       if (report.lockedBy !== undefined) {
         skipped.push({
+          gaDevice: report.gaDevice,
           name: report.name,
           reason: `wird bearbeitet von ${report.lockedBy} (FA-706)`,
         });
         continue;
       }
       if (version !== own.version) {
-        skipped.push({ name: report.name, reason: "seit der Vorschau geändert" });
+        skipped.push({
+          gaDevice: report.gaDevice,
+          name: report.name,
+          reason: "seit der Vorschau geändert",
+        });
         continue;
       }
       const fileObjects = new Map(
@@ -1518,7 +1544,11 @@ export class B5ImportService {
       if (merged.ok) {
         updated += 1;
       } else {
-        skipped.push({ name: report.name, reason: mergeFailure(merged.error) });
+        skipped.push({
+          gaDevice: report.gaDevice,
+          name: report.name,
+          reason: mergeFailure(merged.error),
+        });
       }
     }
     return { updated, skipped };

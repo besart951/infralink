@@ -6,6 +6,9 @@ import {
   catalogImportReportSchema,
   catalogVersionSchema,
 } from "../../src/catalog/catalog.schemas.ts";
+import { inTenantTransaction } from "../../src/db/tenant-transactions.ts";
+import { ExportDataRepository } from "../../src/exports/export-data.repository.ts";
+import { CabinetRepository } from "../../src/structure/cabinet.repository.ts";
 import { writeWorkbook } from "../../src/exports/workbook.ts";
 import { b5ImportReportSchema } from "../../src/imports/imports.schemas.ts";
 import { insertId } from "../db/database.fixture.ts";
@@ -1247,6 +1250,87 @@ test("T-03, PR-14 – Referenz bewahrt die B2-Nummer des Erstimports für ein ne
   expect(
     ref.differences.filter((d) => d.sheet === b5SheetName("CAA") && d.column === "AO"),
   ).toEqual([]);
+  // FA-101 – auch mit widersprüchlichem Kontext keine Referenzen aus der aktiven RLS-Sicht liefern.
+  await inTenantTransaction(h.database.app.db, h.tenant, async (tx) => {
+    const foreign = h.tenant === h.database.tenantA ? h.database.tenantB : h.database.tenantA;
+    const data = new ExportDataRepository();
+    const cabinets = new CabinetRepository();
+    expect(await cabinets.hasB5Reference(tx, cabinet, h.tenant)).toBe(true);
+    expect(await cabinets.hasB5Reference(tx, cabinet, foreign)).toBe(false);
+    expect(await data.references(tx, cabinet, foreign)).toEqual([]);
+    const dump = await data.tenantData(tx, foreign, async () => {
+      throw new Error("Fremder Katalog");
+    });
+    expect(dump.tenant).toBeUndefined();
+    expect(
+      Object.values(dump)
+        .filter(Array.isArray)
+        .every((items) => items.length === 0),
+    ).toBe(true);
+  });
   expect(ref.b2.exported.invalid).toMatchObject([{ reference: 1002 }]);
   expect(regular.b2.exported.invalid).toEqual([]);
+});
+
+const referenceSheet = (gaDevice: string, mismatch = false): B5Controller => {
+  const device = secondValve(gaDevice, "R02", 17);
+  return {
+    ...controller,
+    cabinetNumber: "228_1112_00",
+    firstPlant: 1112,
+    gaDevice,
+    deviceName: "B015_228_1112_" + gaDevice,
+    deviceInstance: gaDevice.startsWith("D") ? 1_511_228 : 1_512_228,
+    plants: [
+      {
+        code: 2112,
+        name: "Raum Nord",
+        devices: [
+          {
+            ...device,
+            objects: device.objects.map((item) =>
+              mismatch ? { ...item, objectName: item.objectName.replace("R02", "R01") } : item,
+            ),
+          },
+        ],
+      },
+    ],
+  };
+};
+const storedReferences = async () =>
+  (
+    await h.database.admin.query<{ ga: string; id: string }>(
+      "select ga_device as ga,id from b5_reference where tenant_id=$1 and ga_device in ('DAA','DBA','EAA') order by ga_device",
+      [h.tenant],
+    )
+  ).rows;
+
+test("T-03, ADR 0008 – nur ein unvollständiges MS/TP-Blatt zurückstellen, eigene Herkunft je Blatt bewahren", async () => {
+  const original = await workbook([
+    referenceSheet("DAA"),
+    referenceSheet("DBA", true),
+    referenceSheet("EAA"),
+  ]);
+  const first = await applyAs(owner, original);
+  expect(first.status).toBe(200);
+  expect(b5ImportReportSchema.parse(first.body).applied).toMatchObject({
+    devices: 2,
+    skipped: [{ reason: expect.stringContaining("nicht bestätigt") }],
+  });
+  const before = await storedReferences();
+  expect(before.map((ref) => ref.ga)).toEqual(["DAA", "EAA"]);
+  const retry = await workbook([
+    referenceSheet("DAA"),
+    referenceSheet("DBA"),
+    referenceSheet("EAA"),
+  ]);
+  const response = await applyAs(owner, retry);
+  expect(response.status).toBe(200);
+  expect(b5ImportReportSchema.parse(response.body).applied).toMatchObject({
+    devices: 1,
+    skipped: [],
+  });
+  const after = await storedReferences();
+  expect(after.map((ref) => ref.ga)).toEqual(["DAA", "DBA", "EAA"]);
+  expect(after.filter((ref) => ref.ga !== "DBA")).toEqual(before);
 });

@@ -144,7 +144,10 @@ export class ExportsService {
       if (!cabinet.ok) {
         return err(fromDevices(cabinet.error));
       }
-      if (kind === "b5-reference" && !(await this.cabinets.hasB5Reference(tx, params.cabinetId))) {
+      if (
+        kind === "b5-reference" &&
+        !(await this.cabinets.hasB5Reference(tx, params.cabinetId, context.tenantId))
+      ) {
         return err(NOT_FOUND);
       }
       return ok(undefined);
@@ -308,7 +311,7 @@ export class ExportsService {
           return source;
         }
         if (job.kind === "b5-reference" && job.params.cabinetId) {
-          const references = await this.data.references(tx, job.params.cabinetId);
+          const references = await this.data.references(tx, job.params.cabinetId, context.tenantId);
           return ok({
             kind: job.kind,
             source: {

@@ -33,12 +33,18 @@ function audit(row: CabinetRow): AuditValues {
 
 /** Schaltschränke einer Gebäudegruppe, z. B. 228 1111 00 (Pflichtenheft 3.3, FA-203, FA-204). */
 export class CabinetRepository {
-  async hasB5Reference(tx: TenantTx, cabinetId: string): Promise<boolean> {
+  async hasB5Reference(tx: TenantTx, cabinetId: string, tenantId: string): Promise<boolean> {
     const [ref] = await tx
       .select({ id: b5References.id })
       .from(b5References)
       .innerJoin(spsControllers, eq(spsControllers.id, b5References.controllerId))
-      .where(eq(spsControllers.controlCabinetId, cabinetId))
+      .where(
+        and(
+          eq(spsControllers.controlCabinetId, cabinetId),
+          eq(spsControllers.tenantId, tenantId),
+          eq(b5References.tenantId, tenantId),
+        ),
+      )
       .limit(1);
     return ref !== undefined;
   }

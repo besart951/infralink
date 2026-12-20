@@ -706,7 +706,7 @@ export class StructureService {
         ...cabinet,
         number: formatCabinetNumber({ buildingGroup: group.number, ...cabinet }),
         counts: countsOf(cabinetCounts, cabinet.id),
-        hasB5Reference: await this.cabinets.hasB5Reference(tx, cabinet.id),
+        hasB5Reference: await this.cabinets.hasB5Reference(tx, cabinet.id, context.tenantId),
         canEdit: canEditStructure(context.member, assignments),
         buildingGroup: group,
         iwsCode,
