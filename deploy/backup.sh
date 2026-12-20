@@ -27,29 +27,78 @@ SQL
   [[ "$id" =~ ^[a-f0-9]{64}$ ]] || { echo "Keine Sicherung der letzten 24 Stunden" >&2; exit 1; }
   psql -Xq -v ON_ERROR_STOP=1 <<'SQL'
 CREATE ROLE infralink LOGIN NOSUPERUSER NOCREATEDB CREATEROLE NOBYPASSRLS;
+CREATE DATABASE infralink OWNER infralink;
+REVOKE TEMPORARY ON DATABASE infralink FROM PUBLIC;
+\connect infralink infralink
 CREATE ROLE infralink_app NOLOGIN NOSUPERUSER NOBYPASSRLS;
 CREATE ROLE infralink_maintenance NOLOGIN NOSUPERUSER NOBYPASSRLS;
 ALTER ROLE infralink_app SET idle_in_transaction_session_timeout='60s';
 ALTER ROLE infralink_app SET statement_timeout='30s';
-CREATE DATABASE infralink OWNER infralink;
-REVOKE TEMPORARY ON DATABASE infralink FROM PUBLIC;
 SQL
   export PGDATABASE=infralink
   restic dump "$id" "$archive" | pg_restore --exit-on-error --single-transaction --dbname=infralink
   # Der Eigentümer darf alles sehen. Die Anwendungsrolle darf ohne Mandantenkontext nichts sehen.
   psql -Xq -v ON_ERROR_STOP=1 <<'SQL'
+-- Bei einer Sicherung vor dem Update muss das vorherige Schema vollständig sein.
 DO $$
+DECLARE
+  journal jsonb := pg_read_file('/opt/infralink/schema/_journal.json')::jsonb->'entries';
+  version integer;
+  tables jsonb;
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM drizzle.__drizzle_migrations)
-     OR NOT (SELECT relrowsecurity FROM pg_class WHERE oid='public.tenant'::regclass)
-     OR NOT (SELECT relrowsecurity FROM pg_class WHERE oid='public.bacnet_object'::regclass)
-     OR EXISTS (SELECT 1 FROM pg_tables WHERE schemaname='public' AND tableowner <> 'infralink') THEN
-    RAISE EXCEPTION 'Schema, Eigentümer oder RLS fehlerhaft';
+  SELECT (entry->>'idx')::integer INTO version
+    FROM jsonb_array_elements(journal) AS entry
+   WHERE (entry->>'when')::bigint = (SELECT max(created_at) FROM drizzle.__drizzle_migrations);
+  IF version IS NULL OR version < 1 OR
+     (SELECT array_agg(created_at ORDER BY created_at) FROM drizzle.__drizzle_migrations)
+     IS DISTINCT FROM
+     (SELECT array_agg((entry->>'when')::bigint ORDER BY (entry->>'idx')::integer)
+        FROM jsonb_array_elements(journal) AS entry WHERE (entry->>'idx')::integer <= version) THEN
+    RAISE EXCEPTION 'Unbekannter oder lückenhafter Migrationsstand';
+  END IF;
+  tables := pg_read_file('/opt/infralink/schema/' || lpad(version::text, 4, '0') || '_snapshot.json')::jsonb->'tables';
+  -- outbox_state wird direkt in der SQL-Migration 0001 angelegt.
+  tables := tables || '{"public.outbox_state":{"name":"outbox_state","columns":{"singleton":{},"pruned_through":{}},"isRLSEnabled":true}}'::jsonb;
+  IF EXISTS (
+    SELECT FROM jsonb_each(tables) t
+    LEFT JOIN pg_class c ON c.relnamespace='public'::regnamespace AND c.relname=t.value->>'name'
+    WHERE c.oid IS NULL OR c.relkind <> 'r' OR NOT has_table_privilege('infralink_app', c.oid, 'SELECT')
+       OR ((t.value->>'isRLSEnabled')::boolean AND (NOT c.relrowsecurity
+         OR NOT EXISTS (SELECT FROM pg_policy WHERE polrelid=c.oid)))
+       OR NOT ARRAY(SELECT jsonb_object_keys(t.value->'columns')) <@
+           ARRAY(SELECT a.attname::text FROM pg_attribute a WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped)
+  ) THEN
+    RAISE EXCEPTION 'Schema unvollständig oder RLS fehlerhaft';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_tables WHERE schemaname='public' AND tableowner <> 'infralink') THEN
+    RAISE EXCEPTION 'Schema oder Eigentümer fehlerhaft';
   END IF;
 END $$;
-SET ROLE infralink_app;
+SQL
+  # Die Migration muss beide Anmeldungen mit der Eigentümerrolle aktivieren können.
+  # Die zufälligen Prüfpasswörter gelten nur bis zum Ende dieses lokalen Clusters.
+  psql -Xq -v ON_ERROR_STOP=1 -U infralink <<'SQL'
+SELECT gen_random_uuid() AS application, gen_random_uuid() AS maintenance \gset
+ALTER ROLE infralink_app LOGIN PASSWORD :'application';
+ALTER ROLE infralink_maintenance LOGIN PASSWORD :'maintenance';
+SQL
+  psql -Xq -v ON_ERROR_STOP=1 -U infralink_maintenance <<'SQL'
 DO $$
 BEGIN
+  IF NOT has_function_privilege('public.prune_domain_events(interval)', 'EXECUTE')
+     OR has_table_privilege('public.tenant', 'SELECT') THEN
+    RAISE EXCEPTION 'Wartungsrechte fehlerhaft';
+  END IF;
+END $$;
+SQL
+  psql -Xq -v ON_ERROR_STOP=1 -U infralink_app <<'SQL'
+DO $$
+BEGIN
+  IF current_setting('statement_timeout')::interval <> interval '30 seconds'
+     OR current_setting('idle_in_transaction_session_timeout')::interval <> interval '60 seconds'
+     OR has_database_privilege(current_database(), 'TEMP') THEN
+    RAISE EXCEPTION 'Laufzeitgrenzen oder temporäre Rechte fehlerhaft';
+  END IF;
   IF EXISTS (SELECT 1 FROM public.tenant) OR EXISTS (SELECT 1 FROM public.bacnet_object) THEN
     RAISE EXCEPTION 'Daten ohne Mandant sichtbar';
   END IF;

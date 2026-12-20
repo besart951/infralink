@@ -56,6 +56,17 @@ update_stack
 [[ $(dc exec -T db psql -XAt -U infralink -d infralink -c "select count(*) from tenant where name='Wiederherstellungsprobe'") == 1 ]]
 echo "OK – Wiederholte Migration erhielt den Testdatensatz"
 
+# Ein vollständiges Journal alleine belegt noch kein intaktes Schema.
+dc exec -T db psql -Xq -U infralink -d infralink -v ON_ERROR_STOP=1 \
+  -c 'ALTER TABLE b5_reference RENAME TO missing_reference'
+backup save
+if result=$(backup verify 2>&1) || [[ "$result" != *"Schema unvollständig"* ]]; then
+  echo "Unvollständiges Schema wurde nicht erkannt" >&2; exit 1
+fi
+dc exec -T db psql -Xq -U infralink -d infralink -v ON_ERROR_STOP=1 \
+  -c 'ALTER TABLE missing_reference RENAME TO b5_reference'
+echo "OK – Fehlende Referenztabelle erkannt"
+
 # Nur die beiden öffentlichen lokalen Zertifikate in den Prüfcontainer übernehmen.
 runner() {
   dc run -T --rm --no-deps monitor "$@"
@@ -79,5 +90,17 @@ assert_mail 1
 dc start --wait api
 probe
 assert_mail 2
+# Erholt sich die API vor dem SMTP-Server, bleiben Alarm und Entwarnung in dieser Reihenfolge fällig.
+dc stop api
+if dc run -T --rm --no-deps -e SMTP_PORT=1 monitor node dist/monitor-cli.mjs probe; then
+  echo "SMTP-Ausfall wurde übersehen" >&2; exit 1
+fi
+assert_mail 2
+dc start --wait api
+probe
+assert_mail 4
+probe
+assert_mail 4
+echo "OK – Alarm und Entwarnung nach SMTP-Ausfall nachgeholt"
 runner node dist/monitor-cli.mjs report "$(TZ=Europe/Zurich date +%Y-%m)"
 echo "OK – Migration, HTTPS, Ausfall, genau ein Alarm und eine Entwarnung"

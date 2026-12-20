@@ -22,14 +22,14 @@ export function localMinute(date: Date) {
   return CLOCK.format(date);
 }
 
-function available(sample: Observation) {
+export function available(sample: Observation) {
   return sample.webMs !== null && sample.apiMs !== null;
 }
-export function alertChange(alarmSent: boolean, sample: Observation) {
+export function alertChange(wasDown: boolean, sample: Observation) {
   if (!available(sample)) {
-    return alarmSent ? undefined : "down";
+    return wasDown ? undefined : "down";
   }
-  return alarmSent ? "up" : undefined;
+  return wasDown ? "up" : undefined;
 }
 
 /** Vollendete Geschäftsminuten. Bei mehreren Messungen derselben Minute zählt jeder Ausfall.
@@ -77,7 +77,8 @@ export function availability(month: string, samples: ReadonlyArray<Observation>,
     down,
     missing,
     percent,
-    targetMet: expected > 0 && missing === 0 && 1000 * up >= 995 * expected,
+    targetMet:
+      month < until.slice(0, 7) && expected > 0 && missing === 0 && 1000 * up >= 995 * expected,
   };
 }
 
