@@ -147,6 +147,10 @@ describe("Anmeldung per Magic Link (FA-103, ADR 0003)", () => {
     const server = app.getHttpServer();
     expect((await request(server).get("/me/tenants")).status).toBe(401);
     expect((await request(server).get("/health")).status).toBe(200);
+    const ready = await request(server).get("/ready");
+    expect(ready.status).toBe(200);
+    expect(ready.body).toEqual({ status: "ok" });
+    expect(ready.headers["cache-control"]).toBe("no-store");
   });
 
   test("ein eingeladenes Konto meldet sich an und sieht seine Mandanten", async () => {

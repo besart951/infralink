@@ -1,0 +1,59 @@
+# Ausschliesslich für die lokale Probe. Keine veröffentlichten Ports, Mails bleiben in Mailpit.
+services:
+  db:
+    volumes:
+      - test-certs:/tmp/probe:ro
+  web:
+    ports: !reset []
+    networks:
+      default:
+        aliases: [app.ilqa.localhost, api.ilqa.localhost]
+  certs:
+    image: postgres:18
+    volumes:
+      - test-certs:/test-certs
+    entrypoint: ["openssl"]
+    command:
+      [
+        "req",
+        "-x509",
+        "-newkey",
+        "rsa:2048",
+        "-nodes",
+        "-days",
+        "1",
+        "-subj",
+        "/CN=mail",
+        "-addext",
+        "subjectAltName=DNS:mail",
+        "-keyout",
+        "/test-certs/key.pem",
+        "-out",
+        "/test-certs/cert.pem",
+      ]
+  mail:
+    image: ghcr.io/axllent/mailpit:v1
+    volumes:
+      - test-certs:/test-certs:ro
+    command:
+      [
+        "--smtp-tls-cert",
+        "/test-certs/cert.pem",
+        "--smtp-tls-key",
+        "/test-certs/key.pem",
+        "--smtp-require-starttls",
+      ]
+    depends_on:
+      certs:
+        condition: service_completed_successfully
+  monitor:
+    environment:
+      NODE_EXTRA_CA_CERTS: /home/node/ca.pem
+networks:
+  default:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${PROBE_SUBNET:-10.249.221.0/24}
+volumes:
+  test-certs:

@@ -1,9 +1,31 @@
+import type { Request, Response, NextFunction } from "express";
 import { json, Router } from "express";
 import type { INestApplication } from "@nestjs/common";
 import { StandardSchemaValidationPipe } from "@nestjs/common";
 import type { OpenAPIObject } from "@nestjs/swagger";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import { ApiExceptionFilter } from "./api-exception.filter.ts";
+
+/** Kapitel 7.5. Keine dynamischen Pfade, Parameter, Konten oder Inhalte in den Betriebsdaten. */
+export function monitorRequests(
+  app: INestApplication,
+  record: (value: { event: "http"; method: string; status: number; durationMs: number }) => void,
+) {
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const start = performance.now();
+    res.once("close", () => {
+      record({
+        event: "http",
+        method: ["GET", "POST", "PATCH", "PUT", "DELETE", "HEAD", "OPTIONS"].includes(req.method)
+          ? req.method
+          : "OTHER",
+        status: res.writableFinished ? res.statusCode : 499,
+        durationMs: Math.round(performance.now() - start),
+      });
+    });
+    next();
+  });
+}
 
 /** Validierung über Standard Schema (Zod) und einheitliches Fehlerformat für jede App-Instanz und jeden Test. */
 export function configureApp(app: INestApplication): void {

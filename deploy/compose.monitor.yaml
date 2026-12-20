@@ -1,0 +1,36 @@
+# #94. Auf einem unabhängigen Schweizer Host ausführen. Ausschliesslich öffentliche Adressen und SMTP.
+name: infralink-monitor
+services:
+  monitor:
+    image: infralink-api:${INFRALINK_VERSION:?Geprüftes Image auswählen}
+    restart: unless-stopped
+    init: true
+    logging:
+      driver: local
+    environment:
+      WEB_ORIGIN: https://${APP_DOMAIN:?APP_DOMAIN setzen}
+      BETTER_AUTH_URL: https://${API_DOMAIN:?API_DOMAIN setzen}
+      SMTP_HOST: ${SMTP_HOST:?SMTP_HOST setzen}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:?Absenderadresse setzen}
+      ALERT_TO: ${ALERT_TO:?Alarmadresse setzen}
+      MONITOR_DATA: /home/node
+    volumes:
+      - measurements:/home/node
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        while true; do
+          timeout 50 node dist/monitor-cli.mjs probe || echo 'Fehler bei der Überwachung' >&2
+          sleep $$((60 - $$(date +%s) % 60))
+        done
+    healthcheck:
+      test: ["CMD-SHELL", "find /home/node -name '*.jsonl' -mmin -2 | grep -q ."]
+      interval: 1m
+      timeout: 5s
+      retries: 2
+volumes:
+  measurements:

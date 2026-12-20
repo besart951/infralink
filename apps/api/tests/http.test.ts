@@ -6,7 +6,7 @@ import request from "supertest";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vite-plus/test";
 import { z } from "zod";
 import { apiError } from "../src/http/api-error.ts";
-import { configureApp, createOpenApiDocument } from "../src/http/configure-app.ts";
+import { configureApp, createOpenApiDocument, monitorRequests } from "../src/http/configure-app.ts";
 
 const renameSchema = z.strictObject({
   name: z.string().trim().min(1).max(40),
@@ -37,10 +37,12 @@ class ProbeModule {}
 
 describe("Validierung und Fehlerformat (ADR 0002)", () => {
   let app: INestApplication;
+  const metrics = vi.fn<Parameters<typeof monitorRequests>[1]>();
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [ProbeModule] }).compile();
     app = moduleRef.createNestApplication({ logger: false });
+    monitorRequests(app, metrics);
     configureApp(app);
     await app.init();
   });
@@ -95,6 +97,20 @@ describe("Validierung und Fehlerformat (ADR 0002)", () => {
     } finally {
       log.mockRestore();
     }
+  });
+
+  test("#94 – HTTP-Status und Dauer ohne URL, Cookie oder Body protokollieren", async () => {
+    await request(app.getHttpServer())
+      .post("/probe?token=geheim")
+      .set("Cookie", "abc=geheim")
+      .send({ name: "geheim" });
+    const metric = metrics.mock.lastCall?.[0];
+    expect(metric).toEqual({
+      event: "http",
+      method: "POST",
+      status: 400,
+      durationMs: expect.any(Number),
+    });
   });
 
   test("OpenAPI beschreibt den Body aus dem Zod-Schema (Kapitel 7.6)", () => {

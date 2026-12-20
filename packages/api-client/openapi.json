@@ -15,6 +15,20 @@
         ]
       }
     },
+    "/ready": {
+      "get": {
+        "operationId": "HealthController_ready",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Health"
+        ]
+      }
+    },
     "/me/tenants": {
       "get": {
         "operationId": "AccountController_tenants",
