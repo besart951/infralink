@@ -1,0 +1,137 @@
+# Pilotprotokoll zur Excel-Ablösung
+
+**Stand 14.12.2026 · Vorlage · Pilot und Umstellung offen.** Referenz für den Ablauf sind
+[Pflichtenheft, Kapitel 2, 6 und 8](pflichtenheft.md) und [#98](https://github.com/besart951/infralink/issues/98).
+Die Testdaten unten dienen der technischen Kontrolle. Das Pilotteam trägt seine eigenen
+Ergebnisse in einer geschützten Kopie ein. In GitHub gehören ausschliesslich anonymisierte
+Befunde, Laufkennungen und Verweise auf freigegebene Nachweise.
+
+## 1 · Auftrag und Stammdaten (#145)
+
+| Vor dem Start festhalten | Eintrag |
+| --- | --- |
+| Pilotkennung, Umgebung, Zeitraum, Softwarestand, Katalogversion | offen |
+| Mandant, Projekt, Schrank, Controller, einbezogene Varianten und Ausschlüsse | offen |
+| Pilotleitung und Person mit Abbruchentscheid, Stellvertretung | offen |
+| MTE für Import, Prüfung, Freigabe und Abnahme | offen |
+| IH-Koordination für Nummern, Kontakt für die Anlagedatenbank | offen |
+| Planer Phase 3, Unternehmer Phase 5, unabhängige Excel-Kontrolle | offen |
+| GMS-Integrator, Betrieb für Sicherung und Wiederherstellung | offen |
+| Vergleichsstand B5 und «Anlagen aktiv» je mit Datum, Version, Prüfsumme, geschütztem Ablageort | offen |
+| Letzter freigegebener Arbeitsstand und getesteter Wiederherstellungspunkt | offen |
+
+Mit der IH-Koordination und MTE vor dem ersten Import die folgende Tabelle ausfüllen.
+Die offizielle Nummernvergabe bleibt laut Kapitel 1.2 bei der IH-Koordination (VM.7/SAP).
+Für jede Zeile den Meldeweg bei Abweichungen und die Person festlegen, die eine Korrektur bestätigt.
+
+| Gegenstand | Verhalten gemäss Pflichtenheft | Führendes System, Pflege, Freigabe, Meldeweg |
+| --- | --- | --- |
+| Schrank- und Anlagenummer | InfraLink schlägt provisorisch vor. Importierte Nummern gelten als bestätigt. | VM.7/SAP für Vergabe, Abgleich offen |
+| Schrankraum und Anlagenraum | R_Nr_S und R_Nr_AN werden getrennt übernommen. | offen |
+| Raum bzw. Zone am Feldgerät | Zuordnung separat vom Schrankraum prüfen. | offen |
+| Anlagen, Namen, Schrankzuordnung, IWS | Umbenennung prüfen, fremde Zuordnung als Konflikt melden. | offen |
+| Korrekturen und fehlende Einträge | Quelle und lokale Bemerkung getrennt führen. Fehlendes bleibt erhalten. | offen |
+
+**Entscheid vor Pilotbeginn** · Gültiger Quellstand ___ · Änderungsfenster ___ · Importverantwortung ___ ·
+Rückmeldung an die Quelle ___ · Freigabe durch IH und MTE mit Datum ___.
+
+### T-01 wiederholen
+
+1. In einer isolierten Pilotumgebung die Kontrollkopie schreibgeschützt sichern. Keine
+   gleichzeitige Pflege am Vergleichsstand. Importvorschau für das Blatt «Anlagen aktiv»
+   mit Bauherrenrechten öffnen. Neue, geänderte, fehlende und fehlerhafte Einträge zählen.
+   Bei ungeklärten Abweichungen vor der Übernahme anhalten. Gültige Zeilen können trotz
+   anderer fehlerhafter Zeilen übernommen werden.
+2. Nach Übernahme die Zuordnung B15 zur Gebäudegruppe 228, Schrank 228 1111 00,
+   Raum 1-125 und diese 18 Anlagen einzeln vergleichen.
+
+   `1111 1116 1811 2111 2112 2113 3611 3612 3613 3614 4211 4212 4511 4512 5411 5412 5711 5712`
+
+3. Identischen Stand erneut einlesen. Keine neuen oder geänderten Anlagen erwarten.
+   Dieselben IDs, Versionen, Räume und Schrankzuordnungen prüfen.
+4. In der isolierten Umgebung eine zusätzliche Anlage mit provisorischer Nummer anlegen.
+   In einer Testkopie der Quelldatei diese Nummer ergänzen, eine Bezeichnung ändern
+   und einen anderen Eintrag auslassen. Nach dem Import Änderung und Bestätigung
+   erwarten. Der fehlende Eintrag bleibt bestehen und wird gemeldet. Eigene Bemerkungen
+   bleiben erhalten. Vor Schritt 5 zum Stand aus Schritt 2 zurückkehren.
+5. In der Testkopie 228 2111 dem falschen Schrank 228 4611 00 zuweisen. Vorschau und
+   Übernahme müssen den Konflikt mit Zeile und bisherigem Schrank melden. Die ursprüngliche
+   Anlage darf weder verschoben noch überschrieben werden. Kontrollstand wiederherstellen.
+
+| Lauf | Quelle und Stand | Neu / geändert / unverändert / fehlend / Konflikte | Ist-Abweichung, Ticket, Entscheidung |
+| --- | --- | --- | --- |
+| Vorschau und Erstimport | offen | offen | offen |
+| Wiederholung | offen | offen | offen |
+| Änderungen und Konflikt | offen | offen | offen |
+
+**Technischer Nachweis** · [API-Tests für FA-201 und FA-202](../apps/api/tests/structure/plant-database-import.test.ts)
+mit synthetischer XLSX und PostgreSQL ausführen.
+
+```sh
+vp test apps/api/tests/structure/plant-database-import.test.ts
+```
+
+Die Wiederholungsdatei enthält 18 Anlagen des Referenzschranks und eine Anlage des zweiten
+Schranks. Der Test erwartet deshalb 19 unveränderte Anlagen in der Datei. Der Abgleich der
+18 Referenzanlagen erfolgt separat. Reale Quellstände und fachliche Zuständigkeiten sind offen.
+
+## 2 · Durchlauf pro Controller (#146)
+
+Vor dem Start die Ergebnisse von #145, #127, #141, #129, #130, #133, #134 und #135
+mit dem installierten Stand abgleichen. Planer und Unternehmer führen die Arbeit in
+InfraLink aus. Die Kontrollperson vergleicht getrennt mit Excel. Jede nötige manuelle
+Excel-Korrektur als Hindernis protokollieren.
+
+| Schritt | Verantwortliche Rolle und erwartetes Ergebnis | Ist, Revision oder Ticket |
+| --- | --- | --- |
+| T-04, T-06 | Planer legt in BAA, Anlage 2111, R03 ein Ventil an. Nach R07Vtl31 folgt der Vorschlag 32. Name `B015_228_2111_BAA_R03Vtl32_AO01` prüfen. Zweites Speichern mit gleichem Namen wird mit Hinweis auf das erste Gerät blockiert. | offen |
+| T-05 | Planer prüft, dass Anl + Sol für 4211 gesperrt ist, und stellt einen Antrag. Nach Freigabe durch MTE neue B4-Version und Wählbarkeit prüfen. | offen |
+| T-09 | MTE erweitert AaaPueNN um ein Objekt und veröffentlicht die Vorlage. Betroffene Geräte erscheinen als veraltet mit sichtbarem Unterschied und bleiben bis zur Übernahme unverändert. | offen |
+| T-16 | Planer leitet AaaVerNN Variante 2 ohne AV01 ab und legt damit ein Gerät an. AV01 fehlt am Gerät. Anderes Projekt bleibt unverändert. MTE prüft und bestätigt die Variante genau einmal. | offen |
+| Prüfung Phase 3 | Planer reicht ein. MTE kommentiert und weist zurück. Planer korrigiert und reicht erneut ein. MTE prüft Abweichungen, gibt eine benannte Revision frei und kontrolliert die Sperre. | offen |
+| T-07, T-08 | MTE startet Ausführung. Planer hat Lesezugriff. Unternehmer ergänzt U-Objekte, BMK und Spezifikationen. Offenes `???` blockiert die Einreichung. Liste offener Platzhalter prüfen. Nach Korrektur erneut einreichen. | offen |
+| Abnahme Phase 5 | MTE vergleicht Kontrollstand und Historie, prüft offene Kommentare, nimmt ab und kontrolliert die gesperrte Revision. | offen |
+
+Je Arbeitsschritt eine Zeile ergänzen. Pflichtlücken mit reproduzierbaren Schritten, Soll,
+Ist, Priorität und Verantwortlichkeit als Issue unter #98 verknüpfen.
+
+| Lauf, Rolle, Schritt | Minuten InfraLink / Kontrolle | Excel-Eingriff und Grund | Bedienproblem oder Datenabweichung | Folgeissue, Zuständigkeit, Nachtest |
+| --- | --- | --- | --- | --- |
+| offen | offen | offen | offen | offen |
+
+## 3 · Abbruch und Rückfall
+
+Bei Datenverlust, unerklärter Umnummerierung, falschen Rechten, übergangenen Sperren,
+abweichenden Pflichtwerten oder nicht wiederherstellbarem Stand den betroffenen Durchlauf stoppen.
+Keine Ausgabe an nachgelagerte Systeme freigeben. Pilotleitung und MTE informieren.
+
+1. Letzte gültige Revision und betroffene Änderungen seit dem Kontrollstand festhalten.
+   Fehlerhaften Stand isolieren und Protokolle geschützt sichern.
+2. Betrieb prüft die Wiederherstellung gemäss #93 in einer getrennten Umgebung.
+   Kontrollkopie unverändert erhalten. MTE gleicht IDs, Summen, Namen und Revisionen ab.
+3. Pilotleitung bestimmt den einzigen gültigen Arbeitsstand. Bei Rückfall den bisherigen
+   freigegebenen Prozess fortführen. Zwischenzeitliche Änderungen einzeln abgleichen.
+4. Ursache und Nachtest dokumentieren. Wiederaufnahme erst nach Bestätigung der zuständigen
+   Rollen. Zeitpunkt ___ · Entscheid ___ · Freigegebener Stand ___ · Bestätigung ___.
+
+## 4 · Entscheid zur Umstellung (#147)
+
+| Voraussetzung | Nachweis mit Stand, Ergebnis und Prüfer |
+| --- | --- |
+| T-03, vollständige B5-Gegenprüfung (#127) | offen |
+| OP-02 und T-12, bestätigter GMS-Import ohne Nacharbeit (#142, #143) | offen |
+| Pilotprotokoll, Abnahme und offene Pflichtlücken (#146) | offen |
+| Formatprüfung und Lasttest (#139, #140, #150) | offen |
+| Bereitstellung (#92), Wiederherstellung (#93), Überwachung (#94), Sicherheitsprüfung (#96) | offen |
+
+| Bereich | Entscheidung und Umfang | Verbleibende Excel-Nutzung | Offene Arbeit, Priorität, Person, Termin |
+| --- | --- | --- | --- |
+| B5-Objektliste | offen | offen | offen |
+| Anlagedatenbank | offen | offen | offen |
+| Makros und XLSM (#144) | offen | offen | offen |
+
+Der B5-Export im MVP liefert XLSX ohne Makros (Kapitel 6.4). Jeden weiterhin benötigten
+VBA-Ablauf mit Ersatzweg oder verbleibender Excel-Abhängigkeit einzeln aufführen.
+
+Bei negativem Ergebnis oder ausstehendem Pflichtnachweis bleibt die Umstellung aus.
+Fachentscheid mit Datum ___ · Betriebsfreigabe ___ · Gültiger Stand ___ · Rückfallverantwortung ___.
