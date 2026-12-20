@@ -75,6 +75,12 @@ Die automatisierten Tests prüfen API und Oberfläche getrennt. Den gemeinsamen
 Browserlauf nach den Schritten oben wiederholen. Im API-Test wird der Ablauf der
 Sperre für kurze Laufzeiten vorgezogen.
 
+## FA-554 und FA-708 während des Speicherns
+
+Am 20.12.2026 erneut im gebauten Webclient mit lokaler API und PostgreSQL geprüft. Das Sperren der gesamten Liste während des PUT verhinderte das Weitertippen. Nach dem Eingrenzen der Sperre auf Geräteaktionen ersetzte die Konfliktanzeige das Eingabefeld kurzfristig. Der Entwurf merkt sich jetzt den gesendeten Stand bis zum Abgleich mit dem Server. Direkte Geräteaktionen, Verwerfen, Rückgängig und erneutes Speichern bleiben während des PUT gesperrt.
+
+In BAA bei R03Vtl14, AV01 zuerst den Versand und im zweiten Durchlauf die Antwort nach dem Schreiben verzögert. In beiden Durchläufen vor der Antwort den ursprünglichen Text wieder eingetragen. Jeweils zweimal HTTP 200, kein Fokusverlust oder Austausch des Felds, keine Konfliktmeldung. Bis zum zweiten Speichern blieb der zurückgetippte Text als Änderung markiert. Danach war der Ursprungswert wieder gespeichert. Tests für Teilfehler und abgewiesene Änderungen ergänzen die [Browserprüfung](review-179/README.md).
+
 ## FA-706 und FA-708 im Gerätedialog
 
 Am 20.12.2026 in zwei getrennten Chrome-Sitzungen mit der lokalen Pilotdatenbank geprüft. Die Testrollen nutzten denselben BAA-Controller im Entwurf. Die Spezifikation blieb unverändert.

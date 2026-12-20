@@ -129,6 +129,15 @@ function ControllerWorkspace() {
   const [discardRequested, setDiscardRequested] = useState(false);
   const [overlay, setOverlay] = useState<Overlay>();
   const draft = useListDraft<DraftField>({ history: true });
+  const dismissFieldError = useRef<(() => void) | undefined>(undefined);
+  // FA-554: Die Meldung gilt für genau diesen Entwurfsstand. Fehler am Feld bleiben bis zur Korrektur.
+  useEffect(
+    () => () => {
+      dismissFieldError.current?.();
+      dismissFieldError.current = undefined;
+    },
+    [draft.changes],
+  );
   // FA-708: Die Geräteversion gehört zum jeweiligen Entwurfsstand, auch nach Wiederholen.
   const bases = new Map(
     [...draft.changes].map(([key, row]) => [deviceOfKey(key), row.baseVersion]),
@@ -229,10 +238,9 @@ function ControllerWorkspace() {
       // Sammelspeichern prüft zuerst alles und sendet nur, wenn alles gültig ist (FA-554).
       const versions = new Map<string, number>();
       if (found.size > 0) {
-        return { saved: [], sent: new Map(), versions, issues: found };
+        return { saved: [], versions, issues: found };
       }
       const saved: Array<string> = [];
-      const sent = new Map<string, ReadonlyMap<DraftField, string>>();
       for (const [deviceId, changes] of byDevice) {
         let detail: DeviceDetailDto | undefined;
         try {
@@ -251,9 +259,6 @@ function ControllerWorkspace() {
             }),
           );
           saved.push(...changes.keys());
-          for (const [key, fields] of changes) {
-            sent.set(key, fields);
-          }
           // Während des PUT können weitere Änderungen im Entwurf bleiben (FA-708).
           versions.set(deviceId, written.version);
         } catch (error: unknown) {
@@ -264,24 +269,26 @@ function ControllerWorkspace() {
           found.set(deviceId, saveIssue(problem, detail, changes));
         }
       }
-      return { saved, sent, versions, issues: found };
+      return { saved, versions, issues: found };
     },
-    onSuccess: async ({ saved, sent, versions, issues: found }) => {
+    onSuccess: async ({ saved, versions, issues: found }) => {
       const devices = versions.size;
+      // Erst den Serverstand laden, dann die im Entwurf verbliebenen Werte vergleichen.
+      await invalidate();
       const active = document.activeElement;
       beforeSettle.current = active?.closest(".app-device-body") ? active : null;
-      draft.settle(saved, sent);
+      draft.settle(saved);
       if (devices > 0) {
         draft.rebaseRows((key) => versions.get(deviceOfKey(key)));
       }
       failedSaveCount.current = found.size;
       setIssues(found);
-      await invalidate();
       if (devices > 0) {
         notify(`${devices} Feldgerät${devices === 1 ? "" : "e"} gespeichert`, "ok");
       }
     },
     onError: (error) => {
+      draft.settle([]);
       if (problemOf(error)?.status !== 401) {
         notify("Speichern fehlgeschlagen. Ihre Änderungen sind noch da.", "bad");
       }
@@ -666,7 +673,13 @@ function ControllerWorkspace() {
                   ?.querySelector<HTMLInputElement>(".app-device-body input[data-format-error]");
                 if (invalid) {
                   if (invalid === document.activeElement) {
-                    notify(NC_FORMAT_ERROR, "bad");
+                    dismissFieldError.current?.();
+                    dismissFieldError.current = notify(
+                      (invalid.getAttribute("aria-label") ?? "Meldeklasse") +
+                        ". " +
+                        (invalid.dataset["formatError"] ?? NC_FORMAT_ERROR),
+                      "bad",
+                    );
                   } else {
                     invalid.focus();
                   }
@@ -683,6 +696,7 @@ function ControllerWorkspace() {
                   document.querySelector<HTMLElement>(".app-conflict button")?.focus();
                   return;
                 }
+                draft.beginSave();
                 saveAll.mutate();
               }}
             >
@@ -955,7 +969,7 @@ function ControllerWorkspace() {
                   ) : null}
                 </div>
               ) : null}
-              {dirtyDevices.size > 0 ? (
+              {!target && dirtyDevices.size > 0 ? (
                 <p>Für Massenänderungen zuerst Entwürfe speichern oder verwerfen.</p>
               ) : null}
               <ObjectList

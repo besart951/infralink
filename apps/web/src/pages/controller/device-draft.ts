@@ -1,4 +1,4 @@
-import { fillPlaceholders } from "@infralink/domain";
+import { fillPlaceholders, objectAddress } from "@infralink/domain";
 import type { paths } from "@infralink/api-client";
 import type { DeviceDetailDto, ObjectRowDto } from "../../api/device-queries.ts";
 
@@ -84,8 +84,8 @@ export function deviceOfKey(key: string): string {
   return key.slice(0, key.indexOf("/"));
 }
 
-export function addressOf(object: { readonly type: string; readonly address: number }): string {
-  return `${object.type}${String(object.address).padStart(object.type === "NC" ? 3 : 2, "0")}`;
+export function addressOf(object: Pick<ObjectRowDto, "type" | "address">): string {
+  return objectAddress(object.type, object.address);
 }
 
 /** Pro Feld ein Eintrag für Rückgängig und Konflikte. Leer erbt, «=» allein leert bewusst.

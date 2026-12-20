@@ -6,6 +6,7 @@ import {
   SEVERITIES,
   checkCabinetRules,
   checkControllerRules,
+  hasNcAddressConflict,
   checkPlantRules,
   expandFieldDevice,
 } from "../src/index.ts";
@@ -247,6 +248,15 @@ function withNc(address: number, notificationClass?: number) {
 }
 
 describe("NC-Objekte: Adresse = Meldeklasse (PR-14)", () => {
+  test("PR-14 – eine leere NC-Zuordnung sowie unabhängige Adressen anderer Typen sind zulässig", () => {
+    const nc = { type: "NC", address: 98 } as const;
+    expect(hasNcAddressConflict(nc, 98)).toBe(false);
+    expect(hasNcAddressConflict(nc, 0)).toBe(true);
+    expect(hasNcAddressConflict(nc, undefined)).toBe(false);
+    expect(hasNcAddressConflict(nc, null)).toBe(false);
+    expect(hasNcAddressConflict({ type: "AO", address: 1 }, 98)).toBe(false);
+  });
+
   test("NC098 mit Meldeklasse 98 ist gültig", () => {
     expect(checkControllerRules(withNc(98, 98))).toEqual([]);
   });

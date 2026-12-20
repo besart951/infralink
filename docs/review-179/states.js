@@ -54,7 +54,16 @@ async (page) => {
     "/building-groups/g/cabinets": [{ id: "b", number: "228 1111", name: "Zentrale", counts }],
     "/cabinets/b": {
       name: "Testanlage",
-      controllers: [{ letter: "B", id: "c", plantIds: ["p"], description: "Testanlage", counts }],
+      controllers: [
+        {
+          letter: "B",
+          id: "c",
+          plantIds: ["p"],
+          plantCounts: [{ plantId: "p", ...counts }],
+          description: "Testanlage",
+          counts,
+        },
+      ],
       plants: [{ id: "p", code: 2111, name: "Lüftung", counts }],
     },
     "/projects": [],
@@ -269,7 +278,13 @@ async (page) => {
     await toast.filter({ hasText: "0–255" }).waitFor();
     assert((await toast.count()) === 1 && writes.length === sent, "single feedback when focused");
     await page.getByRole("button", { name: "Meldung schliessen" }).click();
+    await first.focus();
+    await page.keyboard.press("Control+s");
+    await toast.filter({ hasText: "0–255" }).waitFor();
+    await page.keyboard.press("Control+s");
+    assert((await toast.count()) === 1 && writes.length === sent, "no duplicate feedback");
     await first.fill("124");
+    await toast.waitFor({ state: "hidden" });
     const corrected = await inspect();
     assert(
       corrected.dirty &&
@@ -364,6 +379,56 @@ async (page) => {
     return [css.borderInlineStartStyle, css.borderTopStyle, css.outlineStyle];
   });
   assert(forced.join(",") === "double,dashed,solid", "forced colors " + forced);
+  // FA-708: Auch eine Rückkehr zum alten Wert ist nach erfolgreichem PUT eine neue Änderung.
+  await page.emulateMedia({ forcedColors: "none" });
+  await state.fill("Aus; Ein");
+  await first.fill("123");
+  let accept;
+  const accepted = [];
+  const hold = new Promise((resolve) => {
+    accept = resolve;
+  });
+  await page.route("http://localhost:3000/field-devices/d", async (route) => {
+    if (route.request().method() !== "PUT") return route.fallback();
+    const data = route.request().postDataJSON();
+    accepted.push([data.version, data.objectValues.AV01.notificationClass]);
+    await hold;
+    objects[0].notificationClass = data.objectValues.AV01.notificationClass;
+    device.version++;
+    await route.fulfill({ json: { version: device.version } });
+  });
+  await first.fill("124");
+  const node = await first.elementHandle();
+  await node.evaluate((el) => el.addEventListener("blur", () => (el.dataset.blurred = "true")));
+  const sent = page.waitForRequest((r) => r.method() === "PUT");
+  await page.keyboard.press("Control+s");
+  await sent;
+  try {
+    await page.locator(".app-device-list[aria-busy=true]").waitFor();
+    assert(await save.isDisabled(), "no duplicate write");
+    await first.fill("123");
+  } finally {
+    accept();
+  }
+  await page.locator(".app-device-list[aria-busy=false]").waitFor();
+  assert(
+    (await first.inputValue()) === "123" &&
+      (await inspect()).dirty &&
+      (await save.isEnabled()) &&
+      (await node.evaluate((el) => el === document.activeElement && !el.dataset.blurred)),
+    "retyped value and focus after PUT",
+  );
+  const second = page.waitForResponse((r) => r.request().method() === "PUT");
+  await page.keyboard.press("Control+s");
+  await second;
+  await page.locator(".app-device-list[aria-busy=false]").waitFor();
+  assert(
+    JSON.stringify(accepted) === "[[1,124],[2,123]]" &&
+      !(await inspect()).dirty &&
+      (await save.isDisabled()) &&
+      (await first.inputValue()) === "123",
+    "only the second save commits the retyped value",
+  );
   assert(!missing.length, missing.join(","));
   return reports.map(({ colorScheme, states }) => ({
     colorScheme,

@@ -75,7 +75,16 @@ async (page) => {
     "/building-groups/g/cabinets": [{ id: "b", number: "228 1111", name: "Zentrale", counts }],
     "/cabinets/b": {
       name: "Testanlage",
-      controllers: [{ letter: "B", id: "c", plantIds: ["p"], description: "Testanlage", counts }],
+      controllers: [
+        {
+          letter: "B",
+          id: "c",
+          plantIds: ["p"],
+          plantCounts: [{ plantId: "p", ...counts }],
+          description: "Testanlage",
+          counts,
+        },
+      ],
       plants: [{ id: "p", code: 2111, name: "Lüftung", counts }],
     },
     "/projects": [],

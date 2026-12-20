@@ -42,20 +42,17 @@ export type ListDraft<F extends string> = {
   /** Konflikt lösen: meinen Wert behalten (neue Basis ist der Serverwert) oder den neuen übernehmen. */
   keepMine: (id: string, row: Row<F>, field: F) => void;
   takeTheirs: (id: string, field: F) => void;
-  /**
-   * Gespeicherte Zeilen aus dem Entwurf nehmen; fehlgeschlagene bleiben markiert. Mit `sent` bleiben Felder, die
-   * während des Speicherns weiter geändert wurden, im Entwurf.
-   */
-  settle: (
-    savedIds: ReadonlyArray<string>,
-    sent?: ReadonlyMap<string, ReadonlyMap<F, string>>,
-  ) => void;
+  /** Versandten Stand festhalten, damit während des PUT weitergetippt werden kann (FA-708). */
+  beginSave: () => void;
+  /** Nur bestätigte Werte entfernen. Nach einem Abbruch mit einer leeren Liste abschliessen. */
+  settle: (savedIds: ReadonlyArray<string>) => void;
 };
 
 // Nur lokale Zeilen speichern. Unveränderte Zeilen teilen ihre Referenzen über alle Schritte.
 type Changes<F extends string> = ReadonlyMap<string, RowDraft<F>>;
 type HistoryState<F extends string> = {
   readonly changes: Changes<F>;
+  readonly submitted?: Changes<F> | undefined;
   readonly past: ReadonlyArray<Changes<F>>;
   readonly future: ReadonlyArray<Changes<F>>;
   readonly typing?: { readonly id: string; readonly field: F } | undefined;
@@ -63,6 +60,20 @@ type HistoryState<F extends string> = {
 const MAX_STEPS = 50;
 function reset<F extends string>(changes: Changes<F>): HistoryState<F> {
   return { changes, past: [], future: [] };
+}
+
+// Beim Zurücktippen auf den alten Serverwert verschwindet das Feld aus dem normalen
+// Entwurf. Bis die Antwort eintrifft, muss auch dieser Wert sichtbar und gesperrt bleiben.
+function pendingRow<F extends string>(current: RowDraft<F> | undefined, sent: RowDraft<F>) {
+  const reverted = [...sent.base].filter(([field]) => !current?.fields.has(field));
+  if (reverted.length === 0) {
+    return current ?? sent;
+  }
+  return {
+    baseVersion: sent.baseVersion,
+    fields: new Map([...reverted, ...(current?.fields ?? [])]),
+    base: new Map([...reverted, ...(current?.base ?? [])]),
+  };
 }
 
 function moveStep<F extends string>(
@@ -87,18 +98,19 @@ function applyEdits<F extends string>(
   const updated = new Map(current.changes);
   for (const { id, row, field, value: next } of edits) {
     const existing = updated.get(id);
-    if ((existing?.fields.get(field) ?? row[field]) === next) {
+    const original = current.submitted?.get(id)?.base.get(field) ?? row[field];
+    if ((existing?.fields.get(field) ?? original) === next) {
       continue;
     }
     const fields = new Map(existing?.fields);
     const base = new Map(existing?.base);
-    if (next === row[field]) {
+    if (next === original) {
       fields.delete(field);
       base.delete(field);
     } else {
       fields.set(field, next);
       if (!base.has(field)) {
-        base.set(field, row[field]);
+        base.set(field, original);
       }
     }
     if (fields.size === 0) {
@@ -149,16 +161,21 @@ export function useListDraft<F extends string>({
   history = false,
 }: { readonly history?: boolean } = {}): ListDraft<F> {
   const [state, setState] = useState<HistoryState<F>>(() => reset<F>(new Map()));
-  const { changes, past, future } = state;
+  const { past, future, submitted } = state;
+  const changes = useMemo(() => {
+    if (!submitted) {
+      return state.changes;
+    }
+    const rows = new Map(state.changes);
+    for (const [id, sent] of submitted) {
+      rows.set(id, pendingRow(rows.get(id), sent));
+    }
+    return rows;
+  }, [state.changes, submitted]);
   const undo = useCallback(() => setState((current) => moveStep(current, "past")), []);
   const redo = useCallback(() => setState((current) => moveStep(current, "future")), []);
   const endTyping = useCallback(
-    () =>
-      setState((current) =>
-        current.typing
-          ? { changes: current.changes, past: current.past, future: current.future }
-          : current,
-      ),
+    () => setState((current) => (current.typing ? { ...current, typing: undefined } : current)),
     [],
   );
   const clearHistory = useCallback(() => setState((current) => reset(current.changes)), []);
@@ -170,7 +187,10 @@ export function useListDraft<F extends string>({
 
   const apply = useCallback(
     (edits: ReadonlyArray<DraftEdit<F>>, typing = false) => {
-      setState((current) => applyEdits(current, edits, typing, history));
+      setState((current) => ({
+        ...applyEdits(current, edits, typing, history),
+        submitted: current.submitted,
+      }));
     },
     [history],
   );
@@ -217,9 +237,16 @@ export function useListDraft<F extends string>({
     (id: string, row: Row<F>, field: F) => {
       const draft = changes.get(id);
       const base = draft?.base.get(field);
-      return draft?.fields.has(field) === true && base !== undefined && base !== row[field];
+      // Während des PUT kann das eigene Live-Ereignis vor der Bestätigung eintreffen.
+      // Erst mit der Antwort steht die Vergleichsbasis fest. Bei Ablehnung bleibt sie unverändert.
+      return (
+        submitted === undefined &&
+        draft?.fields.has(field) === true &&
+        base !== undefined &&
+        base !== row[field]
+      );
     },
-    [changes],
+    [changes, submitted],
   );
 
   const keepMine = useCallback(
@@ -265,41 +292,40 @@ export function useListDraft<F extends string>({
     [update],
   );
 
-  const settle = useCallback(
-    (savedIds: ReadonlyArray<string>, sent?: ReadonlyMap<string, ReadonlyMap<F, string>>) =>
-      savedIds.length === 0
-        ? undefined
-        : update((map) => {
-            for (const id of savedIds) {
-              const row = map.get(id);
-              const fields = sent?.get(id);
-              if (row === undefined || fields === undefined) {
-                map.delete(id);
-                continue;
-              }
-              const newer = new Map(
-                [...row.fields].filter(([field, value]) => fields.get(field) !== value),
-              );
-              if (newer.size === 0) {
-                map.delete(id);
-              } else {
-                // Neue Basis erst nach dem nächsten Laden; bis dahin gilt die gespeicherte Zeile als Ausgangslage.
-                map.set(id, {
-                  ...row,
-                  fields: newer,
-                  // Gespeicherte Werte sind die neue Basis der weiter geänderten Felder.
-                  base: new Map(
-                    [...newer.keys()].map((field) => [
-                      field,
-                      fields.get(field) ?? row.base.get(field) ?? "",
-                    ]),
-                  ),
-                });
-              }
-            }
-          }),
-    [update],
-  );
+  const beginSave = useCallback(() => {
+    setState((current) => ({ ...current, submitted: current.changes, typing: undefined }));
+  }, []);
+  const settle = useCallback((savedIds: ReadonlyArray<string>) => {
+    setState((current) => {
+      if (savedIds.length === 0) {
+        return { ...current, submitted: undefined };
+      }
+      const map = new Map(current.changes);
+      for (const id of savedIds) {
+        const sent = current.submitted?.get(id);
+        if (!sent) {
+          map.delete(id);
+          continue;
+        }
+        const row = pendingRow(map.get(id), sent);
+        const fields = new Map(
+          [...row.fields].filter(([field, value]) => sent.fields.get(field) !== value),
+        );
+        if (fields.size === 0) {
+          map.delete(id);
+        } else {
+          // Nur der bestätigte Wert wird zur neuen Basis für weitere Eingaben.
+          const base = new Map(
+            [...fields.keys()].map(
+              (field) => [field, sent.fields.get(field) ?? row.base.get(field) ?? ""] as const,
+            ),
+          );
+          map.set(id, { ...row, fields, base });
+        }
+      }
+      return reset(map);
+    });
+  }, []);
 
   const dirtyCount = useMemo(
     () => [...changes.values()].reduce((sum, row) => sum + row.fields.size, 0),
@@ -326,6 +352,7 @@ export function useListDraft<F extends string>({
     isConflict,
     keepMine,
     takeTheirs,
+    beginSave,
     settle,
   };
 }

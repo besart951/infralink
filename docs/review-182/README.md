@@ -28,7 +28,7 @@ Die folgenden Fragen betreffen ausschliesslich einen späteren Wechsel zu gespei
 
 ## Browsernachweis
 
-Chrome 159 unter Windows, 1366 × 768, isolierter Kontext. Synthetische Daten in der Struktur 228 1111 00, BAA, vier Objekte je Gerät, für die letzte Prüfung zwei Geräte. Die API-Antworten, die Abmeldung, ein abgelaufener Login und der Wechsel der Sitzungskennung sind simuliert. Das Ereignis für die Rückkehr in den Tab wurde im Browser ausgelöst. Die Zeit bis zum Ablauf wurde nicht abgewartet. Kein Test gegen produktive Identitäten, kein erzwungener Systemabsturz.
+Chrome 159 unter Windows, 1366 × 768, isolierter Kontext. Synthetische Daten in der Struktur 228 1111 00, BAA, zwei Geräte mit je vier Objekten. Bei der Wiederholung vom 20.12.2026 blieb die Spezifikation des ersten Geräts wegen des offenen Listenentwurfs schreibgeschützt. Beim zweiten Gerät liess sich der Dialogentwurf eingeben und verwerfen. Der erste Entwurf blieb erhalten. Die API-Antworten, die Abmeldung, ein abgelaufener Login und der Wechsel der Sitzungskennung sind simuliert. Das Ereignis für die Rückkehr in den Tab wurde im Browser ausgelöst. Die Zeit bis zum Ablauf wurde nicht abgewartet. Kein Test gegen produktive Identitäten, kein erzwungener Systemabsturz.
 
 | Fall | Ergebnis |
 | --- | --- |

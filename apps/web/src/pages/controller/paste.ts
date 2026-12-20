@@ -1,5 +1,5 @@
 import type { Result } from "@infralink/domain";
-import { ok, err } from "@infralink/domain";
+import { hasNcAddressConflict, ok, err } from "@infralink/domain";
 import type { ObjectEditColumn } from "../../design-system/index.ts";
 import type { ObjectRowDto } from "../../api/device-queries.ts";
 import type { DraftField } from "./device-draft.ts";
@@ -39,7 +39,7 @@ export function pasteIssue(
     if (!/^\d{1,3}$/.test(value) || Number(value) > 255) {
       return "Nur 0–255 oder leer";
     }
-    if (object.type === "NC" && object.address !== Number(value)) {
+    if (hasNcAddressConflict(object, Number(value))) {
       return "Abweichung von NC-Adresse";
     }
     if (catalog && !catalog.notificationClasses.some((item) => item.number === Number(value))) {

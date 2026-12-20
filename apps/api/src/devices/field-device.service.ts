@@ -33,6 +33,7 @@ import {
   canEdit,
   canonicalSystemPart,
   checkControllerRules,
+  hasNcAddressConflict,
   countController,
   designationText,
   deviceDesignationText,
@@ -1780,8 +1781,7 @@ export class FieldDeviceService {
       }
       if (
         change.field === "notificationClass" &&
-        change.value !== null &&
-        rows.some((row) => row.type === "NC" && row.address !== change.value)
+        rows.some((row) => hasNcAddressConflict(row, change.value))
       ) {
         return err({
           code: "RULES",

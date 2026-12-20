@@ -637,8 +637,10 @@ body {
   outline: 2px solid var(--accent);
 }
 
+/* FA-552: Unter dem fixierten Namen scrollt die Beschreibung. Die Markierung liegt
+   deshalb auch in der Zielzeile auf einem deckenden Hintergrund. */
 .il-table tr:has(.app-object-target) td {
-  background: var(--accent-soft);
+  background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--bg-panel);
 }
 
 .app-device-list {
@@ -1309,6 +1311,10 @@ body {
     max-inline-size: 40cqi;
     white-space: normal;
     overflow-wrap: anywhere;
+  }
+  .app-objects tr[data-off="true"] td.il-td-name {
+    opacity: 1;
+    color: var(--ink-faint);
   }
   .app-objects th.app-name-heading {
     z-index: 3;

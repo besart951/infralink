@@ -44,7 +44,7 @@ async (tab) => {
       remark: null,
       origin: "template",
     }));
-    const counts = { fieldDevices: 1, objects: 4 };
+    const counts = { fieldDevices: 2, objects: 8 };
     const canEdit = ["structure", "p-object", "execution-data"];
     const responses = {
       "/api/auth/get-session": {
@@ -57,7 +57,16 @@ async (tab) => {
       "/building-groups/g/cabinets": [{ id: "b", number: "228 1111", name: "Zentrale", counts }],
       "/cabinets/b": {
         name: "Testanlage",
-        controllers: [{ letter: "B", id: "c", plantIds: ["p"], description: "Testanlage", counts }],
+        controllers: [
+          {
+            letter: "B",
+            id: "c",
+            plantIds: ["p"],
+            plantCounts: [{ plantId: "p", ...counts }],
+            description: "Testanlage",
+            counts,
+          },
+        ],
         plants: [{ id: "p", code: 2111, name: "Lüftung", counts }],
       },
       "/projects": [],
@@ -96,6 +105,24 @@ async (tab) => {
         openPlaceholders: [],
         update: null,
       },
+    };
+
+    const secondDevice = {
+      ...device,
+      id: "d2",
+      position: 15,
+      name: device.name.replace("Vtl14", "Vtl15"),
+    };
+    responses["/controllers/c/field-devices"].devices.push(secondDevice);
+    responses["/field-devices/d2"] = {
+      ...responses["/field-devices/d"],
+      device: secondDevice,
+      objects: objects.map((o) => ({
+        ...o,
+        id: o.id + "b",
+        fieldDeviceId: "d2",
+        objectName: o.objectName.replace("Vtl14", "Vtl15"),
+      })),
     };
 
     const calls = [],
@@ -204,6 +231,10 @@ async (tab) => {
 
     assert(top === (await edit.boundingBox()).y, "ruhige Eingabe");
     await button("Spezifikation R03Vtl14").click();
+    await dialog.getByText(/zuerst die Änderungen an diesem Feldgerät/).waitFor();
+    assert((await dialog.getByRole("textbox").count()) === 0, "eigener Entwurf schützt das Gerät");
+    await page.keyboard.press("Escape");
+    await button("Spezifikation R03Vtl15").click();
     const spec = dialog.getByRole("textbox").first();
     const initial = (await spec.boundingBox()).y;
     await spec.fill(marker);
@@ -342,23 +373,6 @@ async (tab) => {
     await button("Für 4 Objekte setzen").click();
     await ended();
     assert(!calls.includes("/controllers/c/objects/bulk"), "keine Massenänderung bei Kontowechsel");
-    const secondDevice = {
-      ...device,
-      id: "d2",
-      position: 15,
-      name: device.name.replace("Vtl14", "Vtl15"),
-    };
-    responses["/controllers/c/field-devices"].devices.push(secondDevice);
-    responses["/field-devices/d2"] = {
-      ...responses["/field-devices/d"],
-      device: secondDevice,
-      objects: objects.map((o) => ({
-        ...o,
-        id: o.id + "b",
-        fieldDeviceId: "d2",
-        objectName: o.objectName.replace("Vtl14", "Vtl15"),
-      })),
-    };
     await start();
     await edit.fill("Gerät eins");
     await page.getByText("R03Vtl15", { exact: true }).click();

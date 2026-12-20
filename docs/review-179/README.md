@@ -24,6 +24,13 @@ Die Prüfung umfasst Maus, Tab, Speichern per Klick und Strg+S, Fokus beim erste
 
 Zusätzlich wurde die Antwort im Browser zurückgehalten und währenddessen die Meldeklasse korrigiert. Die verspätete Ablehnung markierte nur noch den offenen B2-Fehler. Die Schreibweisen 124 und 0124 bleiben für dieselbe B3-Ablehnung gleichwertig. Komponententests prüfen zwei Hinweise an einer Zelle und die Korrektur einer zu langen Description über beide Textbestandteile.
 
+## Nachprüfung am 20.12.2026
+
+Die fünf Browserläufe #178 bis #182 verwenden jetzt die Zähler je Controller und Anlage aus FA-551. Chrome 159 hat die bisherigen Prüfungen und zwei zusätzliche Fälle bestanden.
+
+- Wiederholtes Strg+S im ungültigen Feld zeigt eine einzelne Meldung. Die nächste Eingabe schliesst diese Meldung. Der andere Feldfehler bleibt sichtbar.
+- Bei einem verzögerten PUT für Klasse 124 wurde im selben Feld wieder 123 eingetragen. Die Anwendung blockierte einen zweiten Versand bis zur Antwort. Beim Eintreffen der Antwort blieben das Eingabefeld und der Fokus erhalten. Erst das nächste Strg+S sendete 123 mit Version 2. Der Test kontrolliert beide Anfragen und den anschliessend leeren Entwurf.
+
 ## Wiederholen
 
 Unter `apps/web` mit `vp dev --port 5195 --strictPort` starten. In einem leeren Arbeitsverzeichnis den absoluten Pfad zu [states.js](states.js) verwenden. Das Skript schreibt vier Bilder und gibt pro Zustand die Kontraste für Rahmen, Ring, Innenstrich und Text in dieser Reihenfolge aus.

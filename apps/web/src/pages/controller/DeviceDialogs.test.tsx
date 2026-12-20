@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeAll, expect, test, vi } from "vite-plus/test";
 import { CustomObjectDialog, SpecificationDialog } from "./DeviceDialogs.tsx";
-import { detail, DEVICE } from "./device.fixture.ts";
+import { detail, DEVICE, object } from "./device.fixture.ts";
 
 const live = vi.hoisted(() => ({
   send: vi.fn(),
@@ -112,4 +112,24 @@ test("FA-104, FA-706 – Lesende sperren keine Spezifikation", () => {
   expect(screen.queryByRole("textbox")).toBeNull();
   expect(screen.queryByRole("button", { name: "Speichern" })).toBeNull();
   expect(live.send).not.toHaveBeenCalled();
+});
+
+test("PR-12, PR-14 – die Dublette einer NC-Adresse ist dreistellig erkennbar", () => {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <CustomObjectDialog
+        {...props}
+        access={{ holder: undefined, blocked: undefined }}
+        detail={{
+          ...detail,
+          objects: [object({ type: "NC", address: 7, objectName: detail.device.name + "_NC007" })],
+        }}
+      />
+    </QueryClientProvider>,
+  );
+  fireEvent.change(screen.getByRole("combobox", { name: "Typ" }), { target: { value: "NC" } });
+  fireEvent.change(screen.getByRole("textbox", { name: "Adresse" }), { target: { value: "7" } });
+  fireEvent.click(screen.getByRole("button", { name: "Hinzufügen" }));
+  expect(screen.getByRole("alert").textContent).toContain("NC007");
+  expect(onSave).not.toHaveBeenCalled();
 });

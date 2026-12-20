@@ -68,12 +68,14 @@ export function FieldDeviceRow(props: FieldDeviceRowProps) {
               icon="spec"
               label={`Spezifikation ${props.code}`}
               size="sm"
+              disabled={!props.onSpec}
               onClick={props.onSpec}
             />
             <IconButton
               icon="copy"
               label={`${props.code} duplizieren (nächste Position)`}
               size="sm"
+              disabled={!props.onDuplicate}
               onClick={props.onDuplicate}
             />
             <IconButton
@@ -81,6 +83,7 @@ export function FieldDeviceRow(props: FieldDeviceRowProps) {
               label={`${props.code} löschen`}
               size="sm"
               danger
+              disabled={!props.onDelete}
               onClick={props.onDelete}
             />
           </div>

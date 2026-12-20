@@ -4,7 +4,8 @@ import { Toast } from "../design-system/index.ts";
 
 type Tone = "info" | "ok" | "bad";
 type Message = { readonly id: number; readonly text: string; readonly tone: Tone };
-type Notify = (text: string, tone?: Tone) => void;
+/** Über die Rückgabe kann der auslösende Entwurf eine überholte Meldung schliessen. */
+type Notify = (text: string, tone?: Tone) => () => void;
 
 const ToastContext = createContext<Notify | undefined>(undefined);
 
@@ -83,6 +84,7 @@ export function Toaster({ children }: { readonly children?: ReactNode }) {
         }, AUTO_DISMISS_MS);
         timers.current.add(timer);
       }
+      return () => dismiss(id);
     },
     [dismiss],
   );

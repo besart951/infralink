@@ -5,6 +5,7 @@ import {
   BACNET_OBJECT_TYPES,
   countPlaceholders,
   fillPlaceholders,
+  hasNcAddressConflict,
   isOneOf,
 } from "@infralink/domain";
 import { useQuery } from "@tanstack/react-query";
@@ -174,7 +175,7 @@ export function DeviceList({
 }: Props) {
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   return (
-    <div className="app-device-list" inert={saving} aria-busy={saving}>
+    <div className="app-device-list" aria-busy={saving}>
       {devices.map((device) => {
         const isOpen =
           target?.deviceId === device.id ||
@@ -201,14 +202,19 @@ export function DeviceList({
                     return updated;
                   })
             }
-            onSpec={() => actions.onSpec(device)}
+            onSpec={saving ? undefined : () => actions.onSpec(device)}
             onDuplicate={
-              canEdit.includes("structure") ? () => actions.onDuplicate(device) : undefined
+              !saving && canEdit.includes("structure")
+                ? () => actions.onDuplicate(device)
+                : undefined
             }
-            onDelete={canEdit.includes("structure") ? () => actions.onDelete(device) : undefined}
+            onDelete={
+              !saving && canEdit.includes("structure") ? () => actions.onDelete(device) : undefined
+            }
           >
             <DeviceFlags device={device} userId={userId} />
             <DeviceBody
+              saving={saving}
               phaseLocked={phaseLocked}
               target={target?.deviceId === device.id ? target : undefined}
               lockedBy={
@@ -241,6 +247,7 @@ function canEditObject(
 }
 
 function DeviceBody({
+  saving,
   phaseLocked,
   target,
   tenantId,
@@ -256,6 +263,7 @@ function DeviceBody({
   readonly device: DeviceSummaryDto;
   readonly draft: ListDraft<DraftField>;
   readonly phaseLocked: boolean;
+  readonly saving: boolean;
   readonly issue: DeviceIssue | undefined;
   readonly actions: DeviceActions;
   readonly lockedBy: LockHolder | undefined;
@@ -455,18 +463,20 @@ function DeviceBody({
     const key = row.id;
     const { field, label } = EDIT_COLUMNS[column];
     const value = draft.value(key, entry.row, field);
-    const formatError = field === "nc" && parseNc(value) === undefined;
+    const nc = field === "nc" ? parseNc(value) : null;
+    const formatError =
+      nc === undefined
+        ? "0–255 oder leer (PR-14)."
+        : hasNcAddressConflict(entry.object, nc)
+          ? `${entry.object.address} oder leer (PR-14).`
+          : undefined;
     const messages =
       issue?.kind === "error"
         ? issue.findings
             ?.filter(({ cell }) => cell?.key === key && cell.field === field)
             .map(({ message, hint, rule }) => [message, hint, "(" + rule + ")"].join(" "))
         : undefined;
-    const message = formatError
-      ? "0–255 oder leer (PR-14)."
-      : messages?.length
-        ? messages.join(" ")
-        : undefined;
+    const message = formatError ?? (messages?.length ? messages.join(" ") : undefined);
     const invalid = message !== undefined;
     const templateField = field === "nc" ? "notificationClass" : field;
     const templateValue = data.templateValues[addressOf(entry.object)]?.[templateField];
@@ -480,7 +490,7 @@ function DeviceBody({
         value={value}
         dirty={draft.isDirty(key, field)}
         aria-invalid={invalid ? "true" : "false"}
-        data-format-error={formatError || undefined}
+        data-format-error={formatError}
         aria-describedby={[hintId, errorId].filter(Boolean).join(" ") || undefined}
         inputMode={field === "nc" ? "numeric" : undefined}
         size={field === "nc" ? 3 : 12}
@@ -709,6 +719,7 @@ function DeviceBody({
           <span className="app-row-actions">
             <Button
               size="sm"
+              disabled={saving}
               onClick={() => actions.onResolveVersion(device.id, data.device.version)}
             >
               Meine Änderungen behalten
@@ -761,13 +772,19 @@ function DeviceBody({
             ? ` Eigene Werte bleiben bei ${outdated.conflicts.map((conflict) => conflict.address).join(", ")}.`
             : ""}{" "}
           {data.canEdit.includes("structure") ? (
-            <Button size="sm" variant="accent" onClick={() => actions.onTemplateUpdate(data)}>
+            <Button
+              size="sm"
+              variant="accent"
+              disabled={saving}
+              onClick={() => actions.onTemplateUpdate(data)}
+            >
               Update übernehmen
             </Button>
           ) : null}
         </p>
       )}
       <DeviceFields
+        saving={saving}
         onOpen={showObject}
         focusPlaceholder={focusPlaceholder}
         target={reviewTarget}
@@ -915,7 +932,7 @@ function DeviceBody({
             );
           }}
           onToggle={
-            data.canEdit.includes("p-object")
+            !saving && data.canEdit.includes("p-object")
               ? (row, active) => {
                   const entry = row.id === undefined ? undefined : byKey.get(row.id);
                   if (row.id !== undefined && entry !== undefined) {
@@ -937,6 +954,7 @@ function DeviceBody({
 
 /** Text individuell, BMK und Platzhalterwerte im selben Entwurf wie die Objekte (FA-505, FA-508, FA-511). */
 function DeviceFields({
+  saving,
   onOpen,
   focusPlaceholder,
   target,
@@ -945,6 +963,7 @@ function DeviceFields({
   actions,
 }: {
   readonly onOpen: (key: string, field: string) => void;
+  readonly saving: boolean;
   readonly focusPlaceholder: string | undefined;
   readonly target: ReviewTarget | undefined;
   readonly detail: DeviceDetailDto;
@@ -1081,7 +1100,12 @@ function DeviceFields({
         );
       })}
       {structure ? (
-        <Button size="sm" variant="ghost" onClick={() => actions.onAddObject(detail)}>
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={saving}
+          onClick={() => actions.onAddObject(detail)}
+        >
           Eigenes Objekt …
         </Button>
       ) : null}

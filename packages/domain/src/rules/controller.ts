@@ -22,6 +22,14 @@ import { countPlaceholders, objectAddress } from "../template.ts";
 import { HW_POINTS, totalHwPoints } from "../values.ts";
 import type { Finding, FindingTarget, RuleId, Severity } from "./finding.ts";
 
+/** PR-14. Bei einem NC-Objekt ist die Adresse die Klasse. Eine optionale Angabe darf ihr nicht widersprechen. */
+export function hasNcAddressConflict(
+  object: Pick<BacnetObject, "type" | "address">,
+  value: number | null | undefined,
+): boolean {
+  return object.type === "NC" && value !== null && value !== undefined && object.address !== value;
+}
+
 /** Alles, was die Prüfregeln für einen SPS-Controller brauchen. */
 export type ControllerCheckInput = {
   readonly scheme?: NamingScheme;
@@ -272,10 +280,7 @@ function checkObject(
         "Als Adresse eine Meldeklasse aus B3 wählen.",
         { ...target, field: "address" },
       );
-    } else if (
-      object.notificationClass !== undefined &&
-      object.notificationClass !== object.address
-    ) {
+    } else if (hasNcAddressConflict(object, object.notificationClass)) {
       add(
         context,
         "PR-14",

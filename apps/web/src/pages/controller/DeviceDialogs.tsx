@@ -1,6 +1,6 @@
 import { useDeviceLock } from "../../realtime/use-device-lock.ts";
 import type { BacnetObjectType, Result, LockHolder } from "@infralink/domain";
-import { BACNET_OBJECT_TYPES } from "@infralink/domain";
+import { BACNET_OBJECT_TYPES, objectAddress } from "@infralink/domain";
 import { useMutation } from "@tanstack/react-query";
 import type { FormState } from "./DeviceFormDialog.tsx";
 import { DeviceFormDialog } from "./DeviceFormDialog.tsx";
@@ -377,7 +377,7 @@ export function CustomObjectDialog({
       return;
     }
     if (used.has(number)) {
-      setError(`${type}${String(number).padStart(2, "0")} gibt es schon (PR-12).`);
+      setError(`${objectAddress(type, number)} gibt es schon (PR-12).`);
       return;
     }
     if (textFix.trim() === "") {

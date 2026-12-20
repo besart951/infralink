@@ -33,6 +33,7 @@ const input = () => screen.getByRole("textbox", { name: /Text fix .*AO01/ });
 function setup(
   issues: ReadonlyMap<string, DeviceIssue> = new Map(),
   summaryVersion = detail.device.version,
+  saving = false,
 ) {
   const db = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
   const controllerId = detail.device.controllerId;
@@ -47,6 +48,7 @@ function setup(
     const draft = useListDraft<DraftField>();
     return (
       <DeviceList
+        saving={saving}
         tenantId="t"
         controllerId={controllerId}
         devices={[
@@ -105,6 +107,17 @@ function setup(
       ),
   };
 }
+
+test("FA-554, #179 – während des PUT weitertippen, direkte Geräteaktionen bleiben gesperrt", () => {
+  setup(new Map(), detail.device.version, true);
+  expect(input().closest("[inert]")).toBeNull();
+  expect(input().closest('[aria-busy="true"]')).not.toBeNull();
+  fireEvent.change(input(), { target: { value: "Nächster Stand" } });
+  expect(screen.getByDisplayValue("Nächster Stand")).toBeDefined();
+  for (const name of [/Spezifikation R03Vtl32/, /R03Vtl32 löschen/, /R03Vtl32 duplizieren/]) {
+    expect(screen.getByRole("button", { name }).hasAttribute("disabled")).toBe(true);
+  }
+});
 
 test("FA-554, FA-708 – nach Speichern der Spezifikation keinen Entwurf mit älterer Cache-Version starten", async () => {
   const { db, key } = setup(new Map(), detail.device.version + 1);
@@ -261,6 +274,33 @@ test("FA-554/PR-14: Meldeklasse, Vorlagenwert und Fehler bleiben in der bearbeit
   expect(other.getAttribute("aria-invalid")).toBe("true");
   expect(field.getAttribute("aria-describedby")).toBe(hint.id);
   expect(field.getAttribute("data-dirty")).toBe("true");
+  expect(document.activeElement).toBe(field);
+});
+
+test("FA-554, PR-14 – abweichende NC-Adresse vor dem Speichern am Eingabefeld erklären", async () => {
+  const { db, key } = setup();
+  await act(() =>
+    db.setQueryData(key, {
+      ...detail,
+      objects: [
+        object({
+          type: "NC",
+          address: 98,
+          objectName: detail.device.name + "_NC098",
+          notificationClass: 98,
+        }),
+      ],
+    }),
+  );
+  const field = await screen.findByRole("textbox", { name: /Meldeklasse .*NC098/ });
+  field.focus();
+  fireEvent.change(field, { target: { value: "97" } });
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+  const issue = screen.getByText(/98 oder leer.*PR-14/);
+  expect(field.getAttribute("aria-describedby")).toContain(issue.id);
+  expect(field.dataset["formatError"]).toBe(issue.textContent);
+  fireEvent.change(field, { target: { value: "098" } });
+  expect(field.getAttribute("aria-invalid")).toBe("false");
   expect(document.activeElement).toBe(field);
 });
 

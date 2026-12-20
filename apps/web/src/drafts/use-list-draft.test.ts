@@ -22,6 +22,62 @@ describe("Entwurfsstand einer Liste (FA-554, #35)", () => {
     expect(result.current.changes.size).toBe(0);
   });
 
+  test("FA-708, #179: Rückkehr zum alten Text während des PUT bleibt als neuer Entwurf erhalten", () => {
+    const { result } = renderHook(() => useListDraft<"name">({ history: true }));
+    act(() => result.current.set("c1", row, "name", "Zürich"));
+    act(() => result.current.set("c2", row, "name", "Bern"));
+    act(() => result.current.beginSave());
+    act(() => result.current.set("c1", row, "name", row.name));
+    act(() => result.current.set("c2", row, "name", row.name));
+    expect(result.current.dirtyCount).toBe(2);
+    act(() => result.current.settle(["c1"]));
+    const saved = { name: "Zürich", version: 2 };
+    expect(result.current.dirtyCount).toBe(1);
+    expect(result.current.value("c1", saved, "name")).toBe(row.name);
+    expect(result.current.isConflict("c1", saved, "name")).toBe(false);
+    expect(result.current.isDirty("c2", "name")).toBe(false);
+  });
+
+  test("FA-708, #179: eigenes Live-Ereignis vor der Antwort erzeugt keinen Scheinkonflikt", () => {
+    const { result } = renderHook(() => useListDraft<"name">({ history: true }));
+    const incoming = { name: "Zürich", version: 2 };
+    act(() => result.current.set("c1", row, "name", incoming.name));
+    act(() => result.current.beginSave());
+    act(() => result.current.set("c1", row, "name", "Bern"));
+    expect(result.current.isConflict("c1", incoming, "name")).toBe(false);
+    act(() => result.current.set("c1", incoming, "name", incoming.name));
+    expect(result.current.value("c1", incoming, "name")).toBe(incoming.name);
+    act(() => result.current.settle(["c1"]));
+    expect(result.current.dirtyCount).toBe(0);
+  });
+
+  test("FA-708: bei abgelehntem PUT ist der konkurrierende Stand ein Konflikt", () => {
+    const { result } = renderHook(() => useListDraft<"name">({ history: true }));
+    act(() => result.current.set("c1", row, "name", "Zürich"));
+    act(() => result.current.beginSave());
+    act(() => result.current.set("c1", row, "name", "Bern"));
+    act(() => result.current.settle([]));
+    expect(result.current.isConflict("c1", { name: "Zürich", version: 2 }, "name")).toBe(true);
+  });
+
+  test("FA-554, #179: versandten Stand fixieren, weitere Felder und Verlauf bei Fehler behalten", () => {
+    const { result } = renderHook(() => useListDraft<"name">({ history: true }));
+    act(() => result.current.set("c1", row, "name", "Zürich", true));
+    act(() => result.current.beginSave());
+    act(() => result.current.set("c1", row, "name", "Bern", true));
+    act(() => result.current.settle([]));
+    expect(result.current.value("c1", row, "name")).toBe("Bern");
+    act(() => result.current.undo());
+    expect(result.current.value("c1", row, "name")).toBe("Zürich");
+    act(() => result.current.beginSave());
+    act(() => result.current.set("c1", row, "name", "Basel"));
+    act(() => result.current.set("c2", row, "name", "Bern"));
+    act(() => result.current.settle(["c1"]));
+    expect(result.current.value("c1", row, "name")).toBe("Basel");
+    expect(result.current.isDirty("c2", "name")).toBe(true);
+    expect(result.current.canUndo).toBe(false);
+  });
+
   test("nach «Alle speichern» bleiben nur fehlgeschlagene Zeilen im Entwurf", () => {
     const { result } = renderHook(() => useListDraft<"name">());
     act(() => {
@@ -50,11 +106,12 @@ describe("Entwurfsstand einer Liste (FA-554, #35)", () => {
   test("während des Speicherns weiter getippte Werte bleiben im Entwurf", () => {
     const { result } = renderHook(() => useListDraft<"name">());
     act(() => result.current.set("c1", row, "name", "A"));
-    const sent = new Map([["c1", new Map([["name" as const, "A"]])]]);
+    act(() => result.current.beginSave());
     act(() => result.current.set("c1", row, "name", "AB"));
-    act(() => result.current.settle(["c1"], sent));
+    act(() => result.current.settle(["c1"]));
     expect(result.current.value("c1", row, "name")).toBe("AB");
-    act(() => result.current.settle(["c1"], new Map([["c1", new Map([["name" as const, "AB"]])]])));
+    act(() => result.current.beginSave());
+    act(() => result.current.settle(["c1"]));
     expect(result.current.changes.size).toBe(0);
   });
   test("Konflikt, wenn jemand das Feld im Entwurf speichert; wählen löst ihn (FA-708, T-15)", () => {
@@ -94,11 +151,11 @@ describe("FA-554 #137: lokaler Verlauf", () => {
     const a = "R03Vtl32/AO01";
     const b = "R03Vtl33/AO01";
     act(() => result.current.set(a, signal, "textFix", "A"));
-    const sent = new Map([[a, new Map([["textFix" as const, "A"]])]]);
+    act(() => result.current.beginSave());
     act(() => result.current.set(a, signal, "textFix", "AB"));
     act(() => result.current.set(b, signal, "textFix", "B"));
     act(() => {
-      result.current.settle([a], sent);
+      result.current.settle([a]);
       result.current.rebaseRows((key) => (key === a ? 2 : undefined));
     });
     expect(result.current.changes.get(a)?.baseVersion).toBe(2);
