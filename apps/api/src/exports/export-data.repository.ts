@@ -3,6 +3,7 @@ import { Injectable } from "@nestjs/common";
 import { asc, eq } from "drizzle-orm";
 import type { TenantTx } from "../db/database.ts";
 import {
+  b5References,
   authUsers,
   bacnetObjects,
   buildingGroupIwsCodes,
@@ -45,6 +46,7 @@ export type TenantData = {
   readonly controlCabinets: ReadonlyArray<Row<typeof controlCabinets>>;
   readonly plants: ReadonlyArray<Row<typeof plants>>;
   readonly rooms: ReadonlyArray<Row<typeof rooms>>;
+  readonly b5References: ReadonlyArray<Row<typeof b5References>>;
   readonly spsControllers: ReadonlyArray<Row<typeof spsControllers>>;
   readonly controllerPlants: ReadonlyArray<Row<typeof controllerPlants>>;
   readonly mstpDevices: ReadonlyArray<Row<typeof mstpDevices>>;
@@ -68,6 +70,13 @@ export type TenantData = {
  */
 @Injectable()
 export class ExportDataRepository {
+  async references(tx: TenantTx, cabinetId: string) {
+    return tx
+      .select({ gaDevice: b5References.gaDevice, source: b5References.source })
+      .from(b5References)
+      .innerJoin(spsControllers, eq(spsControllers.id, b5References.controllerId))
+      .where(eq(spsControllers.controlCabinetId, cabinetId));
+  }
   async tenantData(
     tx: TenantTx,
     tenantId: string,
@@ -92,6 +101,7 @@ export class ExportDataRepository {
       controlCabinets: await tx.select().from(controlCabinets),
       plants: await tx.select().from(plants).orderBy(asc(plants.code)),
       rooms: await tx.select().from(rooms),
+      b5References: await tx.select().from(b5References),
       spsControllers: await tx.select().from(spsControllers),
       controllerPlants: await tx.select().from(controllerPlants),
       mstpDevices: await tx.select().from(mstpDevices),

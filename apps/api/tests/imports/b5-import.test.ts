@@ -640,6 +640,14 @@ describe("B5-Import (6.2, T-02, ADR 0007)", () => {
       ),
     ).toMatchObject([{ key: targets[2], column: "AO", original: 1002, exported: 1001 }]);
     expect(report.b2.exported.invalid).toEqual([]);
+    // T-03, PR-14: später ergänzte Geräte behalten die aktuelle Berechnung.
+    const historical = await compareWorkbooks(
+      original,
+      await exportCabinet(h, owner, result.rows[0]?.id ?? "", "b5-reference"),
+    );
+    expect(
+      historical.differences.filter((d) => d.key === targets[2] && d.column === "AO"),
+    ).toMatchObject([{ original: 1002, exported: 1001 }]);
 
     const repeat = await workbook(
       secondCabinet([
@@ -1167,3 +1175,53 @@ async function applyChoices(
   expect(response.status).toBe(200);
   return b5ImportReportSchema.parse(response.body).applied;
 }
+
+test("T-03, PR-14 – Referenz bewahrt die B2-Nummer des Erstimports für ein neues Controllerblatt", async () => {
+  const device = secondValve("CAA", "R02", 12);
+  const original = await workbook([
+    {
+      ...controller,
+      cabinetNumber: "228_1112_00",
+      firstPlant: 1112,
+      gaDevice: "CAA",
+      deviceName: "B015_228_1112_CAA",
+      deviceInstance: 1_510_228,
+      plants: [
+        {
+          code: 2112,
+          name: "Raum Nord",
+          devices: [
+            {
+              ...device,
+              objects: device.objects.map((o) => ({
+                ...o,
+                stateText: "Aus; Ein",
+                stateTextReference: 1002,
+              })),
+            },
+          ],
+        },
+      ],
+    },
+  ]);
+  const response = await applyAs(owner, original);
+  expect(response.status).toBe(200);
+  expect(b5ImportReportSchema.parse(response.body).applied).toMatchObject({
+    devices: 1,
+    skipped: [],
+  });
+  const result = await h.database.admin.query<{ id: string }>(
+    "select id from control_cabinet where first_plant=1112",
+  );
+  const cabinet = result.rows[0]?.id ?? "";
+  const ref = await compareWorkbooks(
+    original,
+    await exportCabinet(h, owner, cabinet, "b5-reference"),
+  );
+  const regular = await compareWorkbooks(original, await exportCabinet(h, owner, cabinet));
+  expect(
+    ref.differences.filter((d) => d.sheet === b5SheetName("CAA") && d.column === "AO"),
+  ).toEqual([]);
+  expect(ref.b2.exported.invalid).toMatchObject([{ reference: 1002 }]);
+  expect(regular.b2.exported.invalid).toEqual([]);
+});

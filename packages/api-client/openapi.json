@@ -2351,6 +2351,9 @@
                     "canEdit": {
                       "type": "boolean"
                     },
+                    "hasB5Reference": {
+                      "type": "boolean"
+                    },
                     "buildingGroup": {
                       "type": "object",
                       "properties": {
@@ -2707,6 +2710,7 @@
                     "version",
                     "counts",
                     "canEdit",
+                    "hasB5Reference",
                     "buildingGroup",
                     "iwsCode",
                     "plants",
@@ -15872,7 +15876,8 @@
                   "kind": {
                     "type": "string",
                     "enum": [
-                      "b5-xlsx"
+                      "b5-xlsx",
+                      "b5-reference"
                     ]
                   }
                 },
@@ -15901,6 +15906,7 @@
                       "type": "string",
                       "enum": [
                         "b5-xlsx",
+                        "b5-reference",
                         "controller-csv",
                         "tenant-json"
                       ]
@@ -16032,6 +16038,7 @@
                       "type": "string",
                       "enum": [
                         "b5-xlsx",
+                        "b5-reference",
                         "controller-csv",
                         "tenant-json"
                       ]
@@ -16164,6 +16171,7 @@
                       "type": "string",
                       "enum": [
                         "b5-xlsx",
+                        "b5-reference",
                         "controller-csv",
                         "tenant-json"
                       ]
@@ -16265,6 +16273,7 @@
                       "type": "string",
                       "enum": [
                         "b5-xlsx",
+                        "b5-reference",
                         "controller-csv",
                         "tenant-json"
                       ]
@@ -16368,6 +16377,7 @@
                         "type": "string",
                         "enum": [
                           "b5-xlsx",
+                          "b5-reference",
                           "controller-csv",
                           "tenant-json"
                         ]
@@ -16478,6 +16488,7 @@
                       "type": "string",
                       "enum": [
                         "b5-xlsx",
+                        "b5-reference",
                         "controller-csv",
                         "tenant-json"
                       ]

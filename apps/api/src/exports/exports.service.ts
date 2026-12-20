@@ -1,12 +1,10 @@
-import type { B5Controller, CatalogContent, Result } from "@infralink/domain";
+import type { B5Reference, B5Controller, CatalogContent, Result } from "@infralink/domain";
 import {
-  b5ControllerRows,
+  b5WorkbookSheets,
   b5Csv,
   parseCabinetNumber,
   b5FileName,
   b5FromJson,
-  b5SheetName,
-  catalogSheets,
   err,
   ok,
 } from "@infralink/domain";
@@ -25,6 +23,7 @@ import { FieldDeviceService } from "../devices/field-device.service.ts";
 import type { FieldDeviceError } from "../devices/field-device.service.ts";
 import { ReviewRepository } from "../review/review.repository.ts";
 import type { RevisionRow } from "../review/review.repository.ts";
+import { CabinetRepository } from "../structure/cabinet.repository.ts";
 import { AccountRepository } from "../tenancy/account.repository.ts";
 import type { TenantContext } from "../tenancy/tenant-context.ts";
 import { ExportDataRepository } from "./export-data.repository.ts";
@@ -81,6 +80,7 @@ export class ExportsService {
     private readonly reviews: ReviewRepository,
     private readonly catalog: CatalogRepository,
     private readonly data: ExportDataRepository,
+    private readonly cabinets: CabinetRepository,
     private readonly accounts: AccountRepository,
   ) {}
 
@@ -129,10 +129,16 @@ export class ExportsService {
       const access = await this.devices.controllerAccess(tx, context, params.controllerId);
       return access.ok ? ok(undefined) : err(fromDevices(access.error));
     }
-    if (params.cabinetId !== undefined && kind === "b5-xlsx") {
+    if (params.cabinetId !== undefined && (kind === "b5-xlsx" || kind === "b5-reference")) {
       // Gleiche Prüfung wie beim Export selbst; die Daten werden hier nicht gebraucht.
       const cabinet = await this.devices.cabinetExport(tx, context, params.cabinetId);
-      return cabinet.ok ? ok(undefined) : err(fromDevices(cabinet.error));
+      if (!cabinet.ok) {
+        return err(fromDevices(cabinet.error));
+      }
+      if (kind === "b5-reference" && !(await this.cabinets.hasB5Reference(tx, params.cabinetId))) {
+        return err(NOT_FOUND);
+      }
+      return ok(undefined);
     }
     return err(NOT_FOUND);
   }
@@ -284,10 +290,24 @@ export class ExportsService {
       return allowed;
     }
     switch (job.kind) {
+      case "b5-reference":
       case "b5-xlsx":
       case "controller-csv": {
         const source = await this.source(tx, context, job.params);
-        return source.ok ? ok({ kind: job.kind, source: source.value }) : source;
+        if (!source.ok) {
+          return source;
+        }
+        if (job.kind === "b5-reference" && job.params.cabinetId) {
+          const references = await this.data.references(tx, job.params.cabinetId);
+          return ok({
+            kind: job.kind,
+            source: {
+              ...source.value,
+              references: new Map(references.map((ref) => [ref.gaDevice, ref.source])),
+            },
+          });
+        }
+        return ok({ kind: job.kind, source: source.value });
       }
       case "tenant-json":
         return ok({
@@ -340,6 +360,7 @@ export class ExportsService {
 }
 
 type ExportSource = {
+  readonly references?: ReadonlyMap<string, B5Reference>;
   readonly buildingGroup: number;
   readonly firstPlant: number;
   readonly suffix: number;
@@ -350,7 +371,7 @@ type ExportSource = {
 
 /** Gelesene Daten eines Auftrags, bereit zum Schreiben der Datei. */
 type ExportData =
-  | { readonly kind: "b5-xlsx" | "controller-csv"; readonly source: ExportSource }
+  | { readonly kind: "b5-reference" | "b5-xlsx" | "controller-csv"; readonly source: ExportSource }
   | { readonly kind: "tenant-json"; readonly data: TenantData; readonly exportedAt: Date };
 
 /** Zusatz eines Medienschranks aus der Schaltschrank-Nr. im Snapshot, z. B. «228_6500.01» → 1. */
@@ -362,21 +383,15 @@ function suffixOf(cabinetNumber: string): number {
 /** Datei aus den gelesenen Daten, ausserhalb jeder Transaktion. */
 async function render(data: ExportData): Promise<ExportFile> {
   switch (data.kind) {
+    case "b5-reference":
     case "b5-xlsx": {
       const { sheets, catalog } = data.source;
-      const controllerSheets = sheets.map((sheet) => ({
-        name: b5SheetName(sheet.gaDevice),
-        rows: b5ControllerRows(sheet),
-        controller: true,
-      }));
-      const supplements = (catalog === undefined ? [] : catalogSheets(catalog)).map((sheet) => ({
-        ...sheet,
-        controller: false,
-      }));
+      const historical = data.kind === "b5-reference";
       return {
-        fileName: b5FileName(data.source, data.source.day, "xlsx"),
+        fileName:
+          (historical ? "Referenz_" : "") + b5FileName(data.source, data.source.day, "xlsx"),
         contentType: XLSX,
-        content: await writeWorkbook([...controllerSheets, ...supplements]),
+        content: await writeWorkbook(b5WorkbookSheets(sheets, catalog, data.source.references)),
       };
     }
     case "controller-csv": {

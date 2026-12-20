@@ -1,6 +1,6 @@
 import { asc, eq, inArray } from "drizzle-orm";
 import type { TenantTx } from "../db/database.ts";
-import { bacnetObjects, fieldDevices, spsControllers } from "../db/schema/index.ts";
+import { b5References, bacnetObjects, fieldDevices, spsControllers } from "../db/schema/index.ts";
 
 type ExistingObject = typeof bacnetObjects.$inferSelect;
 
@@ -22,8 +22,16 @@ export type ExistingDevice = {
 
 const SUFFIX = /_[A-Z]{2}\d{2,3}$/;
 
-/** Lesezugriffe für den B5-Import; geschrieben wird über die Repositories der Fachbereiche. */
+/** Herkunft und Bestandsabgleich für den B5-Import. */
 export class B5ImportRepository {
+  async saveReference(tx: TenantTx, values: typeof b5References.$inferInsert) {
+    await tx
+      .insert(b5References)
+      .values(values)
+      .onConflictDoNothing({
+        target: [b5References.tenantId, b5References.controllerId, b5References.gaDevice],
+      });
+  }
   /** Feldgeräte aller Controller eines Schaltschranks, mit Objekten. */
   async devicesOfCabinet(tx: TenantTx, cabinetId: string): Promise<ReadonlyArray<ExistingDevice>> {
     const devices = await tx

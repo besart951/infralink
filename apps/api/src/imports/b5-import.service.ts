@@ -13,6 +13,10 @@ import type {
   Role,
 } from "@infralink/domain";
 import {
+  captureB5Reference,
+  CATALOG_SHEET_NAMES,
+  readStateTexts,
+  b5ControllerRows,
   designationName,
   auditB5Counters,
   b2ReferenceLookup,
@@ -80,6 +84,10 @@ import { B5ImportRepository } from "./b5-import.repository.ts";
 import type { ExistingDevice } from "./b5-import.repository.ts";
 import { readSheetsStartingWith } from "./workbook.ts";
 
+type InputSheets = ReadonlyArray<{
+  readonly name: string;
+  readonly rows: ReadonlyArray<ReadonlyArray<string>>;
+}>;
 const CONTROLLER_SHEET = "Projekt Controller";
 
 export type B5ImportFailure =
@@ -435,18 +443,24 @@ export class B5ImportService {
     file: Buffer,
     apply: { readonly checksum: string; readonly choices: B5Choices } | undefined,
   ): Promise<Result<B5ImportReport, B5ImportFailure>> {
-    const sheets = await readSheetsStartingWith(file, CONTROLLER_SHEET);
+    const sheets = await readSheetsStartingWith(file, CONTROLLER_SHEET, [
+      CATALOG_SHEET_NAMES.stateTexts,
+      CATALOG_SHEET_NAMES.designations,
+    ]);
     if (!sheets.ok) {
       return err({ code: "NOT_A_WORKBOOK" });
     }
-    if (sheets.value.length === 0) {
+    const controllerSheets = sheets.value.filter((sheet) =>
+      sheet.name.startsWith(CONTROLLER_SHEET),
+    );
+    if (controllerSheets.length === 0) {
       return err({ code: "NO_CONTROLLER_SHEETS" });
     }
     const checksum = createHash("sha256").update(file).digest("hex");
     if (apply !== undefined && apply.checksum !== checksum) {
       return err({ code: "CHECKSUM" });
     }
-    const read = sheets.value.map((sheet) => {
+    const read = controllerSheets.map((sheet) => {
       const result = readB5ControllerSheet(sheet.name, sheet.rows);
       const findings = auditB5Counters(sheet.rows).findings;
       const checks = findings.map<B5Issue>(({ row, message, kind }) => ({
@@ -485,7 +499,7 @@ export class B5ImportService {
         if (analysis.value.report.blockers.length > 0) {
           return err({ code: "BLOCKED", reasons: analysis.value.report.blockers });
         }
-        const applied = await this.apply(tx, context, analysis.value, apply.choices);
+        const applied = await this.apply(tx, context, analysis.value, apply.choices, sheets.value);
         return applied.ok ? ok({ ...analysis.value.report, applied: applied.value }) : applied;
       },
     );
@@ -951,9 +965,10 @@ export class B5ImportService {
     context: TenantContext,
     analysis: Analysis,
     choices: B5Choices,
+    sheets: InputSheets,
   ): Promise<Result<NonNullable<B5ImportReport["applied"]>, B5ImportFailure>> {
     const result = await withCollapsedEvents(tx, ["project"], () =>
-      this.applyRecords(tx, context, analysis, choices),
+      this.applyRecords(tx, context, analysis, choices, sheets),
     );
     if (!result.ok) {
       return result;
@@ -983,6 +998,7 @@ export class B5ImportService {
     context: TenantContext,
     analysis: Analysis,
     choices: B5Choices,
+    sheets: InputSheets,
   ): Promise<
     Result<
       { readonly cabinetId: string; readonly applied: NonNullable<B5ImportReport["applied"]> },
@@ -1273,6 +1289,55 @@ export class B5ImportService {
     }
     const deviceMerge = await this.mergeDevices(tx, context, analysis, choices);
     skipped.push(...deviceMerge.skipped);
+    // Die Referenz gilt für den Erstimport, nie für einen selektiven Abgleich (ADR 0008).
+    const initial = controllers.filter((sheet) => {
+      const id = controllerRows.get(sheet.gaDevice.charAt(0))?.id;
+      return id && !existing.devices.some((device) => device.controllerId === id);
+    });
+    if (initial.length && skipped.length === 0) {
+      const exported = await this.devices.cabinetExport(tx, context, cabinet.id);
+      if (!exported.ok) {
+        return failed("Die B5-Herkunft konnte nicht zugeordnet werden.");
+      }
+      const states = readStateTexts(
+        sheets.find((s) => s.name === CATALOG_SHEET_NAMES.stateTexts)?.rows ?? [],
+        [],
+      );
+      const equipment = sheets.find((s) => s.name === CATALOG_SHEET_NAMES.designations)?.rows ?? [];
+      for (const sheet of initial) {
+        const controllerId = controllerRows.get(sheet.gaDevice.charAt(0))?.id;
+        const live = exported.value.sheets.find((entry) => entry.gaDevice === sheet.gaDevice);
+        const input = sheets.find((entry) => entry.name === sheet.sheet);
+        if (!controllerId || !live || !input) {
+          continue;
+        }
+        const targets = new Map<number, string>();
+        for (const device of plan.devices) {
+          if (device.gaDevice !== sheet.gaDevice) {
+            continue;
+          }
+          const firstName = device.objectNames[0]?.target;
+          if (firstName) {
+            targets.set(device.device.row, firstName.replace(/_[A-Z]{2}\d{2,3}$/, ""));
+          }
+          for (const object of device.objectNames) {
+            targets.set(object.row, object.target);
+          }
+        }
+        await this.reads.saveReference(tx, {
+          tenantId: context.tenantId,
+          controllerId,
+          gaDevice: live.gaDevice,
+          source: captureB5Reference(
+            input.rows,
+            b5ControllerRows(live),
+            targets,
+            states.ok ? states.value : [],
+            equipment,
+          ),
+        });
+      }
+    }
     return ok({
       cabinetId: cabinet.id,
       applied: {

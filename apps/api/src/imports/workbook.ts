@@ -176,6 +176,7 @@ function cellTextWithTime(value: string | number | boolean | Date | null): strin
 export async function readSheetsStartingWith(
   file: Buffer,
   prefix: string,
+  include: ReadonlyArray<string> = [],
 ): Promise<
   Result<
     ReadonlyArray<{ readonly name: string; readonly rows: ReadonlyArray<ReadonlyArray<string>> }>,
@@ -190,7 +191,9 @@ export async function readSheetsStartingWith(
     const sheets = await readXlsxFile<string>(file, { parseNumber: (value) => value, trim: false });
     return ok(
       sheets
-        .filter((sheet) => sheet.sheet.trim().startsWith(prefix))
+        .filter(
+          (sheet) => sheet.sheet.trim().startsWith(prefix) || include.includes(sheet.sheet.trim()),
+        )
         .map((sheet) => ({
           name: sheet.sheet.trim(),
           rows: sheet.data.map((row) => row.map(cellTextWithTime)),

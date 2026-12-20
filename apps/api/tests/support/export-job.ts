@@ -6,9 +6,14 @@ import type { Harness } from "./harness.ts";
 
 type Job = z.infer<typeof exportJobSchema>;
 
-export async function exportCabinet(h: Harness, owner: TestAgent, cabinet: string) {
+export async function exportCabinet(
+  h: Harness,
+  owner: TestAgent,
+  cabinet: string,
+  kind: "b5-xlsx" | "b5-reference" = "b5-xlsx",
+) {
   const requested = await h.call(owner, "post", "/cabinets/" + cabinet + "/exports", {
-    kind: "b5-xlsx",
+    kind,
   });
   expect(requested.status).toBe(201);
   const job = await finished(h, owner, exportJobSchema.parse(requested.body), 1200);

@@ -123,6 +123,7 @@ type ControllerView = ControllerRow & {
 };
 
 export type CabinetDetail = CabinetSummary & {
+  readonly hasB5Reference: boolean;
   readonly buildingGroup: BuildingGroupRow;
   readonly iwsCode: IwsCodeRow | undefined;
   readonly plants: ReadonlyArray<PlantRow & { readonly number: string; readonly counts: Counts }>;
@@ -705,6 +706,7 @@ export class StructureService {
         ...cabinet,
         number: formatCabinetNumber({ buildingGroup: group.number, ...cabinet }),
         counts: countsOf(cabinetCounts, cabinet.id),
+        hasB5Reference: await this.cabinets.hasB5Reference(tx, cabinet.id),
         canEdit: canEditStructure(context.member, assignments),
         buildingGroup: group,
         iwsCode,

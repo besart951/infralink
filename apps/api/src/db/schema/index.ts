@@ -79,3 +79,4 @@ export const schema = {
   comments,
 };
 export * from "./exports.ts";
+export * from "./b5-reference.ts";
