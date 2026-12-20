@@ -1255,6 +1255,7 @@ export class B5ImportService {
     // Feldgeräte. Fehler aus der Datei (doppelter Name, Regeln) melden; Rechte und Bestand rollen zurück.
     let deviceCount = 0;
     let objectCount = 0;
+    const createDevice = this.devices.beginDeviceImport(tx, context);
     for (const entry of fresh) {
       const controller = controllerRows.get(entry.gaDevice.charAt(0));
       const plant = plantsByCode.get(entry.device.plant);
@@ -1272,7 +1273,7 @@ export class B5ImportService {
       if (mstpDeviceId === undefined) {
         return failed(`${entry.device.name}: MS/TP-Gerät ${entry.gaDevice} fehlt`);
       }
-      const created = await this.importDevice(tx, context, entry, {
+      const created = await this.importDevice(createDevice, entry, {
         controller,
         mstpDeviceId,
         plant,
@@ -1528,8 +1529,7 @@ export class B5ImportService {
   }
 
   private async importDevice(
-    tx: TenantTx,
-    context: TenantContext,
+    createDevice: ReturnType<FieldDeviceService["beginDeviceImport"]>,
     entry: B5PlannedDevice,
     target: {
       readonly controller: ControllerRow;
@@ -1547,9 +1547,7 @@ export class B5ImportService {
         objects.set(targets.get(object.row) ?? object.objectName, stamp);
       }
     }
-    const created = await this.devices.importDevice(
-      tx,
-      context,
+    const created = await createDevice(
       target.controller.id,
       {
         plantId: target.plant.id,

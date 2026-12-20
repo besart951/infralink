@@ -307,6 +307,10 @@ type ControllerScope = {
   readonly scheme: NamingScheme;
 };
 
+type ImportCache = {
+  readonly scopes: Map<string, ControllerScope>;
+  readonly catalogs: Map<string, Catalog>;
+};
 type Catalog = { readonly version: CatalogVersionRow; readonly content: CatalogContent };
 
 export type DeviceSummary = FieldDeviceRow & {
@@ -780,6 +784,7 @@ export class FieldDeviceService {
     lock: ScopeLock,
     /** B5-Import: Description-Text und Werte aus der Datei, unbekannte B4-Kombination markiert (6.2). */
     importing?: DeviceImport,
+    cache?: ImportCache,
   ): Promise<
     Result<
       {
@@ -794,7 +799,9 @@ export class FieldDeviceService {
       FieldDeviceError
     >
   > {
-    const scope = await this.scope(tx, context, controllerId, lock);
+    const cached = cache?.scopes.get(controllerId);
+    const scope =
+      cached === undefined ? await this.scope(tx, context, controllerId, lock) : ok(cached);
     if (!scope.ok) {
       return scope;
     }
@@ -802,10 +809,13 @@ export class FieldDeviceService {
     if (plant === undefined) {
       return err({ code: "PLANT_NOT_CONTROLLED" });
     }
-    const catalog = await this.catalogForCabinet(tx, scope.value.cabinet.id);
+    const cabinetId = scope.value.cabinet.id;
+    const catalog = cache?.catalogs.get(cabinetId) ?? (await this.catalogForCabinet(tx, cabinetId));
     if (catalog === undefined) {
       return err({ code: "NO_CATALOG" });
     }
+    cache?.scopes.set(controllerId, scope.value);
+    cache?.catalogs.set(cabinetId, catalog);
     const projectTemplateId = input.projectTemplateId ?? null;
     const candidates =
       projectTemplateId === null
@@ -909,29 +919,40 @@ export class FieldDeviceService {
    * Controllers prüft dieselbe Logik wie beim Anlegen von Hand; eine unbekannte B4-Kombination wird markiert
    * übernommen und erscheint in den Prüfregeln (PR-06).
    */
-  async importDevice(
-    tx: TenantTx,
-    context: TenantContext,
-    controllerId: string,
-    input: CreateInput,
-    importing: DeviceImport,
-  ): Promise<Result<FieldDeviceRow, FieldDeviceError>> {
-    const prepared = await this.prepareCreate(tx, context, controllerId, input, "write", importing);
-    if (!prepared.ok) {
-      return prepared;
-    }
-    const { scope, values, materialized } = prepared.value;
-    if (!this.allowed(scope, "structure")) {
-      return err({ code: "FORBIDDEN", scope: "structure" });
-    }
-    const created = await this.devices.create(
-      tx,
-      actorOf(context),
-      values,
-      materialized.objects,
-      importing.stamps,
-    );
-    return created.ok ? ok(created.value) : err(fromWrite(created.error));
+  beginDeviceImport(tx: TenantTx, context: TenantContext) {
+    // NFA-105. Erst nach dem Aufbau der Struktur starten. Die SHARE-Sperre bleibt bis zum
+    // Transaktionsende bestehen. Kein Zustand wird zwischen Konten oder Importen geteilt.
+    const cache: ImportCache = { scopes: new Map(), catalogs: new Map() };
+    return async (
+      controllerId: string,
+      input: CreateInput,
+      importing: DeviceImport,
+    ): Promise<Result<FieldDeviceRow, FieldDeviceError>> => {
+      const prepared = await this.prepareCreate(
+        tx,
+        context,
+        controllerId,
+        input,
+        "write",
+        importing,
+        cache,
+      );
+      if (!prepared.ok) {
+        return prepared;
+      }
+      const { scope, values, materialized } = prepared.value;
+      if (!this.allowed(scope, "structure")) {
+        return err({ code: "FORBIDDEN", scope: "structure" });
+      }
+      const created = await this.devices.create(
+        tx,
+        actorOf(context),
+        values,
+        materialized.objects,
+        importing.stamps,
+      );
+      return created.ok ? ok(created.value) : err(fromWrite(created.error));
+    };
   }
 
   /**
