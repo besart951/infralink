@@ -70,6 +70,7 @@ export function StructurePage() {
 
   return (
     <section className="app-view" aria-labelledby="structure-title">
+      <title>Struktur · InfraLink</title>
       <PanelHeader
         title={<span id="structure-title">Struktur</span>}
         actions={

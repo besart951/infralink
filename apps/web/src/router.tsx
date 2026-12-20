@@ -5,19 +5,14 @@ import {
   createRootRouteWithContext,
   createRoute,
   createRouter,
+  lazyRouteComponent,
   Outlet,
   redirect,
 } from "@tanstack/react-router";
 import { sessionQuery, tenantsQuery } from "./api/queries.ts";
 import { EmptyState } from "./design-system/index.ts";
 import { Toaster } from "./feedback/toaster.tsx";
-import { AdministrationPage } from "./pages/AdministrationPage.tsx";
-import { CabinetPage } from "./pages/CabinetPage.tsx";
-import { CatalogPage } from "./pages/CatalogPage.tsx";
-import { ControllerView } from "./pages/ControllerView.tsx";
-import { ProjectsPage } from "./pages/ProjectsPage.tsx";
 import { SignInPage } from "./pages/SignInPage.tsx";
-import { StructurePage } from "./pages/StructurePage.tsx";
 import { TenantChooser } from "./pages/TenantChooser.tsx";
 import { AppShell } from "./shell/AppShell.tsx";
 
@@ -117,58 +112,41 @@ const tenantHomeRoute = createRoute({
 const administrationRoute = createRoute({
   getParentRoute: () => tenantRoute,
   path: "/verwaltung",
-  component: () => (
-    <>
-      <title>Firmen und Benutzer · InfraLink</title>
-      <AdministrationPage />
-    </>
+  component: lazyRouteComponent(
+    () => import("./pages/AdministrationPage.tsx"),
+    "AdministrationPage",
   ),
 });
 
 const structureRoute = createRoute({
   getParentRoute: () => tenantRoute,
   path: "/struktur",
-  component: () => (
-    <>
-      <title>Struktur · InfraLink</title>
-      <StructurePage />
-    </>
-  ),
+  component: lazyRouteComponent(() => import("./pages/StructurePage.tsx"), "StructurePage"),
 });
 
 const projectsRoute = createRoute({
   getParentRoute: () => tenantRoute,
   path: "/projekte",
-  component: () => (
-    <>
-      <title>Projekte · InfraLink</title>
-      <ProjectsPage />
-    </>
-  ),
+  component: lazyRouteComponent(() => import("./pages/ProjectsPage.tsx"), "ProjectsPage"),
 });
 
 const catalogRoute = createRoute({
   getParentRoute: () => tenantRoute,
   path: "/katalog",
-  component: () => (
-    <>
-      <title>Kataloge · InfraLink</title>
-      <CatalogPage />
-    </>
-  ),
+  component: lazyRouteComponent(() => import("./pages/CatalogPage.tsx"), "CatalogPage"),
 });
 
 const cabinetRoute = createRoute({
   getParentRoute: () => tenantRoute,
   path: "/schraenke/$cabinetId",
-  component: CabinetPage,
+  component: lazyRouteComponent(() => import("./pages/CabinetPage.tsx"), "CabinetPage"),
 });
 
 const controllerRoute = createRoute({
   getParentRoute: () => tenantRoute,
   path: "/anlagen/$group/$cabinet/$controller",
   validateSearch: parseControllerSearch,
-  component: ControllerView,
+  component: lazyRouteComponent(() => import("./pages/ControllerView.tsx"), "ControllerView"),
 });
 
 export const routeTree = rootRoute.addChildren([

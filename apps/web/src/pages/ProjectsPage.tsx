@@ -92,6 +92,7 @@ export function ProjectsPage() {
 
   return (
     <section className="app-view" aria-labelledby="projects-title">
+      <title>Projekte · InfraLink</title>
       <PanelHeader
         title={<span id="projects-title">Projekte</span>}
         actions={

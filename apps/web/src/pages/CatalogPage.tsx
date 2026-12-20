@@ -74,6 +74,7 @@ export function CatalogPage() {
 
   return (
     <div className="app-view">
+      <title>Kataloge · InfraLink</title>
       <PanelHeader
         title={<span id="catalog-title">Katalogverwaltung</span>}
         subtitle={
