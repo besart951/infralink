@@ -44,6 +44,25 @@ describe("Routing mit typisierten Pfaden und Filtern (#32)", () => {
     expect(parseControllerSearch({ q: "", typ: "XX" })).toEqual({});
   });
 
+  test("FA-552: Nur gültige Anlagen, Zuständigkeiten und aktive Schalter übernehmen", () => {
+    const combined = {
+      q: "Vtl",
+      typ: "AI",
+      responsibility: "U",
+      plantId: TENANT,
+      errors: true,
+      deviation: true,
+    };
+    expect(parseControllerSearch(combined)).toEqual(combined);
+    expect(
+      parseControllerSearch({
+        plantId: "fremd",
+        responsibility: "X",
+        errors: false,
+        deviation: "nein",
+      }),
+    ).toEqual({});
+  });
   test("Filterzustand steht in der URL und überlebt ein Neuladen", async () => {
     const url = `/m/${TENANT}/anlagen/228/1111-00/AAA?q=Vtl14&typ=AO`;
     const first = createRouter({
