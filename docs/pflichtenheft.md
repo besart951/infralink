@@ -372,7 +372,7 @@ Importierte Datensätze sind «bestätigt». Ein erneuter Import gleicht ab: neu
 
 Pro Datei werden alle Blätter «Projekt Controller …» gelesen:
 
-- Kopf: GA-Gerät, Schaltschrank-Nr., Device Name, Instance, Description, Location, IP, Subnetz, Gateway und VLAN bei ausdrücklich beschriftetem Feld im Kopf. Ohne VLAN-Feld bleibt der vorhandene Wert erhalten. Beim Export bleibt die Kopfstruktur der fertigen Excel-Referenz ohne zusätzliche VLAN-Zeile unverändert (#226). IWS-Code, Gebäudegruppe und Anlageart aus Q15–Q17
+- Kopf: GA-Gerät, Schaltschrank-Nr., Device Name, Instance, Description, Location, IP, Subnetz, Gateway und VLAN bei ausdrücklich beschriftetem Feld im Kopf. Alle Angaben auf SPS- und MS/TP-Blättern einer SPS gehören zu derselben VLAN-ID. Gleiche Werte werden zusammengeführt, widersprüchliche Werte im Prüfbericht gesperrt. Ohne VLAN-Feld bleibt der vorhandene Wert erhalten. Beim Export bleibt die Kopfstruktur der fertigen Excel-Referenz ohne zusätzliche VLAN-Zeile unverändert (#226). IWS-Code, Gebäudegruppe und Anlageart aus Q15–Q17
 - Zeilen ab 19: eine Zeile ohne Objekttyp-Endung ist ein Feldgerät, eine mit Endung `_AI01` … `_TL99` (NC dreistellig, z. B. `_NC007`) ist ein BACnet-Objekt; «Optional»-Kopfzeilen gehören zum vorangehenden Feldgerät
 - Anlageteil, Apparat und Position aus den Rohspalten N, O, P, nicht aus Formelergebnissen; Anlagecode aus dem Objektnamen
 - Zuordnung zur Katalogvorlage über Apparat, Variante und Objektadressen. Fehlen einem Gerät Objekte oder kommen welche hinzu, legt der Import pro unterschiedlicher Objektmenge eine Projektvorlage an (Variante 2, 3 …) und ordnet die Geräte ihr zu. Abweichende Werte einzelner Objekte bleiben Abweichungen am Gerät (FA-409, FA-410).

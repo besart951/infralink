@@ -31,7 +31,7 @@ import {
   isB5MergeField,
   isValidDeviceInstance,
   normalizeNetworkField,
-  normalizeVlan,
+  b5ControllerVlans,
   objectAddress,
   controllerGaDevice,
   formatGaDevice,
@@ -215,6 +215,7 @@ function matchingBus(devices: ReadonlyArray<MstpRow>, controllerId: string, ga: 
 type Analysis = {
   readonly project: ProjectRow;
   readonly additions: ReadonlyMap<string, ControllerRow>;
+  readonly vlans: ReadonlyMap<string, string>;
   readonly controllers: ReadonlyArray<B5ReadController>;
   readonly number: CabinetNumber;
   readonly catalogVersionId: string;
@@ -740,11 +741,29 @@ export class B5ImportService {
         matches.set(entry, candidate);
       }
     }
+    const { values: vlans, blockers: vlanBlockers } = b5ControllerVlans(
+      controllers,
+      new Map(existing.controllers.map((row) => [row.letter, row.vlan])),
+    );
+    blockers.push(...vlanBlockers);
     const additions = new Map<string, ControllerRow>();
     for (const controller of controllers) {
       const letter = controller.gaDevice.charAt(0);
       const parent = controllerGaDevice(letter);
       const own = existing.controllers.find((entry) => entry.letter === letter);
+      const value = vlans.get(letter);
+      const vlanDiff: Array<FieldDifference> =
+        own && value !== undefined && value !== own.vlan
+          ? [
+              {
+                key: parent + "|vlan",
+                field: "vlan",
+                file: value,
+                infralink: text(own.vlan),
+                selectable: true,
+              },
+            ]
+          : [];
       const isBus = controller.gaDevice.charAt(1) !== "A";
       const ownMstp =
         isBus && own ? matchingBus(existing.mstp, own.id, controller.gaDevice) : undefined;
@@ -772,17 +791,13 @@ export class B5ImportService {
               gaDevice: parent,
               exists: true,
               version: own.version,
-              differences: [],
+              differences: vlanDiff,
             });
           }
         }
         continue;
       }
       structure.push({ kind: "controller", label: controller.gaDevice, exists: own !== undefined });
-      const vlan = normalizeVlan(controller.vlan ?? null, own?.vlan);
-      if (!vlan.ok) {
-        blockers.push(`${controller.sheet}: ${headerFailure(vlan.error)}.`);
-      }
       if (own === undefined) {
         const instance = controller.deviceInstance;
         if (instance === undefined) {
@@ -822,7 +837,6 @@ export class B5ImportService {
                 ["ipAddress", withoutLeadingZeros(controller.ipAddress), own.ipAddress],
                 ["subnetMask", withoutLeadingZeros(controller.subnetMask), own.subnetMask],
                 ["gateway", withoutLeadingZeros(controller.gateway), own.gateway],
-                ["vlan", text(vlan.ok ? (vlan.value ?? own.vlan) : own.vlan), text(own.vlan)],
                 ["deviceInstance", text(controller.deviceInstance), text(own.deviceInstance)],
               ] as const
             ).flatMap(([field, file, infralink]) =>
@@ -842,7 +856,7 @@ export class B5ImportService {
         gaDevice: controller.gaDevice,
         exists: own !== undefined,
         version: own?.version,
-        differences,
+        differences: [...differences, ...vlanDiff],
       });
     }
     const roomKeys = new Set<string>();
@@ -1050,6 +1064,7 @@ export class B5ImportService {
     return ok({
       project,
       additions,
+      vlans,
       controllers,
       number,
       catalogVersionId,
@@ -1247,10 +1262,6 @@ export class B5ImportService {
       if (controllerRows.has(letter) || (mstpLetter !== "A" && mstpLetter !== "")) {
         continue;
       }
-      const vlan = normalizeVlan(controller.vlan ?? null);
-      if (!vlan.ok) {
-        return failed(headerFailure(vlan.error));
-      }
       const created = await this.controllers.create(tx, actor, {
         controlCabinetId: cabinet.id,
         letter,
@@ -1260,7 +1271,7 @@ export class B5ImportService {
         ipAddress: withoutLeadingZeros(controller.ipAddress).trim(),
         subnetMask: withoutLeadingZeros(controller.subnetMask).trim(),
         gateway: withoutLeadingZeros(controller.gateway).trim(),
-        vlan: vlan.value,
+        vlan: analysis.vlans.get(letter) ?? null,
       });
       if (!created.ok) {
         return failed(`Controller ${controller.gaDevice}: ${created.error.code}`);
@@ -1542,8 +1553,7 @@ export class B5ImportService {
       const own = analysis.existing.controllers.find(
         (row) => row.letter === report.gaDevice.charAt(0),
       );
-      const file = analysis.controllers.find((entry) => entry.gaDevice === report.gaDevice);
-      if (chosen.length === 0 || own === undefined || file === undefined) {
+      if (chosen.length === 0 || own === undefined) {
         continue;
       }
       const version = choices.versions.controllers[report.gaDevice];
@@ -1559,21 +1569,19 @@ export class B5ImportService {
         });
         continue;
       }
-      const fields = new Set(chosen.map((difference) => difference.field));
-      const pick = (field: string, fromFile: string, current: string): string =>
-        fields.has(field) ? fromFile : current;
+      // Nur die serverseitig verglichenen Kopfwerte verwenden. Ein Busblatt kann
+      // eine VLAN-ID liefern, aber seine Bezeichnung gehört nie zum SPS-Kopf.
+      const fields = new Map(chosen.map(({ field, file }) => [field, file]));
+      const instance = fields.get("deviceInstance");
       const merged = await inSavepoint(tx, (savepoint) =>
         this.structureService.updateControllerIn(savepoint, context, own.id, own.version, {
-          description: pick("description", file.description, own.description),
-          location: pick("location", file.location, own.location),
-          ipAddress: pick("ipAddress", withoutLeadingZeros(file.ipAddress), own.ipAddress),
-          subnetMask: pick("subnetMask", withoutLeadingZeros(file.subnetMask), own.subnetMask),
-          gateway: pick("gateway", withoutLeadingZeros(file.gateway), own.gateway),
-          vlan: fields.has("vlan") && file.vlan ? file.vlan : own.vlan,
-          deviceInstance:
-            fields.has("deviceInstance") && file.deviceInstance !== undefined
-              ? file.deviceInstance
-              : own.deviceInstance,
+          description: fields.get("description") ?? own.description,
+          location: fields.get("location") ?? own.location,
+          ipAddress: fields.get("ipAddress") ?? own.ipAddress,
+          subnetMask: fields.get("subnetMask") ?? own.subnetMask,
+          gateway: fields.get("gateway") ?? own.gateway,
+          vlan: fields.get("vlan") ?? own.vlan,
+          deviceInstance: instance === undefined ? own.deviceInstance : Number(instance),
         }),
       );
       if (merged.ok) {

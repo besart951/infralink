@@ -1636,3 +1636,38 @@ test("FA-208, FA-708: ein veralteter B5-Import hängt eine inzwischen entfernte 
     plant.id,
   );
 });
+
+test("FA-207, FA-209: VLAN auf einzelnen Busblättern gilt allein für die zugehörige SPS", async () => {
+  const bus = { ...referenceSheet("ABA"), plants: [], description: "Keine SPS-Beschreibung" };
+  const bad = await previewOf(await optionalHeader(["VLAN-ID", "4095"], bus));
+  expect(bad.blockers).toContainEqual(expect.stringContaining("VLAN-ID"));
+  const single = await optionalHeader(["VLAN-ID", "00077"], bus);
+  const report = await previewOf(single);
+  expect(report.blockers).toEqual([]);
+  expect(report.controllers).toMatchObject([
+    { gaDevice: "AAA", differences: [{ key: "AAA|vlan", file: "77", selectable: true }] },
+  ]);
+  expect(await applyChoices(owner, single, report, { default: "file", fields: {} })).toMatchObject({
+    updated: 1,
+    skipped: [],
+  });
+  const record = await h.database.admin.query<{ vlan: string; description: string }>(
+    "select vlan,description from sps_controller where letter='A'",
+  );
+  expect(record.rows).toEqual([{ vlan: "77", description: "Schaltschrank Busgate Nord" }]);
+  const multiple = async (vlan: string) =>
+    writeWorkbook(
+      [bus, { ...referenceSheet("AAA"), plants: [] }].map((entry, index) => {
+        const rows = b5ControllerRows(entry).map((row) => [...row]);
+        rows[10] = [null, "VLAN-ID", index ? vlan : "00078"];
+        return { name: b5SheetName(entry.gaDevice), rows, controller: true };
+      }),
+    );
+  const conflict = await previewOf(await multiple("79"));
+  expect(conflict.blockers).toContainEqual(expect.stringContaining("widersprüchliche VLAN"));
+  const same = await previewOf(await multiple("78"));
+  expect(same.blockers).toEqual([]);
+  expect(
+    same.controllers.flatMap((c) => c.differences.filter((d) => d.field === "vlan")),
+  ).toMatchObject([{ key: "AAA|vlan", file: "78", infralink: "77" }]);
+});

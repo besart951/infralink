@@ -4,12 +4,42 @@ import { b2ReferenceLookup, NO_STATE_TEXT, plantOfName } from "./b5.ts";
 import type { CatalogTemplate, StateTextEntry } from "./catalog-import.ts";
 import type { CustomObjectValues, DeviceInput, ObjectValues } from "./field-device.ts";
 import { materializeDevice, templateCandidates } from "./field-device.ts";
+import { normalizeVlan } from "./formats.ts";
 import type { B4Combination, IwsCode, TemplateObject } from "./model.ts";
 import { templateObjectKey } from "./project-template.ts";
 import { objectAddress } from "./template.ts";
 import type { NamingScheme } from "./naming.ts";
 import type { HwPointCounts } from "./values.ts";
 import { HW_POINTS } from "./values.ts";
+
+/** FA-207, FA-209. Alle Blätter einer SPS teilen ihre optionale VLAN-ID. */
+export function b5ControllerVlans(
+  sheets: ReadonlyArray<Pick<B5ReadController, "sheet" | "gaDevice" | "vlan">>,
+  previous: ReadonlyMap<string, string | null>,
+) {
+  const values = new Map<string, string>();
+  const blockers: Array<string> = [];
+  for (const { sheet, gaDevice, vlan } of sheets) {
+    const letter = gaDevice.charAt(0);
+    const result = normalizeVlan(vlan ?? null, previous.get(letter));
+    if (!result.ok) {
+      blockers.push(`${sheet}: VLAN-ID muss eine ganze Zahl von 1 bis 4094 sein.`);
+      continue;
+    }
+    if (result.value === null) {
+      continue;
+    }
+    const first = values.get(letter);
+    if (first !== undefined && first !== result.value) {
+      blockers.push(
+        `${sheet}: widersprüchliche VLAN-IDs für Controller ${letter} (${first} und ${result.value}).`,
+      );
+      continue;
+    }
+    values.set(letter, result.value);
+  }
+  return { values, blockers };
+}
 
 /**
  * Plan für den Import bestehender B5-Dateien (Pflichtenheft 6.2, ADR 0007): Vorlage pro Feldgerät, Varianten als

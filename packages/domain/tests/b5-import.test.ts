@@ -12,8 +12,27 @@ import {
   deviceDescriptionText,
   isB5MergeField,
   parseB5Iws,
+  b5ControllerVlans,
   planB5Import,
 } from "../src/index.ts";
+
+test("FA-207, FA-209: VLAN am Bus gehört zur SPS, leere Angaben ändern nichts", () => {
+  const result = b5ControllerVlans(
+    [
+      { sheet: "Nord", gaDevice: "ABA", vlan: "00042" },
+      { sheet: "Süd", gaDevice: "ABB", vlan: "42" },
+      { sheet: "SPS", gaDevice: "AAA" },
+      { sheet: "Andere", gaDevice: "BAA", vlan: "4094" },
+      { sheet: "Leer", gaDevice: "CAA", vlan: " " },
+    ],
+    new Map(),
+  );
+  expect(result.blockers).toEqual([]);
+  expect([...result.values]).toEqual([
+    ["A", "42"],
+    ["B", "4094"],
+  ]);
+});
 
 /** Ausschnitt aus dem Referenzprojekt 228 1111 00, Controller BAA (Pflichtenheft Kapitel 8). */
 function object(
