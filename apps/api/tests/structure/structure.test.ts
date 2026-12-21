@@ -357,6 +357,18 @@ describe("Controller, Räume, MS/TP (FA-205 bis FA-210)", () => {
     expect(invalid.body).toMatchObject({ code: "PR-10" });
   });
 
+  test("PR-10: ungültige Maske ohne Gateway wird am Server abgewiesen", async () => {
+    const invalid = await call(owner, "post", `/cabinets/${ids.cabinet}/controllers`, {
+      ipAddress: "192.0.2.12",
+      subnetMask: "255.0.255.0",
+    });
+    expect(invalid.status).toBe(422);
+    expect(invalid.body).toMatchObject({
+      code: "PR-10",
+      message: expect.stringContaining("Subnetzmaske"),
+    });
+  });
+
   test("ein Controller steuert nur Anlagen seines Schaltschranks (FA-208)", async () => {
     const other = await call(owner, "post", `/building-groups/${ids.group}/cabinets`, {
       kind: "standard",

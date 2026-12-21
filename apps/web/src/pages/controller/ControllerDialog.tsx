@@ -1,5 +1,9 @@
 import type { paths } from "@infralink/api-client";
-import { suggestControllerLetter } from "@infralink/domain";
+import {
+  normalizeNetworkField,
+  networkFieldMessage,
+  suggestControllerLetter,
+} from "@infralink/domain";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { ChangeEvent, FormEvent } from "react";
 import { useId, useState } from "react";
@@ -54,6 +58,7 @@ export function ControllerDialog({ tenantId, target, onClose }: Props) {
   const [fields, setFields] = useState(() => headerFields(initial));
   const [plantIds, setPlantIds] = useState<ReadonlySet<string>>(new Set());
   const [error, setError] = useState<string>();
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<keyof typeof fields, string>>>({});
   const stale = controller?.version !== initial?.version;
   const suggested = suggestControllerLetter(cabinet?.controllers.map((c) => c.letter) ?? []);
   const name =
@@ -135,16 +140,33 @@ export function ControllerDialog({ tenantId, target, onClose }: Props) {
   function bind(key: keyof typeof fields) {
     return {
       name: key,
+      error: fieldErrors[key],
       value: fields[key],
       onChange: (event: ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
         const value = event.target.value;
         setFields((current) => ({ ...current, [key]: value }));
+        setFieldErrors((current) => ({ ...current, [key]: undefined }));
         setError(undefined);
       },
     };
   }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const errors: typeof fieldErrors = {};
+    for (const field of ["ipAddress", "subnetMask", "gateway"] as const) {
+      if (fields[field].trim() !== "" && !normalizeNetworkField(field, fields[field]).ok) {
+        errors[field] = networkFieldMessage(field);
+      }
+    }
+    setFieldErrors(errors);
+    const first = Object.keys(errors)[0];
+    if (first) {
+      const input = event.currentTarget.elements.namedItem(first);
+      if (input instanceof HTMLInputElement) {
+        input.focus();
+      }
+      return;
+    }
     if (!stale && !save.isPending) {
       save.mutate();
     }

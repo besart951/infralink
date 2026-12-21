@@ -1,3 +1,4 @@
+import { networkFieldMessage } from "@infralink/domain";
 import {
   Body,
   Controller,
@@ -169,7 +170,7 @@ function httpError(error: StructureError): never {
           : "Die Device Instance liegt ausserhalb von 0–4'194'302; bitte manuell setzen.",
       );
     case "PR-10":
-      throw apiError(422, "PR-10", `Ungültige Adresse im Feld ${error.field}: «${error.value}».`);
+      throw apiError(422, "PR-10", networkFieldMessage(error.field));
     case "NO_FREE_NUMBER":
       throw apiError(409, "NO_FREE_NUMBER", `Keine freie Nummer mehr (${error.scope}).`);
     case "IWS_REQUIRED":

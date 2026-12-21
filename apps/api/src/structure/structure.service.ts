@@ -20,7 +20,7 @@ import {
   formatGaDevice,
   formatRoomCode,
   isValidDeviceInstance,
-  normalizeIpv4,
+  normalizeNetworkField,
   normalizeNetwork,
   ok,
   suggestControllerLetter,
@@ -221,7 +221,7 @@ function normalizeHeader(
   for (const field of fields) {
     const value = trimmed[field];
     if (value !== "") {
-      const ip = normalizeIpv4(value);
+      const ip = normalizeNetworkField(field, value);
       if (!ip.ok) {
         return err({ code: "PR-10", field, value });
       }

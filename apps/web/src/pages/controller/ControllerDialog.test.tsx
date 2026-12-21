@@ -48,6 +48,20 @@ function view(client: QueryClient, controller = header, onClose = () => {}) {
 function field(name: string, value: string) {
   fireEvent.change(screen.getByRole("textbox", { name }), { target: { value } });
 }
+test("PR-10: ungültige Subnetzmaske ohne Gateway am Eingabefeld korrigieren", () => {
+  const send = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", send);
+  render(view(new QueryClient()));
+  field("Subnetzmaske", "255.0.255.0");
+  fireEvent.click(screen.getByRole("button", { name: "Speichern" }));
+  const mask = screen.getByRole("textbox", { name: "Subnetzmaske" });
+  expect(mask.getAttribute("aria-invalid")).toBe("true");
+  expect(document.activeElement).toBe(mask);
+  expect(send).not.toHaveBeenCalled();
+  field("Subnetzmaske", "255.255.255.0");
+  expect(mask.getAttribute("aria-invalid")).toBe("false");
+});
+
 test("FA-207: Kopfdaten gemeinsam mit ursprünglicher Version speichern", async () => {
   const send = vi.fn<typeof fetch>(async () =>
     Response.json({ controller: header, gatewayOutsideSubnet: false }),

@@ -423,6 +423,19 @@ describe("Controllerregeln", () => {
     expect(rules(checkControllerRules(input({ tenant })))).toEqual(["PR-09"]);
   });
 
+  test.each(["gateway", "ipAddress"] as const)(
+    "PR-10: Maske bei leerem Feld %s prüfen",
+    (field) => {
+      const header = { ...input().header, subnetMask: "255.0.255.0", [field]: "" };
+      expect(checkControllerRules(input({ header }))).toContainEqual(
+        expect.objectContaining({
+          rule: "PR-10",
+          severity: "blocks-save",
+          target: expect.objectContaining({ field: "subnetMask" }),
+        }),
+      );
+    },
+  );
   test("PR-10 und PR-11: Netzwerk", () => {
     const header = { ...input().header, gateway: "10.14.148.1" };
     const tenant = { deviceInstances: new Set<number>(), ipAddresses: new Set(["10.14.147.110"]) };

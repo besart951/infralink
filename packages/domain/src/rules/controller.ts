@@ -1,7 +1,7 @@
 import { findB4Combination, isRoomOrZone } from "../b4.ts";
 import type { Deviation } from "../deviation.ts";
 import { composeDescription } from "../description.ts";
-import { normalizeIpv4, normalizeNetwork } from "../formats.ts";
+import { normalizeNetworkField, networkFieldMessage, normalizeNetwork } from "../formats.ts";
 import type {
   B4Combination,
   BacnetObject,
@@ -152,13 +152,13 @@ function checkController(context: Context): void {
   if (networkFields.some((field) => header[field].trim() === "")) {
     // Unvollständig (PR-17 meldet das); ausgefüllte Adressen trotzdem einzeln prüfen (PR-10).
     for (const field of networkFields) {
-      if (header[field].trim() !== "" && !normalizeIpv4(header[field]).ok) {
+      if (header[field].trim() !== "" && !normalizeNetworkField(field, header[field]).ok) {
         add(
           context,
           "PR-10",
           "blocks-save",
           `Ungültige Netzwerkangabe: ${header[field]}.`,
-          "IPv4-Adressen im Format 10.14.147.110 eingeben.",
+          networkFieldMessage(field),
           { field },
         );
       }
@@ -172,7 +172,7 @@ function checkController(context: Context): void {
       "PR-10",
       "blocks-save",
       `Ungültige Netzwerkangabe: ${network.error.value}.`,
-      "IPv4-Adressen im Format 10.14.147.110 und eine gültige Subnetzmaske eingeben.",
+      networkFieldMessage(network.error.field),
       { field: network.error.field },
     );
     return;
