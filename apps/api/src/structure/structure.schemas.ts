@@ -280,6 +280,23 @@ export type CreateMstpBody = z.infer<typeof createMstpBody>;
 export const renameMstpBody = z.strictObject({ name: singleLine(120), version });
 export type RenameMstpBody = z.infer<typeof renameMstpBody>;
 
+export const explorerSearchSchema = z.object({
+  total: z.int(),
+  entries: z.array(
+    z.object({
+      cabinetId: z.uuid(),
+      number: z.string(),
+      cabinetName: z.string(),
+      groupName: z.string(),
+      iws: z.string().nullable(),
+      gaDevice: z.string().nullable(),
+      deviceName: z.string().nullable(),
+      description: z.string(),
+      ipAddress: z.string(),
+    }),
+  ),
+});
+
 export const cabinetDetailSchema = cabinetSummarySchema.extend({
   hasB5Reference: z.boolean(),
   controllerSuggestion: z

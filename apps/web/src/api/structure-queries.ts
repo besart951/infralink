@@ -22,6 +22,26 @@ export const buildingGroupsQuery = (tenantId: string, projectId?: string) =>
       ),
   });
 
+export const explorerSearchQuery = (
+  tenantId: string,
+  q: string,
+  projectId: string | undefined,
+  offset: number,
+) =>
+  queryOptions({
+    queryKey: [...structureKey(tenantId), "search", projectId ?? "alle", q, offset],
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await api.GET("/structure/search", {
+          params: {
+            header: tenantHeader(tenantId),
+            query: { q, ...projectQuery(projectId), offset },
+          },
+          signal,
+        }),
+      ),
+  });
+
 export const cabinetsQuery = (tenantId: string, groupId: string, projectId?: string) =>
   queryOptions({
     queryKey: [...structureKey(tenantId), "cabinets", groupId, projectId ?? "alle"],

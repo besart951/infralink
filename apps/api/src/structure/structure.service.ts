@@ -12,10 +12,12 @@ import {
   buildDeviceName,
   canEditMasterData,
   canEditStructure,
+  canManageProjects,
   controllerPermissions,
   canViewCabinet,
   err,
   formatCabinetNumber,
+  formatIwsSegment,
   lowerThanFirstPlant,
   formatGaDevice,
   formatRoomCode,
@@ -113,6 +115,18 @@ export type CabinetSummary = CabinetRow & {
 export type BuildingGroupSummary = BuildingGroupWithIws & {
   readonly cabinetCount: number;
   readonly counts: Counts;
+};
+
+type SearchHit = {
+  readonly cabinetId: string;
+  readonly number: string;
+  readonly cabinetName: string;
+  readonly groupName: string;
+  readonly iws: string | null;
+  readonly gaDevice: string | null;
+  readonly deviceName: string | null;
+  readonly description: string;
+  readonly ipAddress: string;
 };
 
 type ControllerView = ControllerRow &
@@ -310,6 +324,18 @@ export class StructureService {
     return status === "provisional" || canEditMasterData(context.member);
   }
 
+  /** Auch wenn ein Schrank in mehreren Projekten liegt, darf ein fremder Projektfilter
+   * dessen Zuordnungen nicht offenlegen (FA-104, FA-302). */
+  private async projectCabinets(tx: TenantTx, context: TenantContext, projectId: string) {
+    if (
+      !canManageProjects(context.member) &&
+      !(await this.projects.idsOfMember(tx, context.userId)).includes(projectId)
+    ) {
+      return [];
+    }
+    return this.projects.cabinetIds(tx, projectId);
+  }
+
   private async visibleCabinets(
     tx: TenantTx,
     context: TenantContext,
@@ -322,7 +348,9 @@ export class StructureService {
       ? new Map<string, ReadonlyArray<CabinetAssignment>>()
       : await this.projects.assignmentsFor(tx, context.userId, ids);
     const inProject =
-      projectId === undefined ? undefined : new Set(await this.projects.cabinetIds(tx, projectId));
+      projectId === undefined
+        ? undefined
+        : new Set(await this.projectCabinets(tx, context, projectId));
     return rows.flatMap((row) => {
       const own = assignments.get(row.id) ?? [];
       if (
@@ -336,6 +364,95 @@ export class StructureService {
   }
 
   // ── Gebäudegruppen und IWS-Codes (FA-201) ────────────────────────────────
+
+  /** FA-201, FA-302. Nur erlaubte Zeilen lesen, dann dieselbe Namensbildung wie im Schrank anwenden. */
+  async search(
+    context: TenantContext,
+    term: string,
+    projectId: string | undefined,
+    offset: number,
+  ) {
+    return this.transaction(context, async (tx) => {
+      const ids =
+        projectId !== undefined
+          ? await this.projectCabinets(tx, context, projectId)
+          : canManageProjects(context.member)
+            ? undefined
+            : await this.projects.cabinetIdsOfMember(tx, context.userId);
+      const rows = await this.cabinets.explorerRows(tx, ids);
+      const exact: Array<SearchHit> = [];
+      const partial: Array<SearchHit> = [];
+      const needle = term.toLowerCase();
+      const add = (hit: SearchHit, values: ReadonlyArray<string>) => {
+        const keys = values.map((v) => v.toLowerCase());
+        if (keys.includes(needle)) {
+          exact.push(hit);
+        } else if (keys.some((key) => key.includes(needle))) {
+          partial.push(hit);
+        }
+      };
+      let lastCabinet: string | undefined;
+      let lastController: string | undefined;
+      for (const row of rows) {
+        const { cabinetId, cabinetName, groupName, controller, iws, bus } = row;
+        const number = formatCabinetNumber(row);
+        const common = {
+          cabinetId,
+          cabinetName,
+          groupName,
+          number,
+          iws: iws ? iws.letter + iws.number : null,
+        };
+        if (cabinetId !== lastCabinet) {
+          lastCabinet = cabinetId;
+          const code = iws && formatIwsSegment(iws);
+          add({ ...common, gaDevice: null, deviceName: null, description: "", ipAddress: "" }, [
+            cabinetName,
+            number,
+            number.replaceAll(" ", "_"),
+            number.replaceAll(" ", ""),
+            common.iws ?? "",
+            code?.ok ? code.value : "",
+          ]);
+        }
+        if (!controller) {
+          continue;
+        }
+        const sheet = (child: typeof bus) => {
+          const ga = formatGaDevice(controller.letter, child?.letter, child?.deviceTypeLetter);
+          if (!ga.ok) {
+            return;
+          }
+          const deviceName = iws
+            ? (this.deviceName(
+                iws,
+                row.buildingGroup,
+                row.firstPlant,
+                controller.letter,
+                child ?? undefined,
+              ) ?? null)
+            : null;
+          const description = child?.name ?? controller.description;
+          const ipAddress = child ? "" : controller.ipAddress;
+          add({ ...common, gaDevice: ga.value, deviceName, description, ipAddress }, [
+            ga.value,
+            deviceName ?? "",
+            description,
+            ipAddress,
+          ]);
+        };
+        if (controller.id !== lastController) {
+          lastController = controller.id;
+          sheet(null);
+        }
+        if (bus) {
+          sheet(bus);
+        }
+      }
+      const all = [...exact, ...partial];
+      return { total: all.length, entries: all.slice(offset, offset + 30) };
+    });
+  }
 
   async listBuildingGroups(
     context: TenantContext,
@@ -783,8 +900,9 @@ export class StructureService {
     group: number,
     firstPlant: number,
     letter: string,
+    bus?: Pick<MstpRow, "letter" | "deviceTypeLetter">,
   ): string | undefined {
-    const ga = formatGaDevice(letter);
+    const ga = formatGaDevice(letter, bus?.letter, bus?.deviceTypeLetter);
     if (!ga.ok) {
       return undefined;
     }

@@ -30,6 +30,7 @@ import {
   buildingGroupSchema,
   buildingGroupSummarySchema,
   cabinetDetailSchema,
+  explorerSearchSchema,
   cabinetSchema,
   cabinetSummarySchema,
   changeIwsCodeBody,
@@ -297,6 +298,27 @@ export class StructureController {
   ): Promise<ReadonlyArray<Dto<typeof buildingGroupSummarySchema>>> {
     const groups = await this.structure.listBuildingGroups(context, projectId);
     return groups.map((group) => buildingGroupSummarySchema.parse(group));
+  }
+
+  /** FA-201, FA-302. Höchstens 30 sichtbare Pfade, genaue Treffer zuerst. */
+  @Get("structure/search")
+  @ApiQuery({ name: "q", required: true, type: String })
+  @ApiQuery({ name: "projectId", required: false, schema: { type: "string", format: "uuid" } })
+  @ApiQuery({ name: "offset", required: false, type: Number })
+  @ZodResponse(200, explorerSearchSchema)
+  async search(
+    @CurrentTenant() context: TenantContext,
+    @Query("q") query: string,
+    @Query("projectId", projectQuery) projectId: string | undefined,
+    @Query("offset", new ParseIntPipe({ optional: true })) offset: number | undefined,
+  ): Promise<Dto<typeof explorerSearchSchema>> {
+    const parsed = z.string().trim().min(1).max(200).safeParse(query);
+    if (!parsed.success) {
+      throw apiError(400, "INVALID_SEARCH", "Einen Suchbegriff mit 1 bis 200 Zeichen eingeben.");
+    }
+    return explorerSearchSchema.parse(
+      await this.structure.search(context, parsed.data, projectId, Math.max(0, offset ?? 0)),
+    );
   }
 
   @Post("building-groups")

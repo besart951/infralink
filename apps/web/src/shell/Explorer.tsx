@@ -1,14 +1,16 @@
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate, useParams, useRouterState } from "@tanstack/react-router";
-import { useState } from "react";
+import { Link, useNavigate, useParams, useRouterState } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
 import {
   buildingGroupsQuery,
   cabinetQuery,
   cabinetsQuery,
   countLabel,
+  explorerSearchQuery,
   projectsQuery,
 } from "../api/structure-queries.ts";
 import {
+  Button,
   EmptyState,
   Field,
   PanelHeader,
@@ -63,10 +65,23 @@ export function Explorer({ tenantId, onNavigate }: Props) {
   const project = projectId === ALL ? undefined : projectId;
   const groups = useQuery(buildingGroupsQuery(tenantId, project));
   const projects = useQuery(projectsQuery(tenantId));
-  const toggle = (id: string) => setOpen((current) => toggled(current, id));
-
+  // Filtertreffer öffnen nur auf ausdrückliche Auswahl. Sonst würde jedes
+  // Zeichen die Detailabfragen zuvor geöffneter Schränke erneut starten.
+  const [searchOpen, setSearchOpen] = useState<ReadonlySet<string>>(() => new Set());
+  const term = filter.trim();
+  const toggle = (id: string) =>
+    (term ? setSearchOpen : setOpen)((current) => toggled(current, id));
   const visible = (groups.data ?? []).filter((group) =>
-    matches(filter, String(group.number).padStart(3, "0"), group.name),
+    matches(
+      term,
+      String(group.number).padStart(3, "0"),
+      group.name,
+      group.sector ?? "",
+      ...group.iwsCodes.flatMap((iws) => [
+        iws.letter + iws.number,
+        iws.letter + String(iws.number).padStart(3, "0"),
+      ]),
+    ),
   );
 
   return (
@@ -82,26 +97,46 @@ export function Explorer({ tenantId, onNavigate }: Props) {
               .filter((entry) => entry.status === "open")
               .map((entry) => ({ value: entry.id, label: entry.name })),
           ]}
-          onChange={(event) => setProjectId(event.target.value)}
+          onChange={(event) => {
+            setProjectId(event.target.value);
+            setSearchOpen(new Set());
+          }}
         />
         <SearchInput
-          placeholder="Gruppe, z. B. 228 …"
-          label="Gebäudegruppen filtern"
+          placeholder="Gruppe, Schrank, IWS, GA, IP …"
+          label="Gruppe, Schrank, IWS, GA-Gerät oder IP suchen"
+          maxLength={200}
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && filter && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              event.stopPropagation();
+              setFilter("");
+            }
+          }}
           value={filter}
-          onChange={(event) => setFilter(event.target.value)}
+          onChange={(event) => {
+            setFilter(event.target.value);
+            setSearchOpen(new Set());
+          }}
         />
       </div>
+      {term ? (
+        <ExplorerResults
+          key={JSON.stringify([project, term])}
+          term={term}
+          tenantId={tenantId}
+          projectId={project}
+          hasGroups={visible.length > 0}
+          onNavigate={onNavigate}
+        />
+      ) : null}
       {groups.isError ? (
         <LoadError error={groups.error} onRetry={() => void groups.refetch()} />
-      ) : visible.length === 0 ? (
+      ) : visible.length === 0 && term ? null : visible.length === 0 ? (
         <EmptyState
           title={groups.isPending ? "Wird geladen …" : "Keine Gebäudegruppen"}
           text={
-            groups.isPending
-              ? ""
-              : filter === ""
-                ? "Die Struktur erscheint nach dem Import der Anlagedatenbank."
-                : "Kein Treffer für diesen Filter."
+            groups.isPending ? "" : "Die Struktur erscheint nach dem Import der Anlagedatenbank."
           }
         />
       ) : (
@@ -112,7 +147,7 @@ export function Explorer({ tenantId, onNavigate }: Props) {
               tenantId={tenantId}
               projectId={project}
               group={group}
-              open={open}
+              open={term ? searchOpen : open}
               onToggle={toggle}
               onNavigate={onNavigate}
             />
@@ -120,6 +155,136 @@ export function Explorer({ tenantId, onNavigate }: Props) {
         </Tree>
       )}
     </>
+  );
+}
+
+/** FA-302, FA-551. Ein neuer Projekt- oder Suchbegriff entfernt die alten Links sofort.
+ * Native Links lassen sich mit Tab erreichen und in einem neuen Tab öffnen. */
+function ExplorerResults({
+  tenantId,
+  term,
+  projectId,
+  hasGroups,
+  onNavigate,
+}: {
+  readonly tenantId: string;
+  readonly term: string;
+  readonly projectId: string | undefined;
+  readonly hasGroups: boolean;
+  readonly onNavigate: (() => void) | undefined;
+}) {
+  const [ready, setReady] = useState(false);
+  const [pages, setPages] = useState([0]);
+  const offset = pages.at(-1) ?? 0;
+  const nextFocus = useRef(false);
+  const first = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    const timer = setTimeout(() => setReady(true), 200);
+    return () => clearTimeout(timer);
+  }, []);
+  const result = useQuery({
+    ...explorerSearchQuery(tenantId, term, projectId, offset),
+    enabled: ready,
+  });
+  const data = result.data;
+  useEffect(() => {
+    if (data && nextFocus.current) {
+      first.current?.focus();
+      nextFocus.current = false;
+    }
+  }, [data]);
+  if (result.isError) {
+    return <LoadError error={result.error} onRetry={() => void result.refetch()} />;
+  }
+  if (!ready || !data) {
+    return (
+      <p role="status" className="il-td-meta app-panel-search">
+        Suche läuft …
+      </p>
+    );
+  }
+  if (!data.total && !offset) {
+    return hasGroups ? null : (
+      <EmptyState title="Keine Treffer" text="Suchbegriff oder Projekt ändern." />
+    );
+  }
+  const end = offset + data.entries.length;
+  return (
+    <nav className="app-explorer-results" aria-label="Suchtreffer">
+      <p role="status" className="il-td-meta">
+        {data.entries.length ? `${offset + 1}–${end} von ${data.total}` : "Keine weiteren Treffer"}
+      </p>
+      <ul>
+        {data.entries.map((row, index) => {
+          const path = (
+            <span className="il-td-meta">
+              {row.groupName} · {row.number}
+              {row.iws ? " · " + row.iws : ""}
+            </span>
+          );
+          return (
+            <li key={row.cabinetId + ":" + row.gaDevice}>
+              {row.gaDevice ? (
+                <Link
+                  ref={index === 0 ? first : undefined}
+                  onClick={onNavigate}
+                  to="/m/$tenantId/anlagen/$group/$cabinet/$controller"
+                  params={{
+                    tenantId,
+                    group: row.number.slice(0, 3),
+                    cabinet: row.number.slice(4),
+                    controller: row.gaDevice,
+                  }}
+                  search={{}}
+                >
+                  <strong>
+                    {row.gaDevice} {row.description}
+                  </strong>
+                  {path}
+                  <span>{row.cabinetName}</span>
+                  {row.deviceName ? <span className="il-mono">{row.deviceName}</span> : null}
+                  {row.ipAddress ? <span className="il-mono">{row.ipAddress}</span> : null}
+                </Link>
+              ) : (
+                <Link
+                  ref={index === 0 ? first : undefined}
+                  onClick={onNavigate}
+                  to="/m/$tenantId/schraenke/$cabinetId"
+                  params={{ tenantId, cabinetId: row.cabinetId }}
+                >
+                  <strong>{row.cabinetName}</strong>
+                  {path}
+                </Link>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {offset > 0 || end < data.total ? (
+        <div className="app-pager">
+          <Button
+            size="sm"
+            disabled={offset === 0}
+            onClick={() => {
+              nextFocus.current = true;
+              setPages(pages.slice(0, -1));
+            }}
+          >
+            Zurück
+          </Button>
+          <Button
+            size="sm"
+            disabled={end >= data.total}
+            onClick={() => {
+              nextFocus.current = true;
+              setPages([...pages, end]);
+            }}
+          >
+            Weiter
+          </Button>
+        </div>
+      ) : null}
+    </nav>
   );
 }
 

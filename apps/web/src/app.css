@@ -198,6 +198,35 @@ body {
   border-inline-start: 1px solid var(--line);
 }
 
+.app-explorer-results {
+  padding: var(--space-2);
+  border-block-end: 1px solid var(--line);
+}
+.app-explorer-results ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.app-explorer-results p {
+  margin: var(--space-1);
+}
+.app-explorer-results a {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border-radius: var(--radius-md);
+  overflow-wrap: anywhere;
+  text-decoration: none;
+  color: var(--ink-soft);
+}
+.app-explorer-results a:is(:hover, :focus-visible, [aria-current="page"]) {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.app-explorer-results a:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
 .app-panel-search {
   padding: var(--space-2) var(--space-3);
   border-block-end: 1px solid var(--line);

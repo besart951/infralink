@@ -13,6 +13,7 @@ import {
   buildingGroupSchema,
   buildingGroupSummarySchema,
   cabinetDetailSchema,
+  explorerSearchSchema,
   cabinetSchema,
   cabinetSummarySchema,
   iwsCodeSchema,
@@ -148,6 +149,9 @@ afterAll(async () => {
   await database.stop();
 });
 
+const searchPath = (q: string, projectId?: string) =>
+  "/structure/search?q=" + encodeURIComponent(q) + (projectId ? "&projectId=" + projectId : "");
+
 const ids = {
   iws: "",
   group: "",
@@ -158,6 +162,7 @@ const ids = {
   controllerA: "",
   controllerC: "",
   project: "",
+  pastProject: "",
 };
 
 describe("Gebäudegruppen und IWS-Codes (FA-201)", () => {
@@ -597,6 +602,7 @@ describe("Projekte und Sichtbarkeit (FA-104, FA-301 bis FA-304)", () => {
       ).body,
     );
     ids.project = first.id;
+    ids.pastProject = first.id;
     expect(first).toMatchObject({ startDate: "2026-01-01", endDate: "2027-12-31", status: "open" });
     expect((await call(owner, "put", `/projects/${first.id}/cabinets/${ids.cabinet}`)).status).toBe(
       204,
@@ -685,6 +691,59 @@ describe("Projekte und Sichtbarkeit (FA-104, FA-301 bis FA-304)", () => {
         })
       ).status,
     ).toBe(403);
+  });
+
+  test("FA-201, FA-302: Suche nach GA, Namen, IWS, IP und Schrank nur mit sichtbarem Pfad", async () => {
+    const search = async (q: string, projectId?: string) => {
+      const response = await call(planner, "get", searchPath(q, projectId));
+      expect(response.status).toBe(200);
+      return explorerSearchSchema.parse(response.body);
+    };
+    const aba = {
+      cabinetId: ids.cabinet,
+      number: "228 1111 00",
+      groupName: "Busgate Süd",
+      gaDevice: "ABA",
+      deviceName: "B016_228_1111_ABA",
+      description: "Raumregler",
+    };
+    for (const q of ["aba", "RAUMREGLER", "B016_228_1111_aba"]) {
+      expect(await search(q, ids.project)).toMatchObject({ total: 1, entries: [aba] });
+    }
+    expect(await search("10.14.147.110")).toMatchObject({
+      total: 3,
+      entries: expect.arrayContaining([
+        expect.objectContaining({ gaDevice: "BAA", ipAddress: "10.14.147.110" }),
+      ]),
+    });
+    for (const q of ["228111100", "228 1111 00", "228_1111_00", "B16", "B016"]) {
+      expect(await search(q)).toMatchObject({
+        entries: expect.arrayContaining([
+          expect.objectContaining({ cabinetId: ids.cabinet, gaDevice: null }),
+        ]),
+      });
+    }
+    expect(await search("Unterstation")).toEqual({ entries: [], total: 0 });
+    expect(await search("B016_228_3611_AAA")).toEqual({ entries: [], total: 0 });
+    expect(await search("ABA", ids.pastProject)).toEqual({ entries: [], total: 0 });
+    expect((await call(owner, "get", searchPath("Unterstation", ids.project))).body).toEqual({
+      entries: [],
+      total: 0,
+    });
+    expect((await call(owner, "get", searchPath("Unterstation"))).body).toMatchObject({
+      total: 1,
+      entries: [{ cabinetId: ids.otherCabinet }],
+    });
+    expect((await call(owner, "get", searchPath("ABA", ids.pastProject))).body).toMatchObject({
+      total: 1,
+    });
+    expect((await call(owner, "get", searchPath("ABA") + "&offset=1")).body).toEqual({
+      total: 1,
+      entries: [],
+    });
+    expect((await call(owner, "get", searchPath("  "))).status).toBe(400);
+    expect((await call(owner, "get", searchPath("abc") + "&q=def")).status).toBe(400);
+    expect((await call(owner, "get", searchPath("a".repeat(201)))).status).toBe(400);
   });
 
   test("Unternehmer sieht, bearbeitet aber die Struktur nicht", async () => {
