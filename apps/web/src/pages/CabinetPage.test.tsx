@@ -1,0 +1,86 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { cleanup, render, screen, within } from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vite-plus/test";
+import { Toaster } from "../feedback/toaster.tsx";
+import { CabinetPage } from "./CabinetPage.tsx";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+test("FA-201, FA-207, FA-209: Sektor, SPS-Beschreibung, technische Kennung und Busname bleiben getrennt", async () => {
+  const counts = { fieldDevices: 0, objects: 0 };
+  const cabinet = {
+    id: "c",
+    name: "Verteilung",
+    number: "228 1111 00",
+    numberStatus: "confirmed",
+    counts,
+    canEdit: false,
+    buildingGroup: { number: 228, name: "Busgate Süd", sector: "Betrieb" },
+    iwsCode: { letter: "B", number: 15 },
+    importIssue: null,
+    importRemark: null,
+    remark: null,
+    plants: [],
+    controllers: [
+      {
+        id: "b",
+        letter: "B",
+        deviceName: "B015_228_1111_BAA",
+        deviceInstance: 1_501_228,
+        description: "Zuluft West",
+        ipAddress: "",
+        plantIds: [],
+        canEditStructure: false,
+        counts,
+        mstpDevices: [{ id: "m", gaDevice: "BBA", name: "Raumregler", counts }],
+      },
+    ],
+  };
+  vi.stubGlobal("scrollTo", vi.fn());
+  vi.stubGlobal("fetch", async (request: Request) =>
+    Response.json(new URL(request.url).pathname === "/cabinets/c" ? cabinet : []),
+  );
+  const root = createRootRoute();
+  const route = createRoute({
+    getParentRoute: () => root,
+    path: "/m/$tenantId/schraenke/$cabinetId",
+    component: CabinetPage,
+  });
+  const router = createRouter({
+    routeTree: root.addChildren([route]),
+    history: createMemoryHistory({ initialEntries: ["/m/t/schraenke/c"] }),
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <Toaster>
+        <RouterProvider router={router} />
+      </Toaster>
+    </QueryClientProvider>,
+  );
+  const table = within(await screen.findByRole("region", { name: "SPS-Controller" }));
+  expect(screen.getByText("228 Busgate Süd")).toBeTruthy();
+  expect(screen.getByText("Sektor:")).toBeTruthy();
+  expect(screen.getByText("Betrieb")).toBeTruthy();
+  expect(table.getByRole("columnheader", { name: "SPS-Beschreibung" })).toBeTruthy();
+  expect(table.getByText("Zuluft West")).toBeTruthy();
+  const bus = table.getByRole("row", { name: /MS\/TP-Gerät BBA Raumregler/ });
+  expect(within(bus).getByText("MS/TP an BAA")).toBeTruthy();
+  expect(within(bus).getByText(/davon 0 FG/)).toBeTruthy();
+  expect(within(bus).queryByText("Zuluft West")).toBeNull();
+  expect(table.getByText("B015_228_1111_BAA")).toBeTruthy();
+  expect(
+    table.getByRole("link", { name: "MS/TP-Gerät BBA Raumregler" }).getAttribute("href"),
+  ).toContain("/BBA");
+  expect(table.getByRole("button", { name: "Kopfdaten BAA" })).toBeTruthy();
+  expect(table.queryByRole("button", { name: /umbenennen|verschieben|löschen/i })).toBeNull();
+});

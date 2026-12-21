@@ -132,7 +132,7 @@ const FIELD_LABEL: ReadonlyMap<string, string> = new Map([
   ["subnetMask", "Subnetz"],
   ["gateway", "Gateway"],
   ["vlan", "VLAN-ID"],
-  ["location", "Location"],
+  ["location", "Standort"],
   ["deviceInstance", "Device Instance"],
 ]);
 
@@ -416,6 +416,7 @@ function B5Report({ report, merge }: { readonly report: Report; readonly merge: 
               .map((difference) => (
                 <DifferenceItem
                   key={difference.key}
+                  controller
                   difference={difference}
                   merge={merge}
                   blocked={undefined}
@@ -667,10 +668,12 @@ function notSelectable(difference: Difference, blocked: string | undefined): str
 
 /** Eine Abweichung: wählbar mit Datei oder InfraLink, sonst nur angezeigt mit Grund. */
 function DifferenceItem({
+  controller,
   difference,
   merge,
   blocked,
 }: {
+  readonly controller?: boolean;
   readonly difference: Difference;
   readonly merge: Merge;
   /** Gesperrtes oder unklares Gerät: keine Wahl, InfraLink bleibt. */
@@ -687,13 +690,18 @@ function DifferenceItem({
     );
   }
   const [record = ""] = difference.key.split("|");
-  const field = FIELD_LABEL.get(difference.field) ?? difference.field;
+  const field =
+    controller && difference.field === "description"
+      ? "SPS-Beschreibung"
+      : (FIELD_LABEL.get(difference.field) ?? difference.field);
   if (!difference.selectable || blocked !== undefined) {
     return (
       <li>
         <span className="il-mono">{record}</span> {field}: Datei {shown(difference.file)}, InfraLink{" "}
         {shown(difference.infralink)}{" "}
-        <span className="il-field-hint">({notSelectable(difference, blocked)})</span>
+        <span className="il-field-hint">
+          ({controller ? "in der Datei leer" : notSelectable(difference, blocked)})
+        </span>
       </li>
     );
   }

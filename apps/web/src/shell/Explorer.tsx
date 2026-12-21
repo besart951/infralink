@@ -295,6 +295,7 @@ type GroupProps = {
     readonly id: string;
     readonly number: number;
     readonly name: string;
+    readonly sector: string | null;
     readonly counts: { readonly fieldDevices: number; readonly objects: number };
   };
   readonly open: ReadonlySet<string>;
@@ -311,7 +312,7 @@ function GroupNode({ tenantId, projectId, group, open, onToggle, onNavigate }: G
       <TreeNode
         kind="building"
         code={String(group.number).padStart(3, "0")}
-        name={group.name}
+        name={group.sector ? `${group.name} · Sektor ${group.sector}` : group.name}
         count={countLabel(group.counts)}
         open={expanded}
         onClick={() => onToggle(groupKey)}

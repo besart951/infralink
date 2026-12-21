@@ -28,9 +28,7 @@ import { LoadError } from "../feedback/LoadError.tsx";
 import { TableScroll } from "../shell/TableScroll.tsx";
 
 import { ControllerDialog } from "./controller/ControllerDialog.tsx";
-
 import { ControllerPlants } from "./controller/ControllerPlants.tsx";
-
 import { MstpDialog } from "./controller/MstpDialog.tsx";
 
 const route = getRouteApi("/m/$tenantId/schraenke/$cabinetId");
@@ -212,6 +210,7 @@ export function CabinetPage() {
             label: "Gebäudegruppe",
             value: `${detail.buildingGroup.number} ${detail.buildingGroup.name}`,
           },
+          { label: "Sektor", value: detail.buildingGroup.sector || "–" },
           { label: "IWS", value: iws },
           { label: "Raum", value: detail.roomNumber ?? "–" },
           {
@@ -244,7 +243,7 @@ export function CabinetPage() {
         <EmptyState title="Keine Anlagen" text="Dieser Schaltschrank hat noch keine Anlage." />
       ) : (
         <TableScroll label="Anlagen">
-          <table className="il-table app-table">
+          <table className="il-table app-table app-plant-table">
             <thead>
               <tr>
                 <th scope="col">Anlage</th>
@@ -338,11 +337,11 @@ export function CabinetPage() {
         <EmptyState title="Keine Controller" text="Der erste Controller erhält den Buchstaben A." />
       ) : (
         <TableScroll label="SPS-Controller">
-          <table className="il-table app-table">
+          <table className="il-table app-table app-sps-table">
             <thead>
               <tr>
                 <th scope="col">GA-Gerät</th>
-                <th scope="col">Kopfdaten</th>
+                <th scope="col">SPS-Beschreibung</th>
                 <th scope="col">Device Name</th>
                 <th scope="col">Instance</th>
                 <th scope="col">IP</th>
@@ -350,9 +349,9 @@ export function CabinetPage() {
                 <th scope="col">Inhalt</th>
               </tr>
             </thead>
-            <tbody>
-              {detail.controllers.map((controller) => (
-                <tr key={controller.id}>
+            {detail.controllers.map((controller) => (
+              <tbody key={controller.id}>
+                <tr>
                   <td>
                     <div className="app-actions">
                       {controllerLink(controller.letter + "AA")}
@@ -367,26 +366,9 @@ export function CabinetPage() {
                         </Button>
                       ) : null}
                     </div>
-                    {controller.mstpDevices.map((device) => (
-                      <div key={device.id} className="app-actions">
-                        {controllerLink(device.gaDevice, undefined, undefined, device.name)}
-                        <span>{device.name}</span>
-                        {controller.canEditStructure ? (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            aria-label={`MS/TP-Gerät ${device.gaDevice} umbenennen`}
-                            onClick={() =>
-                              setBus({ controllerId: controller.id, deviceId: device.id })
-                            }
-                          >
-                            Umbenennen
-                          </Button>
-                        ) : null}
-                      </div>
-                    ))}
                   </td>
-                  <td>
+                  <td className="app-sps-description">
+                    <span>{controller.description || "–"}</span>
                     <Button
                       size="sm"
                       variant="ghost"
@@ -410,8 +392,38 @@ export function CabinetPage() {
                   </td>
                   <td>{countLabel(controller.counts)}</td>
                 </tr>
-              ))}
-            </tbody>
+                {controller.mstpDevices.map((device) => (
+                  <tr key={device.id} className="app-sps-bus">
+                    <td>
+                      <div className="app-actions">
+                        {controllerLink(device.gaDevice, undefined, undefined, device.name)}
+                        <span className="il-td-meta">MS/TP an {controller.letter}AA</span>
+                      </div>
+                    </td>
+                    <td colSpan={5}>
+                      <div className="app-actions">
+                        <span>{device.name || "–"}</span>
+                        {controller.canEditStructure ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            aria-label={`MS/TP-Gerät ${device.gaDevice} umbenennen`}
+                            onClick={() =>
+                              setBus({ controllerId: controller.id, deviceId: device.id })
+                            }
+                          >
+                            Umbenennen
+                          </Button>
+                        ) : null}
+                      </div>
+                    </td>
+                    <td>
+                      <span className="il-td-meta">davon {countLabel(device.counts)}</span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            ))}
           </table>
         </TableScroll>
       )}

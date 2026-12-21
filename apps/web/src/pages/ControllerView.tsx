@@ -591,7 +591,7 @@ function ControllerWorkspace() {
 
   return (
     <section
-      className="app-view"
+      className="app-view app-controller"
       aria-labelledby="controller-title"
       onBlurCapture={(event) => {
         if (event.target.tagName === "INPUT") {
@@ -660,7 +660,13 @@ function ControllerWorkspace() {
     >
       <PanelHeader
         title={<span id="controller-title">{sheetLabel}</span>}
-        subtitle={resolved.mstp?.name || resolved.cabinet?.name}
+        subtitle={
+          resolved.mstp
+            ? resolved.mstp.name || "MS/TP-Gerät"
+            : resolved.controller
+              ? resolved.controller.description || "Ohne SPS-Beschreibung"
+              : undefined
+        }
         actions={
           <div className="app-actions app-controller-actions">
             {resolved.controller && !resolved.mstp ? (
@@ -786,7 +792,10 @@ function ControllerWorkspace() {
       <Breadcrumb
         items={[
           { label: group, kind: "code" },
-          { label: cabinet, kind: "code" },
+          {
+            label: resolved.cabinet ? `${cabinet} ${resolved.cabinet.name}` : cabinet,
+            kind: "code",
+          },
           { label: gaDevice, kind: "sps" },
           ...(selectedPlant === undefined
             ? []

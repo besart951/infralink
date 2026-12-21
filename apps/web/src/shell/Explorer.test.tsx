@@ -70,7 +70,7 @@ function renderExplorer() {
 test("FA-201, FA-302: Suche behält den Pfad, trennt Projekte und verwirft veraltete Treffer", async () => {
   const urls = renderExplorer();
   const input = await screen.findByRole("searchbox");
-  await screen.findByRole("treeitem", { name: /Busgate Süd/ });
+  await screen.findByRole("treeitem", { name: /Busgate Süd.*Sektor Nord/ });
   fireEvent.change(input, { target: { value: "BA" } });
   fireEvent.change(input, { target: { value: "BAA" } });
   const link = await screen.findByRole("link", { name: /B015_228_1111_BAA/ });

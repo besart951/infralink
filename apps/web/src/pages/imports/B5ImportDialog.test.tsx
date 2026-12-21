@@ -130,6 +130,13 @@ test("FA-207, 6.2: Sperre klar anzeigen und VLAN-Einzelwahl nur für die geprüf
         version: 3,
         differences: [
           { key: "BAA|vlan", field: "vlan", selectable: true, file: "4094", infralink: "1" },
+          {
+            key: "BAA|description",
+            field: "description",
+            selectable: false,
+            file: "",
+            infralink: "Zuluft West",
+          },
         ],
       },
     ],
@@ -149,6 +156,8 @@ test("FA-207, 6.2: Sperre klar anzeigen und VLAN-Einzelwahl nur für die geprüf
   expect(screen.queryByRole("button", { name: "Übernehmen" })).toBeNull();
   preview("vlan.xlsx");
   const group = await screen.findByRole("group", { name: /BAA VLAN-ID/ });
+  expect(screen.getByText(/SPS-Beschreibung/)).toBeTruthy();
+  expect(screen.queryByText(/folgt aus den Texten/)).toBeNull();
   expect(
     within(group).getByRole<HTMLInputElement>("radio", { name: "InfraLink «1»" }).checked,
   ).toBe(true);
