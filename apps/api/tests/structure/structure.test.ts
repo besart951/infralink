@@ -566,6 +566,63 @@ describe("Umbenennen der Objektnamen (FA-201, FA-204)", () => {
     expect(Number(events.rows[0]?.count)).toBe(2);
   });
 
+  test("FA-201, FA-204, FA-708: IWS-Wirkung vorab, kein Umbenennen gesperrter Controller und keine Teiländerungen", async () => {
+    const path = `/iws-codes/${ids.iws}`;
+    const values = { letter: "B", number: 17, version: 2 };
+    const url = `/cabinets/${ids.cabinet}`;
+    const current = async () => cabinetDetailSchema.parse((await call(owner, "get", url)).body);
+    expect((await call(planner, "get", path + "/impact")).status).toBe(403);
+    expect((await call(planner, "patch", path, values)).status).toBe(403);
+    const impact = await call(owner, "get", path + "/impact");
+    expect(impact.status).toBe(200);
+    expect(impact.body).toMatchObject({ controllers: 4, objects: 1, locked: 0, version: 2 });
+    expect((await call(owner, "patch", path, { ...values, version: 1 })).body).toMatchObject({
+      code: "VERSION_CONFLICT",
+    });
+    const before = await current();
+    const other = iwsCodeSchema.parse(
+      (await call(owner, "post", "/iws-codes", { letter: "Z", number: 887 })).body,
+    );
+    const set = "/building-groups/" + ids.group + "/iws-codes";
+    expect((await call(owner, "put", set, { iwsCodeIds: [ids.iws, other.id] })).status).toBe(204);
+    const edit = {
+      name: before.name,
+      roomNumber: before.roomNumber,
+      remark: before.remark,
+      version: before.version,
+    };
+    const status = async (value: string) =>
+      database.admin.query("update sps_controller set status=$2 where id=$1", [
+        ids.controllerA,
+        value,
+      ]);
+    try {
+      await status("released-phase-3");
+      expect((await call(owner, "get", path + "/impact")).body).toMatchObject({ locked: 1 });
+      for (const [route, body] of [
+        [path, values],
+        [url, { ...edit, iwsCodeId: other.id }],
+      ] as const) {
+        const blocked = await call(owner, "patch", route, body);
+        expect(blocked.status).toBe(403);
+        expect(blocked.body).toMatchObject({ code: "CONTROLLER_LOCKED" });
+      }
+      expect(await current()).toMatchObject({
+        version: before.version,
+        iwsCode: { id: ids.iws, letter: "B", number: 16, version: 2 },
+      });
+      expect(
+        (await database.admin.query("select object_name from bacnet_object")).rows,
+      ).toContainEqual({ object_name: "B016_228_2112_AAA_R03Vtl14_AO01" });
+    } finally {
+      await status("draft");
+      await call(owner, "put", set, { iwsCodeIds: [ids.iws] });
+    }
+    expect((await call(owner, "patch", url, { ...edit, iwsCodeId: null })).body).toMatchObject({
+      code: "IWS_HAS_OBJECTS",
+    });
+  });
+
   test("Zähler im Explorer (FA-551)", async () => {
     const cabinets = z
       .array(cabinetSummarySchema)

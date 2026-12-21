@@ -578,6 +578,36 @@ export class StructureService {
     });
   }
 
+  async iwsImpact(
+    context: TenantContext,
+    id: string,
+  ): Promise<
+    Result<
+      { version: number; cabinets: number; controllers: number; objects: number; locked: number },
+      StructureError
+    >
+  > {
+    if (!canEditMasterData(context.member)) {
+      return err(FORBIDDEN);
+    }
+    return this.transaction(context, async (tx) => {
+      const before = await this.iwsCodes.find(tx, id);
+      if (before === undefined) {
+        return err(NOT_FOUND);
+      }
+      const ids = await this.cabinets.idsForIws(tx, id, "read");
+      const statuses = await this.controllers.statusesForCabinets(tx, ids, "read");
+      const counts = await this.counts.perCabinet(tx, ids);
+      return ok({
+        version: before.version,
+        cabinets: ids.length,
+        controllers: statuses.length,
+        objects: sum(counts.values()).objects,
+        locked: statuses.filter(isLocked).length,
+      });
+    });
+  }
+
   /** Ein geänderter IWS-Code benennt alle abhängigen Objektnamen um und protokolliert das (FA-201, FA-204). */
   async changeIwsCode(
     context: TenantContext,
@@ -599,10 +629,17 @@ export class StructureService {
       if (!changed.ok) {
         return err(fromWrite(changed.error));
       }
-      const rename =
-        before.letter === values.letter && before.number === values.number
-          ? ok(NOTHING_RENAMED)
-          : await this.names.renameForIws(tx, actorOf(context), id, { iws: values });
+      if (before.letter === values.letter && before.number === values.number) {
+        return ok({ iwsCode: changed.value, rename: NOTHING_RENAMED });
+      }
+      const ids = await this.cabinets.idsForIws(tx, id, "update");
+      const statuses = await this.controllers.statusesForCabinets(tx, ids, "update");
+      if (statuses.some(isLocked)) {
+        return err({ code: "CONTROLLER_LOCKED" });
+      }
+      // Die Feldgerätesperre bleibt gemäss ADR 0004 ausgenommen. Die Version
+      // jedes umbenannten Objekts steigt und meldet offene Entwürfe als Konflikt.
+      const rename = await this.names.renameForIws(tx, actorOf(context), id, { iws: values });
       return rename.ok
         ? ok({ iwsCode: changed.value, rename: rename.value })
         : err(fromWrite(rename.error));
@@ -928,11 +965,28 @@ export class StructureService {
     },
   ): Promise<Result<CabinetRow, StructureError>> {
     return this.write(context, async (tx) => {
-      const editable = await this.editable(tx, context, await this.cabinets.find(tx, id));
+      const editable = await this.access(tx, context, await this.cabinets.find(tx, id, "update"));
       if (!editable.ok) {
         return editable;
       }
-      const before = editable.value;
+      const { cabinet: before, assignments } = editable.value;
+      if (!canEditStructure(context.member, assignments)) {
+        return err(FORBIDDEN);
+      }
+      if (values.iwsCodeId !== before.iwsCodeId) {
+        const statuses = await this.controllers.statusesForCabinets(tx, [id], "update");
+        if (statuses.some(isLocked)) {
+          return err({ code: "CONTROLLER_LOCKED" });
+        }
+        if (
+          statuses.some(
+            (status) =>
+              !controllerPermissions(context.member, assignments, status).canEditStructure,
+          )
+        ) {
+          return err(FORBIDDEN);
+        }
+      }
       if (values.iwsCodeId === null && before.iwsCodeId !== null) {
         // Ohne IWS-Code lassen sich gespeicherte Object Names nicht mehr bilden (PR-02).
         const counts = await this.counts.perCabinet(tx, [before.id]);

@@ -12,18 +12,11 @@ import {
   structureKey,
 } from "../api/structure-queries.ts";
 import { useMember } from "../api/use-member.ts";
-import {
-  Button,
-  Dialog,
-  EmptyState,
-  Field,
-  PanelHeader,
-  Tag,
-  Toggle,
-} from "../design-system/index.ts";
+import { Button, Dialog, EmptyState, Field, PanelHeader, Tag } from "../design-system/index.ts";
 import { useNotify } from "../feedback/toaster.tsx";
 import { LoadError } from "../feedback/LoadError.tsx";
 import { TableScroll } from "../shell/TableScroll.tsx";
+import { chosenIws, IwsDirectory, IwsSelection } from "./IwsCodes.tsx";
 import { PlantDatabaseImport } from "./PlantDatabaseImport.tsx";
 
 const CABINET_KINDS = ["standard", "media", "no-schema"] as const;
@@ -65,7 +58,6 @@ export function StructurePage() {
   const iwsCodes = useQuery(iwsCodesQuery(tenantId));
   const owner = member !== undefined && canEditMasterData(member);
   const [groupDialog, setGroupDialog] = useState<Group | "new">();
-  const [iwsOpen, setIwsOpen] = useState(false);
   const [cabinetOpen, setCabinetOpen] = useState(false);
 
   return (
@@ -157,24 +149,11 @@ export function StructurePage() {
         </TableScroll>
       )}
 
-      <div className="app-section-head">
-        <h2 className="il-panel-label">IWS-Codes</h2>
-        {owner ? (
-          <Button icon="plus" onClick={() => setIwsOpen(true)}>
-            IWS-Code
-          </Button>
-        ) : null}
-      </div>
-      <p className="app-tags">
-        {(iwsCodes.data ?? []).length === 0
-          ? "Noch keine IWS-Codes."
-          : (iwsCodes.data ?? []).map((iws) => (
-              <Tag key={iws.id} variant="code">
-                {iws.letter}
-                {iws.number}
-              </Tag>
-            ))}
-      </p>
+      {iwsCodes.isError ? (
+        <LoadError error={iwsCodes.error} onRetry={() => void iwsCodes.refetch()} />
+      ) : (
+        <IwsDirectory tenantId={tenantId} codes={iwsCodes.data ?? []} owner={owner} />
+      )}
 
       {owner ? <PlantDatabaseImport tenantId={tenantId} /> : null}
 
@@ -182,11 +161,15 @@ export function StructurePage() {
         <GroupDialog
           tenantId={tenantId}
           group={groupDialog === "new" ? undefined : groupDialog}
+          live={
+            groupDialog === "new"
+              ? undefined
+              : groups.data?.find((entry) => entry.id === groupDialog.id)
+          }
           iwsCodes={iwsCodes.data ?? []}
           onClose={() => setGroupDialog(undefined)}
         />
       )}
-      {iwsOpen ? <IwsDialog tenantId={tenantId} onClose={() => setIwsOpen(false)} /> : null}
       {cabinetOpen ? (
         <NewCabinetDialog
           tenantId={tenantId}
@@ -201,6 +184,7 @@ export function StructurePage() {
 type GroupDialogProps = {
   readonly tenantId: string;
   readonly group: Group | undefined;
+  readonly live: Group | undefined;
   readonly iwsCodes: ReadonlyArray<{
     readonly id: string;
     readonly letter: string;
@@ -210,7 +194,19 @@ type GroupDialogProps = {
 };
 
 /** Gebäudegruppe anlegen oder ändern, IWS-Codes n:m zuordnen (FA-201). */
-function GroupDialog({ tenantId, group, iwsCodes, onClose }: GroupDialogProps) {
+function GroupDialog({ tenantId, group, live, iwsCodes, onClose }: GroupDialogProps) {
+  const stale =
+    group &&
+    (!live ||
+      live.version !== group.version ||
+      group.iwsCodes.length !== live.iwsCodes.length ||
+      group.iwsCodes.some(
+        (code) =>
+          !live.iwsCodes.some(
+            (item) =>
+              item.id === code.id && item.letter === code.letter && item.number === code.number,
+          ),
+      ));
   const queryClient = useQueryClient();
   const notify = useNotify();
   const [number, setNumber] = useState(group === undefined ? "" : String(group.number));
@@ -251,7 +247,9 @@ function GroupDialog({ tenantId, group, iwsCodes, onClose }: GroupDialogProps) {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    save.mutate();
+    if (!stale && !save.isPending) {
+      save.mutate();
+    }
   }
 
   return (
@@ -262,7 +260,12 @@ function GroupDialog({ tenantId, group, iwsCodes, onClose }: GroupDialogProps) {
       footer={
         <>
           <Button onClick={onClose}>Abbrechen</Button>
-          <Button type="submit" form="group-form" variant="primary" disabled={save.isPending}>
+          <Button
+            type="submit"
+            form="group-form"
+            variant="primary"
+            disabled={save.isPending || stale}
+          >
             Speichern
           </Button>
         </>
@@ -270,7 +273,9 @@ function GroupDialog({ tenantId, group, iwsCodes, onClose }: GroupDialogProps) {
     >
       <form id="group-form" className="app-form" onSubmit={submit}>
         <p className="il-field-error app-form-alert" role="alert">
-          {error ?? ""}
+          {stale
+            ? "Die Gebäudegruppe oder ihre IWS-Zuordnung wurde inzwischen geändert. Bitte erneut öffnen."
+            : (error ?? "")}
         </p>
         {group === undefined ? (
           <Field
@@ -292,105 +297,8 @@ function GroupDialog({ tenantId, group, iwsCodes, onClose }: GroupDialogProps) {
         />
         <Field label="Sektor" value={sector} onChange={(event) => setSector(event.target.value)} />
         {iwsCodes.length === 0 ? null : (
-          <fieldset className="app-fieldset">
-            <legend className="il-panel-label">IWS-Codes</legend>
-            {iwsCodes.map((iws) => (
-              <label key={iws.id} className="app-toggle-row">
-                <Toggle
-                  label={`IWS ${iws.letter}${iws.number}`}
-                  checked={selected.has(iws.id)}
-                  onChange={(event) => {
-                    const updated = new Set(selected);
-                    if (event.target.checked) {
-                      updated.add(iws.id);
-                    } else {
-                      updated.delete(iws.id);
-                    }
-                    setSelected(updated);
-                  }}
-                />
-                <span className="il-mono">
-                  {iws.letter}
-                  {iws.number}
-                </span>
-              </label>
-            ))}
-          </fieldset>
+          <IwsSelection codes={iwsCodes} selected={selected} onChange={setSelected} />
         )}
-      </form>
-    </Dialog>
-  );
-}
-
-function IwsDialog({
-  tenantId,
-  onClose,
-}: {
-  readonly tenantId: string;
-  readonly onClose: () => void;
-}) {
-  const queryClient = useQueryClient();
-  const notify = useNotify();
-  const [value, setValue] = useState("");
-  const [error, setError] = useState<string>();
-  const match = /^([A-Za-z])\s*0*(\d{1,3})$/.exec(value.trim());
-
-  const create = useMutation({
-    mutationFn: async () =>
-      unwrap(
-        await api.POST("/iws-codes", {
-          params: { header: tenantHeader(tenantId) },
-          body: { letter: (match?.[1] ?? "").toUpperCase(), number: Number(match?.[2]) },
-        }),
-      ),
-    onSuccess: async (iws) => {
-      await queryClient.invalidateQueries({ queryKey: structureKey(tenantId) });
-      notify(`IWS-Code ${iws.letter}${iws.number} angelegt`, "ok");
-      onClose();
-    },
-    onError: (failure) => setError(message(failure)),
-  });
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    create.mutate();
-  }
-
-  return (
-    <Dialog
-      open
-      title="IWS-Code anlegen"
-      onClose={onClose}
-      footer={
-        <>
-          <Button onClick={onClose}>Abbrechen</Button>
-          <Button
-            type="submit"
-            form="iws-form"
-            variant="primary"
-            disabled={match === null || create.isPending}
-          >
-            Anlegen
-          </Button>
-        </>
-      }
-    >
-      <form id="iws-form" className="app-form" onSubmit={submit}>
-        <Field
-          label="IWS-Code"
-          hint="Buchstabe und Nummer, z. B. B15 (im Namen B015)."
-          mono
-          required
-          maxLength={5}
-          value={value}
-          error={
-            error ??
-            (value !== "" && match === null
-              ? "Format: ein Buchstabe und 1–999, z. B. B15."
-              : undefined)
-          }
-          onChange={(event) => setValue(event.target.value)}
-        />
       </form>
     </Dialog>
   );
@@ -415,8 +323,7 @@ function NewCabinetDialog({ tenantId, groups, onClose }: NewCabinetProps) {
   const [plantType, setPlantType] = useState("");
   const [name, setName] = useState("");
   const [roomNumber, setRoomNumber] = useState("");
-  // `undefined`: noch nicht gewählt, dann gilt der erste IWS-Code der Gruppe.
-  const [iwsCodeId, setIwsCodeId] = useState<string>();
+  const [iwsCodeId, setIwsCodeId] = useState<string | null>();
   const [error, setError] = useState<string>();
   const group = groups.find((entry) => entry.id === groupId);
   const typeValid = /^[1-9][1-9]$/.test(plantType);
@@ -436,14 +343,14 @@ function NewCabinetDialog({ tenantId, groups, onClose }: NewCabinetProps) {
   });
   const numberKnown = kind !== "standard" || suggestion.data !== undefined;
   const iwsOptions = group?.iwsCodes ?? [];
-  const chosenIws = iwsCodeId ?? iwsOptions[0]?.id ?? "";
+  const selectedIws = chosenIws(iwsOptions, iwsCodeId);
 
   const create = useMutation({
     mutationFn: async () => {
       const shared = {
         name: name.trim(),
         roomNumber: roomNumber.trim() === "" ? null : roomNumber.trim(),
-        iwsCodeId: chosenIws === "" ? null : chosenIws,
+        iwsCodeId: selectedIws ?? null,
       };
       return unwrap(
         await api.POST("/building-groups/{id}/cabinets", {
@@ -469,7 +376,9 @@ function NewCabinetDialog({ tenantId, groups, onClose }: NewCabinetProps) {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    create.mutate();
+    if (selectedIws !== undefined && numberKnown && name.trim() && !create.isPending) {
+      create.mutate();
+    }
   }
 
   return (
@@ -484,7 +393,9 @@ function NewCabinetDialog({ tenantId, groups, onClose }: NewCabinetProps) {
             type="submit"
             form="new-cabinet-form"
             variant="primary"
-            disabled={!numberKnown || name.trim() === "" || create.isPending}
+            disabled={
+              selectedIws === undefined || !numberKnown || name.trim() === "" || create.isPending
+            }
           >
             Anlegen
           </Button>
@@ -572,17 +483,23 @@ function NewCabinetDialog({ tenantId, groups, onClose }: NewCabinetProps) {
               hint={
                 iwsOptions.length === 0
                   ? "Der Gruppe ist noch kein IWS-Code zugeordnet."
-                  : undefined
+                  : iwsOptions.length > 1
+                    ? "Mehrere Codes sind zugeordnet. Den Code für Geräte- und Objektnamen ausdrücklich wählen."
+                    : undefined
               }
-              value={chosenIws}
+              required={iwsOptions.length > 1}
+              value={selectedIws === null ? "none" : (selectedIws ?? "")}
               options={[
-                { value: "", label: "– kein IWS-Code –" },
+                ...(selectedIws === undefined ? [{ value: "", label: "– IWS-Code wählen –" }] : []),
+                { value: "none", label: "– kein IWS-Code –" },
                 ...iwsOptions.map((iws) => ({
                   value: iws.id,
                   label: `${iws.letter}${iws.number}`,
                 })),
               ]}
-              onChange={(event) => setIwsCodeId(event.target.value)}
+              onChange={(event) =>
+                setIwsCodeId(event.target.value === "none" ? null : event.target.value || undefined)
+              }
             />
           </>
         ) : null}

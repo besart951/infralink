@@ -106,12 +106,32 @@ export class CabinetRepository {
       .orderBy(asc(controlCabinets.firstPlant), asc(controlCabinets.suffix));
   }
 
+  /** Bei einer mandantenweiten Korrektur bleibt die Zuordnung bis zur Umbenennung stabil. */
+  async idsForIws(
+    tx: TenantTx,
+    id: string,
+    mode: "read" | "update",
+  ): Promise<ReadonlyArray<string>> {
+    const query = tx
+      .select({ id: controlCabinets.id })
+      .from(controlCabinets)
+      .where(eq(controlCabinets.iwsCodeId, id))
+      .orderBy(asc(controlCabinets.id));
+    const rows = await (mode === "update" ? query.for("update") : query);
+    return rows.map((row) => row.id);
+  }
+
   async listAll(tx: TenantTx): Promise<ReadonlyArray<CabinetRow>> {
     return tx.select().from(controlCabinets);
   }
 
-  async find(tx: TenantTx, id: string): Promise<CabinetRow | undefined> {
-    const [row] = await tx.select().from(controlCabinets).where(eq(controlCabinets.id, id));
+  async find(
+    tx: TenantTx,
+    id: string,
+    mode: "read" | "update" = "read",
+  ): Promise<CabinetRow | undefined> {
+    const query = tx.select().from(controlCabinets).where(eq(controlCabinets.id, id));
+    const [row] = await (mode === "update" ? query.for("update") : query);
     return row;
   }
 

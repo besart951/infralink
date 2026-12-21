@@ -46,6 +46,7 @@ import {
   createRoomBody,
   iwsCodeBody,
   iwsCodeSchema,
+  iwsImpactSchema,
   mstpSchema,
   plantSchema,
   projectSchema,
@@ -413,6 +414,16 @@ export class StructureController {
     @Body({ schema: iwsCodeBody }) body: IwsCodeBody,
   ): Promise<Dto<typeof iwsCodeSchema>> {
     return toIws(unwrap(await this.structure.createIwsCode(context, body)));
+  }
+
+  /** Wirkung der Korrektur über alle betroffenen Schaltschränke, nur für die Stammdatenpflege. */
+  @Get("iws-codes/:id/impact")
+  @ZodResponse(200, iwsImpactSchema)
+  async iwsImpact(
+    @CurrentTenant() context: TenantContext,
+    @Param("id", ParseUUIDPipe) id: string,
+  ): Promise<Dto<typeof iwsImpactSchema>> {
+    return unwrap(await this.structure.iwsImpact(context, id));
   }
 
   /** IWS-Code ändern; abhängige Objektnamen werden umbenannt (FA-201, FA-204). */

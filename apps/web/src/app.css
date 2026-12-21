@@ -589,6 +589,18 @@ body {
   border-radius: var(--radius-md);
 }
 
+.app-iws-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+  gap: var(--space-1);
+  max-block-size: 32vh;
+  overflow: auto;
+  padding: var(--space-1);
+}
+.app-iws-options .app-toggle-row {
+  padding-block: var(--space-1);
+}
+
 .app-tags {
   display: flex;
   flex-wrap: wrap;

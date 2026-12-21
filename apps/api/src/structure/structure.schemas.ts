@@ -38,6 +38,13 @@ export const changedIwsCodeSchema = z.object({
   renamed: z.int(),
   skipped: z.array(z.string()),
 });
+export const iwsImpactSchema = z.object({
+  version,
+  cabinets: z.int(),
+  controllers: z.int(),
+  objects: z.int(),
+  locked: z.int(),
+});
 
 export const buildingGroupSchema = z.object({
   id: z.uuid(),

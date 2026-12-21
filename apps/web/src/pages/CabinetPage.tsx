@@ -462,6 +462,10 @@ function EditCabinetDialog({ tenantId, detail, onClose }: DialogProps) {
   const queryClient = useQueryClient();
   const notify = useNotify();
   const groups = useQuery(buildingGroupsQuery(tenantId));
+  const [initial] = useState(detail);
+  const stale =
+    detail.version !== initial.version || detail.iwsCode?.version !== initial.iwsCode?.version;
+  const canAssign = detail.controllers.every((controller) => controller.canEditStructure);
   const [name, setName] = useState(detail.name);
   const [roomNumber, setRoomNumber] = useState(detail.roomNumber ?? "");
   const [iwsCodeId, setIwsCodeId] = useState(detail.iwsCodeId ?? "");
@@ -481,7 +485,7 @@ function EditCabinetDialog({ tenantId, detail, onClose }: DialogProps) {
             roomNumber: roomNumber.trim() === "" ? null : roomNumber.trim(),
             iwsCodeId: iwsCodeId === "" ? null : iwsCodeId,
             remark: remark.trim() === "" ? null : remark.trim(),
-            version: detail.version,
+            version: initial.version,
           },
         }),
       ),
@@ -495,7 +499,9 @@ function EditCabinetDialog({ tenantId, detail, onClose }: DialogProps) {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    save.mutate();
+    if (!stale && !save.isPending && (canAssign || iwsCodeId === (initial.iwsCodeId ?? ""))) {
+      save.mutate();
+    }
   }
 
   return (
@@ -506,7 +512,14 @@ function EditCabinetDialog({ tenantId, detail, onClose }: DialogProps) {
       footer={
         <>
           <Button onClick={onClose}>Abbrechen</Button>
-          <Button type="submit" form="cabinet-form" variant="primary" disabled={save.isPending}>
+          <Button
+            type="submit"
+            form="cabinet-form"
+            variant="primary"
+            disabled={
+              save.isPending || stale || (!canAssign && iwsCodeId !== (initial.iwsCodeId ?? ""))
+            }
+          >
             Speichern
           </Button>
         </>
@@ -514,7 +527,9 @@ function EditCabinetDialog({ tenantId, detail, onClose }: DialogProps) {
     >
       <form id="cabinet-form" className="app-form" onSubmit={submit}>
         <p className="il-field-error app-form-alert" role="alert">
-          {error ?? ""}
+          {stale
+            ? "Der Schaltschrank oder IWS-Code wurde inzwischen geändert. Bitte erneut öffnen."
+            : (error ?? "")}
         </p>
         <Field
           label="Bezeichnung"
@@ -528,16 +543,26 @@ function EditCabinetDialog({ tenantId, detail, onClose }: DialogProps) {
           value={roomNumber}
           onChange={(event) => setRoomNumber(event.target.value)}
         />
-        <Field
-          label="IWS-Code"
-          hint="Ein neuer IWS-Code benennt alle Objektnamen dieses Schaltschranks um."
-          value={iwsCodeId}
-          options={[
-            { value: "", label: "– kein IWS-Code –" },
-            ...iwsOptions.map((iws) => ({ value: iws.id, label: `${iws.letter}${iws.number}` })),
-          ]}
-          onChange={(event) => setIwsCodeId(event.target.value)}
-        />
+        {canAssign ? (
+          <Field
+            label="IWS-Code"
+            hint={`Eine Änderung betrifft nur diesen Schaltschrank und ${detail.counts.objects} ${detail.counts.objects === 1 ? "Objekt" : "Objekte"}. Geräte- und Objektnamen ändern sich mit dem Code.`}
+            value={iwsCodeId}
+            options={[
+              ...(detail.counts.objects === 0 || detail.iwsCode === null
+                ? [{ value: "", label: "– kein IWS-Code –" }]
+                : []),
+              ...iwsOptions.map((iws) => ({ value: iws.id, label: `${iws.letter}${iws.number}` })),
+            ]}
+            onChange={(event) => setIwsCodeId(event.target.value)}
+          />
+        ) : (
+          <p>
+            IWS-Code{" "}
+            <strong>{detail.iwsCode ? detail.iwsCode.letter + detail.iwsCode.number : "–"}</strong>{" "}
+            · Die Zuordnung ist gesperrt, solange eine SPS im Schrank nicht bearbeitet werden darf.
+          </p>
+        )}
         <Field
           label="Bemerkung"
           hint="Eigene Bemerkung in InfraLink; der Import der Anlagedatenbank ändert sie nicht."

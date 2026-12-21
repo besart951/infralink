@@ -50,6 +50,24 @@ export class ControllerRepository {
       .orderBy(asc(spsControllers.letter));
   }
 
+  /** FA-204: Während der IWS-Korrektur darf keine betroffene SPS in Prüfung wechseln. */
+  async statusesForCabinets(
+    tx: TenantTx,
+    cabinetIds: ReadonlyArray<string>,
+    mode: "read" | "update",
+  ): Promise<ReadonlyArray<ControllerStatus>> {
+    if (cabinetIds.length === 0) {
+      return [];
+    }
+    const query = tx
+      .select({ status: spsControllers.status })
+      .from(spsControllers)
+      .where(inArray(spsControllers.controlCabinetId, [...cabinetIds]))
+      .orderBy(asc(spsControllers.id));
+    const rows = await (mode === "update" ? query.for("update") : query);
+    return rows.map((row) => row.status);
+  }
+
   async find(tx: TenantTx, id: string): Promise<ControllerRow | undefined> {
     const [row] = await tx.select().from(spsControllers).where(eq(spsControllers.id, id));
     return row;
