@@ -120,7 +120,10 @@ export class ProjectService {
     }
     return this.write(context, async (tx) => {
       const project = await this.projects.find(tx, projectId);
-      if (project === undefined || (await this.cabinets.find(tx, cabinetId)) === undefined) {
+      if (
+        project === undefined ||
+        (await this.cabinets.find(tx, cabinetId, context.tenantId)) === undefined
+      ) {
         return err(NOT_FOUND);
       }
       if (project.status === "closed") {

@@ -1,4 +1,5 @@
 import "reflect-metadata";
+import type { PoolClient } from "pg";
 import type { INestApplication } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import request from "supertest";
@@ -56,6 +57,30 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
+}
+
+async function waitForConcurrentWrite(lock: PoolClient, pending: request.Test) {
+  let finished = false;
+  const response = pending.then((result) => {
+    finished = true;
+    return result;
+  });
+  let waited = false;
+  const end = Date.now() + 5000;
+  while (!finished && Date.now() < end) {
+    const result = await lock.query<{ blocked: boolean }>(
+      "select exists(select from pg_stat_activity where pg_backend_pid()=any(pg_blocking_pids(pid))) as blocked",
+    );
+    if (result.rows[0]?.blocked) {
+      waited = true;
+      break;
+    }
+    await sleep(20);
+  }
+  await lock.query("commit");
+  const result = await response;
+  expect(waited).toBe(true);
+  return result;
 }
 
 let database: TestDatabase;
@@ -569,10 +594,22 @@ describe("Umbenennen der Objektnamen (FA-201, FA-204)", () => {
     const plant = plantSchema.parse(
       (await call(owner, "post", `/plants/${ids.plant2111}/confirm`, { version: 1 })).body,
     );
-    const renumbered = await call(owner, "post", `/plants/${ids.plant2111}/number`, {
-      code: 2112,
-      version: plant.version,
-    });
+    const renumber = () =>
+      call(owner, "post", `/plants/${ids.plant2111}/number`, {
+        code: 2112,
+        version: plant.version,
+      });
+    // FA-204, FA-708: dieselbe SPS-Lesesperre wie bei einer laufenden Geräteänderung.
+    const lock = await admin.connect();
+    let renumbered: request.Response;
+    try {
+      await lock.query("begin");
+      await lock.query("select id from sps_controller where id=$1 for share", [ids.controllerA]);
+      renumbered = await waitForConcurrentWrite(lock, renumber());
+    } finally {
+      await lock.query("rollback");
+      lock.release();
+    }
     expect(renumbered.status).toBe(200);
     expect(renumbered.body).toMatchObject({
       renamed: 1,
@@ -661,6 +698,15 @@ describe("Umbenennen der Objektnamen (FA-201, FA-204)", () => {
         expect(blocked.status).toBe(403);
         expect(blocked.body).toMatchObject({ code: "CONTROLLER_LOCKED" });
       }
+      const plant = plantSchema.parse(
+        (await current()).plants.find((row) => row.id === ids.plant2111),
+      );
+      const renumber = await call(owner, "post", `/plants/${ids.plant2111}/number`, {
+        code: 2113,
+        version: plant.version,
+      });
+      expect(renumber.status).toBe(403);
+      expect(renumber.body).toMatchObject({ code: "CONTROLLER_LOCKED" });
       expect(await current()).toMatchObject({
         version: before.version,
         iwsCode: { id: ids.iws, letter: "B", number: 16, version: 2 },
@@ -676,27 +722,10 @@ describe("Umbenennen der Objektnamen (FA-201, FA-204)", () => {
         await lock.query("update iws_code set number=888,version=version+1 where id=$1", [
           other.id,
         ]);
-        let finished = false;
-        const pending = call(owner, "patch", url, { ...edit, iwsCodeId: other.id }).then(
-          (response) => {
-            finished = true;
-            return response;
-          },
+        const assigned = await waitForConcurrentWrite(
+          lock,
+          call(owner, "patch", url, { ...edit, iwsCodeId: other.id }),
         );
-        let waited = false;
-        const end = Date.now() + 5000;
-        while (!finished && Date.now() < end) {
-          const result = await lock.query<{ blocked: boolean }>(
-            "select exists(select from pg_stat_activity where pg_backend_pid()=any(pg_blocking_pids(pid))) as blocked",
-          );
-          if (result.rows[0]?.blocked) {
-            waited = true;
-            break;
-          }
-          await sleep(20);
-        }
-        await lock.query("commit");
-        const assigned = await pending;
         const after = await current();
         const savedNames = (await database.admin.query("select object_name from bacnet_object"))
           .rows;
@@ -713,7 +742,6 @@ describe("Umbenennen der Objektnamen (FA-201, FA-204)", () => {
         }
         expect(assigned.status).toBe(200);
         expect(savedNames).toContainEqual({ object_name: "Z888_228_2112_AAA_R03Vtl14_AO01" });
-        expect(waited).toBe(true);
       } finally {
         await lock.query("rollback");
         lock.release();

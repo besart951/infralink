@@ -672,7 +672,9 @@ export class B5ImportService {
       );
     }
     const ownControllers =
-      cabinet === undefined ? [] : await this.controllers.listByCabinet(tx, cabinet.id);
+      cabinet === undefined
+        ? []
+        : await this.controllers.listByCabinet(tx, cabinet.id, context.tenantId);
     const existing: Existing = {
       group,
       iws: iwsRow,
@@ -1221,7 +1223,7 @@ export class B5ImportService {
       structureCount += 1;
     } else {
       // FA-208, FA-708: dieselbe Sperrreihenfolge wie bei der manuellen Zuordnung.
-      const current = await this.cabinets.find(tx, cabinet.id, "update");
+      const current = await this.cabinets.find(tx, cabinet.id, context.tenantId, "update");
       if (
         !current ||
         current.version !== cabinet.version ||
@@ -1231,8 +1233,16 @@ export class B5ImportService {
           "Schaltschrank oder Projektzuordnung wurde inzwischen geändert. Datei erneut prüfen.",
         );
       }
+      const states = await this.controllers.statesForCabinets(
+        tx,
+        actor.tenantId,
+        [cabinet.id],
+        "update",
+        [...analysis.additions.values()].map((parent) => parent.id),
+      );
+      const lockedById = new Map(states.map((row) => [row.id, row]));
       for (const [ga, parent] of analysis.additions) {
-        const locked = await this.controllers.findLocked(tx, parent.id, "update");
+        const locked = lockedById.get(parent.id);
         const expected = choices.versions.controllers[ga];
         if (expected === undefined) {
           return failed(`Die Vorschauversion für Controller ${ga} fehlt. Datei erneut prüfen.`);
@@ -1309,6 +1319,9 @@ export class B5ImportService {
     }
     // Abgleich der Kopfdaten vorhandener Controller, bevor Anlagen verknüpft werden (Version wie in der Vorschau).
     const controllerMerge = await this.mergeControllers(tx, context, analysis, choices);
+    for (const row of controllerMerge.controllers) {
+      controllerRows.set(row.letter, row);
+    }
     skipped.push(...controllerMerge.skipped);
     const mstpIds = new Map<string, string>();
     for (const controller of controllers) {
@@ -1359,7 +1372,13 @@ export class B5ImportService {
       }
       return true;
     });
-    // Controller steuern die Anlagen ihrer Geräte.
+    // Die betroffenen SPS sind bereits gesperrt. Auch nach einem Kopfabgleich
+    // gelten die soeben geschriebenen Versionen. Alle Zuordnungen gemeinsam lesen.
+    const currentPlants = await this.controllers.plantIds(
+      tx,
+      [...analysis.additions.values()].map((parent) => parent.id),
+      actor.tenantId,
+    );
     for (const row of controllerRows.values()) {
       const used = fresh
         .filter((entry) => entry.gaDevice.charAt(0) === row.letter)
@@ -1370,22 +1389,17 @@ export class B5ImportService {
       if (used.length === 0) {
         continue;
       }
-      // Kopfdaten können sich beim Abgleich gerade geändert haben. Zuordnungen
-      // unter derselben SPS-Sperre ergänzen wie bei der manuellen Bearbeitung.
       const initial = !existing.controllers.some((entry) => entry.id === row.id);
-      const locked = initial ? row : await this.controllers.findLocked(tx, row.id, "update");
-      if (!locked) {
-        return failed(`Controller ${row.letter} fehlt.`);
-      }
-      const current = (await this.controllers.plantIds(tx, [row.id])).get(row.id) ?? [];
+      const current = currentPlants.get(row.id) ?? [];
       const next = new Set([...current, ...used]);
       if (next.size > current.length) {
         const set = await this.controllers.setPlants(
           tx,
           actor,
-          locked,
+          row,
           [...next],
           initial ? "initial" : "update",
+          current,
         );
         if (!set.ok) {
           return failed(`Anlagen von Controller ${row.letter}: ${set.error.code}`);
@@ -1568,9 +1582,9 @@ export class B5ImportService {
     context: TenantContext,
     analysis: Analysis,
     choices: B5Choices,
-  ): Promise<MergeOutcome> {
+  ): Promise<MergeOutcome & { readonly controllers: ReadonlyArray<ControllerRow> }> {
     const skipped: Array<Skipped> = [];
-    let updated = 0;
+    const controllers: Array<ControllerRow> = [];
     for (const report of analysis.report.controllers) {
       const chosen = report.differences.filter(
         (difference) => difference.selectable && choiceOf(choices, difference.key) === "file",
@@ -1610,7 +1624,7 @@ export class B5ImportService {
         }),
       );
       if (merged.ok) {
-        updated += 1;
+        controllers.push(merged.value.controller);
       } else {
         skipped.push({
           gaDevice: report.gaDevice,
@@ -1619,7 +1633,7 @@ export class B5ImportService {
         });
       }
     }
-    return { updated, skipped };
+    return { updated: controllers.length, skipped, controllers };
   }
 
   /**

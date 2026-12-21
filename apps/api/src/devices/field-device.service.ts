@@ -529,12 +529,12 @@ export class FieldDeviceService {
     const mode = SCOPE_LOCKS[lock];
     const controller =
       mode === undefined
-        ? await this.controllers.find(tx, controllerId)
-        : await this.controllers.findLocked(tx, controllerId, mode);
+        ? await this.controllers.find(tx, controllerId, context.tenantId)
+        : await this.controllers.findLocked(tx, controllerId, context.tenantId, mode);
     const cabinet =
       controller === undefined
         ? undefined
-        : await this.cabinets.find(tx, controller.controlCabinetId);
+        : await this.cabinets.find(tx, controller.controlCabinetId, context.tenantId);
     if (controller === undefined || cabinet === undefined) {
       return err(NOT_FOUND);
     }
@@ -549,7 +549,8 @@ export class FieldDeviceService {
     const iws =
       cabinet.iwsCodeId === null ? undefined : await this.iwsCodes.find(tx, cabinet.iwsCodeId);
     const plantIds = new Set(
-      (await this.controllers.plantIds(tx, [controller.id])).get(controller.id) ?? [],
+      (await this.controllers.plantIds(tx, [controller.id], context.tenantId)).get(controller.id) ??
+        [],
     );
     const plants = (await this.plants.listByCabinet(tx, cabinet.id)).filter((plant) =>
       plantIds.has(plant.id),
@@ -2121,7 +2122,7 @@ export class FieldDeviceService {
     context: TenantContext,
     cabinetId: string,
   ): Promise<Result<undefined, FieldDeviceError>> {
-    const cabinet = await this.cabinets.find(tx, cabinetId);
+    const cabinet = await this.cabinets.find(tx, cabinetId, context.tenantId);
     if (cabinet === undefined) {
       return err(NOT_FOUND);
     }
@@ -2139,7 +2140,7 @@ export class FieldDeviceService {
     context: TenantContext,
     cabinetId: string,
   ): Promise<Result<CabinetExport, FieldDeviceError>> {
-    const cabinet = await this.cabinets.find(tx, cabinetId);
+    const cabinet = await this.cabinets.find(tx, cabinetId, context.tenantId);
     if (cabinet === undefined) {
       return err(NOT_FOUND);
     }
@@ -2152,7 +2153,11 @@ export class FieldDeviceService {
     // Katalog einmal pro Schrank, nicht pro Controller.
     const catalog = await this.catalogForCabinet(tx, cabinet.id);
     const sheets: Array<B5Controller> = [];
-    for (const controller of await this.controllers.listByCabinet(tx, cabinet.id)) {
+    for (const controller of await this.controllers.listByCabinet(
+      tx,
+      cabinet.id,
+      context.tenantId,
+    )) {
       const scope = await this.scope(tx, context, controller.id);
       if (scope.ok) {
         sheets.push(...(await this.b5Of(tx, scope.value, catalog?.content)));

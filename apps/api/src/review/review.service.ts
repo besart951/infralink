@@ -233,7 +233,7 @@ export class ReviewService {
         return err(fromDevices(access.error));
       }
       if (applyControllerAction(access.value.controller.status, action, access.value.role).ok) {
-        await this.controllers.findLocked(tx, controllerId, "update");
+        await this.controllers.findLocked(tx, controllerId, context.tenantId, "update");
       }
       const review = await this.devices.controllerReview(tx, context, controllerId);
       if (!review.ok) {

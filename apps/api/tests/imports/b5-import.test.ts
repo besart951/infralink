@@ -1698,7 +1698,9 @@ test("FA-204, PR-02, 6.2: nach einem IWS-Wechsel nur ausdrücklich bestätigte Z
     .array()
     .parse((await h.call(owner, "get", "/iws-codes")).body)
     .find((row) => row.letter === "B" && row.number === 16);
-  if (!group || !code) throw new Error("Gebäudegruppe 228 oder B16 fehlt");
+  if (!group || !code) {
+    throw new Error("Gebäudegruppe 228 oder B16 fehlt");
+  }
   expect(
     (
       await h.call(owner, "put", "/building-groups/" + group.id + "/iws-codes", {
@@ -1738,7 +1740,9 @@ test("FA-204, PR-02, 6.2: nach einem IWS-Wechsel nur ausdrücklich bestätigte Z
     .find((row) => row.name === device.name)
     ?.differences.find((d) => d.field === "objectName");
   expect(change).toMatchObject({ file: device.name + "_AO01", infralink: target });
-  if (!change) throw new Error("Zielname fehlt");
+  if (!change) {
+    throw new Error("Zielname fehlt");
+  }
   expect(
     await applyChoices(owner, input, next, { ...choices, fields: { [change.key]: "infralink" } }),
   ).toMatchObject({ devices: 1, skipped: [] });

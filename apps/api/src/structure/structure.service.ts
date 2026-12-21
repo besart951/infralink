@@ -633,19 +633,14 @@ export class StructureService {
         return err(NOT_FOUND);
       }
       const ids = await this.cabinets.idsForIws(tx, context.tenantId, id, "read");
-      const statuses = await this.controllers.statusesForCabinets(
-        tx,
-        context.tenantId,
-        ids,
-        "read",
-      );
+      const statuses = await this.controllers.statesForCabinets(tx, context.tenantId, ids, "read");
       const counts = await this.counts.perCabinet(tx, ids, context.tenantId);
       return ok({
         version: before.version,
         cabinets: ids.length,
         controllers: statuses.length,
         objects: sum(counts.values()).objects,
-        locked: statuses.filter(isLocked).length,
+        locked: statuses.filter(({ status }) => isLocked(status)).length,
       });
     });
   }
@@ -675,13 +670,13 @@ export class StructureService {
         return ok({ iwsCode: changed.value, rename: NOTHING_RENAMED });
       }
       const ids = await this.cabinets.idsForIws(tx, context.tenantId, id, "update");
-      const statuses = await this.controllers.statusesForCabinets(
+      const statuses = await this.controllers.statesForCabinets(
         tx,
         context.tenantId,
         ids,
         "update",
       );
-      if (statuses.some(isLocked)) {
+      if (statuses.some(({ status }) => isLocked(status))) {
         return err({ code: "CONTROLLER_LOCKED" });
       }
       // Die Feldgerätesperre bleibt gemäss ADR 0004 ausgenommen. Die Version
@@ -893,7 +888,11 @@ export class StructureService {
     id: string,
   ): Promise<Result<CabinetDetail, StructureError>> {
     return this.write(context, async (tx) => {
-      const access = await this.access(tx, context, await this.cabinets.find(tx, id));
+      const access = await this.access(
+        tx,
+        context,
+        await this.cabinets.find(tx, id, context.tenantId),
+      );
       if (!access.ok) {
         return access;
       }
@@ -905,7 +904,7 @@ export class StructureService {
       const iwsCode =
         cabinet.iwsCodeId === null ? undefined : await this.iwsCodes.find(tx, cabinet.iwsCodeId);
       const plantRows = await this.plants.listByCabinet(tx, cabinet.id);
-      const controllerRows = await this.controllers.listByCabinet(tx, cabinet.id);
+      const controllerRows = await this.controllers.listByCabinet(tx, cabinet.id, context.tenantId);
       const controllerIds = controllerRows.map((row) => row.id);
       const [plantCounts, controllerCounts, cabinetCounts, plantIds, mstpRows] = [
         await this.counts.perPlant(
@@ -915,7 +914,7 @@ export class StructureService {
         ),
         await this.counts.perAssignment(tx, controllerIds, context.tenantId),
         await this.counts.perCabinet(tx, [cabinet.id], context.tenantId),
-        await this.controllers.plantIds(tx, controllerIds),
+        await this.controllers.plantIds(tx, controllerIds, context.tenantId),
         await this.mstp.listByControllers(tx, controllerIds, context.tenantId),
       ];
       const canEdit = canEditStructure(context.member, assignments);
@@ -1023,7 +1022,11 @@ export class StructureService {
         values.iwsCodeId === null
           ? undefined
           : await this.iwsCodes.forAssignment(tx, context.tenantId, values.iwsCodeId);
-      const editable = await this.access(tx, context, await this.cabinets.find(tx, id, "update"));
+      const editable = await this.access(
+        tx,
+        context,
+        await this.cabinets.find(tx, id, context.tenantId, "update"),
+      );
       if (!editable.ok) {
         return editable;
       }
@@ -1032,18 +1035,18 @@ export class StructureService {
         return err(FORBIDDEN);
       }
       if (values.iwsCodeId !== before.iwsCodeId) {
-        const statuses = await this.controllers.statusesForCabinets(
+        const statuses = await this.controllers.statesForCabinets(
           tx,
           context.tenantId,
           [id],
           "update",
         );
-        if (statuses.some(isLocked)) {
+        if (statuses.some(({ status }) => isLocked(status))) {
           return err({ code: "CONTROLLER_LOCKED" });
         }
         if (
           statuses.some(
-            (status) =>
+            ({ status }) =>
               !controllerPermissions(context.member, assignments, status).canEditStructure,
           )
         ) {
@@ -1087,7 +1090,11 @@ export class StructureService {
     Result<{ readonly cabinet: CabinetRow; readonly rename: RenameOutcome }, StructureError>
   > {
     return this.write(context, async (tx) => {
-      const editable = await this.editable(tx, context, await this.cabinets.find(tx, id));
+      const editable = await this.editable(
+        tx,
+        context,
+        await this.cabinets.find(tx, id, context.tenantId),
+      );
       if (!editable.ok) {
         return editable;
       }
@@ -1152,7 +1159,7 @@ export class StructureService {
     group: BuildingGroupRow,
     cabinetId: string,
   ): Promise<string> {
-    const cabinet = await this.cabinets.find(tx, cabinetId);
+    const cabinet = await this.cabinets.find(tx, cabinetId, group.tenantId);
     return cabinet === undefined
       ? ""
       : formatCabinetNumber({ buildingGroup: group.number, ...cabinet });
@@ -1170,14 +1177,54 @@ export class StructureService {
     if (!this.numberChangeAllowed(context, plant.numberStatus)) {
       return err({ code: "CONFIRMED" });
     }
-    const cabinet = await this.cabinets.find(tx, plant.controlCabinetId);
-    const fits = checkPlantInCabinet(cabinet?.firstPlant ?? 0, code);
+    // FA-204, FA-708: Gerätespeicherungen halten FOR SHARE auf der SPS. Vor dem
+    // Lesen der Objektnamen zuerst Schrank und SPS sperren wie bei einer IWS-Korrektur.
+    const cabinet = await this.cabinets.find(
+      tx,
+      plant.controlCabinetId,
+      context.tenantId,
+      "update",
+    );
+    if (!cabinet) {
+      return err(NOT_FOUND);
+    }
+    const fits = checkPlantInCabinet(cabinet.firstPlant, code);
     if (!fits.ok) {
       return err(fits.error);
     }
     const valid = await this.checkPlantNumber(tx, group, code);
     if (!valid.ok) {
       return valid;
+    }
+    if (plant.code !== code) {
+      const states = await this.controllers.statesForCabinets(
+        tx,
+        context.tenantId,
+        [cabinet.id],
+        "update",
+      );
+      const plants = await this.controllers.plantIds(
+        tx,
+        states.map((row) => row.id),
+        context.tenantId,
+      );
+      const affected = states.filter((row) => plants.get(row.id)?.includes(plant.id));
+      if (affected.some(({ status }) => isLocked(status))) {
+        return err({ code: "CONTROLLER_LOCKED" });
+      }
+      const access = await this.access(tx, context, cabinet);
+      if (!access.ok) {
+        return access;
+      }
+      if (
+        affected.some(
+          ({ status }) =>
+            !controllerPermissions(context.member, access.value.assignments, status)
+              .canEditStructure,
+        )
+      ) {
+        return err(FORBIDDEN);
+      }
     }
     const updated = await this.plants.update(tx, actorOf(context), plant, version, { code });
     if (!updated.ok) {
@@ -1202,7 +1249,7 @@ export class StructureService {
       return err(FORBIDDEN);
     }
     return this.write(context, async (tx) => {
-      const before = await this.cabinets.find(tx, id);
+      const before = await this.cabinets.find(tx, id, context.tenantId);
       if (before === undefined) {
         return err(NOT_FOUND);
       }
@@ -1228,7 +1275,11 @@ export class StructureService {
     },
   ): Promise<Result<PlantRow, StructureError>> {
     return this.write(context, async (tx) => {
-      const editable = await this.editable(tx, context, await this.cabinets.find(tx, cabinetId));
+      const editable = await this.editable(
+        tx,
+        context,
+        await this.cabinets.find(tx, cabinetId, context.tenantId),
+      );
       if (!editable.ok) {
         return editable;
       }
@@ -1301,7 +1352,7 @@ export class StructureService {
     const editable = await this.editable(
       tx,
       context,
-      await this.cabinets.find(tx, plant.controlCabinetId),
+      await this.cabinets.find(tx, plant.controlCabinetId, context.tenantId),
     );
     return editable.ok ? ok({ plant, cabinet: editable.value }) : editable;
   }
@@ -1425,7 +1476,7 @@ export class StructureService {
       const access = await this.access(
         tx,
         context,
-        await this.cabinets.find(tx, plant.controlCabinetId),
+        await this.cabinets.find(tx, plant.controlCabinetId, context.tenantId),
       );
       if (!access.ok) {
         return access;
@@ -1528,7 +1579,11 @@ export class StructureService {
     input: ControllerInput & { readonly plantIds: ReadonlyArray<string> },
   ): Promise<Result<ControllerSaved, StructureError>> {
     return this.write(context, async (tx) => {
-      const editable = await this.editable(tx, context, await this.cabinets.find(tx, cabinetId));
+      const editable = await this.editable(
+        tx,
+        context,
+        await this.cabinets.find(tx, cabinetId, context.tenantId),
+      );
       if (!editable.ok) {
         return editable;
       }
@@ -1537,7 +1592,7 @@ export class StructureService {
       if (!header.ok) {
         return header;
       }
-      const existing = await this.controllers.listByCabinet(tx, cabinet.id);
+      const existing = await this.controllers.listByCabinet(tx, cabinet.id, context.tenantId);
       const letter = suggestControllerLetter(existing.map((row) => row.letter));
       if (!letter.ok) {
         return err(numberingError(letter.error));
@@ -1561,6 +1616,7 @@ export class StructureService {
         created.value,
         input.plantIds,
         "initial",
+        [],
       );
       if (!linked.ok) {
         return err(fromWrite(linked.error));
@@ -1581,14 +1637,19 @@ export class StructureService {
     Result<{ readonly controller: ControllerRow; readonly cabinet: CabinetRow }, StructureError>
   > {
     // Änderungen an der SPS mit Statuswechseln und parallelen Speichervorgängen serialisieren.
-    const controller = await this.controllers.findLocked(tx, controllerId, "update");
+    const controller = await this.controllers.findLocked(
+      tx,
+      controllerId,
+      context.tenantId,
+      "update",
+    );
     if (controller === undefined) {
       return err(NOT_FOUND);
     }
     const found = await this.access(
       tx,
       context,
-      await this.cabinets.find(tx, controller.controlCabinetId),
+      await this.cabinets.find(tx, controller.controlCabinetId, context.tenantId),
     );
     if (!found.ok) {
       return found;
@@ -1670,6 +1731,8 @@ export class StructureService {
         found.value.controller,
         plantIds,
         "update",
+        (await this.controllers.plantIds(tx, [controllerId], context.tenantId)).get(controllerId) ??
+          [],
       );
       return written.ok ? written : err(fromWrite(written.error));
     });

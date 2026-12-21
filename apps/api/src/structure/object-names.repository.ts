@@ -55,6 +55,12 @@ function schemeOf(value: unknown): NamingScheme {
   return FZAG_NAMING_SCHEME;
 }
 
+const objectNameColumns = {
+  id: bacnetObjects.id,
+  name: bacnetObjects.objectName,
+  fieldDeviceId: bacnetObjects.fieldDeviceId,
+};
+
 /**
  * Benennt gespeicherte Object Names um, wenn sich ein Baustein ändert (FA-201, FA-204). BACnet-Objekte sind
  * materialisiert (AGENTS.md); die Umbenennung ist eine Massenänderung mit einem Ereignis und Geltungsbereich.
@@ -76,11 +82,7 @@ export class ObjectNameRepository {
     change: NameChange,
   ): Promise<Result<RenameOutcome, WriteError>> {
     const objects = await tx
-      .select({
-        id: bacnetObjects.id,
-        name: bacnetObjects.objectName,
-        fieldDeviceId: bacnetObjects.fieldDeviceId,
-      })
+      .select(objectNameColumns)
       .from(bacnetObjects)
       .innerJoin(spsControllers, eq(spsControllers.id, bacnetObjects.controllerId))
       .innerJoin(controlCabinets, eq(controlCabinets.id, spsControllers.controlCabinetId))
@@ -99,11 +101,7 @@ export class ObjectNameRepository {
     change: NameChange,
   ): Promise<Result<RenameOutcome, WriteError>> {
     const objects = await tx
-      .select({
-        id: bacnetObjects.id,
-        name: bacnetObjects.objectName,
-        fieldDeviceId: bacnetObjects.fieldDeviceId,
-      })
+      .select(objectNameColumns)
       .from(bacnetObjects)
       .innerJoin(spsControllers, eq(spsControllers.id, bacnetObjects.controllerId))
       .where(
@@ -130,11 +128,7 @@ export class ObjectNameRepository {
     change: NameChange,
   ): Promise<Result<RenameOutcome, WriteError>> {
     const objects = await tx
-      .select({
-        id: bacnetObjects.id,
-        name: bacnetObjects.objectName,
-        fieldDeviceId: bacnetObjects.fieldDeviceId,
-      })
+      .select(objectNameColumns)
       .from(bacnetObjects)
       .innerJoin(fieldDevices, eq(fieldDevices.id, bacnetObjects.fieldDeviceId))
       .where(and(eq(bacnetObjects.tenantId, actor.tenantId), eq(fieldDevices.plantId, plantId)));

@@ -138,9 +138,13 @@ export class CabinetRepository {
   async find(
     tx: TenantTx,
     id: string,
+    tenantId: string,
     mode: "read" | "update" = "read",
   ): Promise<CabinetRow | undefined> {
-    const query = tx.select().from(controlCabinets).where(eq(controlCabinets.id, id));
+    const query = tx
+      .select()
+      .from(controlCabinets)
+      .where(and(eq(controlCabinets.tenantId, tenantId), eq(controlCabinets.id, id)));
     const [row] = await (mode === "update" ? query.for("update") : query);
     return row;
   }
@@ -202,7 +206,13 @@ export class CabinetRepository {
       savepoint
         .update(controlCabinets)
         .set({ ...values, version: sql`${controlCabinets.version} + 1`, updatedAt: sql`now()` })
-        .where(and(eq(controlCabinets.id, before.id), eq(controlCabinets.version, expectedVersion)))
+        .where(
+          and(
+            eq(controlCabinets.tenantId, actor.tenantId),
+            eq(controlCabinets.id, before.id),
+            eq(controlCabinets.version, expectedVersion),
+          ),
+        )
         .returning(),
     );
     if (!updated.ok) {
