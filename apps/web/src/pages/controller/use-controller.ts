@@ -1,3 +1,4 @@
+import { controllerGaDevice } from "@infralink/domain";
 import { useQuery } from "@tanstack/react-query";
 import { buildingGroupsQuery, cabinetQuery, cabinetsQuery } from "../../api/structure-queries.ts";
 
@@ -13,7 +14,7 @@ export function resolveSheet<
     return undefined;
   }
   const mstp = controller.mstpDevices.find((device) => device.gaDevice === gaDevice);
-  if (!mstp && gaDevice !== controller.letter + "AA") {
+  if (!mstp && gaDevice !== controllerGaDevice(controller.letter)) {
     return undefined;
   }
   return { controller, mstp };

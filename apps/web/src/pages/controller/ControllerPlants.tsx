@@ -1,4 +1,5 @@
 import type { paths } from "@infralink/api-client";
+import { controllerGaDevice } from "@infralink/domain";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { api, tenantHeader, unwrap } from "../../api/client.ts";
@@ -82,7 +83,7 @@ export function ControllerPlants(props: Props) {
       <Button
         variant="ghost"
         size="sm"
-        aria-label={`${codes || "Zuordnen"} · Anlagen ${controller.letter}AA bearbeiten`}
+        aria-label={`${codes || "Zuordnen"} · Anlagen ${controllerGaDevice(controller.letter)} bearbeiten`}
         onClick={() => setOpen(true)}
       >
         {codes ? <span className="il-mono">{codes}</span> : "Zuordnen"}
@@ -124,7 +125,7 @@ function PlantDialog({
         client.invalidateQueries({ queryKey: structureKey(tenantId) }),
         client.invalidateQueries({ queryKey: reviewKey(tenantId, controller.id) }),
       ]);
-      notify(`Anlagen von ${controller.letter}AA gespeichert`, "ok");
+      notify(`Anlagen von ${controllerGaDevice(controller.letter)} gespeichert`, "ok");
       onClose();
     },
     onError: () => client.invalidateQueries({ queryKey: structureKey(tenantId) }),
@@ -147,7 +148,7 @@ function PlantDialog({
   return (
     <Dialog
       open
-      title={`Anlagen · ${controller.letter}AA`}
+      title={`Anlagen · ${controllerGaDevice(controller.letter)}`}
       onClose={onClose}
       footer={
         <>

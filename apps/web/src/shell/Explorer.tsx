@@ -1,3 +1,4 @@
+import { controllerGaDevice } from "@infralink/domain";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useRouterState } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
@@ -50,7 +51,11 @@ export function Explorer({ tenantId, onNavigate }: Props) {
   const { group, cabinet, controller } = useParams({ strict: false });
   const path =
     group && cabinet && controller
-      ? [group, group + " " + cabinet, group + " " + cabinet + ":" + controller.charAt(0) + "AA"]
+      ? [
+          group,
+          group + " " + cabinet,
+          group + " " + cabinet + ":" + controllerGaDevice(controller.charAt(0)),
+        ]
       : [];
   const current = path.length ? path.at(-1) + ":" + controller : undefined;
   const [expandedPath, setExpandedPath] = useState(current);
@@ -398,7 +403,8 @@ function CabinetNode({ tenantId, groupNumber, cabinet, open, onToggle, onNavigat
       />
       {expanded
         ? (detail.data?.controllers ?? []).map((controller) => {
-            const key = cabinet.number + ":" + controller.letter + "AA";
+            const direct = controllerGaDevice(controller.letter);
+            const key = cabinet.number + ":" + direct;
             const controllerOpen = open.has(key);
             const counts = new Map(
               controller.plantCounts.map((entry) => [entry.plantId, entry.direct]),
@@ -410,7 +416,7 @@ function CabinetNode({ tenantId, groupNumber, cabinet, open, onToggle, onNavigat
             const group = String(groupNumber).padStart(3, "0");
             const activeGa =
               route.group === group && route.cabinet === shortNumber ? route.controller : undefined;
-            const active = activeGa === controller.letter + "AA";
+            const active = activeGa === direct;
             return (
               <ControllerNodes
                 key={controller.id}
@@ -445,7 +451,7 @@ function CabinetNode({ tenantId, groupNumber, cabinet, open, onToggle, onNavigat
                       tenantId,
                       group,
                       cabinet: shortNumber,
-                      controller: gaDevice ?? `${controller.letter}AA`,
+                      controller: gaDevice ?? direct,
                     },
                   });
                   onNavigate?.();
@@ -498,7 +504,7 @@ function ControllerNodes({
     <>
       <TreeNode
         kind="sps"
-        code={`${letter}AA`}
+        code={controllerGaDevice(letter)}
         name={label}
         count={count}
         open={open}

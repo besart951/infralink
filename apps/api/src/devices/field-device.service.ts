@@ -42,6 +42,7 @@ import {
   err,
   findB4Combination,
   formatCabinetNumber,
+  controllerGaDevice,
   formatGaDevice,
   formatRoomCode,
   isRoomOrZone,
@@ -618,7 +619,7 @@ export class FieldDeviceService {
   ): Promise<string> {
     const mstp = mstpDeviceId === null ? undefined : await this.mstp.find(tx, mstpDeviceId);
     const ga = formatGaDevice(scope.controller.letter, mstp?.letter, mstp?.deviceTypeLetter);
-    return ga.ok ? ga.value : `${scope.controller.letter}AA`;
+    return ga.ok ? ga.value : controllerGaDevice(scope.controller.letter);
   }
 
   private nameParts(
@@ -2206,13 +2207,10 @@ export class FieldDeviceService {
         mstpSheets.set(ga.value, mstp.name);
       }
     }
-    const gaDevices = [
-      ...new Set([`${scope.controller.letter}AA`, ...mstpSheets.keys(), ...gaCache.values()]),
-    ].toSorted();
+    const direct = controllerGaDevice(scope.controller.letter);
+    const gaDevices = [...new Set([direct, ...mstpSheets.keys(), ...gaCache.values()])].toSorted();
     return gaDevices.map((ga) => {
-      const deviceRows = rows.filter(
-        (row) => (gaCache.get(row.mstpDeviceId) ?? `${scope.controller.letter}AA`) === ga,
-      );
+      const deviceRows = rows.filter((row) => (gaCache.get(row.mstpDeviceId) ?? direct) === ga);
       const plants = [...scope.plants]
         .toSorted((left, right) => left.code - right.code)
         .flatMap((plant) => {

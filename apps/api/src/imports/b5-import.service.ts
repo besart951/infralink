@@ -34,6 +34,7 @@ import {
   normalizeNetworkField,
   normalizeVlan,
   objectAddress,
+  controllerGaDevice,
   formatGaDevice,
   formatRoomCode,
   hwPointsText,
@@ -743,7 +744,7 @@ export class B5ImportService {
     const additions = new Map<string, ControllerRow>();
     for (const controller of controllers) {
       const letter = controller.gaDevice.charAt(0);
-      const parent = letter + "AA";
+      const parent = controllerGaDevice(letter);
       const own = existing.controllers.find((entry) => entry.letter === letter);
       const isBus = controller.gaDevice.charAt(1) !== "A";
       const ownMstp =

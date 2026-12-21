@@ -1,4 +1,4 @@
-import { canEditMasterData, lowerThanFirstPlant } from "@infralink/domain";
+import { controllerGaDevice, canEditMasterData, lowerThanFirstPlant } from "@infralink/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import type { FormEvent } from "react";
@@ -275,7 +275,9 @@ export function CabinetPage() {
                       <div className="app-actions">
                         {detail.controllers
                           .filter((c) => c.plantIds.includes(plant.id))
-                          .map((c) => controllerLink(c.letter + "AA", plant.code, plant.id))}
+                          .map((c) =>
+                            controllerLink(controllerGaDevice(c.letter), plant.code, plant.id),
+                          )}
                       </div>
                     ) : (
                       "–"
@@ -366,12 +368,12 @@ export function CabinetPage() {
                 <tr>
                   <td>
                     <div className="app-actions">
-                      {controllerLink(controller.letter + "AA")}
+                      {controllerLink(controllerGaDevice(controller.letter))}
                       {controller.canEditStructure ? (
                         <Button
                           size="sm"
                           variant="ghost"
-                          aria-label={`MS/TP-Gerät bei ${controller.letter}AA anlegen`}
+                          aria-label={`MS/TP-Gerät bei ${controllerGaDevice(controller.letter)} anlegen`}
                           onClick={() => setBus({ controllerId: controller.id })}
                         >
                           + MS/TP
@@ -384,7 +386,7 @@ export function CabinetPage() {
                     <Button
                       size="sm"
                       variant="ghost"
-                      aria-label={"Kopfdaten " + controller.letter + "AA"}
+                      aria-label={"Kopfdaten " + controllerGaDevice(controller.letter)}
                       onClick={() => setControllerOpen(controller.id)}
                     >
                       Kopfdaten
@@ -409,7 +411,9 @@ export function CabinetPage() {
                     <td>
                       <div className="app-actions">
                         {controllerLink(device.gaDevice, undefined, undefined, device.name)}
-                        <span className="il-td-meta">MS/TP an {controller.letter}AA</span>
+                        <span className="il-td-meta">
+                          MS/TP an {controllerGaDevice(controller.letter)}
+                        </span>
                       </div>
                     </td>
                     <td colSpan={5}>

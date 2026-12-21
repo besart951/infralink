@@ -1,5 +1,12 @@
 import type { Result } from "@infralink/domain";
-import { err, ok, isLocked, isOneOf, RESPONSIBILITIES } from "@infralink/domain";
+import {
+  controllerGaDevice,
+  err,
+  ok,
+  isLocked,
+  isOneOf,
+  RESPONSIBILITIES,
+} from "@infralink/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -825,7 +832,10 @@ function ControllerWorkspace() {
       {withBus && resolved.controller ? (
         <nav className="app-chips app-sheet-links" aria-label="GA-Blätter">
           {[
-            { gaDevice: resolved.controller.letter + "AA", name: "SPS · Prüfung und Export" },
+            {
+              gaDevice: controllerGaDevice(resolved.controller.letter),
+              name: "SPS · Prüfung und Export",
+            },
             ...resolved.controller.mstpDevices,
           ].map((sheet) => (
             <Link

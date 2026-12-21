@@ -1,5 +1,6 @@
 import type { paths } from "@infralink/api-client";
 import {
+  controllerGaDevice,
   normalizeNetworkField,
   normalizeVlan,
   networkFieldMessage,
@@ -94,7 +95,8 @@ export function ControllerDialog({ tenantId, target, onClose }: Props) {
     conflicts.length > 0 ||
     opened?.letter !== suggestion?.letter ||
     opened?.deviceName !== suggestion?.deviceName;
-  const name = "Controller " + (controller?.letter ?? suggestion?.letter ?? "?") + "AA";
+  const ga = controllerGaDevice(controller?.letter ?? suggestion?.letter ?? "");
+  const name = ga ? "Controller " + ga : "Neuer Controller";
   const deviceName = controller?.deviceName ?? suggestion?.deviceName;
   const proposed = suggestion?.deviceInstance ?? undefined;
   const instanceText = fields.deviceInstance.trim();
@@ -151,7 +153,7 @@ export function ControllerDialog({ tenantId, target, onClose }: Props) {
         client.invalidateQueries({ queryKey: reviewKey(tenantId, saved.controller.id) }),
       ]);
       notify(
-        `Controller ${saved.controller.letter}AA ${controller ? "gespeichert" : "angelegt"}, Instance ${saved.controller.deviceInstance}` +
+        `Controller ${controllerGaDevice(saved.controller.letter)} ${controller ? "gespeichert" : "angelegt"}, Instance ${saved.controller.deviceInstance}` +
           (saved.gatewayOutsideSubnet
             ? ". Hinweis: Gateway liegt ausserhalb des Subnetzes (PR-10)."
             : ""),
