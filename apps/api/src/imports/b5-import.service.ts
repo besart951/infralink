@@ -13,6 +13,7 @@ import type {
   Result,
 } from "@infralink/domain";
 import {
+  assertNever,
   captureB5Reference,
   CATALOG_SHEET_NAMES,
   readStateTexts,
@@ -74,7 +75,11 @@ import type { BuildingGroupRow } from "../structure/building-group.repository.ts
 import { CabinetRepository } from "../structure/cabinet.repository.ts";
 import type { CabinetRow } from "../structure/cabinet.repository.ts";
 import { ControllerRepository, MstpRepository } from "../structure/controller.repository.ts";
-import type { ControllerRow, MstpRow } from "../structure/controller.repository.ts";
+import type {
+  ControllerHeader,
+  ControllerRow,
+  MstpRow,
+} from "../structure/controller.repository.ts";
 import { IwsCodeRepository } from "../structure/iws-code.repository.ts";
 import type { IwsCodeRow } from "../structure/iws-code.repository.ts";
 import { ObjectNameRepository } from "../structure/object-names.repository.ts";
@@ -109,6 +114,10 @@ type FieldDifference = {
   readonly infralink: string;
   /** Wählbar im Abgleich; die Description folgt aus den Texten, Objekte nur in InfraLink bleiben (6.2). */
   readonly selectable: boolean;
+};
+
+type HeaderDifference = FieldDifference & {
+  readonly field: keyof ControllerHeader | "deviceInstance";
 };
 
 /** Wahl im Abgleich: Grundwahl, Einzelwahlen pro Schlüssel und die Versionen zur Zeit der Vorschau (ADR 0007). */
@@ -165,7 +174,7 @@ export type B5ImportReport = {
     readonly gaDevice: string;
     readonly exists: boolean;
     readonly version: number | undefined;
-    readonly differences: ReadonlyArray<FieldDifference>;
+    readonly differences: ReadonlyArray<HeaderDifference>;
   }>;
   readonly devices: ReadonlyArray<DeviceReport>;
   readonly variants: ReadonlyArray<{
@@ -564,14 +573,21 @@ export class B5ImportService {
     for (const controller of controllers) {
       const ga = controller.gaDevice;
       const parsed = parseB5GaDevice(ga);
-      if (!parsed.ok && parsed.error === "format") {
-        blockers.push(
-          `${controller.sheet}: GA-Gerät in C2 muss aus drei Grossbuchstaben bestehen (PR-02).`,
-        );
-      } else if (!parsed.ok) {
-        blockers.push(
-          `${controller.sheet}: GA-Gerät ${ga} lässt sich keiner SPS und keinem MS/TP-Gerät zuordnen (FA-209).`,
-        );
+      if (!parsed.ok) {
+        switch (parsed.error) {
+          case "format":
+            blockers.push(
+              `${controller.sheet}: GA-Gerät in C2 muss aus drei Grossbuchstaben bestehen (PR-02).`,
+            );
+            break;
+          case "unassigned":
+            blockers.push(
+              `${controller.sheet}: GA-Gerät ${ga} lässt sich keiner SPS und keinem MS/TP-Gerät zuordnen (FA-209).`,
+            );
+            break;
+          default:
+            assertNever(parsed.error);
+        }
       } else if (sheetCodes.has(ga)) {
         blockers.push(
           `${controller.sheet}: GA-Gerät ${ga} kommt in der Datei mehrfach vor (FA-209).`,
@@ -785,7 +801,7 @@ export class B5ImportService {
       const parent = controllerGaDevice(letter);
       const own = existing.controllers.find((entry) => entry.letter === letter);
       const value = vlans.get(letter);
-      const vlanDiff: Array<FieldDifference> =
+      const vlanDiff: Array<HeaderDifference> =
         own && value !== undefined && value !== own.vlan
           ? [
               {
@@ -858,7 +874,7 @@ export class B5ImportService {
           }
         }
       }
-      const differences: Array<FieldDifference> =
+      const differences: Array<HeaderDifference> =
         own === undefined
           ? []
           : (
@@ -1214,6 +1230,9 @@ export class B5ImportService {
         }
       }
     }
+    const parentIds = [...analysis.additions.values()].map((parent) => parent.id);
+    const plantCodes = [...new Set(plan.devices.map((entry) => entry.device.plant))];
+    const plantsByCode = new Map(existing.plants.map((plant) => [plant.code, plant]));
     let cabinet = existing.cabinet;
     if (cabinet === undefined) {
       const created = await this.cabinets.create(tx, actor, {
@@ -1248,7 +1267,7 @@ export class B5ImportService {
         actor.tenantId,
         [cabinet.id],
         "update",
-        [...analysis.additions.values()].map((parent) => parent.id),
+        parentIds,
       );
       const lockedById = new Map(states.map((row) => [row.id, row]));
       for (const [ga, parent] of analysis.additions) {
@@ -1266,6 +1285,17 @@ export class B5ImportService {
           return failed(`Controller ${ga} wurde seit der Vorschau geändert. Datei erneut prüfen.`);
         }
       }
+      // Eine geänderte Anlagenummer erhöht die SPS-Version nicht. Keine alten
+      // Anlagen-IDs mit einem inzwischen abweichenden Zielnamen weiterverwenden.
+      const currentPlants = await this.plants.assignmentsForImport(
+        tx,
+        actor.tenantId,
+        cabinet.id,
+        plantCodes,
+      );
+      if (plantCodes.some((code) => currentPlants.get(code) !== plantsByCode.get(code)?.id)) {
+        return failed("Die Anlagenzuordnung wurde inzwischen geändert. Datei erneut prüfen.");
+      }
     }
     if (existing.cabinetProject === undefined) {
       const added = await this.projects.addCabinet(tx, actor, project, cabinet.id);
@@ -1275,14 +1305,13 @@ export class B5ImportService {
     }
 
     // Anlagen.
-    const plantsByCode = new Map(existing.plants.map((plant) => [plant.code, plant]));
     const names = new Map<number, string>();
     for (const controller of controllers) {
       for (const [code, name] of controller.plantNames) {
         names.set(code, name);
       }
     }
-    for (const code of new Set(plan.devices.map((entry) => entry.device.plant))) {
+    for (const code of plantCodes) {
       if (plantsByCode.has(code)) {
         continue;
       }
@@ -1366,6 +1395,14 @@ export class B5ImportService {
       if (analysis.report.devices[index]?.status !== "new") {
         return false;
       }
+      if (choices.versions.devices[entry.device.name] !== undefined) {
+        skipped.push({
+          gaDevice: entry.gaDevice,
+          name: entry.device.name,
+          reason: "seit der Vorschau geändert",
+        });
+        return false;
+      }
       if (entry.nameCollision) {
         skipped.push({ gaDevice: entry.gaDevice, name: entry.device.name, reason: COLLISION });
         return false;
@@ -1387,11 +1424,7 @@ export class B5ImportService {
     });
     // Die betroffenen SPS sind bereits gesperrt. Auch nach einem Kopfabgleich
     // gelten die soeben geschriebenen Versionen. Alle Zuordnungen gemeinsam lesen.
-    const currentPlants = await this.controllers.plantIds(
-      tx,
-      [...analysis.additions.values()].map((parent) => parent.id),
-      actor.tenantId,
-    );
+    const currentPlants = await this.controllers.plantIds(tx, parentIds, actor.tenantId);
     for (const row of controllerRows.values()) {
       const used = fresh
         .filter((entry) => sheetCodes.get(entry.gaDevice)?.controller === row.letter)
@@ -1663,17 +1696,8 @@ export class B5ImportService {
     let updated = 0;
     const owns = new Map(analysis.existing.devices.map((device) => [device.name, device]));
     for (const [index, report] of analysis.report.devices.entries()) {
-      const chosen = report.differences.filter(
-        (difference) => difference.selectable && choiceOf(choices, difference.key) === "file",
-      );
-      const own = owns.get(report.name);
       const entry = analysis.plan.devices[index];
-      if (
-        report.status !== "different" ||
-        chosen.length === 0 ||
-        own === undefined ||
-        entry?.device.name !== report.name
-      ) {
+      if (report.status !== "different" || entry?.device.name !== report.name) {
         continue;
       }
       const version = choices.versions.devices[report.name];
@@ -1681,19 +1705,36 @@ export class B5ImportService {
         // Ohne Version aus der Vorschau war das Gerät nicht zur Wahl (z. B. gesperrt): nichts ändern.
         continue;
       }
+      // Nach einer IWS-Korrektur kann der Abgleich nur noch lesbar sein.
+      // Erst die ursprüngliche Auswahl und die Version prüfen, dann die Schreibfreigabe.
+      const requested = report.differences.filter(
+        (difference) =>
+          (difference.selectable ||
+            isB5MergeField(difference.field) ||
+            difference.field === "object") &&
+          choiceOf(choices, difference.key) === "file",
+      );
+      if (!requested.length) {
+        continue;
+      }
+      if (version !== report.version) {
+        skipped.push({
+          gaDevice: report.gaDevice,
+          name: report.name,
+          reason: "seit der Vorschau geändert",
+        });
+        continue;
+      }
+      const chosen = requested.filter((difference) => difference.selectable);
+      const own = owns.get(report.name);
+      if (chosen.length === 0 || !own) {
+        continue;
+      }
       if (report.lockedBy !== undefined) {
         skipped.push({
           gaDevice: report.gaDevice,
           name: report.name,
           reason: `wird bearbeitet von ${report.lockedBy} (FA-706)`,
-        });
-        continue;
-      }
-      if (version !== own.version) {
-        skipped.push({
-          gaDevice: report.gaDevice,
-          name: report.name,
-          reason: "seit der Vorschau geändert",
         });
         continue;
       }

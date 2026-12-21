@@ -1,3 +1,4 @@
+import { waitForConcurrentWrite } from "../support/concurrent-write.ts";
 import type { B5Controller, B5Device, B5Object } from "@infralink/domain";
 import { b5ControllerRows, b5SheetName, columnIndex } from "@infralink/domain";
 import type TestAgent from "supertest/lib/agent.js";
@@ -1677,6 +1678,54 @@ test("FA-207, FA-209: VLAN auf einzelnen Busblättern gilt allein für die zugeh
   ).toMatchObject([{ key: "AAA|vlan", file: "78", infralink: "77" }]);
 });
 
+test("FA-204, FA-708: eine parallele Umnummerierung darf keine ungeprüften B5-Namen erzeugen", async () => {
+  const device = secondValve("AAA", "R02", 20, 2114);
+  const file = await workbook([
+    {
+      ...referenceSheet("AAA"),
+      deviceInstance: 1_500_228,
+      plants: [{ code: 2114, name: "Besprechung", devices: [device] }],
+    },
+  ]);
+  const preview = await previewOf(file);
+  expect(preview.blockers).toEqual([]);
+  const db = h.database.admin;
+  const result = await db.query<{ id: string; control_cabinet_id: string }>(
+    "select id,control_cabinet_id from plant where tenant_id=$1 and code=2114",
+    [h.tenant],
+  );
+  const plant = result.rows[0];
+  if (!plant) {
+    throw new Error("Anlage 2114 fehlt");
+  }
+  const lock = await db.connect();
+  try {
+    await lock.query("begin");
+    await lock.query("select id from control_cabinet where id=$1 for update", [
+      plant.control_cabinet_id,
+    ]);
+    await lock.query("update plant set code=2116,version=version+1 where id=$1", [plant.id]);
+    const request = h
+      .upload(owner, `/projects/${project}/imports/b5?checksum=${preview.checksum}`, file)
+      .field(
+        "choices",
+        JSON.stringify({ default: "infralink", fields: {}, versions: versionsOf(preview) }),
+      );
+    const response = await waitForConcurrentWrite(lock, request);
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({
+      code: "APPLY_FAILED",
+      message: expect.stringContaining("Anlagenzuordnung"),
+    });
+    expect(await objectRow("B015_228_2116_AAA_R02Vtl20_AO01")).toBeUndefined();
+    expect(await objectRow(device.name + "_AO01")).toBeUndefined();
+  } finally {
+    await lock.query("rollback");
+    lock.release();
+    await db.query("update plant set code=2114,version=version+1 where id=$1", [plant.id]);
+  }
+});
+
 test("FA-204, PR-02, 6.2: nach einem IWS-Wechsel nur ausdrücklich bestätigte Zielnamen anlegen", async () => {
   const device = secondValve("AAA", "R02", 19);
   const input = await workbook([
@@ -1689,6 +1738,20 @@ test("FA-204, PR-02, 6.2: nach einem IWS-Wechsel nur ausdrücklich bestätigte Z
   const original = await previewOf(input);
   expect(original.blockers).toEqual([]);
   expect(original.devices.find((row) => row.name === device.name)?.differences).toEqual([]);
+
+  const existing = secondValve("AAA", "R01", 1);
+  const replacement = await workbook(
+    secondCabinet([]).map((sheet) =>
+      withObjects(sheet, (name, object) =>
+        name === existing.name ? { ...object, unit: "%" } : object,
+      ),
+    ),
+  );
+  const earlier = await previewOf(replacement);
+  const key = existing.name + "_AO01|unit";
+  expect(earlier.devices.find((row) => row.name === existing.name)?.differences).toContainEqual(
+    expect.objectContaining({ key, selectable: true, file: "%" }),
+  );
 
   const group = buildingGroupSummarySchema
     .array()
@@ -1726,6 +1789,19 @@ test("FA-204, PR-02, 6.2: nach einem IWS-Wechsel nur ausdrücklich bestätigte Z
       })
     ).status,
   ).toBe(200);
+
+  const stale = await applyChoices(owner, replacement, earlier, {
+    default: "infralink",
+    fields: { [key]: "file" },
+  });
+  expect(stale).toMatchObject({
+    updated: 0,
+    devices: 0,
+    skipped: [
+      { name: existing.name, reason: expect.stringContaining("seit der Vorschau geändert") },
+    ],
+  });
+  expect((await objectRow("B016_228_2112_AAA_R01Vtl01_AO01"))?.unit).toBe("V");
 
   const target = "B016_228_2112_AAA_R02Vtl19_AO01";
   const choices = { default: "infralink", fields: {} } as const;

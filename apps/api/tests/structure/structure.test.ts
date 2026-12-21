@@ -1,5 +1,5 @@
 import "reflect-metadata";
-import type { PoolClient } from "pg";
+import { waitForConcurrentWrite } from "../support/concurrent-write.ts";
 import type { INestApplication } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import request from "supertest";
@@ -57,30 +57,6 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
-}
-
-async function waitForConcurrentWrite(lock: PoolClient, pending: request.Test) {
-  let finished = false;
-  const response = pending.then((result) => {
-    finished = true;
-    return result;
-  });
-  let waited = false;
-  const end = Date.now() + 5000;
-  while (!finished && Date.now() < end) {
-    const result = await lock.query<{ blocked: boolean }>(
-      "select exists(select from pg_stat_activity where pg_backend_pid()=any(pg_blocking_pids(pid))) as blocked",
-    );
-    if (result.rows[0]?.blocked) {
-      waited = true;
-      break;
-    }
-    await sleep(20);
-  }
-  await lock.query("commit");
-  const result = await response;
-  expect(waited).toBe(true);
-  return result;
 }
 
 let database: TestDatabase;

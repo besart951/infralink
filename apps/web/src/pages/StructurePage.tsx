@@ -323,9 +323,13 @@ function GroupDialog({ tenantId, group, live, iwsCodes, onClose }: GroupDialogPr
           <div>
             <p>
               Aktuelle IWS-Codes der Gruppe ·{" "}
-              <span className="il-mono">
-                {live.iwsCodes.map((code) => code.letter + code.number).join(", ") || "keine"}
-              </span>
+              {live.iwsCodes.length ? (
+                <span className="il-mono">
+                  {live.iwsCodes.map((code) => code.letter + code.number).join(", ")}
+                </span>
+              ) : (
+                "keine"
+              )}
             </p>
             <Button
               onClick={() => {

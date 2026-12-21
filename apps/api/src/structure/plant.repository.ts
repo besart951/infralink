@@ -1,7 +1,7 @@
 import { cabinetVisibility, visibilityOfPlant } from "../db/visibility.ts";
 import type { NumberStatus, Result, RoomKind } from "@infralink/domain";
 import { err, ok } from "@infralink/domain";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { recordChange } from "../db/change-log.ts";
 import type { TenantTx } from "../db/database.ts";
 import type { WriteError } from "../db/guarded.ts";
@@ -37,6 +37,31 @@ export class PlantRepository {
       .from(plants)
       .where(eq(plants.controlCabinetId, controlCabinetId))
       .orderBy(asc(plants.code));
+  }
+
+  /** FA-204, FA-208: Nach der Schranksperre gehören noch dieselben IDs zu den geplanten Anlagenummern. */
+  async assignmentsForImport(
+    tx: TenantTx,
+    tenantId: string,
+    controlCabinetId: string,
+    codes: ReadonlyArray<number>,
+  ): Promise<ReadonlyMap<number, string>> {
+    if (!codes.length) {
+      return new Map();
+    }
+    const rows = await tx
+      .select({ id: plants.id, code: plants.code })
+      .from(plants)
+      .where(
+        and(
+          eq(plants.tenantId, tenantId),
+          eq(plants.controlCabinetId, controlCabinetId),
+          inArray(plants.code, [...codes]),
+        ),
+      )
+      .orderBy(asc(plants.id))
+      .for("share");
+    return new Map(rows.map((row) => [row.code, row.id]));
   }
 
   async codesInGroup(tx: TenantTx, buildingGroupId: string): Promise<ReadonlyArray<number>> {

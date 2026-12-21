@@ -1,5 +1,6 @@
 import type {
   CabinetAssignment,
+  ControllerStatus,
   IwsCode,
   NameError,
   NumberStatus,
@@ -190,6 +191,25 @@ type CabinetAccess = {
   readonly cabinet: CabinetRow;
   readonly assignments: ReadonlyArray<CabinetAssignment>;
 };
+
+/** FA-204: Schrank und Anlage schützen die Namen der jeweils betroffenen SPS. */
+function canRenameObjects(
+  context: TenantContext,
+  assignments: ReadonlyArray<CabinetAssignment>,
+  states: ReadonlyArray<{ readonly status: ControllerStatus }>,
+): Result<undefined, StructureError> {
+  if (states.some(({ status }) => isLocked(status))) {
+    return err({ code: "CONTROLLER_LOCKED" });
+  }
+  if (
+    states.some(
+      ({ status }) => !controllerPermissions(context.member, assignments, status).canEditStructure,
+    )
+  ) {
+    return err(FORBIDDEN);
+  }
+  return ok(undefined);
+}
 
 type MstpView = MstpRow & { readonly gaDevice: string };
 
@@ -1041,16 +1061,9 @@ export class StructureService {
           [id],
           "update",
         );
-        if (statuses.some(({ status }) => isLocked(status))) {
-          return err({ code: "CONTROLLER_LOCKED" });
-        }
-        if (
-          statuses.some(
-            ({ status }) =>
-              !controllerPermissions(context.member, assignments, status).canEditStructure,
-          )
-        ) {
-          return err(FORBIDDEN);
+        const allowed = canRenameObjects(context, assignments, statuses);
+        if (!allowed.ok) {
+          return allowed;
         }
       }
       if (values.iwsCodeId === null && before.iwsCodeId !== null) {
@@ -1209,21 +1222,13 @@ export class StructureService {
         context.tenantId,
       );
       const affected = states.filter((row) => plants.get(row.id)?.includes(plant.id));
-      if (affected.some(({ status }) => isLocked(status))) {
-        return err({ code: "CONTROLLER_LOCKED" });
-      }
       const access = await this.access(tx, context, cabinet);
       if (!access.ok) {
         return access;
       }
-      if (
-        affected.some(
-          ({ status }) =>
-            !controllerPermissions(context.member, access.value.assignments, status)
-              .canEditStructure,
-        )
-      ) {
-        return err(FORBIDDEN);
+      const allowed = canRenameObjects(context, access.value.assignments, affected);
+      if (!allowed.ok) {
+        return allowed;
       }
     }
     const updated = await this.plants.update(tx, actorOf(context), plant, version, { code });
