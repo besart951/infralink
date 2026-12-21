@@ -26,8 +26,8 @@ import { projectSchema } from "./structure/structure.schemas.ts";
  *   vp run --filter @infralink/api seed -- --master "C:\…\Beilage B5 … V2.2.3.xlsm" \
  *     --b5 "C:\…\Beispiel_fertige_Objekliste.xlsm" [--plants "C:\…\Anlagedatenbank.xlsm"]
  *
- * Danach in der Web-App mit --email anmelden (Standard admin@example.ch); der Anmeldelink steht ohne SMTP im
- * Log der API.
+ * Das angegebene Konto (--email) hat Vorrang vor dem lokalen Entwicklungskonto (FA-103).
+ * Ohne beide Angaben gilt admin@example.ch.
  */
 
 class CapturingMailer implements Mailer {
@@ -52,7 +52,7 @@ const { values } = parseArgs({
     b5: { type: "string" },
     plants: { type: "string" },
     "accept-name-changes": { type: "boolean", default: false },
-    email: { type: "string", default: "admin@example.ch" },
+    email: { type: "string" },
     name: { type: "string", default: "Admin Entwicklung" },
     tenant: { type: "string", default: "Flughafen Zürich AG" },
     company: { type: "string", default: "FZAG MTE" },
@@ -80,6 +80,11 @@ function say(line: string): void {
   process.stdout.write(`${line}\n`);
 }
 
+const settings = readSettings(process.env);
+const email = (values.email ?? settings.developmentLoginEmail ?? "admin@example.ch")
+  .trim()
+  .toLowerCase();
+
 // 1. Mandant und Admin mit der Eigentümerrolle, wie tenant-cli im Betrieb.
 const pool = new pg.Pool({ connectionString: ownerUrl, max: 1 });
 let created: Awaited<ReturnType<typeof createTenant>>;
@@ -87,7 +92,7 @@ try {
   created = await createTenant(pool, {
     tenant: values.tenant,
     company: values.company,
-    email: values.email,
+    email,
     name: values.name,
   });
 } finally {
@@ -101,10 +106,9 @@ if (!created.ok) {
   );
 }
 const tenantId = created.value.tenantId;
-say(`Mandant «${values.tenant}» mit Admin ${values.email} angelegt.`);
+say(`Mandant «${values.tenant}» mit Admin ${email} angelegt.`);
 
 // 2. API im Prozess starten; der Anmeldelink bleibt im Speicher statt im Log.
-const settings = readSettings(process.env);
 const mailer = new CapturingMailer();
 const app: INestApplication<Server> = await NestFactory.create(
   AppModule.register({ settings, mailer }),
@@ -167,9 +171,9 @@ try {
   await fetch(`${api}/api/auth/sign-in/magic-link`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Origin: settings.webOrigin },
-    body: JSON.stringify({ email: values.email, callbackURL: settings.webOrigin }),
+    body: JSON.stringify({ email, callbackURL: settings.webOrigin }),
   });
-  const link = mailer.linkTo(values.email, settings.authUrl);
+  const link = mailer.linkTo(email, settings.authUrl);
   if (link === undefined) {
     fail("Kein Anmeldelink erhalten.");
   }
@@ -240,7 +244,7 @@ try {
       `${applied.issues.length} Befunde im Prüfbericht.`,
   );
   say(
-    `Fertig. Web-App ${settings.webOrigin} öffnen und mit ${values.email} anmelden (Link im Log der API).`,
+    `Fertig. Für die manuelle Anmeldung ${settings.webOrigin}/anmelden öffnen und mit ${email} anmelden.`,
   );
 } finally {
   await app.close();
