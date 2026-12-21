@@ -53,6 +53,7 @@ export class ControllerRepository {
   /** FA-204: Während der IWS-Korrektur darf keine betroffene SPS in Prüfung wechseln. */
   async statusesForCabinets(
     tx: TenantTx,
+    tenantId: string,
     cabinetIds: ReadonlyArray<string>,
     mode: "read" | "update",
   ): Promise<ReadonlyArray<ControllerStatus>> {
@@ -62,7 +63,12 @@ export class ControllerRepository {
     const query = tx
       .select({ status: spsControllers.status })
       .from(spsControllers)
-      .where(inArray(spsControllers.controlCabinetId, [...cabinetIds]))
+      .where(
+        and(
+          eq(spsControllers.tenantId, tenantId),
+          inArray(spsControllers.controlCabinetId, [...cabinetIds]),
+        ),
+      )
       .orderBy(asc(spsControllers.id));
     const rows = await (mode === "update" ? query.for("update") : query);
     return rows.map((row) => row.status);
@@ -270,7 +276,11 @@ export class ControllerRepository {
         .update(spsControllers)
         .set({ version: sql`${spsControllers.version} + 1`, updatedAt: sql`now()` })
         .where(
-          and(eq(spsControllers.id, controller.id), eq(spsControllers.version, controller.version)),
+          and(
+            eq(spsControllers.tenantId, actor.tenantId),
+            eq(spsControllers.id, controller.id),
+            eq(spsControllers.version, controller.version),
+          ),
         )
         .returning({ version: spsControllers.version });
       if (!row) {

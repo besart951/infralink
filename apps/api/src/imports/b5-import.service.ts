@@ -1076,6 +1076,12 @@ export class B5ImportService {
       structureCount += 1;
     }
     let iwsRow = existing.iws;
+    if (iwsRow) {
+      const locked = await this.iwsCodes.forAssignment(tx, actor.tenantId, iwsRow.id);
+      if (!locked || locked.version !== iwsRow.version) {
+        return failed("IWS-Code wurde inzwischen geändert. Datei erneut prüfen.");
+      }
+    }
     if (iwsRow === undefined && iws !== undefined) {
       const created = await this.iwsCodes.create(tx, actor, iws);
       if (!created.ok) {

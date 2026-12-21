@@ -386,7 +386,7 @@ export class StructureService {
           : canManageProjects(context.member)
             ? undefined
             : await this.projects.cabinetIdsOfMember(tx, context.userId);
-      const rows = await this.cabinets.explorerRows(tx, ids);
+      const rows = await this.cabinets.explorerRows(tx, context.tenantId, ids);
       const exact: Array<SearchHit> = [];
       const partial: Array<SearchHit> = [];
       const needle = term.toLowerCase();
@@ -614,8 +614,13 @@ export class StructureService {
       if (before === undefined) {
         return err(NOT_FOUND);
       }
-      const ids = await this.cabinets.idsForIws(tx, id, "read");
-      const statuses = await this.controllers.statusesForCabinets(tx, ids, "read");
+      const ids = await this.cabinets.idsForIws(tx, context.tenantId, id, "read");
+      const statuses = await this.controllers.statusesForCabinets(
+        tx,
+        context.tenantId,
+        ids,
+        "read",
+      );
       const counts = await this.counts.perCabinet(tx, ids);
       return ok({
         version: before.version,
@@ -651,8 +656,13 @@ export class StructureService {
       if (before.letter === values.letter && before.number === values.number) {
         return ok({ iwsCode: changed.value, rename: NOTHING_RENAMED });
       }
-      const ids = await this.cabinets.idsForIws(tx, id, "update");
-      const statuses = await this.controllers.statusesForCabinets(tx, ids, "update");
+      const ids = await this.cabinets.idsForIws(tx, context.tenantId, id, "update");
+      const statuses = await this.controllers.statusesForCabinets(
+        tx,
+        context.tenantId,
+        ids,
+        "update",
+      );
       if (statuses.some(isLocked)) {
         return err({ code: "CONTROLLER_LOCKED" });
       }
@@ -817,6 +827,9 @@ export class StructureService {
         }
         default:
           return input.kind satisfies never;
+      }
+      if (input.iwsCodeId !== null) {
+        await this.iwsCodes.forAssignment(tx, context.tenantId, input.iwsCodeId);
       }
       const created = await this.cabinets.create(tx, actor, {
         buildingGroupId: group.id,
@@ -984,6 +997,11 @@ export class StructureService {
     },
   ): Promise<Result<CabinetRow, StructureError>> {
     return this.write(context, async (tx) => {
+      // Dieselbe Reihenfolge wie bei der globalen IWS-Korrektur.
+      const iws =
+        values.iwsCodeId === null
+          ? undefined
+          : await this.iwsCodes.forAssignment(tx, context.tenantId, values.iwsCodeId);
       const editable = await this.access(tx, context, await this.cabinets.find(tx, id, "update"));
       if (!editable.ok) {
         return editable;
@@ -993,7 +1011,12 @@ export class StructureService {
         return err(FORBIDDEN);
       }
       if (values.iwsCodeId !== before.iwsCodeId) {
-        const statuses = await this.controllers.statusesForCabinets(tx, [id], "update");
+        const statuses = await this.controllers.statusesForCabinets(
+          tx,
+          context.tenantId,
+          [id],
+          "update",
+        );
         if (statuses.some(isLocked)) {
           return err({ code: "CONTROLLER_LOCKED" });
         }
@@ -1017,15 +1040,12 @@ export class StructureService {
       if (!updated.ok) {
         return err(fromWrite(updated.error));
       }
-      if (values.iwsCodeId !== null && values.iwsCodeId !== before.iwsCodeId) {
-        const iws = await this.iwsCodes.find(tx, values.iwsCodeId);
-        if (iws !== undefined) {
-          const rename = await this.names.renameForCabinet(tx, actorOf(context), before.id, {
-            iws: { letter: iws.letter, number: iws.number },
-          });
-          if (!rename.ok) {
-            return err(fromWrite(rename.error));
-          }
+      if (iws !== undefined && values.iwsCodeId !== before.iwsCodeId) {
+        const rename = await this.names.renameForCabinet(tx, actorOf(context), before.id, {
+          iws: { letter: iws.letter, number: iws.number },
+        });
+        if (!rename.ok) {
+          return err(fromWrite(rename.error));
         }
       }
       return updated;

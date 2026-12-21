@@ -56,7 +56,11 @@ export class CabinetRepository {
     return ref !== undefined;
   }
   /** Flache Suchprojektion ohne Feldgeräte und Zähler. Auch Schränke ohne SPS bleiben auffindbar. */
-  async explorerRows(tx: TenantTx, cabinetIds: ReadonlyArray<string> | undefined) {
+  async explorerRows(
+    tx: TenantTx,
+    tenantId: string,
+    cabinetIds: ReadonlyArray<string> | undefined,
+  ) {
     if (cabinetIds?.length === 0) {
       return [];
     }
@@ -88,7 +92,12 @@ export class CabinetRepository {
       .leftJoin(iwsCodes, eq(iwsCodes.id, c.iwsCodeId))
       .leftJoin(s, eq(s.controlCabinetId, c.id))
       .leftJoin(mstpDevices, eq(mstpDevices.controllerId, s.id))
-      .where(cabinetIds === undefined ? undefined : inArray(c.id, [...cabinetIds]))
+      .where(
+        and(
+          eq(c.tenantId, tenantId),
+          cabinetIds === undefined ? undefined : inArray(c.id, [...cabinetIds]),
+        ),
+      )
       .orderBy(
         asc(buildingGroups.number),
         asc(c.firstPlant),
@@ -109,13 +118,14 @@ export class CabinetRepository {
   /** Bei einer mandantenweiten Korrektur bleibt die Zuordnung bis zur Umbenennung stabil. */
   async idsForIws(
     tx: TenantTx,
+    tenantId: string,
     id: string,
     mode: "read" | "update",
   ): Promise<ReadonlyArray<string>> {
     const query = tx
       .select({ id: controlCabinets.id })
       .from(controlCabinets)
-      .where(eq(controlCabinets.iwsCodeId, id))
+      .where(and(eq(controlCabinets.tenantId, tenantId), eq(controlCabinets.iwsCodeId, id)))
       .orderBy(asc(controlCabinets.id));
     const rows = await (mode === "update" ? query.for("update") : query);
     return rows.map((row) => row.id);

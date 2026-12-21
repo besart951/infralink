@@ -597,6 +597,11 @@ describe("Umbenennen der Objektnamen (FA-201, FA-204)", () => {
     );
     // Jede Umbenennung erhöht die Version, damit offene Entwürfe den Konflikt sehen (FA-708).
     expect(versions.rows[0]?.version).toBe(3);
+    const aggregate = await admin.query<{ version: number }>(
+      "select version from field_device where id=$1",
+      [device],
+    );
+    expect(aggregate.rows[0]?.version).toBe(3);
     // Alte und neue Namen pro Objekt in seiner Historie (FA-204, FA-704).
     const audit = await admin.query<{ old_values: { objectName: string } }>(
       "select old_values from audit_log where entity = 'bacnet_object' and operation = 'update' and old_values ? 'objectName' order by id",
@@ -663,6 +668,56 @@ describe("Umbenennen der Objektnamen (FA-201, FA-204)", () => {
       expect(
         (await database.admin.query("select object_name from bacnet_object")).rows,
       ).toContainEqual({ object_name: "B016_228_2112_AAA_R03Vtl14_AO01" });
+      // Ein gleichzeitiger Wechsel muss den korrigierten Zielcode verwenden.
+      await status("draft");
+      const lock = await database.admin.connect();
+      try {
+        await lock.query("begin");
+        await lock.query("update iws_code set number=888,version=version+1 where id=$1", [
+          other.id,
+        ]);
+        let finished = false;
+        const pending = call(owner, "patch", url, { ...edit, iwsCodeId: other.id }).then(
+          (response) => {
+            finished = true;
+            return response;
+          },
+        );
+        let waited = false;
+        const end = Date.now() + 5000;
+        while (!finished && Date.now() < end) {
+          const result = await lock.query<{ blocked: boolean }>(
+            "select exists(select from pg_stat_activity where pg_backend_pid()=any(pg_blocking_pids(pid))) as blocked",
+          );
+          if (result.rows[0]?.blocked) {
+            waited = true;
+            break;
+          }
+          await sleep(20);
+        }
+        await lock.query("commit");
+        const assigned = await pending;
+        const after = await current();
+        const savedNames = (await database.admin.query("select object_name from bacnet_object"))
+          .rows;
+        if (after.iwsCode?.id === other.id) {
+          expect(
+            (
+              await call(owner, "patch", url, {
+                ...edit,
+                iwsCodeId: ids.iws,
+                version: after.version,
+              })
+            ).status,
+          ).toBe(200);
+        }
+        expect(assigned.status).toBe(200);
+        expect(savedNames).toContainEqual({ object_name: "Z888_228_2112_AAA_R03Vtl14_AO01" });
+        expect(waited).toBe(true);
+      } finally {
+        await lock.query("rollback");
+        lock.release();
+      }
     } finally {
       await status("draft");
       expect(
@@ -670,7 +725,15 @@ describe("Umbenennen der Objektnamen (FA-201, FA-204)", () => {
           .status,
       ).toBe(204);
     }
-    expect((await call(owner, "patch", url, { ...edit, iwsCodeId: null })).body).toMatchObject({
+    expect(
+      (
+        await call(owner, "patch", url, {
+          ...edit,
+          version: (await current()).version,
+          iwsCodeId: null,
+        })
+      ).body,
+    ).toMatchObject({
       code: "IWS_HAS_OBJECTS",
     });
   });
