@@ -31,9 +31,9 @@ vp run ready               # Format, Lint, Typen, Tests und Build wie in der CI
 
 ### Entwicklungsdaten
 
-Mandant «Flughafen Zürich AG» mit dem Admin `admin@example.ch`, dazu die Excel-Dateien über dieselben Endpunkte
-wie in der Oberfläche: Mastervorlage (veröffentlicht), Anlagedatenbank (optional), ein Projekt und die fertige
-B5-Objektliste mit Prüfbericht. Die Dateien bleiben ausserhalb des Repositorys.
+Der Seed legt den Mandanten «Flughafen Zürich AG» mit einem Admin an. Für die Mastervorlage, die optionale
+Anlagedatenbank und die fertige B5-Objektliste nutzt er dieselben Endpunkte wie die Oberfläche. Er veröffentlicht
+die Vorlage, legt ein Projekt an und erstellt den Prüfbericht. Die Dateien bleiben ausserhalb des Repositorys.
 
 ```sh
 vp run --filter @infralink/api seed -- --master "<Pfad>/Beilage B5 GA-Masterobjektliste FZAG - V2.2.3.xlsm" \
@@ -42,8 +42,13 @@ vp run --filter @infralink/api seed -- --master "<Pfad>/Beilage B5 GA-Masterobje
 
 Bei abweichenden Objektnamen lässt der Seed die betroffenen Feldgeräte aus. Die Zuordnung kann anschliessend im B5-Import geprüft werden. Für isolierte Entwicklungsdaten übernimmt der zusätzliche Schalter `--accept-name-changes` die in der Vorschau ermittelten Zielnamen. Der T-03-Test verwendet diese Auswahl nur in seiner eigenen Testdatenbank, um jede Umbenennung im Vergleich nachzuweisen.
 
-Danach unter <http://localhost:5173> mit `admin@example.ch` anmelden; ohne SMTP steht der Anmeldelink im Log der
-API. Neu beginnen: `docker compose down -v`, `docker compose up -d`, migrieren, Seed erneut.
+Mit `--email` lässt sich das Admin-Konto vorgeben. Fehlt die Option, verwendet der Seed das konfigurierte lokale Entwicklungskonto. Ohne Entwicklungskonto gilt `admin@example.ch`. Wer lokal ohne SMTP einen Magic Link über das Formular anfordert, findet ihn im API-Log.
+
+Für die optionale automatische Anmeldung (FA-103) in der lokalen `.env` die Werte `NODE_ENV=development` und `DEV_AUTO_LOGIN_EMAIL` für ein eingeladenes Testkonto setzen. In `apps/web/.env.development.local` zusätzlich `VITE_DEV_AUTO_LOGIN=1` setzen und die Entwicklung neu starten. Für `BETTER_AUTH_URL` und `WEB_ORIGIN` sind lokale Adressen nötig, etwa `http://localhost:3000` und `http://localhost:5173`. Die E-Mail-Adresse gehört nur in die lokale API-Konfiguration.
+
+Mit beiden Einstellungen startet die automatische Anmeldung unter <http://localhost:5173> beim Aufruf eines geschützten Bereichs. Ist sie ausgeschaltet oder schlägt sie fehl, öffnet sich das Anmeldeformular. Eingeladene Personen können einen Magic Link anfordern oder sich bei eingerichteter Entra ID mit Microsoft anmelden. Die [Anmeldeseite](http://localhost:5173/anmelden) startet selbst keinen automatischen Versuch.
+
+Beim Aktualisieren eines bestehenden Projekts die Datenbank sichern und nur die Migrationen ausführen. `docker compose down -v` löscht das lokale Datenbankvolume und ist nur für einen vollständigen Neustart mit leeren Entwicklungsdaten gedacht.
 
 ### B5-Rückvergleich (T-03)
 

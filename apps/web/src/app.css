@@ -527,10 +527,11 @@ body {
 
 /* Anmeldung und Mandantenwahl */
 .app-signin {
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   min-block-size: 100%;
-  padding: var(--space-6);
+  padding: var(--space-6) var(--space-3);
   box-sizing: border-box;
 }
 
@@ -539,10 +540,19 @@ body {
   flex-direction: column;
   gap: var(--space-3);
   inline-size: min(360px, 100%);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
   padding: var(--space-6);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   background: var(--bg-panel);
+}
+
+.app-signin-panel .il-btn {
+  white-space: normal;
+  block-size: auto;
+  min-block-size: var(--size-control);
+  padding-block: var(--space-1);
 }
 
 .app-signin-title {
