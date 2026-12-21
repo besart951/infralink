@@ -1320,8 +1320,12 @@ export class StructureService {
       context,
       await this.cabinets.find(tx, controller.controlCabinetId),
     );
-    if (!found.ok) return found;
-    if (isLocked(controller.status)) return err({ code: "CONTROLLER_LOCKED" });
+    if (!found.ok) {
+      return found;
+    }
+    if (isLocked(controller.status)) {
+      return err({ code: "CONTROLLER_LOCKED" });
+    }
     const { cabinet, assignments } = found.value;
     return controllerPermissions(context.member, assignments, controller.status)[permission]
       ? ok({ controller, cabinet })

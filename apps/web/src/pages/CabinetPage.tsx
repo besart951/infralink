@@ -1,4 +1,4 @@
-import { canEditMasterData, lowerThanFirstPlant, suggestControllerLetter } from "@infralink/domain";
+import { canEditMasterData, lowerThanFirstPlant } from "@infralink/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import type { FormEvent } from "react";
@@ -21,12 +21,13 @@ import {
   MetaBar,
   PanelHeader,
   Tag,
-  Toggle,
 } from "../design-system/index.ts";
 import { ExportButton } from "../exports/ExportButton.tsx";
 import { useNotify } from "../feedback/toaster.tsx";
 import { LoadError } from "../feedback/LoadError.tsx";
 import { TableScroll } from "../shell/TableScroll.tsx";
+
+import { ControllerDialog } from "./controller/ControllerDialog.tsx";
 
 const route = getRouteApi("/m/$tenantId/schraenke/$cabinetId");
 
@@ -54,7 +55,7 @@ export function CabinetPage() {
   const notify = useNotify();
   const [editOpen, setEditOpen] = useState(false);
   const [plantOpen, setPlantOpen] = useState(false);
-  const [controllerOpen, setControllerOpen] = useState(false);
+  const [controllerOpen, setControllerOpen] = useState<string>();
   const [renumber, setRenumber] = useState<RenumberTarget>();
 
   const confirm = useMutation({
@@ -104,6 +105,7 @@ export function CabinetPage() {
       </section>
     );
   }
+  const current = detail.controllers.find((row) => row.id === controllerOpen);
   const owner = member !== undefined && canEditMasterData(member);
   const controllerLink = (letter: string, plantCode?: number, plantId?: string) => (
     <Link
@@ -307,7 +309,7 @@ export function CabinetPage() {
       <div className="app-section-head">
         <h2 className="il-panel-label">SPS-Controller</h2>
         {detail.canEdit ? (
-          <Button icon="plus" onClick={() => setControllerOpen(true)}>
+          <Button icon="plus" onClick={() => setControllerOpen("new")}>
             Controller
           </Button>
         ) : null}
@@ -320,6 +322,7 @@ export function CabinetPage() {
             <thead>
               <tr>
                 <th scope="col">GA-Gerät</th>
+                <th scope="col">Kopfdaten</th>
                 <th scope="col">Device Name</th>
                 <th scope="col">Instance</th>
                 <th scope="col">IP</th>
@@ -337,6 +340,16 @@ export function CabinetPage() {
                         {device.gaDevice} {device.name}
                       </span>
                     ))}
+                  </td>
+                  <td>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={"Kopfdaten " + controller.letter + "AA"}
+                      onClick={() => setControllerOpen(controller.id)}
+                    >
+                      Kopfdaten
+                    </Button>
                   </td>
                   <td className="il-mono">{controller.deviceName ?? "–"}</td>
                   <td className="il-mono">{controller.deviceInstance}</td>
@@ -371,11 +384,13 @@ export function CabinetPage() {
           onClose={() => setRenumber(undefined)}
         />
       )}
-      {controllerOpen ? (
+      {controllerOpen === "new" || current ? (
         <ControllerDialog
           tenantId={tenantId}
-          detail={detail}
-          onClose={() => setControllerOpen(false)}
+          target={
+            current ? { kind: "edit", controller: current } : { kind: "new", cabinet: detail }
+          }
+          onClose={() => setControllerOpen(undefined)}
         />
       ) : null}
     </section>
@@ -654,166 +669,6 @@ function PlantDialog({ tenantId, detail, onClose }: DialogProps) {
             />
           </>
         ) : null}
-      </form>
-    </Dialog>
-  );
-}
-
-/** Neuer Controller: Buchstabe und Device Instance schlägt der Server vor (FA-205, FA-206); Anlagen nur aus diesem Schrank (FA-208). */
-function ControllerDialog({ tenantId, detail, onClose }: DialogProps) {
-  const queryClient = useQueryClient();
-  const notify = useNotify();
-  const [fields, setFields] = useState({
-    description: "",
-    location: "",
-    ipAddress: "",
-    subnetMask: "",
-    gateway: "",
-    vlan: "",
-    deviceInstance: "",
-  });
-  const [plantIds, setPlantIds] = useState<ReadonlySet<string>>(new Set());
-  const [error, setError] = useState<string>();
-  const suggested = suggestControllerLetter(
-    detail.controllers.map((controller) => controller.letter),
-  );
-  const next = suggested.ok ? suggested.value : "?";
-
-  const create = useMutation({
-    mutationFn: async () =>
-      unwrap(
-        await api.POST("/cabinets/{id}/controllers", {
-          params: { path: { id: detail.id }, header: tenantHeader(tenantId) },
-          body: {
-            description: fields.description,
-            location: fields.location,
-            ipAddress: fields.ipAddress,
-            subnetMask: fields.subnetMask,
-            gateway: fields.gateway,
-            vlan: fields.vlan.trim() === "" ? null : fields.vlan,
-            deviceInstance:
-              fields.deviceInstance.trim() === "" ? undefined : Number(fields.deviceInstance),
-            plantIds: [...plantIds],
-          },
-        }),
-      ),
-    onSuccess: async (saved) => {
-      await queryClient.invalidateQueries({ queryKey: structureKey(tenantId) });
-      notify(
-        `Controller ${saved.controller.letter}AA angelegt, Instance ${saved.controller.deviceInstance}` +
-          (saved.gatewayOutsideSubnet
-            ? ". Hinweis: Gateway liegt ausserhalb des Subnetzes (PR-10)."
-            : ""),
-        saved.gatewayOutsideSubnet ? "info" : "ok",
-      );
-      onClose();
-    },
-    onError: (failure) => setError(message(failure)),
-  });
-
-  function set(field: keyof typeof fields, value: string) {
-    setFields((current) => ({ ...current, [field]: value }));
-  }
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    create.mutate();
-  }
-
-  return (
-    <Dialog
-      open
-      wide
-      title={`Controller ${next}AA anlegen`}
-      onClose={onClose}
-      footer={
-        <>
-          <Button onClick={onClose}>Abbrechen</Button>
-          <Button
-            type="submit"
-            form="controller-form"
-            variant="primary"
-            disabled={create.isPending}
-          >
-            Anlegen
-          </Button>
-        </>
-      }
-    >
-      <form id="controller-form" className="app-form" onSubmit={submit}>
-        <p className="il-field-error app-form-alert" role="alert">
-          {error ?? ""}
-        </p>
-        <Field
-          label="Device Instance"
-          hint="Leer lassen für den Vorschlag aus IWS, Buchstabe und Gebäudegruppe (FA-206)."
-          inputMode="numeric"
-          mono
-          value={fields.deviceInstance}
-          onChange={(event) => set("deviceInstance", event.target.value)}
-        />
-        <Field
-          label="Description"
-          value={fields.description}
-          onChange={(event) => set("description", event.target.value)}
-        />
-        <Field
-          label="Location"
-          value={fields.location}
-          onChange={(event) => set("location", event.target.value)}
-        />
-        <div className="app-form-row">
-          <Field
-            label="IP-Adresse"
-            mono
-            inputMode="decimal"
-            value={fields.ipAddress}
-            onChange={(event) => set("ipAddress", event.target.value)}
-          />
-          <Field
-            label="Subnetzmaske"
-            mono
-            inputMode="decimal"
-            value={fields.subnetMask}
-            onChange={(event) => set("subnetMask", event.target.value)}
-          />
-          <Field
-            label="Gateway"
-            mono
-            inputMode="decimal"
-            value={fields.gateway}
-            onChange={(event) => set("gateway", event.target.value)}
-          />
-          <Field
-            label="VLAN"
-            mono
-            value={fields.vlan}
-            onChange={(event) => set("vlan", event.target.value)}
-          />
-        </div>
-        {detail.plants.length === 0 ? null : (
-          <fieldset className="app-fieldset">
-            <legend className="il-panel-label">Gesteuerte Anlagen</legend>
-            {detail.plants.map((plant) => (
-              <label key={plant.id} className="app-toggle-row">
-                <Toggle
-                  label={`${plant.number} ${plant.name}`}
-                  checked={plantIds.has(plant.id)}
-                  onChange={(event) => {
-                    const updated = new Set(plantIds);
-                    if (event.target.checked) {
-                      updated.add(plant.id);
-                    } else {
-                      updated.delete(plant.id);
-                    }
-                    setPlantIds(updated);
-                  }}
-                />
-                <span className="il-mono">{plant.code}</span> {plant.name}
-              </label>
-            ))}
-          </fieldset>
-        )}
       </form>
     </Dialog>
   );

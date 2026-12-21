@@ -85,7 +85,7 @@ export function controllerPermissions(
   member: Member,
   assignments: ReadonlyArray<CabinetAssignment>,
   status: ControllerStatus,
-): { readonly canEditHeader: boolean; readonly canEditStructure: boolean } {
+) {
   const open = assignments.find(
     (entry) => entry.projectStatus === "open" && entry.access === "edit",
   );

@@ -641,7 +641,9 @@ describe("Projekte und Sichtbarkeit (FA-104, FA-301 bis FA-304)", () => {
         (await call(contractor, "get", `/cabinets/${ids.cabinet}`)).body,
       );
       const sps = detail.controllers.find((row) => row.id === ids.controllerC);
-      if (!sps) throw new Error("CAA fehlt");
+      if (!sps) {
+        throw new Error("CAA fehlt");
+      }
       return sps;
     };
     const status = (value: string) =>

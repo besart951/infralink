@@ -29,6 +29,7 @@ import { LoadError } from "../feedback/LoadError.tsx";
 import { useNotify } from "../feedback/toaster.tsx";
 import { expectOk } from "./catalog/shared.ts";
 import type { FormState } from "./controller/DeviceFormDialog.tsx";
+import { ControllerDialog } from "./controller/ControllerDialog.tsx";
 import { CreateDeviceDialog } from "./controller/CreateDeviceDialog.tsx";
 import type { DraftField } from "./controller/device-draft.ts";
 import { deviceOfKey, missingDraftTarget, parseNc, saveBodyOf } from "./controller/device-draft.ts";
@@ -126,6 +127,7 @@ function ControllerWorkspace() {
     }
   };
   const [formState, setFormState] = useState<FormState>();
+  const [headerOpen, setHeaderOpen] = useState(false);
   const [discardRequested, setDiscardRequested] = useState(false);
   const [overlay, setOverlay] = useState<Overlay>();
   const draft = useListDraft<DraftField>({ history: true });
@@ -631,6 +633,11 @@ function ControllerWorkspace() {
         subtitle={resolved.cabinet?.name}
         actions={
           <div className="app-actions app-controller-actions">
+            {resolved.controller ? (
+              <Button size="sm" onClick={() => setHeaderOpen(true)}>
+                Kopfdaten
+              </Button>
+            ) : null}
             {data?.canEdit.length || draft.canUndo || draft.canRedo ? (
               <>
                 <Button
@@ -757,6 +764,13 @@ function ControllerWorkspace() {
             : [{ label: "Anlage " + selectedPlant, kind: "current" as const }]),
         ]}
       />
+      {headerOpen && resolved.controller ? (
+        <ControllerDialog
+          tenantId={tenantId}
+          target={{ kind: "edit", controller: resolved.controller }}
+          onClose={() => setHeaderOpen(false)}
+        />
+      ) : null}
       {controllerId === undefined || review.data === undefined ? null : (
         <ReviewBar
           gaDevice={gaDevice}
