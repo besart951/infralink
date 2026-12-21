@@ -1089,7 +1089,13 @@ export class B5ImportService {
       const linked = (await this.groupIws.listWithIws(tx)).find((entry) => entry.id === groupId);
       const ids = new Set(linked?.iwsCodes.map((entry) => entry.id) ?? []);
       if (!ids.has(iwsRow.id)) {
-        const set = await this.groupIws.setIwsCodes(tx, actor, group, [...ids, iwsRow.id]);
+        const set = await this.groupIws.setIwsCodes(
+          tx,
+          actor,
+          group,
+          [...ids, iwsRow.id],
+          existing.group ? "advance-version" : "reuse-version",
+        );
         if (!set.ok) {
           return failed(`IWS-Code verknüpfen: ${set.error.code}`);
         }

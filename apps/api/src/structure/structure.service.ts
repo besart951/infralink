@@ -507,8 +507,7 @@ export class StructureService {
           : err(fromWrite({ code: "NOT_FOUND" }));
       }
       // Gruppe und IWS-Codes in einer Transaktion: scheitert die Zuordnung, entsteht auch keine Gruppe.
-      const linked = await this.linkIws(tx, context, created.value, iwsCodeIds);
-      return linked.ok ? created : linked;
+      return this.linkIws(tx, context, created.value, iwsCodeIds, "reuse-version");
     });
   }
 
@@ -527,8 +526,13 @@ export class StructureService {
       if (!updated.ok) {
         return err(fromWrite(updated.error));
       }
-      const linked = await this.linkIws(tx, context, updated.value, iwsCodeIds);
-      return linked.ok ? updated : linked;
+      return this.linkIws(
+        tx,
+        context,
+        updated.value,
+        iwsCodeIds,
+        updated.value.version === version ? "advance-version" : "reuse-version",
+      );
     });
   }
 
@@ -537,11 +541,12 @@ export class StructureService {
     context: TenantContext,
     group: BuildingGroupRow,
     iwsCodeIds: ReadonlyArray<string> | undefined,
-  ): Promise<Result<undefined, StructureError>> {
+    mode: "advance-version" | "reuse-version",
+  ): Promise<Result<BuildingGroupRow, StructureError>> {
     if (iwsCodeIds === undefined) {
-      return ok(undefined);
+      return ok(group);
     }
-    const written = await this.groupIws.setIwsCodes(tx, actorOf(context), group, iwsCodeIds);
+    const written = await this.groupIws.setIwsCodes(tx, actorOf(context), group, iwsCodeIds, mode);
     if (written.ok) {
       return written;
     }
@@ -557,14 +562,21 @@ export class StructureService {
   async setBuildingGroupIws(
     context: TenantContext,
     id: string,
+    version: number,
     iwsCodeIds: ReadonlyArray<string>,
-  ): Promise<Result<undefined, StructureError>> {
+  ): Promise<Result<BuildingGroupRow, StructureError>> {
     if (!canEditMasterData(context.member)) {
       return err(FORBIDDEN);
     }
     return this.write(context, async (tx) => {
       const group = await this.groupIws.find(tx, id);
-      return group === undefined ? err(NOT_FOUND) : this.linkIws(tx, context, group, iwsCodeIds);
+      if (!group) {
+        return err(NOT_FOUND);
+      }
+      if (group.version !== version) {
+        return err({ code: "VERSION_CONFLICT" });
+      }
+      return this.linkIws(tx, context, group, iwsCodeIds, "advance-version");
     });
   }
 

@@ -274,7 +274,7 @@ export function ControllerDialog({ tenantId, target, onClose }: Props) {
           <Button onClick={() => setOpened(suggestion)}>Neuen Vorschlag bestätigen</Button>
         ) : null}
         {conflicts.map(([key, label]) => (
-          <div className="app-sps-conflict" key={key}>
+          <div className="app-field-conflict" key={key}>
             <strong>{label}</strong>
             <ConflictCell
               label={label}

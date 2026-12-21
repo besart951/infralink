@@ -1607,6 +1607,12 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "version": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "exclusiveMinimum": true,
+                    "maximum": 9007199254740991
+                  },
                   "iwsCodeIds": {
                     "maxItems": 100,
                     "type": "array",
@@ -1618,6 +1624,7 @@
                   }
                 },
                 "required": [
+                  "version",
                   "iwsCodeIds"
                 ],
                 "additionalProperties": false

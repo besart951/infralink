@@ -177,6 +177,7 @@ describe("Gebäudegruppen und IWS-Codes (FA-201)", () => {
     expect(group.status).toBe(201);
     ids.group = buildingGroupSchema.parse(group.body).id;
     const linked = await call(owner, "put", `/building-groups/${ids.group}/iws-codes`, {
+      version: buildingGroupSchema.parse(group.body).version,
       iwsCodeIds: [ids.iws],
     });
     expect(linked.status).toBe(204);
@@ -628,7 +629,11 @@ describe("Umbenennen der Objektnamen (FA-201, FA-204)", () => {
       (await call(owner, "post", "/iws-codes", { letter: "Z", number: 887 })).body,
     );
     const set = "/building-groups/" + ids.group + "/iws-codes";
-    expect((await call(owner, "put", set, { iwsCodeIds: [ids.iws, other.id] })).status).toBe(204);
+    const groupVersion = before.buildingGroup.version;
+    expect(
+      (await call(owner, "put", set, { version: groupVersion, iwsCodeIds: [ids.iws, other.id] }))
+        .status,
+    ).toBe(204);
     const edit = {
       name: before.name,
       roomNumber: before.roomNumber,
@@ -660,7 +665,10 @@ describe("Umbenennen der Objektnamen (FA-201, FA-204)", () => {
       ).toContainEqual({ object_name: "B016_228_2112_AAA_R03Vtl14_AO01" });
     } finally {
       await status("draft");
-      await call(owner, "put", set, { iwsCodeIds: [ids.iws] });
+      expect(
+        (await call(owner, "put", set, { version: groupVersion + 1, iwsCodeIds: [ids.iws] }))
+          .status,
+      ).toBe(204);
     }
     expect((await call(owner, "patch", url, { ...edit, iwsCodeId: null })).body).toMatchObject({
       code: "IWS_HAS_OBJECTS",
@@ -971,6 +979,42 @@ describe("Fehler rollen alles zurück (Review M5, H1)", () => {
     expect(response.body).toMatchObject({ code: "FA-208" });
     const after = await database.admin.query("select id from sps_controller");
     expect(after.rows).toHaveLength(before.rows.length);
+  });
+
+  test("FA-201, FA-708: reine IWS-Zuordnung erhöht die Gruppenversion und verhindert verlorene Änderungen", async () => {
+    const group = buildingGroupSchema.parse(
+      (await call(owner, "post", "/building-groups", { number: 133, name: "Test Nord" })).body,
+    );
+    const path = "/building-groups/" + group.id;
+    const put = path + "/iws-codes";
+    const body = { name: group.name, sector: null, version: group.version, iwsCodeIds: [ids.iws] };
+    const linked = await call(owner, "patch", path, body);
+    expect(linked.status).toBe(200);
+    expect(linked.body).toMatchObject({ version: group.version + 1 });
+    const version = buildingGroupSchema.parse(linked.body).version;
+    expect((await call(owner, "put", put, { iwsCodeIds: [] })).status).toBe(400);
+    expect((await call(owner, "put", put, { version: group.version, iwsCodeIds: [] })).status).toBe(
+      409,
+    );
+    expect(
+      (await call(owner, "patch", path, { ...body, sector: "Süd", iwsCodeIds: [] })).status,
+    ).toBe(409);
+    const again = await call(owner, "patch", path, { ...body, version });
+    expect(again.body).toMatchObject({ version });
+    const list = z
+      .array(buildingGroupSummarySchema)
+      .parse((await call(owner, "get", "/building-groups")).body);
+    expect(list.find((row) => row.id === group.id)).toMatchObject({
+      version,
+      sector: null,
+      iwsCodes: [{ id: ids.iws }],
+    });
+    const outcomes = await Promise.all([
+      call(owner, "patch", path, { ...body, version, sector: "Ost" }),
+      call(owner, "put", put, { version, iwsCodeIds: [] }),
+    ]);
+    expect(outcomes.filter((r) => r.status === 409)).toHaveLength(1);
+    expect(outcomes.filter((r) => [200, 204].includes(r.status))).toHaveLength(1);
   });
 
   test("Gruppe mit IWS-Codes in einem Schritt; fehlerhafte Zuordnung legt keine Gruppe an (M6)", async () => {

@@ -13,7 +13,10 @@ import {
 } from "../api/structure-queries.ts";
 import { useMember } from "../api/use-member.ts";
 import { Button, Dialog, EmptyState, Field, PanelHeader, Tag } from "../design-system/index.ts";
+import { mergeSelection } from "../drafts/merge-selection.ts";
+import { useListDraft } from "../drafts/use-list-draft.ts";
 import { useNotify } from "../feedback/toaster.tsx";
+import { ConflictCell } from "./controller/ConflictCell.tsx";
 import { LoadError } from "../feedback/LoadError.tsx";
 import { TableScroll } from "../shell/TableScroll.tsx";
 import { chosenIws, IwsDirectory, IwsSelection } from "./IwsCodes.tsx";
@@ -195,12 +198,12 @@ type GroupDialogProps = {
 
 /** Gebäudegruppe anlegen oder ändern, IWS-Codes n:m zuordnen (FA-201). */
 function GroupDialog({ tenantId, group, live, iwsCodes, onClose }: GroupDialogProps) {
-  const stale =
-    group &&
+  const [initial, setInitial] = useState(group);
+  const externalLinks =
+    initial &&
     (!live ||
-      live.version !== group.version ||
-      group.iwsCodes.length !== live.iwsCodes.length ||
-      group.iwsCodes.some(
+      initial.iwsCodes.length !== live.iwsCodes.length ||
+      initial.iwsCodes.some(
         (code) =>
           !live.iwsCodes.some(
             (item) =>
@@ -210,8 +213,23 @@ function GroupDialog({ tenantId, group, live, iwsCodes, onClose }: GroupDialogPr
   const queryClient = useQueryClient();
   const notify = useNotify();
   const [number, setNumber] = useState(group === undefined ? "" : String(group.number));
-  const [name, setName] = useState(group?.name ?? "");
-  const [sector, setSector] = useState(group?.sector ?? "");
+  const id = group?.id ?? "new";
+  const draft = useListDraft<"name" | "sector">();
+  const current = live ?? group;
+  const row = {
+    name: current?.name ?? "",
+    sector: current?.sector ?? "",
+    version: current?.version ?? 0,
+  };
+  const name = draft.value(id, row, "name");
+  const sector = draft.value(id, row, "sector");
+  const conflicts = (
+    [
+      ["name", "Bezeichnung"],
+      ["sector", "Sektor"],
+    ] as const
+  ).filter(([key]) => draft.isConflict(id, row, key) && draft.value(id, row, key) !== row[key]);
+  const stale = externalLinks || conflicts.length > 0;
   const [selected, setSelected] = useState<ReadonlySet<string>>(
     new Set(group?.iwsCodes.map((iws) => iws.id) ?? []),
   );
@@ -233,7 +251,7 @@ function GroupDialog({ tenantId, group, live, iwsCodes, onClose }: GroupDialogPr
         : unwrap(
             await api.PATCH("/building-groups/{id}", {
               params: { path: { id: group.id }, header },
-              body: { name: name.trim(), sector: sectorValue, iwsCodeIds, version: group.version },
+              body: { name: name.trim(), sector: sectorValue, iwsCodeIds, version: row.version },
             }),
           );
     },
@@ -242,7 +260,12 @@ function GroupDialog({ tenantId, group, live, iwsCodes, onClose }: GroupDialogPr
       notify(`Gebäudegruppe ${saved.number} gespeichert`, "ok");
       onClose();
     },
-    onError: (failure) => setError(message(failure)),
+    onError: (failure) => {
+      setError(message(failure));
+      if (problemOf(failure)?.code === "VERSION_CONFLICT") {
+        void queryClient.invalidateQueries({ queryKey: structureKey(tenantId) });
+      }
+    },
   });
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -274,9 +297,51 @@ function GroupDialog({ tenantId, group, live, iwsCodes, onClose }: GroupDialogPr
       <form id="group-form" className="app-form" onSubmit={submit}>
         <p className="il-field-error app-form-alert" role="alert">
           {stale
-            ? "Die Gebäudegruppe oder ihre IWS-Zuordnung wurde inzwischen geändert. Bitte erneut öffnen."
+            ? "Die Gebäudegruppe wurde inzwischen geändert. Bitte die Änderungen abgleichen."
             : (error ?? "")}
         </p>
+        {conflicts.map(([key, label]) => (
+          <div key={key} className="app-field-conflict">
+            <strong>{label}</strong>
+            <ConflictCell
+              label={label}
+              mine={draft.value(id, row, key)}
+              theirs={row[key]}
+              onKeepMine={() => draft.keepMine(id, row, key)}
+              onTakeTheirs={() => draft.takeTheirs(id, key)}
+              onResolved={() => {
+                setError(undefined);
+                document
+                  .getElementById("group-form")
+                  ?.querySelector<HTMLInputElement>(`input[name="${key}"]`)
+                  ?.focus();
+              }}
+            />
+          </div>
+        ))}
+        {initial && live && externalLinks ? (
+          <div>
+            <p>
+              Aktuelle IWS-Codes der Gruppe ·{" "}
+              {live.iwsCodes.map((code) => code.letter + code.number).join(", ") || "keine"}
+            </p>
+            <Button
+              onClick={() => {
+                setSelected(
+                  mergeSelection(
+                    initial.iwsCodes.map((code) => code.id),
+                    selected,
+                    live.iwsCodes.map((code) => code.id),
+                  ),
+                );
+                setInitial(live);
+                setError(undefined);
+              }}
+            >
+              Zuordnungen abgleichen
+            </Button>
+          </div>
+        ) : null}
         {group === undefined ? (
           <Field
             label="Nummer"
@@ -293,9 +358,15 @@ function GroupDialog({ tenantId, group, live, iwsCodes, onClose }: GroupDialogPr
           label="Bezeichnung"
           required
           value={name}
-          onChange={(event) => setName(event.target.value)}
+          name="name"
+          onChange={(event) => draft.set(id, row, "name", event.target.value)}
         />
-        <Field label="Sektor" value={sector} onChange={(event) => setSector(event.target.value)} />
+        <Field
+          label="Sektor"
+          name="sector"
+          value={sector}
+          onChange={(event) => draft.set(id, row, "sector", event.target.value)}
+        />
         {iwsCodes.length === 0 ? null : (
           <IwsSelection codes={iwsCodes} selected={selected} onChange={setSelected} />
         )}

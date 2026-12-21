@@ -1026,7 +1026,7 @@ body {
   background: var(--bad-soft);
 }
 
-.app-sps-conflict {
+.app-field-conflict {
   display: grid;
   gap: var(--space-1);
 }

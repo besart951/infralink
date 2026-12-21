@@ -75,7 +75,7 @@ export const updateBuildingGroupBody = z.strictObject({
   version,
 });
 export type UpdateBuildingGroupBody = z.infer<typeof updateBuildingGroupBody>;
-export const setIwsCodesBody = z.strictObject({ iwsCodeIds });
+export const setIwsCodesBody = z.strictObject({ version, iwsCodeIds });
 export type SetIwsCodesBody = z.infer<typeof setIwsCodesBody>;
 
 export const suggestionSchema = z.object({ plantCode: z.int(), cabinetNumber: z.string() });

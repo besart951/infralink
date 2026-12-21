@@ -6,6 +6,7 @@ import { problemOf } from "../../api/problem.ts";
 import { reviewKey } from "../../api/review-queries.ts";
 import { structureKey } from "../../api/structure-queries.ts";
 import { Button, Dialog, Toggle } from "../../design-system/index.ts";
+import { mergeSelection } from "../../drafts/merge-selection.ts";
 import { useNotify } from "../../feedback/toaster.tsx";
 
 type Cabinet = paths["/cabinets/{id}"]["get"]["responses"][200]["content"]["application/json"];
@@ -136,21 +137,10 @@ function PlantDialog({
       : [plant.code + (assigned ? " zugeordnet" : " gelöst")];
   });
   function reconcile() {
-    // FA-708: Nur die eigenen Änderungen auf die aktuelle Liste anwenden.
-    const merged = new Set(controller.plantIds);
-    for (const plant of plants) {
-      if (selected.has(plant.id)) {
-        if (!initial.plantIds.includes(plant.id)) {
-          merged.add(plant.id);
-        }
-      } else if (
-        initial.plantIds.includes(plant.id) &&
-        !controller.plantCounts.some((row) => row.plantId === plant.id && row.fieldDevices > 0)
-      ) {
-        merged.delete(plant.id);
-      }
-    }
-    setSelected(merged);
+    const protectedIds = controller.plantCounts.flatMap((row) =>
+      row.fieldDevices > 0 ? [row.plantId] : [],
+    );
+    setSelected(mergeSelection(initial.plantIds, selected, controller.plantIds, protectedIds));
     setInitial(controller);
     save.reset();
   }

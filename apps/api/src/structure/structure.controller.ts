@@ -355,7 +355,7 @@ export class StructureController {
     @Param("id", ParseUUIDPipe) id: string,
     @Body({ schema: setIwsCodesBody }) body: SetIwsCodesBody,
   ): Promise<void> {
-    unwrap(await this.structure.setBuildingGroupIws(context, id, body.iwsCodeIds));
+    unwrap(await this.structure.setBuildingGroupIws(context, id, body.version, body.iwsCodeIds));
   }
 
   /** Nächste freie Anlage- und Schaltschrank-Nr. (FA-203). */
