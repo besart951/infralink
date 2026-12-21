@@ -4580,6 +4580,12 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "version": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "exclusiveMinimum": true,
+                    "maximum": 9007199254740991
+                  },
                   "plantIds": {
                     "maxItems": 99,
                     "type": "array",
@@ -4591,6 +4597,7 @@
                   }
                 },
                 "required": [
+                  "version",
                   "plantIds"
                 ],
                 "additionalProperties": false

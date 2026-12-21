@@ -209,6 +209,7 @@ export class ControllerRepository {
     actor: Actor,
     controller: ControllerRow,
     plantIds: ReadonlyArray<string>,
+    mode: "initial" | "update",
   ): Promise<Result<undefined, WriteError>> {
     const current = (await this.plantIds(tx, [controller.id])).get(controller.id) ?? [];
     const before = new Set(current);
@@ -243,13 +244,29 @@ export class ControllerRepository {
     if (!written.ok) {
       return written;
     }
+    // Neue SPS behalten die Startversion. Jede spätere Änderung der Zuordnungen
+    // zählt wie eine Änderung der Kopfdaten, auch im B5-Abgleich (FA-708).
+    let version = controller.version;
+    if (mode === "update") {
+      const [row] = await tx
+        .update(spsControllers)
+        .set({ version: sql`${spsControllers.version} + 1`, updatedAt: sql`now()` })
+        .where(
+          and(eq(spsControllers.id, controller.id), eq(spsControllers.version, controller.version)),
+        )
+        .returning({ version: spsControllers.version });
+      if (!row) {
+        return err({ code: "VERSION_CONFLICT" });
+      }
+      version = row.version;
+    }
     await recordChange(tx, {
       ...actor,
       visibility: cabinetVisibility(controller.controlCabinetId),
       entity: "sps_controller",
       entityId: controller.id,
       operation: "update",
-      version: controller.version,
+      version,
       oldValues: { plantIds: [...before].sort() },
       newValues: { plantIds: [...after].sort() },
     });

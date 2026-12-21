@@ -369,6 +369,42 @@ describe("Controller, Räume, MS/TP (FA-205 bis FA-210)", () => {
     });
   });
 
+  test("FA-208, FA-708: mehrere SPS pro Anlage, keine verlorene Zuordnung", async () => {
+    const cabinet = async () =>
+      cabinetDetailSchema.parse((await call(owner, "get", `/cabinets/${ids.cabinet}`)).body);
+    const controller = async () => (await cabinet()).controllers.find((row) => row.letter === "B");
+    const before = await controller();
+    if (!before) {
+      throw new Error("BAA fehlt");
+    }
+    const path = `/controllers/${before.id}/plants`;
+    const input = { version: before.version, plantIds: [ids.plant2111] };
+    expect((await call(owner, "put", path, { plantIds: [] })).status).toBe(400);
+    const writes = await Promise.all([
+      call(owner, "put", path, input),
+      call(owner, "put", path, { ...input, plantIds: [ids.plant1111] }),
+    ]);
+    expect(writes.map((row) => row.status).sort((a, b) => a - b)).toEqual([204, 409]);
+    expect(writes.find((row) => row.status === 409)?.body).toMatchObject({
+      code: "VERSION_CONFLICT",
+    });
+    const saved = await controller();
+    if (!saved) {
+      throw new Error("BAA fehlt nach der Zuordnung");
+    }
+    const version = before.version + 1;
+    expect(saved.version).toBe(version);
+    expect(saved.plantIds).toEqual(writes[0]?.status === 204 ? [ids.plant2111] : [ids.plant1111]);
+    expect((await cabinet()).controllers.find((row) => row.letter === "A")?.plantIds).toHaveLength(
+      2,
+    );
+    expect((await call(owner, "put", path, { version, plantIds: saved.plantIds })).status).toBe(
+      204,
+    );
+    expect((await call(owner, "put", path, { version, plantIds: [] })).status).toBe(204);
+    expect(await controller()).toMatchObject({ version: version + 1, plantIds: [] });
+  });
+
   test("ein Controller steuert nur Anlagen seines Schaltschranks (FA-208)", async () => {
     const other = await call(owner, "post", `/building-groups/${ids.group}/cabinets`, {
       kind: "standard",
@@ -383,8 +419,9 @@ describe("Controller, Räume, MS/TP (FA-205 bis FA-210)", () => {
     const controller = await call(owner, "post", `/cabinets/${ids.otherCabinet}/controllers`, {
       deviceInstance: 1_510_228,
     });
-    const id = savedControllerSchema.parse(controller.body).controller.id;
+    const { id, version } = savedControllerSchema.parse(controller.body).controller;
     const foreign = await call(owner, "put", `/controllers/${id}/plants`, {
+      version,
       plantIds: [ids.plant1111],
     });
     expect(foreign.status).toBe(409);
@@ -444,6 +481,21 @@ describe("Umbenennen der Objektnamen (FA-201, FA-204)", () => {
        values ($1, $2, $3, 'AO', 1, 'B015_228_2111_AAA_R03Vtl14_AO01', 'Ventil Stellsignal')`,
       [tenant, device, ids.controllerA],
     );
+    // FA-208: Eine belegte Zuordnung bleibt samt Versionsstand erhalten.
+    const blocked = await call(owner, "put", `/controllers/${ids.controllerA}/plants`, {
+      version: 1,
+      plantIds: [],
+    });
+    expect(blocked.status).toBe(409);
+    expect(blocked.body).toMatchObject({ code: "INVALID_REFERENCE" });
+    expect(
+      cabinetDetailSchema
+        .parse((await call(owner, "get", `/cabinets/${ids.cabinet}`)).body)
+        .controllers.find((entry) => entry.letter === "A"),
+    ).toMatchObject({
+      version: 1,
+      plantIds: expect.arrayContaining([ids.plant2111, ids.plant1111]),
+    });
     const plant = plantSchema.parse(
       (await call(owner, "post", `/plants/${ids.plant2111}/confirm`, { version: 1 })).body,
     );
@@ -683,7 +735,10 @@ describe("Projekte und Sichtbarkeit (FA-104, FA-301 bis FA-304)", () => {
     try {
       await status("execution-phase-5");
       expect((await call(planner, "patch", url, data)).status).toBe(403);
-      expect((await call(contractor, "put", url + "/plants", { plantIds: [] })).status).toBe(403);
+      expect(
+        (await call(contractor, "put", url + "/plants", { version: initial.version, plantIds: [] }))
+          .status,
+      ).toBe(403);
       expect((await call(contractor, "post", url + "/mstp-devices", { name: "Bus" })).status).toBe(
         403,
       );

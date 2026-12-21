@@ -591,7 +591,7 @@ export class StructureController {
     @Param("id", ParseUUIDPipe) id: string,
     @Body({ schema: setPlantsBody }) body: SetPlantsBody,
   ): Promise<void> {
-    unwrap(await this.structure.setControllerPlants(context, id, body.plantIds));
+    unwrap(await this.structure.setControllerPlants(context, id, body.version, body.plantIds));
   }
 
   /** MS/TP-Gerät mit nächstem 2. Buchstaben (FA-209). */

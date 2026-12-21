@@ -301,6 +301,7 @@ describe("Prüfen, Freigeben, Abnehmen (M9)", () => {
 
   test("in Prüfung ist der Controller für alle gesperrt, auch Kopfdaten und Anlagen (Pflichtenheft 2.4)", async () => {
     const plants = await h.call(planner, "put", `/controllers/${ids.controllerB}/plants`, {
+      version: 1,
       plantIds: [ids.plant2111],
     });
     expect(plants.status).toBe(403);

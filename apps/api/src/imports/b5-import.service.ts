@@ -1223,10 +1223,26 @@ export class B5ImportService {
           const plant = plantsByCode.get(entry.device.plant);
           return plant === undefined ? [] : [plant.id];
         });
+      if (used.length === 0) {
+        continue;
+      }
+      // Kopfdaten können sich beim Abgleich gerade geändert haben. Zuordnungen
+      // unter derselben SPS-Sperre ergänzen wie bei der manuellen Bearbeitung.
+      const initial = !existing.controllers.some((entry) => entry.id === row.id);
+      const locked = initial ? row : await this.controllers.findLocked(tx, row.id, "update");
+      if (!locked) {
+        return failed(`Controller ${row.letter} fehlt.`);
+      }
       const current = (await this.controllers.plantIds(tx, [row.id])).get(row.id) ?? [];
       const next = new Set([...current, ...used]);
       if (next.size > current.length) {
-        const set = await this.controllers.setPlants(tx, actor, row, [...next]);
+        const set = await this.controllers.setPlants(
+          tx,
+          actor,
+          locked,
+          [...next],
+          initial ? "initial" : "update",
+        );
         if (!set.ok) {
           return failed(`Anlagen von Controller ${row.letter}: ${set.error.code}`);
         }

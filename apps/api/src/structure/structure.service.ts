@@ -1291,6 +1291,7 @@ export class StructureService {
         actorOf(context),
         created.value,
         input.plantIds,
+        "initial",
       );
       if (!linked.ok) {
         return err(fromWrite(linked.error));
@@ -1383,6 +1384,7 @@ export class StructureService {
   async setControllerPlants(
     context: TenantContext,
     controllerId: string,
+    version: number,
     plantIds: ReadonlyArray<string>,
   ): Promise<Result<undefined, StructureError>> {
     return this.write(context, async (tx) => {
@@ -1390,11 +1392,15 @@ export class StructureService {
       if (!found.ok) {
         return found;
       }
+      if (found.value.controller.version !== version) {
+        return err({ code: "VERSION_CONFLICT" });
+      }
       const written = await this.controllers.setPlants(
         tx,
         actorOf(context),
         found.value.controller,
         plantIds,
+        "update",
       );
       return written.ok ? written : err(fromWrite(written.error));
     });

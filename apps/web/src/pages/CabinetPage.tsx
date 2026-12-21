@@ -29,6 +29,8 @@ import { TableScroll } from "../shell/TableScroll.tsx";
 
 import { ControllerDialog } from "./controller/ControllerDialog.tsx";
 
+import { ControllerPlants } from "./controller/ControllerPlants.tsx";
+
 const route = getRouteApi("/m/$tenantId/schraenke/$cabinetId");
 
 type Detail = NonNullable<ReturnType<typeof useCabinet>["data"]>;
@@ -356,11 +358,12 @@ export function CabinetPage() {
                   <td className="il-mono">
                     {controller.ipAddress === "" ? "–" : controller.ipAddress}
                   </td>
-                  <td className="il-mono">
-                    {detail.plants
-                      .filter((plant) => controller.plantIds.includes(plant.id))
-                      .map((plant) => plant.code)
-                      .join(", ") || "–"}
+                  <td>
+                    <ControllerPlants
+                      tenantId={tenantId}
+                      plants={detail.plants}
+                      controller={controller}
+                    />
                   </td>
                   <td>{countLabel(controller.counts)}</td>
                 </tr>

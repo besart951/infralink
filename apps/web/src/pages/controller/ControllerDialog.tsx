@@ -11,8 +11,10 @@ import { api, tenantHeader, unwrap } from "../../api/client.ts";
 import { problemOf } from "../../api/problem.ts";
 import { reviewKey } from "../../api/review-queries.ts";
 import { structureKey } from "../../api/structure-queries.ts";
-import { Button, Dialog, Field, Toggle } from "../../design-system/index.ts";
+import { Button, Dialog, Field } from "../../design-system/index.ts";
 import { useNotify } from "../../feedback/toaster.tsx";
+
+import { PlantSelection } from "./ControllerPlants.tsx";
 
 type Cabinet = paths["/cabinets/{id}"]["get"]["responses"][200]["content"]["application/json"];
 type Header = Pick<
@@ -161,10 +163,7 @@ export function ControllerDialog({ tenantId, target, onClose }: Props) {
     setFieldErrors(errors);
     const first = Object.keys(errors)[0];
     if (first) {
-      const input = event.currentTarget.elements.namedItem(first);
-      if (input instanceof HTMLInputElement) {
-        input.focus();
-      }
+      event.currentTarget.querySelector<HTMLInputElement>(`input[name="${first}"]`)?.focus();
       return;
     }
     if (!stale && !save.isPending) {
@@ -232,27 +231,7 @@ export function ControllerDialog({ tenantId, target, onClose }: Props) {
           <Field label="VLAN" mono {...bind("vlan")} />
         </div>
         {cabinet && cabinet.plants.length > 0 ? (
-          <fieldset className="app-fieldset">
-            <legend className="il-panel-label">Gesteuerte Anlagen</legend>
-            {cabinet.plants.map((plant) => (
-              <label key={plant.id} className="app-toggle-row">
-                <Toggle
-                  label={`${plant.number} ${plant.name}`}
-                  checked={plantIds.has(plant.id)}
-                  onChange={(event) => {
-                    const updated = new Set(plantIds);
-                    if (event.target.checked) {
-                      updated.add(plant.id);
-                    } else {
-                      updated.delete(plant.id);
-                    }
-                    setPlantIds(updated);
-                  }}
-                />
-                <span className="il-mono">{plant.code}</span> {plant.name}
-              </label>
-            ))}
-          </fieldset>
+          <PlantSelection plants={cabinet.plants} selected={plantIds} onChange={setPlantIds} />
         ) : null}
       </form>
     </Dialog>
