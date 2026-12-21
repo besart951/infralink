@@ -12,9 +12,22 @@ import {
   deviceDescriptionText,
   isB5MergeField,
   parseB5Iws,
+  parseB5GaDevice,
   b5ControllerVlans,
   planB5Import,
 } from "../src/index.ts";
+
+test("FA-205, FA-209, PR-02: SPS, Bus und Gerätetyp aus derselben Excel-Kennung lesen", () => {
+  expect(parseB5GaDevice("BAA")).toEqual({ ok: true, value: { controller: "B", bus: undefined } });
+  expect(parseB5GaDevice("ABB")).toEqual({
+    ok: true,
+    value: { controller: "A", bus: { letter: "B", deviceTypeLetter: "B" } },
+  });
+  expect(parseB5GaDevice("AAB")).toEqual({ ok: false, error: "unassigned" });
+  for (const value of ["", "A", "AB", "ABBB", "bbb", "B12"]) {
+    expect(parseB5GaDevice(value)).toEqual({ ok: false, error: "format" });
+  }
+});
 
 test("FA-207, FA-209: VLAN am Bus gehört zur SPS, leere Angaben ändern nichts", () => {
   const result = b5ControllerVlans(

@@ -9,8 +9,30 @@ import type { B4Combination, IwsCode, TemplateObject } from "./model.ts";
 import { templateObjectKey } from "./project-template.ts";
 import { objectAddress } from "./template.ts";
 import type { NamingScheme } from "./naming.ts";
+import { formatGaDevice } from "./naming.ts";
+import type { Result } from "./result.ts";
+import { err, ok } from "./result.ts";
 import type { HwPointCounts } from "./values.ts";
 import { HW_POINTS } from "./values.ts";
+
+/** FA-205, FA-209: Die beiden letzten Stellen unterscheiden das eigene Blatt und das konkrete Busgerät. */
+export type B5GaDevice = {
+  readonly controller: string;
+  readonly bus: { readonly letter: string; readonly deviceTypeLetter: string } | undefined;
+};
+
+export function parseB5GaDevice(value: string): Result<B5GaDevice, "format" | "unassigned"> {
+  const controller = value.charAt(0);
+  const letter = value.charAt(1);
+  const deviceTypeLetter = value.slice(2);
+  if (!formatGaDevice(controller, letter, deviceTypeLetter).ok) {
+    return err("format");
+  }
+  if (letter === "A") {
+    return deviceTypeLetter === "A" ? ok({ controller, bus: undefined }) : err("unassigned");
+  }
+  return ok({ controller, bus: { letter, deviceTypeLetter } });
+}
 
 /** FA-207, FA-209. Alle Blätter einer SPS teilen ihre optionale VLAN-ID. */
 export function b5ControllerVlans(
@@ -20,7 +42,11 @@ export function b5ControllerVlans(
   const values = new Map<string, string>();
   const blockers: Array<string> = [];
   for (const { sheet, gaDevice, vlan } of sheets) {
-    const letter = gaDevice.charAt(0);
+    const code = parseB5GaDevice(gaDevice);
+    if (!code.ok) {
+      continue;
+    }
+    const letter = code.value.controller;
     const result = normalizeVlan(vlan ?? null, previous.get(letter));
     if (!result.ok) {
       blockers.push(`${sheet}: VLAN-ID muss eine ganze Zahl von 1 bis 4094 sein.`);
