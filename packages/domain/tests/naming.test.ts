@@ -4,6 +4,7 @@ import {
   buildDeviceName,
   buildFieldDeviceName,
   buildObjectName,
+  controllerGaDevice,
   formatGaDevice,
   formatIwsSegment,
   parseObjectName,
@@ -37,6 +38,15 @@ describe("formatIwsSegment", () => {
 });
 
 describe("formatGaDevice", () => {
+  test("FA-205, FA-209: SPS-Kennung aus genau einem gültigen Buchstaben, ohne Ersatzwert für ungültige Angaben", () => {
+    expect(controllerGaDevice("A")).toBe("AAA");
+    expect(controllerGaDevice("B")).toBe("BAA");
+    expect(controllerGaDevice("Z")).toBe("ZAA");
+    expect(controllerGaDevice("AB")).toBe("");
+    expect(controllerGaDevice("")).toBe("");
+    expect(formatGaDevice("A", "BB", "").ok).toBe(false);
+    expect(formatGaDevice("A", "B", "B")).toEqual({ ok: true, value: "ABB" });
+  });
   test("Controller ohne MS/TP-Gerät", () => {
     expect(formatGaDevice("C")).toEqual({ ok: true, value: "CAA" });
   });

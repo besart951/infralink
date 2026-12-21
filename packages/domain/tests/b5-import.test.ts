@@ -12,8 +12,57 @@ import {
   deviceDescriptionText,
   isB5MergeField,
   parseB5Iws,
+  parseB5GaDevice,
+  b5ControllerVlans,
   planB5Import,
 } from "../src/index.ts";
+
+test("FA-205, FA-209, PR-02: SPS, Bus und Gerätetyp aus derselben Excel-Kennung lesen", () => {
+  expect(parseB5GaDevice("BAA")).toEqual({ ok: true, value: { controller: "B", bus: undefined } });
+  expect(parseB5GaDevice("ABB")).toEqual({
+    ok: true,
+    value: { controller: "A", bus: { letter: "B", deviceTypeLetter: "B" } },
+  });
+  expect(parseB5GaDevice("AAB")).toEqual({ ok: false, error: "unassigned" });
+  for (const value of ["", "A", "AB", "ABBB", "bbb", "B12"]) {
+    expect(parseB5GaDevice(value)).toEqual({ ok: false, error: "format" });
+  }
+});
+
+test("FA-207, FA-209: VLAN am Bus gehört zur SPS, leere Angaben ändern nichts", () => {
+  const result = b5ControllerVlans(
+    [
+      { sheet: "Nord", gaDevice: "ABA", vlan: "00042" },
+      { sheet: "Süd", gaDevice: "ABB", vlan: "42" },
+      { sheet: "SPS", gaDevice: "AAA" },
+      { sheet: "Andere", gaDevice: "BAA", vlan: "4094" },
+      { sheet: "Leer", gaDevice: "CAA", vlan: " " },
+    ],
+    new Map(),
+  );
+  expect(result.blockers).toEqual([]);
+  expect([...result.values]).toEqual([
+    ["A", "42"],
+    ["B", "4094"],
+  ]);
+});
+
+test("FA-207, FA-209: gleiche numerische VLAN-ID unabhängig von der Blattreihenfolge im Altformat belassen", () => {
+  const sheets = [
+    { sheet: "SPS", gaDevice: "AAA", vlan: "00042" },
+    { sheet: "Bus", gaDevice: "ABB", vlan: "42" },
+  ];
+  const previous = new Map([["A", "00042"]]);
+  for (const source of [sheets, sheets.toReversed(), sheets.slice(1)]) {
+    const result = b5ControllerVlans(source, previous);
+    expect(result.blockers).toEqual([]);
+    expect(result.values.get("A")).toBe("00042");
+  }
+  const changed = b5ControllerVlans([{ sheet: "Bus", gaDevice: "ABB", vlan: "0043" }], previous);
+  expect(changed.values.get("A")).toBe("43");
+  const text = b5ControllerVlans(sheets, new Map([["A", "4.2e1"]]));
+  expect(text.values.get("A")).toBe("42");
+});
 
 /** Ausschnitt aus dem Referenzprojekt 228 1111 00, Controller BAA (Pflichtenheft Kapitel 8). */
 function object(
@@ -204,6 +253,23 @@ describe("B5-Import planen (Pflichtenheft 6.2, T-02)", () => {
       202,
     ]);
     expect(plan.devices).toHaveLength(2);
+  });
+
+  test("FA-204, PR-02: aktueller Schrank bestimmt Zielnamen, die Excel-Namen bleiben als Herkunft erhalten", () => {
+    const source = valve(14, true);
+    const plan = planB5Import([controllerWith([source])], catalog, {
+      iws: { letter: "Q", number: 88 },
+      buildingGroup: 228,
+    });
+    expect(plan.devices[0]?.device.name).toBe(source.name);
+    expect(plan.devices[0]?.targetDeviceName).toBe("Q088_228_2111_BAA_R03Vtl14");
+    expect(plan.devices[0]?.objectNames).toEqual(
+      source.objects.map(({ row, objectName }) => ({
+        row,
+        source: objectName,
+        target: objectName.replace("B015", "Q088"),
+      })),
+    );
   });
 
   test("IWS-Code aus dem Kopf", () => {

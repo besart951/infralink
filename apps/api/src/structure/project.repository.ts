@@ -8,6 +8,7 @@ import type { WriteError } from "../db/guarded.ts";
 import { guarded } from "../db/guarded.ts";
 import type { AuditValues } from "../db/schema/audit-values.ts";
 import { projectControlCabinets, projectMembers, projects } from "../db/schema/index.ts";
+import type { TenantContext } from "../tenancy/tenant-context.ts";
 import type { Actor } from "./actor.ts";
 
 export type ProjectRow = typeof projects.$inferSelect;
@@ -80,7 +81,7 @@ export class ProjectRepository {
   /** Projektzuweisungen eines Kontos zu den Schaltschränken, für `canViewCabinet` und `canEditStructure`. */
   async assignmentsFor(
     tx: TenantTx,
-    userId: string,
+    { tenantId, userId }: Pick<TenantContext, "tenantId" | "userId">,
     cabinetIds: ReadonlyArray<string>,
   ): Promise<ReadonlyMap<string, ReadonlyArray<CabinetAssignment>>> {
     const result = new Map<string, Array<CabinetAssignment>>();
@@ -100,7 +101,12 @@ export class ProjectRepository {
         projectMembers,
         and(eq(projectMembers.projectId, projects.id), eq(projectMembers.userId, userId)),
       )
-      .where(inArray(projectControlCabinets.controlCabinetId, [...cabinetIds]));
+      .where(
+        and(
+          eq(projectControlCabinets.tenantId, tenantId),
+          inArray(projectControlCabinets.controlCabinetId, [...cabinetIds]),
+        ),
+      );
     for (const row of rows) {
       const assignment: CabinetAssignment = {
         projectStatus: row.projectStatus,

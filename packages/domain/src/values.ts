@@ -67,6 +67,10 @@ export const PROJECT_PHASES = ["phase-3", "phase-5"] as const;
 /** SIA-Phasen, in denen InfraLink bearbeitet wird. */
 export type ProjectPhase = (typeof PROJECT_PHASES)[number];
 
+export const PROJECT_STATUSES = ["open", "closed"] as const;
+/** Ein Projekt ist aktiv, bis es abgeschlossen wird (FA-304, geklärt am 8.12.2026). */
+export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
+
 export const CONTROLLER_STATUSES = [
   "draft",
   "review-phase-3",

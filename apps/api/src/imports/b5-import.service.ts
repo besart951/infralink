@@ -1,4 +1,5 @@
 import type {
+  B5GaDevice,
   B5Issue,
   CustomObjectValues,
   ObjectValues,
@@ -10,9 +11,9 @@ import type {
   BacnetObject,
   CabinetNumber,
   Result,
-  Role,
 } from "@infralink/domain";
 import {
+  assertNever,
   captureB5Reference,
   CATALOG_SHEET_NAMES,
   readStateTexts,
@@ -24,7 +25,6 @@ import {
   b5CustomObject,
   b5FileValue,
   cabinetRole,
-  canEdit,
   canEditMasterData,
   canEditStructure,
   canManageProjects,
@@ -32,8 +32,12 @@ import {
   err,
   isB5MergeField,
   isValidDeviceInstance,
-  normalizeIpv4,
+  normalizeNetworkField,
+  b5ControllerVlans,
   objectAddress,
+  controllerGaDevice,
+  parseB5GaDevice,
+  formatIwsSegment,
   formatRoomCode,
   hwPointsText,
   isRoomOrZone,
@@ -71,7 +75,11 @@ import type { BuildingGroupRow } from "../structure/building-group.repository.ts
 import { CabinetRepository } from "../structure/cabinet.repository.ts";
 import type { CabinetRow } from "../structure/cabinet.repository.ts";
 import { ControllerRepository, MstpRepository } from "../structure/controller.repository.ts";
-import type { ControllerRow, MstpRow } from "../structure/controller.repository.ts";
+import type {
+  ControllerHeader,
+  ControllerRow,
+  MstpRow,
+} from "../structure/controller.repository.ts";
 import { IwsCodeRepository } from "../structure/iws-code.repository.ts";
 import type { IwsCodeRow } from "../structure/iws-code.repository.ts";
 import { ObjectNameRepository } from "../structure/object-names.repository.ts";
@@ -106,6 +114,10 @@ type FieldDifference = {
   readonly infralink: string;
   /** Wählbar im Abgleich; die Description folgt aus den Texten, Objekte nur in InfraLink bleiben (6.2). */
   readonly selectable: boolean;
+};
+
+type HeaderDifference = FieldDifference & {
+  readonly field: keyof ControllerHeader | "deviceInstance";
 };
 
 /** Wahl im Abgleich: Grundwahl, Einzelwahlen pro Schlüssel und die Versionen zur Zeit der Vorschau (ADR 0007). */
@@ -162,7 +174,7 @@ export type B5ImportReport = {
     readonly gaDevice: string;
     readonly exists: boolean;
     readonly version: number | undefined;
-    readonly differences: ReadonlyArray<FieldDifference>;
+    readonly differences: ReadonlyArray<HeaderDifference>;
   }>;
   readonly devices: ReadonlyArray<DeviceReport>;
   readonly variants: ReadonlyArray<{
@@ -201,9 +213,25 @@ type Existing = {
   readonly devices: ReadonlyArray<ExistingDevice>;
 };
 
+// FA-209: Der zweite Buchstabe allein unterscheidet z. B. ABA und ABB nicht.
+function matchingBus(
+  devices: ReadonlyArray<MstpRow>,
+  controllerId: string,
+  bus: NonNullable<B5GaDevice["bus"]>,
+) {
+  return devices.find(
+    (entry) =>
+      entry.controllerId === controllerId &&
+      entry.letter === bus.letter &&
+      entry.deviceTypeLetter === bus.deviceTypeLetter,
+  );
+}
+
 type Analysis = {
   readonly project: ProjectRow;
-  readonly role: Role;
+  readonly additions: ReadonlyMap<string, ControllerRow>;
+  readonly sheetCodes: ReadonlyMap<string, B5GaDevice>;
+  readonly vlans: ReadonlyMap<string, string>;
   readonly controllers: ReadonlyArray<B5ReadController>;
   readonly number: CabinetNumber;
   readonly catalogVersionId: string;
@@ -363,6 +391,8 @@ function headerFailure(error: StructureError): string {
       return "Device Instance ungültig oder vergeben (PR-09)";
     case "PR-10":
       return "Netzadresse ungültig (PR-10)";
+    case "INVALID_VLAN":
+      return "VLAN-ID muss eine ganze Zahl von 1 bis 4094 sein";
     default:
       return error.code;
   }
@@ -470,9 +500,12 @@ export class B5ImportService {
       return {
         controller: result.controller,
         issues: [...result.issues, ...checks],
-        blockers: checks
-          .filter((check) => check.severity === "error")
-          .map((check) => check.sheet + " Zeile " + check.row + " " + check.message),
+        blockers: [...checks, ...result.issues.filter((entry) => entry.row <= 11)].flatMap(
+          (check) =>
+            check.severity === "error"
+              ? [check.sheet + " Zeile " + check.row + " " + check.message]
+              : [],
+        ),
       };
     });
     return inTenantResult(
@@ -536,7 +569,32 @@ export class B5ImportService {
     if (!parsedNumber.ok) {
       blockers.push(`Schaltschrank-Nr. «${first.cabinetNumber}» ist ungültig (PR-09).`);
     }
+    const sheetCodes = new Map<string, B5GaDevice>();
     for (const controller of controllers) {
+      const ga = controller.gaDevice;
+      const parsed = parseB5GaDevice(ga);
+      if (!parsed.ok) {
+        switch (parsed.error) {
+          case "format":
+            blockers.push(
+              `${controller.sheet}: GA-Gerät in C2 muss aus drei Grossbuchstaben bestehen (PR-02).`,
+            );
+            break;
+          case "unassigned":
+            blockers.push(
+              `${controller.sheet}: GA-Gerät ${ga} lässt sich keiner SPS und keinem MS/TP-Gerät zuordnen (FA-209).`,
+            );
+            break;
+          default:
+            assertNever(parsed.error);
+        }
+      } else if (sheetCodes.has(ga)) {
+        blockers.push(
+          `${controller.sheet}: GA-Gerät ${ga} kommt in der Datei mehrfach vor (FA-209).`,
+        );
+      } else {
+        sheetCodes.set(ga, parsed.value);
+      }
       if (controller.cabinetNumber !== first.cabinetNumber) {
         blockers.push(
           `${controller.sheet}: Schaltschrank-Nr. ${controller.cabinetNumber} weicht von ${first.cabinetNumber} ab; eine Datei gehört zu einem Schaltschrank.`,
@@ -557,44 +615,63 @@ export class B5ImportService {
     if (catalogVersionId === undefined || version === undefined) {
       return err({ code: "NO_CATALOG" });
     }
-    const content = await this.catalog.content(tx, catalogVersionId);
-    const projectTemplates = await this.templates.listByProject(tx, projectId);
-    const plan = planB5Import(controllers, {
-      scheme: await this.names.namingScheme(tx, context.tenantId),
-      templates: content.templates,
-      stateTexts: content.stateTexts,
-      combinations: content.combinations,
-      systemParts: content.systemParts,
-      apparatus: content.apparatus,
-      projectTemplates: projectTemplates.map((row) => ({
-        id: row.id,
-        pattern: row.pattern,
-        variant: row.variant,
-        objects: row.objects,
-      })),
-    });
-
     // Bestand in InfraLink.
     const group = (await this.groups.list(tx)).find(
       (entry) => entry.number === number.buildingGroup,
     );
-    const iwsRow =
-      iws === undefined
-        ? undefined
-        : (await this.iwsCodes.list(tx)).find(
-            (entry) => entry.letter === iws.letter && entry.number === iws.number,
-          );
     const cabinet =
       group === undefined
         ? undefined
         : (await this.cabinets.listByGroup(tx, group.id)).find(
             (entry) => entry.firstPlant === number.firstPlant && entry.suffix === number.suffix,
           );
+    if (cabinet !== undefined) {
+      // FA-302: Auch der Abgleich in der Vorschau darf keine fremden Kopfdaten zeigen.
+      const access = await this.projects.assignmentsFor(tx, context, [cabinet.id]);
+      if (cabinetRole(context.member, access.get(cabinet.id) ?? []) === undefined) {
+        return err({ code: "NOT_FOUND" });
+      }
+    }
     const cabinetProject =
       cabinet === undefined ? undefined : await this.projects.openProjectOf(tx, cabinet.id);
     if (cabinetProject !== undefined && cabinetProject !== projectId) {
       blockers.push(
         "Der Schaltschrank liegt in einem anderen offenen Projekt (FA-304); bitte dort importieren.",
+      );
+    }
+    // FA-204, PR-02: Die Datei belegt die Herkunft. Das Ziel muss der tatsächlichen
+    // Zuordnung beim Anlegen entsprechen, auch nach einer Korrektur seit der Vorschau.
+    const codes = await this.iwsCodes.list(tx);
+    const iwsRow =
+      cabinet === undefined
+        ? codes.find((entry) => iws && entry.letter === iws.letter && entry.number === iws.number)
+        : codes.find((entry) => entry.id === cabinet.iwsCodeId);
+    const targetIws = cabinet === undefined ? iws : iwsRow;
+    const segment = targetIws && formatIwsSegment(targetIws);
+    const content = await this.catalog.content(tx, catalogVersionId);
+    const projectTemplates = await this.templates.listByProject(tx, projectId);
+    const plan = planB5Import(
+      controllers,
+      {
+        scheme: await this.names.namingScheme(tx, context.tenantId),
+        templates: content.templates,
+        stateTexts: content.stateTexts,
+        combinations: content.combinations,
+        systemParts: content.systemParts,
+        apparatus: content.apparatus,
+        projectTemplates: projectTemplates.map((row) => ({
+          id: row.id,
+          pattern: row.pattern,
+          variant: row.variant,
+          objects: row.objects,
+        })),
+      },
+      targetIws && { iws: targetIws, buildingGroup: number.buildingGroup },
+    );
+
+    if (cabinet && !iwsRow && plan.devices.length) {
+      blockers.push(
+        "Dem Schaltschrank fehlt der IWS-Code für die Zielnamen. Bitte zuerst am Schaltschrank zuordnen (PR-02).",
       );
     }
     const linked =
@@ -603,7 +680,7 @@ export class B5ImportService {
         : ((await this.groupIws.listWithIws(tx))
             .find((entry) => entry.id === group.id)
             ?.iwsCodes.some((entry) => entry.id === iwsRow.id) ?? false);
-    if (!linked && !canEditMasterData(context.member)) {
+    if (targetIws && !linked && !canEditMasterData(context.member)) {
       blockers.push(
         "Gebäudegruppe oder IWS-Code fehlen oder sind nicht verknüpft; das darf nur der Bauherr (Stammdaten).",
       );
@@ -618,7 +695,9 @@ export class B5ImportService {
       );
     }
     const ownControllers =
-      cabinet === undefined ? [] : await this.controllers.listByCabinet(tx, cabinet.id);
+      cabinet === undefined
+        ? []
+        : await this.controllers.listByCabinet(tx, cabinet.id, context.tenantId);
     const existing: Existing = {
       group,
       iws: iwsRow,
@@ -628,6 +707,7 @@ export class B5ImportService {
       mstp: await this.mstp.listByControllers(
         tx,
         ownControllers.map((row) => row.id),
+        context.tenantId,
       ),
       plants: cabinet === undefined ? [] : await this.plants.listByCabinet(tx, cabinet.id),
       devices:
@@ -646,7 +726,11 @@ export class B5ImportService {
         label: String(number.buildingGroup).padStart(3, "0"),
         exists: group !== undefined,
       },
-      { kind: "iws-code", label: first.iws, exists: iwsRow !== undefined },
+      {
+        kind: "iws-code",
+        label: segment?.ok ? segment.value : first.iws,
+        exists: iwsRow !== undefined,
+      },
       { kind: "cabinet", label: cabinetLabel, exists: cabinet !== undefined },
     ];
     const plantCodes = new Set(plan.devices.map((entry) => entry.device.plant));
@@ -674,8 +758,8 @@ export class B5ImportService {
     const controllerReports: Array<B5ImportReport["controllers"][number]> = [];
     const newInstances = new Set<number>();
     const byName = new Map(existing.devices.map((device) => [device.name, device]));
-    // Fehlender Anlagecode in der Gerätezeile. Nur ein kompletter, unveränderter Satz von
-    // Objektnamen belegt beim Wiederimport die Zugehörigkeit. Keine Schreibfreigabe daraus ableiten.
+    // Bei fehlendem Anlagecode oder korrigiertem IWS-Code belegt nur der komplette
+    // Satz der Zielnamen die Zuordnung. Ein abweichender Quellname bleibt schreibgeschützt.
     const matches = new Map<B5PlannedDevice, ExistingDevice>();
     for (const entry of plan.devices) {
       const name = entry.device.name;
@@ -684,48 +768,79 @@ export class B5ImportService {
         matches.set(entry, own);
         continue;
       }
-      if (entry.nameCollision || !name.includes("__") || !entry.objectNames.length) {
+      if (
+        entry.nameCollision ||
+        !entry.objectNames.length ||
+        entry.objectNames.length !== entry.device.objects.length
+      ) {
         continue;
       }
-      const candidate = byName.get(name.replace("__", "_" + entry.device.plant + "_"));
-      const names = new Set(entry.objectNames.map((o) => o.source));
+      const candidate = byName.get(entry.targetDeviceName);
+      const names = new Set(entry.objectNames.map((o) => o.target));
       if (
         candidate &&
         names.size === entry.objectNames.length &&
         names.size === candidate.objects.length &&
-        entry.objectNames.every((o) => o.source === o.target) &&
         candidate.objects.every((o) => names.has(o.objectName))
       ) {
         matches.set(entry, candidate);
       }
     }
+    const { values: vlans, blockers: vlanBlockers } = b5ControllerVlans(
+      controllers,
+      new Map(existing.controllers.map((row) => [row.letter, row.vlan])),
+    );
+    blockers.push(...vlanBlockers);
+    const additions = new Map<string, ControllerRow>();
     for (const controller of controllers) {
-      const letter = controller.gaDevice.charAt(0);
-      const mstpLetter = controller.gaDevice.charAt(1);
-      const own = existing.controllers.find((entry) => entry.letter === letter);
-      const changes = plan.devices.some(
-        (entry) => entry.gaDevice === controller.gaDevice && !matches.has(entry),
-      );
-      if (own !== undefined && changes && !canEdit(role, own.status, "structure")) {
-        blockers.push(
-          `${controller.sheet}: Controller ${letter} ist nicht mehr im Entwurf; neue Geräte aus dem Import nimmt er nicht auf (6.2).`,
-        );
+      const code = sheetCodes.get(controller.gaDevice);
+      if (!code) {
+        continue;
       }
-      if (mstpLetter !== "A" && mstpLetter !== "") {
-        const ownMstp =
-          own === undefined
-            ? undefined
-            : existing.mstp.find(
-                (entry) => entry.controllerId === own.id && entry.letter === mstpLetter,
-              );
-        structure.push({ kind: "mstp", label: controller.gaDevice, exists: ownMstp !== undefined });
-        const parentSheet = controllers.some(
-          (entry) => entry.gaDevice.charAt(0) === letter && entry.gaDevice.charAt(1) === "A",
-        );
-        if (own === undefined && !parentSheet) {
+      const { controller: letter, bus } = code;
+      const parent = controllerGaDevice(letter);
+      const own = existing.controllers.find((entry) => entry.letter === letter);
+      const value = vlans.get(letter);
+      const vlanDiff: Array<HeaderDifference> =
+        own && value !== undefined && value !== own.vlan
+          ? [
+              {
+                key: parent + "|vlan",
+                field: "vlan",
+                file: value,
+                infralink: text(own.vlan),
+                selectable: true,
+              },
+            ]
+          : [];
+      const ownMstp = bus && own ? matchingBus(existing.mstp, own.id, bus) : undefined;
+      const changes =
+        (bus !== undefined && !ownMstp) ||
+        plan.devices.some((entry) => entry.gaDevice === controller.gaDevice && !matches.has(entry));
+      if (own && changes && !additions.has(parent)) {
+        additions.set(parent, own);
+        if (own.status !== "draft") {
           blockers.push(
-            `${controller.sheet}: Controller ${letter}AA fehlt in InfraLink und in der Datei; das MS/TP-Gerät braucht ihn.`,
+            `${controller.sheet}: Controller ${parent} ist nicht mehr im Entwurf und nimmt keine neuen Geräte oder Anlagen auf (6.2).`,
           );
+        }
+      }
+      if (bus) {
+        structure.push({ kind: "mstp", label: controller.gaDevice, exists: ownMstp !== undefined });
+        if (!sheetCodes.has(parent)) {
+          if (!own) {
+            blockers.push(
+              `${controller.sheet}: Controller ${parent} fehlt in InfraLink und in der Datei; das MS/TP-Gerät braucht ihn.`,
+            );
+          } else if (!controllerReports.some((entry) => entry.gaDevice === parent)) {
+            // Auch ein einzelnes Busblatt muss die SPS-Version an die Übernahme binden.
+            controllerReports.push({
+              gaDevice: parent,
+              exists: true,
+              version: own.version,
+              differences: vlanDiff,
+            });
+          }
         }
         continue;
       }
@@ -739,7 +854,7 @@ export class B5ImportService {
         } else if (
           !isValidDeviceInstance(instance) ||
           newInstances.has(instance) ||
-          (await this.controllers.instanceTaken(tx, instance))
+          (await this.controllers.instanceTaken(tx, instance, context.tenantId))
         ) {
           blockers.push(
             `${controller.sheet}: Device Instance ${instance} ist ungültig oder vergeben (PR-09).`,
@@ -748,18 +863,18 @@ export class B5ImportService {
         if (instance !== undefined) {
           newInstances.add(instance);
         }
-        for (const [field, value] of [
-          ["IP-Adresse", controller.ipAddress],
-          ["Subnetzmaske", controller.subnetMask],
-          ["Gateway", controller.gateway],
+        for (const [field, label] of [
+          ["ipAddress", "IP-Adresse"],
+          ["subnetMask", "Subnetzmaske"],
+          ["gateway", "Gateway"],
         ] as const) {
-          const trimmed = withoutLeadingZeros(value).trim();
-          if (trimmed !== "" && !normalizeIpv4(trimmed).ok) {
-            blockers.push(`${controller.sheet}: ${field} «${value}» ist ungültig (PR-10).`);
+          const value = controller[field].trim();
+          if (value !== "" && !normalizeNetworkField(field, value).ok) {
+            blockers.push(`${controller.sheet}: ${label} «${value}» ist ungültig (PR-10).`);
           }
         }
       }
-      const differences: Array<FieldDifference> =
+      const differences: Array<HeaderDifference> =
         own === undefined
           ? []
           : (
@@ -788,7 +903,7 @@ export class B5ImportService {
         gaDevice: controller.gaDevice,
         exists: own !== undefined,
         version: own?.version,
-        differences,
+        differences: [...differences, ...vlanDiff],
       });
     }
     const roomKeys = new Set<string>();
@@ -890,8 +1005,15 @@ export class B5ImportService {
       const objects = new Map(
         own.objects.map((object) => [object.objectName, toBacnetObject(object)]),
       );
+      const resolvedNames =
+        own.name === entry.device.name
+          ? undefined
+          : new Map(entry.objectNames.map(({ row, target }) => [row, target]));
+      const fileNames = new Set<string>();
       for (const object of entry.device.objects) {
-        const match = objects.get(object.objectName);
+        const name = resolvedNames?.get(object.row) ?? object.objectName;
+        fileNames.add(name);
+        const match = objects.get(name);
         if (match === undefined) {
           differences.push({
             key: `${object.objectName}|object`,
@@ -912,7 +1034,6 @@ export class B5ImportService {
           );
         }
       }
-      const fileNames = new Set(entry.device.objects.map((object) => object.objectName));
       for (const object of own.objects) {
         if (!fileNames.has(object.objectName)) {
           differences.push({
@@ -928,7 +1049,9 @@ export class B5ImportService {
         differences.length === 0
           ? undefined
           : own.name !== entry.device.name
-            ? "Anlagecode fehlt. Zuordnung über die Objektnamen, kein Abgleich."
+            ? entry.device.name.includes("__")
+              ? "Anlagecode fehlt. Zuordnung über die Objektnamen, kein Abgleich."
+              : "Quellname weicht ab. Zuordnung über die Zielnamen, kein Abgleich."
             : (ambiguity(entry.device) ??
               (entry.nameCollision
                 ? COLLISION
@@ -993,7 +1116,18 @@ export class B5ImportService {
         0,
       ),
     };
-    return ok({ project, role, controllers, number, catalogVersionId, plan, existing, report });
+    return ok({
+      project,
+      additions,
+      sheetCodes,
+      vlans,
+      controllers,
+      number,
+      catalogVersionId,
+      plan,
+      existing,
+      report,
+    });
   }
 
   /**
@@ -1046,7 +1180,7 @@ export class B5ImportService {
     >
   > {
     const actor = actorOf(context);
-    const { controllers, number, plan, existing, project } = analysis;
+    const { controllers, number, plan, existing, project, sheetCodes } = analysis;
     const skipped: Array<Skipped> = [];
     let structureCount = 0;
     const [first] = controllers;
@@ -1065,7 +1199,13 @@ export class B5ImportService {
       structureCount += 1;
     }
     let iwsRow = existing.iws;
-    if (iwsRow === undefined && iws !== undefined) {
+    if (iwsRow) {
+      const locked = await this.iwsCodes.forAssignment(tx, actor.tenantId, iwsRow.id);
+      if (!locked || locked.version !== iwsRow.version) {
+        return failed("IWS-Code wurde inzwischen geändert. Datei erneut prüfen.");
+      }
+    }
+    if (!existing.cabinet && iwsRow === undefined && iws !== undefined) {
       const created = await this.iwsCodes.create(tx, actor, iws);
       if (!created.ok) {
         return failed(`IWS-Code: ${created.error.code}`);
@@ -1078,12 +1218,21 @@ export class B5ImportService {
       const linked = (await this.groupIws.listWithIws(tx)).find((entry) => entry.id === groupId);
       const ids = new Set(linked?.iwsCodes.map((entry) => entry.id) ?? []);
       if (!ids.has(iwsRow.id)) {
-        const set = await this.groupIws.setIwsCodes(tx, actor, group, [...ids, iwsRow.id]);
+        const set = await this.groupIws.setIwsCodes(
+          tx,
+          actor,
+          group,
+          [...ids, iwsRow.id],
+          existing.group ? "advance-version" : "reuse-version",
+        );
         if (!set.ok) {
           return failed(`IWS-Code verknüpfen: ${set.error.code}`);
         }
       }
     }
+    const parentIds = [...analysis.additions.values()].map((parent) => parent.id);
+    const plantCodes = [...new Set(plan.devices.map((entry) => entry.device.plant))];
+    const plantsByCode = new Map(existing.plants.map((plant) => [plant.code, plant]));
     let cabinet = existing.cabinet;
     if (cabinet === undefined) {
       const created = await this.cabinets.create(tx, actor, {
@@ -1101,6 +1250,52 @@ export class B5ImportService {
       }
       cabinet = created.value;
       structureCount += 1;
+    } else {
+      // FA-208, FA-708: dieselbe Sperrreihenfolge wie bei der manuellen Zuordnung.
+      const current = await this.cabinets.find(tx, cabinet.id, context.tenantId, "update");
+      if (
+        !current ||
+        current.version !== cabinet.version ||
+        (await this.projects.openProjectOf(tx, cabinet.id)) !== existing.cabinetProject
+      ) {
+        return failed(
+          "Schaltschrank oder Projektzuordnung wurde inzwischen geändert. Datei erneut prüfen.",
+        );
+      }
+      const states = await this.controllers.statesForCabinets(
+        tx,
+        actor.tenantId,
+        [cabinet.id],
+        "update",
+        parentIds,
+      );
+      const lockedById = new Map(states.map((row) => [row.id, row]));
+      for (const [ga, parent] of analysis.additions) {
+        const locked = lockedById.get(parent.id);
+        const expected = choices.versions.controllers[ga];
+        if (expected === undefined) {
+          return failed(`Die Vorschauversion für Controller ${ga} fehlt. Datei erneut prüfen.`);
+        }
+        if (
+          !locked ||
+          locked.status !== "draft" ||
+          locked.version !== parent.version ||
+          locked.version !== expected
+        ) {
+          return failed(`Controller ${ga} wurde seit der Vorschau geändert. Datei erneut prüfen.`);
+        }
+      }
+      // Eine geänderte Anlagenummer erhöht die SPS-Version nicht. Keine alten
+      // Anlagen-IDs mit einem inzwischen abweichenden Zielnamen weiterverwenden.
+      const currentPlants = await this.plants.assignmentsForImport(
+        tx,
+        actor.tenantId,
+        cabinet.id,
+        plantCodes,
+      );
+      if (plantCodes.some((code) => currentPlants.get(code) !== plantsByCode.get(code)?.id)) {
+        return failed("Die Anlagenzuordnung wurde inzwischen geändert. Datei erneut prüfen.");
+      }
     }
     if (existing.cabinetProject === undefined) {
       const added = await this.projects.addCabinet(tx, actor, project, cabinet.id);
@@ -1110,14 +1305,13 @@ export class B5ImportService {
     }
 
     // Anlagen.
-    const plantsByCode = new Map(existing.plants.map((plant) => [plant.code, plant]));
     const names = new Map<number, string>();
     for (const controller of controllers) {
       for (const [code, name] of controller.plantNames) {
         names.set(code, name);
       }
     }
-    for (const code of new Set(plan.devices.map((entry) => entry.device.plant))) {
+    for (const code of plantCodes) {
       if (plantsByCode.has(code)) {
         continue;
       }
@@ -1140,11 +1334,11 @@ export class B5ImportService {
     // Controller zuerst, dann MS/TP-Geräte: ein MS/TP-Blatt kann vor seinem Controller stehen.
     const controllerRows = new Map(existing.controllers.map((row) => [row.letter, row]));
     for (const controller of controllers) {
-      const letter = controller.gaDevice.charAt(0);
-      const mstpLetter = controller.gaDevice.charAt(1);
-      if (controllerRows.has(letter) || (mstpLetter !== "A" && mstpLetter !== "")) {
+      const code = sheetCodes.get(controller.gaDevice);
+      if (!code || code.bus || controllerRows.has(code.controller)) {
         continue;
       }
+      const letter = code.controller;
       const created = await this.controllers.create(tx, actor, {
         controlCabinetId: cabinet.id,
         letter,
@@ -1154,7 +1348,7 @@ export class B5ImportService {
         ipAddress: withoutLeadingZeros(controller.ipAddress).trim(),
         subnetMask: withoutLeadingZeros(controller.subnetMask).trim(),
         gateway: withoutLeadingZeros(controller.gateway).trim(),
-        vlan: null,
+        vlan: analysis.vlans.get(letter) ?? null,
       });
       if (!created.ok) {
         return failed(`Controller ${controller.gaDevice}: ${created.error.code}`);
@@ -1164,24 +1358,29 @@ export class B5ImportService {
     }
     // Abgleich der Kopfdaten vorhandener Controller, bevor Anlagen verknüpft werden (Version wie in der Vorschau).
     const controllerMerge = await this.mergeControllers(tx, context, analysis, choices);
+    for (const row of controllerMerge.controllers) {
+      controllerRows.set(row.letter, row);
+    }
     skipped.push(...controllerMerge.skipped);
+    const controllerOf = (ga: string) => {
+      const code = sheetCodes.get(ga);
+      return code && controllerRows.get(code.controller);
+    };
     const mstpIds = new Map<string, string>();
     for (const controller of controllers) {
-      const row = controllerRows.get(controller.gaDevice.charAt(0));
-      const mstpLetter = controller.gaDevice.charAt(1);
-      if (row === undefined || mstpLetter === "A" || mstpLetter === "") {
+      const row = controllerOf(controller.gaDevice);
+      const bus = sheetCodes.get(controller.gaDevice)?.bus;
+      if (!row || !bus) {
         continue;
       }
-      const own = existing.mstp.find(
-        (entry) => entry.controllerId === row.id && entry.letter === mstpLetter,
-      );
+      const own = matchingBus(existing.mstp, row.id, bus);
       if (own !== undefined) {
         mstpIds.set(controller.gaDevice, own.id);
         continue;
       }
       const created = await this.mstp.create(tx, actor, {
         controllerId: row.id,
-        letter: mstpLetter,
+        ...bus,
         name: controller.description,
       });
       if (!created.ok) {
@@ -1194,6 +1393,14 @@ export class B5ImportService {
     // Neue Feldgeräte: nur sie verknüpfen Anlagen und legen Räume an (ADR 0007, erster Schritt).
     const fresh = plan.devices.filter((entry, index) => {
       if (analysis.report.devices[index]?.status !== "new") {
+        return false;
+      }
+      if (choices.versions.devices[entry.device.name] !== undefined) {
+        skipped.push({
+          gaDevice: entry.gaDevice,
+          name: entry.device.name,
+          reason: "seit der Vorschau geändert",
+        });
         return false;
       }
       if (entry.nameCollision) {
@@ -1215,18 +1422,31 @@ export class B5ImportService {
       }
       return true;
     });
-    // Controller steuern die Anlagen ihrer Geräte.
+    // Die betroffenen SPS sind bereits gesperrt. Auch nach einem Kopfabgleich
+    // gelten die soeben geschriebenen Versionen. Alle Zuordnungen gemeinsam lesen.
+    const currentPlants = await this.controllers.plantIds(tx, parentIds, actor.tenantId);
     for (const row of controllerRows.values()) {
       const used = fresh
-        .filter((entry) => entry.gaDevice.charAt(0) === row.letter)
+        .filter((entry) => sheetCodes.get(entry.gaDevice)?.controller === row.letter)
         .flatMap((entry) => {
           const plant = plantsByCode.get(entry.device.plant);
           return plant === undefined ? [] : [plant.id];
         });
-      const current = (await this.controllers.plantIds(tx, [row.id])).get(row.id) ?? [];
+      if (used.length === 0) {
+        continue;
+      }
+      const initial = !existing.controllers.some((entry) => entry.id === row.id);
+      const current = currentPlants.get(row.id) ?? [];
       const next = new Set([...current, ...used]);
       if (next.size > current.length) {
-        const set = await this.controllers.setPlants(tx, actor, row, [...next]);
+        const set = await this.controllers.setPlants(
+          tx,
+          actor,
+          row,
+          [...next],
+          initial ? "initial" : "update",
+          current,
+        );
         if (!set.ok) {
           return failed(`Anlagen von Controller ${row.letter}: ${set.error.code}`);
         }
@@ -1297,7 +1517,7 @@ export class B5ImportService {
     let objectCount = 0;
     const createDevice = this.devices.beginDeviceImport(tx, context);
     for (const entry of fresh) {
-      const controller = controllerRows.get(entry.gaDevice.charAt(0));
+      const controller = controllerOf(entry.gaDevice);
       const plant = plantsByCode.get(entry.device.plant);
       const projectTemplateId =
         entry.template.kind === "variant" ? variantIds.get(entry.template.key) : undefined;
@@ -1308,7 +1528,7 @@ export class B5ImportService {
       ) {
         return failed(`${entry.device.name}: Controller, Anlage oder Projektvorlage fehlt`);
       }
-      const isMstp = entry.gaDevice.charAt(1) !== "A" && entry.gaDevice.charAt(1) !== "";
+      const isMstp = sheetCodes.get(entry.gaDevice)?.bus !== undefined;
       const mstpDeviceId = isMstp ? mstpIds.get(entry.gaDevice) : null;
       if (mstpDeviceId === undefined) {
         return failed(`${entry.device.name}: MS/TP-Gerät ${entry.gaDevice} fehlt`);
@@ -1337,7 +1557,7 @@ export class B5ImportService {
     // Die Referenz gilt für den Erstimport, nie für einen selektiven Abgleich (ADR 0008).
     const incomplete = new Set(skipped.map((entry) => entry.gaDevice));
     const initial = controllers.filter(({ gaDevice }) => {
-      const id = controllerRows.get(gaDevice.charAt(0))?.id;
+      const id = controllerOf(gaDevice)?.id;
       const mstpId = mstpIds.get(gaDevice) ?? null;
       return (
         id &&
@@ -1358,7 +1578,7 @@ export class B5ImportService {
       );
       const equipment = sheets.find((s) => s.name === CATALOG_SHEET_NAMES.designations)?.rows ?? [];
       for (const sheet of initial) {
-        const controllerId = controllerRows.get(sheet.gaDevice.charAt(0))?.id;
+        const controllerId = controllerOf(sheet.gaDevice)?.id;
         const live = exported.value.sheets.find((entry) => entry.gaDevice === sheet.gaDevice);
         const input = sheets.find((entry) => entry.name === sheet.sheet);
         if (!controllerId || !live || !input) {
@@ -1369,10 +1589,7 @@ export class B5ImportService {
           if (device.gaDevice !== sheet.gaDevice) {
             continue;
           }
-          const firstName = device.objectNames[0]?.target;
-          if (firstName) {
-            targets.set(device.device.row, firstName.replace(/_[A-Z]{2}\d{2,3}$/, ""));
-          }
+          targets.set(device.device.row, device.targetDeviceName);
           for (const object of device.objectNames) {
             targets.set(object.row, object.target);
           }
@@ -1411,18 +1628,17 @@ export class B5ImportService {
     context: TenantContext,
     analysis: Analysis,
     choices: B5Choices,
-  ): Promise<MergeOutcome> {
+  ): Promise<MergeOutcome & { readonly controllers: ReadonlyArray<ControllerRow> }> {
     const skipped: Array<Skipped> = [];
-    let updated = 0;
+    const controllers: Array<ControllerRow> = [];
     for (const report of analysis.report.controllers) {
       const chosen = report.differences.filter(
         (difference) => difference.selectable && choiceOf(choices, difference.key) === "file",
       );
       const own = analysis.existing.controllers.find(
-        (row) => row.letter === report.gaDevice.charAt(0),
+        (row) => controllerGaDevice(row.letter) === report.gaDevice,
       );
-      const file = analysis.controllers.find((entry) => entry.gaDevice === report.gaDevice);
-      if (chosen.length === 0 || own === undefined || file === undefined) {
+      if (chosen.length === 0 || own === undefined) {
         continue;
       }
       const version = choices.versions.controllers[report.gaDevice];
@@ -1438,25 +1654,23 @@ export class B5ImportService {
         });
         continue;
       }
-      const fields = new Set(chosen.map((difference) => difference.field));
-      const pick = (field: string, fromFile: string, current: string): string =>
-        fields.has(field) ? fromFile : current;
+      // Nur die serverseitig verglichenen Kopfwerte verwenden. Ein Busblatt kann
+      // eine VLAN-ID liefern, aber seine Bezeichnung gehört nie zum SPS-Kopf.
+      const fields = new Map(chosen.map(({ field, file }) => [field, file]));
+      const instance = fields.get("deviceInstance");
       const merged = await inSavepoint(tx, (savepoint) =>
         this.structureService.updateControllerIn(savepoint, context, own.id, own.version, {
-          description: pick("description", file.description, own.description),
-          location: pick("location", file.location, own.location),
-          ipAddress: pick("ipAddress", withoutLeadingZeros(file.ipAddress), own.ipAddress),
-          subnetMask: pick("subnetMask", withoutLeadingZeros(file.subnetMask), own.subnetMask),
-          gateway: pick("gateway", withoutLeadingZeros(file.gateway), own.gateway),
-          vlan: own.vlan,
-          deviceInstance:
-            fields.has("deviceInstance") && file.deviceInstance !== undefined
-              ? file.deviceInstance
-              : own.deviceInstance,
+          description: fields.get("description") ?? own.description,
+          location: fields.get("location") ?? own.location,
+          ipAddress: fields.get("ipAddress") ?? own.ipAddress,
+          subnetMask: fields.get("subnetMask") ?? own.subnetMask,
+          gateway: fields.get("gateway") ?? own.gateway,
+          vlan: fields.get("vlan") ?? own.vlan,
+          deviceInstance: instance === undefined ? own.deviceInstance : Number(instance),
         }),
       );
       if (merged.ok) {
-        updated += 1;
+        controllers.push(merged.value.controller);
       } else {
         skipped.push({
           gaDevice: report.gaDevice,
@@ -1465,7 +1679,7 @@ export class B5ImportService {
         });
       }
     }
-    return { updated, skipped };
+    return { updated: controllers.length, skipped, controllers };
   }
 
   /**
@@ -1482,17 +1696,8 @@ export class B5ImportService {
     let updated = 0;
     const owns = new Map(analysis.existing.devices.map((device) => [device.name, device]));
     for (const [index, report] of analysis.report.devices.entries()) {
-      const chosen = report.differences.filter(
-        (difference) => difference.selectable && choiceOf(choices, difference.key) === "file",
-      );
-      const own = owns.get(report.name);
       const entry = analysis.plan.devices[index];
-      if (
-        report.status !== "different" ||
-        chosen.length === 0 ||
-        own === undefined ||
-        entry?.device.name !== report.name
-      ) {
+      if (report.status !== "different" || entry?.device.name !== report.name) {
         continue;
       }
       const version = choices.versions.devices[report.name];
@@ -1500,19 +1705,36 @@ export class B5ImportService {
         // Ohne Version aus der Vorschau war das Gerät nicht zur Wahl (z. B. gesperrt): nichts ändern.
         continue;
       }
+      // Nach einer IWS-Korrektur kann der Abgleich nur noch lesbar sein.
+      // Erst die ursprüngliche Auswahl und die Version prüfen, dann die Schreibfreigabe.
+      const requested = report.differences.filter(
+        (difference) =>
+          (difference.selectable ||
+            isB5MergeField(difference.field) ||
+            difference.field === "object") &&
+          choiceOf(choices, difference.key) === "file",
+      );
+      if (!requested.length) {
+        continue;
+      }
+      if (version !== report.version) {
+        skipped.push({
+          gaDevice: report.gaDevice,
+          name: report.name,
+          reason: "seit der Vorschau geändert",
+        });
+        continue;
+      }
+      const chosen = requested.filter((difference) => difference.selectable);
+      const own = owns.get(report.name);
+      if (chosen.length === 0 || !own) {
+        continue;
+      }
       if (report.lockedBy !== undefined) {
         skipped.push({
           gaDevice: report.gaDevice,
           name: report.name,
           reason: `wird bearbeitet von ${report.lockedBy} (FA-706)`,
-        });
-        continue;
-      }
-      if (version !== own.version) {
-        skipped.push({
-          gaDevice: report.gaDevice,
-          name: report.name,
-          reason: "seit der Vorschau geändert",
         });
         continue;
       }

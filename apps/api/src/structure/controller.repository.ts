@@ -2,7 +2,7 @@ import type { ControllerStatus } from "@infralink/domain";
 import { cabinetVisibility, visibilityOfController } from "../db/visibility.ts";
 import type { Result } from "@infralink/domain";
 import { err, ok } from "@infralink/domain";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import { recordChange } from "../db/change-log.ts";
 import type { TenantTx } from "../db/database.ts";
 import type { WriteError } from "../db/guarded.ts";
@@ -42,16 +42,54 @@ export class ControllerRepository {
   async listByCabinet(
     tx: TenantTx,
     controlCabinetId: string,
+    tenantId: string,
   ): Promise<ReadonlyArray<ControllerRow>> {
     return tx
       .select()
       .from(spsControllers)
-      .where(eq(spsControllers.controlCabinetId, controlCabinetId))
+      .where(
+        and(
+          eq(spsControllers.tenantId, tenantId),
+          eq(spsControllers.controlCabinetId, controlCabinetId),
+        ),
+      )
       .orderBy(asc(spsControllers.letter));
   }
 
-  async find(tx: TenantTx, id: string): Promise<ControllerRow | undefined> {
-    const [row] = await tx.select().from(spsControllers).where(eq(spsControllers.id, id));
+  /** FA-204, FA-208: Alle betroffenen SPS in derselben Reihenfolge sperren, bevor Namen oder Zuordnungen geändert werden. */
+  async statesForCabinets(
+    tx: TenantTx,
+    tenantId: string,
+    cabinetIds: ReadonlyArray<string>,
+    mode: "read" | "update",
+    controllerIds?: ReadonlyArray<string>,
+  ): Promise<ReadonlyArray<Pick<ControllerRow, "id" | "status" | "version">>> {
+    if (cabinetIds.length === 0 || controllerIds?.length === 0) {
+      return [];
+    }
+    const query = tx
+      .select({
+        id: spsControllers.id,
+        status: spsControllers.status,
+        version: spsControllers.version,
+      })
+      .from(spsControllers)
+      .where(
+        and(
+          eq(spsControllers.tenantId, tenantId),
+          inArray(spsControllers.controlCabinetId, [...cabinetIds]),
+          controllerIds ? inArray(spsControllers.id, [...controllerIds]) : undefined,
+        ),
+      )
+      .orderBy(asc(spsControllers.id));
+    return mode === "update" ? query.for("update") : query;
+  }
+
+  async find(tx: TenantTx, id: string, tenantId: string): Promise<ControllerRow | undefined> {
+    const [row] = await tx
+      .select()
+      .from(spsControllers)
+      .where(and(eq(spsControllers.tenantId, tenantId), eq(spsControllers.id, id)));
     return row;
   }
 
@@ -62,25 +100,61 @@ export class ControllerRepository {
   async findLocked(
     tx: TenantTx,
     id: string,
+    tenantId: string,
     mode: "share" | "update",
   ): Promise<ControllerRow | undefined> {
-    const query = tx.select().from(spsControllers).where(eq(spsControllers.id, id));
+    const query = tx
+      .select()
+      .from(spsControllers)
+      .where(and(eq(spsControllers.tenantId, tenantId), eq(spsControllers.id, id)));
     const [row] = await (mode === "share" ? query.for("share") : query.for("update"));
     return row;
   }
 
+  /** PR-11: Nur die Belegung der geprüften IP melden. Fremde Projekt- und Schrankdaten bleiben privat. */
+  async ipTaken(
+    tx: TenantTx,
+    tenantId: string,
+    address: string,
+    exceptId: string,
+  ): Promise<boolean> {
+    const [match] = await tx
+      .select({ id: spsControllers.id })
+      .from(spsControllers)
+      .where(
+        and(
+          eq(spsControllers.tenantId, tenantId),
+          ne(spsControllers.id, exceptId),
+          eq(spsControllers.ipAddress, address),
+        ),
+      )
+      .limit(1);
+    return match !== undefined;
+  }
+
   /** Belegte Device Instances im Mandanten, für Vorschlag und PR-09. */
-  async instanceTaken(tx: TenantTx, deviceInstance: number, exceptId?: string): Promise<boolean> {
+  async instanceTaken(
+    tx: TenantTx,
+    deviceInstance: number,
+    tenantId: string,
+    exceptId?: string,
+  ): Promise<boolean> {
     const rows = await tx
       .select({ id: spsControllers.id })
       .from(spsControllers)
-      .where(eq(spsControllers.deviceInstance, deviceInstance));
+      .where(
+        and(
+          eq(spsControllers.tenantId, tenantId),
+          eq(spsControllers.deviceInstance, deviceInstance),
+        ),
+      );
     return rows.some((row) => row.id !== exceptId);
   }
 
   async plantIds(
     tx: TenantTx,
     controllerIds: ReadonlyArray<string>,
+    tenantId: string,
   ): Promise<ReadonlyMap<string, ReadonlyArray<string>>> {
     const result = new Map<string, Array<string>>();
     if (controllerIds.length === 0) {
@@ -89,7 +163,12 @@ export class ControllerRepository {
     const rows = await tx
       .select({ controllerId: controllerPlants.controllerId, plantId: controllerPlants.plantId })
       .from(controllerPlants)
-      .where(inArray(controllerPlants.controllerId, [...controllerIds]));
+      .where(
+        and(
+          eq(controllerPlants.tenantId, tenantId),
+          inArray(controllerPlants.controllerId, [...controllerIds]),
+        ),
+      );
     for (const row of rows) {
       result.set(row.controllerId, [...(result.get(row.controllerId) ?? []), row.plantId]);
     }
@@ -145,7 +224,13 @@ export class ControllerRepository {
       savepoint
         .update(spsControllers)
         .set({ ...values, version: sql`${spsControllers.version} + 1`, updatedAt: sql`now()` })
-        .where(and(eq(spsControllers.id, before.id), eq(spsControllers.version, expectedVersion)))
+        .where(
+          and(
+            eq(spsControllers.tenantId, actor.tenantId),
+            eq(spsControllers.id, before.id),
+            eq(spsControllers.version, expectedVersion),
+          ),
+        )
         .returning(),
     );
     if (!updated.ok) {
@@ -182,7 +267,13 @@ export class ControllerRepository {
     const [row] = await tx
       .update(spsControllers)
       .set({ status, version: sql`${spsControllers.version} + 1`, updatedAt: sql`now()` })
-      .where(and(eq(spsControllers.id, before.id), eq(spsControllers.version, expectedVersion)))
+      .where(
+        and(
+          eq(spsControllers.tenantId, actor.tenantId),
+          eq(spsControllers.id, before.id),
+          eq(spsControllers.version, expectedVersion),
+        ),
+      )
       .returning();
     if (row === undefined) {
       return err({ code: "VERSION_CONFLICT" });
@@ -209,8 +300,9 @@ export class ControllerRepository {
     actor: Actor,
     controller: ControllerRow,
     plantIds: ReadonlyArray<string>,
+    mode: "initial" | "update",
+    current: ReadonlyArray<string>,
   ): Promise<Result<undefined, WriteError>> {
-    const current = (await this.plantIds(tx, [controller.id])).get(controller.id) ?? [];
     const before = new Set(current);
     const after = new Set(plantIds);
     const added = [...after].filter((id) => !before.has(id));
@@ -224,6 +316,7 @@ export class ControllerRepository {
           .delete(controllerPlants)
           .where(
             and(
+              eq(controllerPlants.tenantId, actor.tenantId),
               eq(controllerPlants.controllerId, controller.id),
               inArray(controllerPlants.plantId, removed),
             ),
@@ -243,13 +336,33 @@ export class ControllerRepository {
     if (!written.ok) {
       return written;
     }
+    // Neue SPS behalten die Startversion. Jede spätere Änderung der Zuordnungen
+    // zählt wie eine Änderung der Kopfdaten, auch im B5-Abgleich (FA-708).
+    let version = controller.version;
+    if (mode === "update") {
+      const [row] = await tx
+        .update(spsControllers)
+        .set({ version: sql`${spsControllers.version} + 1`, updatedAt: sql`now()` })
+        .where(
+          and(
+            eq(spsControllers.tenantId, actor.tenantId),
+            eq(spsControllers.id, controller.id),
+            eq(spsControllers.version, controller.version),
+          ),
+        )
+        .returning({ version: spsControllers.version });
+      if (!row) {
+        return err({ code: "VERSION_CONFLICT" });
+      }
+      version = row.version;
+    }
     await recordChange(tx, {
       ...actor,
       visibility: cabinetVisibility(controller.controlCabinetId),
       entity: "sps_controller",
       entityId: controller.id,
       operation: "update",
-      version: controller.version,
+      version,
       oldValues: { plantIds: [...before].sort() },
       newValues: { plantIds: [...after].sort() },
     });
@@ -262,6 +375,7 @@ export class MstpRepository {
   async listByControllers(
     tx: TenantTx,
     controllerIds: ReadonlyArray<string>,
+    tenantId: string,
   ): Promise<ReadonlyArray<MstpRow>> {
     if (controllerIds.length === 0) {
       return [];
@@ -269,8 +383,13 @@ export class MstpRepository {
     return tx
       .select()
       .from(mstpDevices)
-      .where(inArray(mstpDevices.controllerId, [...controllerIds]))
-      .orderBy(asc(mstpDevices.letter));
+      .where(
+        and(
+          eq(mstpDevices.tenantId, tenantId),
+          inArray(mstpDevices.controllerId, [...controllerIds]),
+        ),
+      )
+      .orderBy(asc(mstpDevices.letter), asc(mstpDevices.deviceTypeLetter));
   }
 
   async find(tx: TenantTx, id: string): Promise<MstpRow | undefined> {
@@ -281,7 +400,12 @@ export class MstpRepository {
   async create(
     tx: TenantTx,
     actor: Actor,
-    values: { readonly controllerId: string; readonly letter: string; readonly name: string },
+    values: {
+      readonly controllerId: string;
+      readonly letter: string;
+      readonly deviceTypeLetter?: string;
+      readonly name: string;
+    },
   ): Promise<Result<MstpRow, WriteError>> {
     const inserted = await guarded(tx, (savepoint) =>
       savepoint
@@ -304,7 +428,7 @@ export class MstpRepository {
       operation: "create",
       version: row.version,
       oldValues: undefined,
-      newValues: { letter: row.letter, name: row.name },
+      newValues: { letter: row.letter, deviceTypeLetter: row.deviceTypeLetter, name: row.name },
     });
     return ok(row);
   }

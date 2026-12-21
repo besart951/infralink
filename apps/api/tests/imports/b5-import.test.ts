@@ -1,3 +1,4 @@
+import { waitForConcurrentWrite } from "../support/concurrent-write.ts";
 import type { B5Controller, B5Device, B5Object } from "@infralink/domain";
 import { b5ControllerRows, b5SheetName, columnIndex } from "@infralink/domain";
 import type TestAgent from "supertest/lib/agent.js";
@@ -8,8 +9,15 @@ import {
 } from "../../src/catalog/catalog.schemas.ts";
 import { inTenantTransaction } from "../../src/db/tenant-transactions.ts";
 import { ExportDataRepository } from "../../src/exports/export-data.repository.ts";
+import {
+  buildingGroupSummarySchema,
+  cabinetDetailSchema,
+  iwsCodeSchema,
+  plantSchema,
+} from "../../src/structure/structure.schemas.ts";
 import { CabinetRepository } from "../../src/structure/cabinet.repository.ts";
 import { writeWorkbook } from "../../src/exports/workbook.ts";
+import { readSheetsStartingWith } from "../../src/imports/workbook.ts";
 import { b5ImportReportSchema } from "../../src/imports/imports.schemas.ts";
 import { insertId } from "../db/database.fixture.ts";
 import type { Harness } from "../support/harness.ts";
@@ -163,7 +171,20 @@ const controller: B5Controller = {
 };
 
 async function file(): Promise<Buffer> {
-  return workbook([controller]);
+  return optionalHeader(["VLAN-ID:", "00042"]);
+}
+
+async function optionalHeader(cells: ReadonlyArray<string>, entry = controller): Promise<Buffer> {
+  const rows = b5ControllerRows(entry).map((row) => [...row]);
+  rows[10] = [null, ...cells];
+  return writeWorkbook([{ name: b5SheetName(entry.gaDevice), rows, controller: true }]);
+}
+
+async function currentVlan() {
+  const result = await h.database.admin.query<{ vlan: string | null }>(
+    "select vlan from sps_controller where letter='B'",
+  );
+  return result.rows[0]?.vlan;
 }
 
 async function workbook(controllers: ReadonlyArray<B5Controller>): Promise<Buffer> {
@@ -177,8 +198,8 @@ async function workbook(controllers: ReadonlyArray<B5Controller>): Promise<Buffe
 }
 
 /** Ventil R0x VtlNN im zweiten Schaltschrank 228 1112 00, an Controller A oder seinem MS/TP-Gerät B. */
-function secondValve(gaDevice: string, room: string, position: number): B5Device {
-  const name = `B015_228_2112_${gaDevice}_${room}Vtl${String(position).padStart(2, "0")}`;
+function secondValve(gaDevice: string, room: string, position: number, plant = 2112): B5Device {
+  const name = `B015_228_${plant}_${gaDevice}_${room}Vtl${String(position).padStart(2, "0")}`;
   return device(name, room, "Vtl", "Ventil", position, [
     object({
       objectName: `${name}_AO01`,
@@ -233,7 +254,12 @@ async function applyAs(agent: TestAgent, body: Buffer) {
   const preview = b5ImportReportSchema.parse(
     (await h.upload(agent, `/projects/${project}/imports/b5/preview`, body)).body,
   );
-  return h.upload(agent, `/projects/${project}/imports/b5?checksum=${preview.checksum}`, body);
+  return h
+    .upload(agent, `/projects/${project}/imports/b5?checksum=${preview.checksum}`, body)
+    .field(
+      "choices",
+      JSON.stringify({ default: "infralink", fields: {}, versions: versionsOf(preview) }),
+    );
 }
 
 async function publish(label: string) {
@@ -311,6 +337,24 @@ describe("B5-Import (6.2, T-02, ADR 0007)", () => {
     expect(report.applied).toBeNull();
   });
 
+  test("FA-207, PR-10: keine Anlage mit ungültiger VLAN-ID, doppelter Angabe oder unterbrochener Maske", async () => {
+    for (const [body, field] of [
+      [await optionalHeader(["VLAN", "4095"]), "VLAN"],
+      [await optionalHeader(["VLAN", "10", "VLAN-ID", "12"]), "VLAN"],
+      [await workbook([{ ...controller, subnetMask: "255.0.255.0", gateway: "" }]), "Subnetzmaske"],
+    ] as const) {
+      const report = await previewOf(body);
+      expect(report.blockers).toContainEqual(expect.stringContaining(field));
+      const blocked = await h.upload(
+        owner,
+        `/projects/${project}/imports/b5?checksum=${report.checksum}`,
+        body,
+      );
+      expect(blocked.body).toMatchObject({ code: "BLOCKED" });
+      expect(await currentVlan()).toBeUndefined();
+    }
+  });
+
   test("PR-20: Ungültige HW-Anzahl sperrt die Übernahme trotz gültiger Prüfsumme", async () => {
     const body = await writeWorkbook(
       secondCabinet([secondValve("ABA", "R02", 29)]).map((entry) => {
@@ -376,6 +420,7 @@ describe("B5-Import (6.2, T-02, ADR 0007)", () => {
     );
     const report = b5ImportReportSchema.parse(response.body);
     expect(report.applied).toMatchObject({ devices: 3, objects: 5, variants: 2, skipped: [] });
+    expect(await currentVlan()).toBe("42");
 
     const admin = h.database.admin;
     const objects = await admin.query<{
@@ -431,6 +476,58 @@ describe("B5-Import (6.2, T-02, ADR 0007)", () => {
       "select count(*) from audit_log where entity = 'field_device' and operation = 'create'",
     );
     expect(audit.rows[0]?.count).toBe("3");
+  });
+
+  test("FA-302, FA-207: B5 verrät weder VLAN noch andere Schrankdaten fremder Projekte", async () => {
+    const member = await h.member("planner", "extern@planer.example");
+    const other = await h.signIn("extern@planer.example");
+    const target = await insertId(
+      h.database.admin,
+      "insert into project (tenant_id, name, start_date, end_date) values ($1, 'Nord', '2026-01-01', '2026-12-31')",
+      [h.tenant],
+    );
+    await h.database.admin.query(
+      "insert into project_member (tenant_id, project_id, user_id, access) values ($1, $2, $3, 'edit')",
+      [h.tenant, target, member],
+    );
+    const path = `/projects/${target}/imports/b5`;
+    const input = await optionalHeader(["VLAN-ID:", "15"]);
+    const visible = b5ImportReportSchema.parse(
+      (await h.upload(owner, path + "/preview", input)).body,
+    );
+    expect(visible.blockers).toContainEqual(expect.stringContaining("anderen offenen Projekt"));
+    expect(visible.controllers[0]?.differences).toContainEqual(
+      expect.objectContaining({ field: "vlan", infralink: "42" }),
+    );
+    const expectDenied = async () => {
+      for (const suffix of ["/preview", `?checksum=${visible.checksum}`]) {
+        const response = await h.upload(other, path + suffix, input);
+        expect(response.status).toBe(404);
+        expect(response.body).toMatchObject({ code: "NOT_FOUND" });
+        expect(response.body).not.toHaveProperty("controllers");
+        expect(response.body).not.toHaveProperty("devices");
+      }
+    };
+    await expectDenied();
+    // FA-104: Struktur im abgeschlossenen Projekt sichtbar, aktuelle Objektliste nicht.
+    const past = await insertId(
+      h.database.admin,
+      "insert into project (tenant_id, name, start_date, end_date,status,closed_at) values ($1,'Umbau','2025-01-01','2025-12-31','closed',now())",
+      [h.tenant],
+    );
+    await h.database.admin.query(
+      "insert into project_member (tenant_id, project_id, user_id, access) values ($1,$2,$3,'edit')",
+      [h.tenant, past, member],
+    );
+    const cabinet = await h.database.admin.query<{ id: string }>(
+      "insert into project_control_cabinet(tenant_id,project_id,control_cabinet_id) select tenant_id,$2,control_cabinet_id from project_control_cabinet where tenant_id=$1 and project_id=$3 returning control_cabinet_id as id",
+      [h.tenant, past, project],
+    );
+    expect((await h.call(other, "get", "/cabinets/" + cabinet.rows[0]?.id)).body).toMatchObject({
+      canOpenObjectLists: false,
+    });
+    await expectDenied();
+    expect(await currentVlan()).toBe("42");
   });
 
   test("dieselbe Datei danach: alles gleich, Varianten wiederverwendet (ADR 0007)", async () => {
@@ -917,6 +1014,56 @@ describe("Abgleich vorhandener Daten (6.2, ADR 0007, zweiter Schritt)", () => {
   const unitKey = `${prefix}_R03Vtl14_AO01|unit`;
   const extraKey = `${prefix}_R03Ulh01_BI02|object`;
 
+  test("FA-207, 6.2: VLAN nur ausdrücklich und mit passender Version übernehmen", async () => {
+    const key = "BAA|vlan";
+    const body = await optionalHeader(["VLAN:", "4094"]);
+    const report = await previewOf(body);
+    expect(report.controllers[0]?.differences).toEqual([
+      expect.objectContaining({
+        field: "vlan",
+        key,
+        selectable: true,
+        file: "4094",
+        infralink: "42",
+      }),
+    ]);
+    const apply = async (selected: boolean, stale = false) => {
+      const versions = versionsOf(report);
+      const result = await h
+        .upload(owner, `/projects/${project}/imports/b5?checksum=${report.checksum}`, body)
+        .field(
+          "choices",
+          JSON.stringify({
+            default: "infralink",
+            fields: selected ? { [key]: "file" } : {},
+            versions: stale ? { ...versions, controllers: { BAA: 999 } } : versions,
+          }),
+        );
+      return b5ImportReportSchema.parse(result.body).applied;
+    };
+    expect(await apply(false)).toMatchObject({ updated: 0 });
+    expect(await apply(true, true)).toMatchObject({
+      updated: 0,
+      skipped: [{ name: "BAA", reason: "seit der Vorschau geändert" }],
+    });
+    expect(await currentVlan()).toBe("42");
+    expect(await apply(true)).toMatchObject({ updated: 1, skipped: [] });
+    expect(await currentVlan()).toBe("4094");
+    for (const source of [
+      body,
+      await workbook([controller]),
+      await optionalHeader(["", "12"]),
+      await optionalHeader(["VLAN", ""]),
+    ]) {
+      const again = await previewOf(source);
+      expect(again.controllers[0]?.differences.filter((diff) => diff.selectable)).toEqual([]);
+      expect(again.blockers).toEqual([]);
+    }
+    expect((await previewOf(await optionalHeader(["VLAN", "2e3"]))).blockers).toContainEqual(
+      expect.stringContaining("VLAN"),
+    );
+  });
+
   test("Vorschau zeigt wählbare Abweichungen; Description ist nicht wählbar", async () => {
     const report = await previewOf(await workbook([changed()]));
     const valveReport = report.devices.find((entry) => entry.name === valve.name);
@@ -1025,6 +1172,7 @@ describe("Abgleich vorhandener Daten (6.2, ADR 0007, zweiter Schritt)", () => {
       "select description from sps_controller where letter = 'B'",
     );
     expect(controllerRow.rows[0]?.description).toBe("Klimazentrale Busgate Süd Ost");
+    expect(await currentVlan()).toBe("4094");
     const extra = await h.database.admin.query<{ origin: string }>(
       "select origin from bacnet_object where object_name = $1",
       [`${prefix}_R03Ulh01_BI02`],
@@ -1333,4 +1481,360 @@ test("T-03, ADR 0008 – nur ein unvollständiges MS/TP-Blatt zurückstellen, ei
   const after = await storedReferences();
   expect(after.map((ref) => ref.ga)).toEqual(["DAA", "DBA", "EAA"]);
   expect(after.filter((ref) => ref.ga !== "DBA")).toEqual(before);
+});
+
+test("FA-209, T-03: ABA und ABB behalten ihre Geräteart, den Blattnamen und ihre eigene Bezeichnung in C6", async () => {
+  const bus = { ...referenceSheet("ABB"), description: "Raumregler Nord" };
+  const input = await workbook([...secondCabinet([]), bus]);
+  const preview = await previewOf(input);
+  expect(preview.blockers).toEqual([]);
+  expect(preview.structure.filter(({ kind }) => kind === "mstp")).toEqual([
+    { kind: "mstp", label: "ABA", exists: true },
+    { kind: "mstp", label: "ABB", exists: false },
+  ]);
+  expect(
+    await applyChoices(owner, input, preview, { default: "infralink", fields: {} }),
+  ).toMatchObject({ devices: 1, skipped: [] });
+  const cabinet = await h.database.admin.query<{ id: string; name: string; ga: string }>(
+    `select c.control_cabinet_id as id,m.name,c.letter||m.letter||m.device_type_letter as ga
+    from mstp_device m join sps_controller c on m.controller_id=c.id join field_device d on d.mstp_device_id=m.id
+    join bacnet_object o on o.field_device_id=d.id where o.object_name='B015_228_2112_ABB_R02Vtl17_AO01'`,
+  );
+  expect(cabinet.rows).toEqual([{ id: expect.any(String), name: bus.description, ga: "ABB" }]);
+  const reimport = await previewOf(input);
+  expect(reimport.structure.find(({ label }) => label === "ABB")?.exists).toBe(true);
+  expect(reimport.devices.find(({ name }) => name.includes("_ABB_"))?.status).not.toBe("new");
+  const sheets = await readSheetsStartingWith(
+    await exportCabinet(h, owner, cabinet.rows[0]?.id ?? ""),
+    "Projekt Controller",
+  );
+  if (!sheets.ok) {
+    throw Error(sheets.error.code);
+  }
+  const cell = (ga: string, row: number) =>
+    sheets.value.find(({ name }) => name === b5SheetName(ga))?.rows[row - 1]?.[columnIndex("C")];
+  expect(cell("AAA", 6)).toBe("Schaltschrank Busgate Nord");
+  expect(cell("ABA", 2)).toBe("ABA");
+  expect(cell("ABB", 2)).toBe("ABB");
+  expect(cell("ABB", 6)).toBe(bus.description);
+});
+
+test("FA-209: Mehrdeutige oder nicht abbildbare Kennungen werden nicht dem falschen GA-Gerät zugeordnet", async () => {
+  for (const ga of ["A", "AAB", "A0Z", "ABAA"]) {
+    const body = await workbook([{ ...referenceSheet(ga), plants: [] }]);
+    const preview = await previewOf(body);
+    expect(preview.blockers, ga).toContainEqual(expect.stringContaining("GA-Gerät"));
+  }
+  const sheet = referenceSheet("ACA");
+  const duplicate = await writeWorkbook(
+    ["Nord", "Süd"].map((suffix) => ({
+      name: b5SheetName("ACA") + " " + suffix,
+      rows: b5ControllerRows(sheet),
+      controller: true,
+    })),
+  );
+  expect((await previewOf(duplicate)).blockers).toContainEqual(expect.stringContaining("mehrfach"));
+});
+
+test("FA-209, 6.2: auch leere neue Busblätter erfordern einen Controller im Entwurf", async () => {
+  const admin = h.database.admin;
+  const bus = await workbook([{ ...referenceSheet("ACA"), plants: [] }]);
+  for (const [status, agent] of [
+    ["released-phase-3", planner],
+    ["execution-phase-5", owner],
+  ] as const) {
+    await admin.query("update sps_controller set status=$1 where letter='A'", [status]);
+    try {
+      const preview = b5ImportReportSchema.parse(
+        (await h.upload(agent, `/projects/${project}/imports/b5/preview`, bus)).body,
+      );
+      expect(preview.blockers, status).toContainEqual(
+        expect.stringContaining("nicht mehr im Entwurf"),
+      );
+      const applied = await h.upload(
+        agent,
+        `/projects/${project}/imports/b5?checksum=${preview.checksum}`,
+        bus,
+      );
+      expect(applied.status).toBe(409);
+      expect(applied.body).toMatchObject({ code: "BLOCKED" });
+    } finally {
+      await admin.query("update sps_controller set status='draft' where letter='A'");
+    }
+  }
+  expect((await admin.query("select id from mstp_device where letter='C'")).rowCount).toBe(0);
+  const draft = await previewOf(bus);
+  expect(draft.controllers).toEqual([
+    expect.objectContaining({ gaDevice: "AAA", version: expect.any(Number), differences: [] }),
+  ]);
+  const noPreview = await h.upload(
+    owner,
+    `/projects/${project}/imports/b5?checksum=${draft.checksum}`,
+    bus,
+  );
+  expect(noPreview.status).toBe(409);
+  expect(noPreview.body).toMatchObject({
+    code: "APPLY_FAILED",
+    message: expect.stringContaining("erneut prüfen"),
+  });
+  expect(await applyChoices(owner, bus, draft, { default: "infralink", fields: {} })).toMatchObject(
+    { structure: 1, devices: 0 },
+  );
+});
+
+test("FA-208, FA-708: ein veralteter B5-Import hängt eine inzwischen entfernte Anlage nicht wieder an", async () => {
+  const result = await h.database.admin.query<{ id: string }>(
+    "select control_cabinet_id as id from sps_controller where letter='A'",
+  );
+  const id = result.rows[0]?.id ?? "";
+  const cabinet = async () =>
+    cabinetDetailSchema.parse((await h.call(owner, "get", "/cabinets/" + id)).body);
+  const plant = plantSchema.parse(
+    (
+      await h.call(owner, "post", "/cabinets/" + id + "/plants", {
+        code: 2114,
+        name: "Besprechung",
+      })
+    ).body,
+  );
+  const original = (await cabinet()).controllers.find(({ letter }) => letter === "A");
+  if (!original) {
+    throw Error("AAA fehlt");
+  }
+  const assign = async (version: number, plantIds: ReadonlyArray<string>) =>
+    h.call(owner, "put", "/controllers/" + original.id + "/plants", { version, plantIds });
+  expect((await assign(original.version, [...original.plantIds, plant.id])).status).toBe(204);
+  const device = secondValve("AAA", "R02", 18, 2114);
+  const input = await workbook([
+    {
+      ...referenceSheet("AAA"),
+      deviceInstance: original.deviceInstance ?? undefined,
+      description: "Stand der Datei",
+      plants: [{ code: 2114, name: "Besprechung", devices: [device] }],
+    },
+  ]);
+  const preview = await previewOf(input);
+  expect(preview.blockers).toEqual([]);
+  const versions = versionsOf(preview);
+  expect(versions.controllers.AAA).toBe(original.version + 1);
+  expect((await assign(original.version + 1, original.plantIds)).status).toBe(204);
+  const stale = await h
+    .upload(owner, `/projects/${project}/imports/b5?checksum=${preview.checksum}`, input)
+    .field("choices", JSON.stringify({ default: "file", fields: {}, versions }));
+  expect(stale.status).toBe(409);
+  expect(stale.body).toMatchObject({
+    code: "APPLY_FAILED",
+    message: expect.stringContaining("seit der Vorschau geändert"),
+  });
+  const after = (await cabinet()).controllers.find(({ letter }) => letter === "A");
+  expect(after?.version).toBe(original.version + 2);
+  expect(after?.plantIds).toEqual(original.plantIds);
+  expect(after?.description).toBe(original.description);
+  expect(
+    (await h.database.admin.query("select id from field_device where plant_id=$1", [plant.id]))
+      .rowCount,
+  ).toBe(0);
+  const next = await previewOf(input);
+  expect(
+    await applyChoices(owner, input, next, { default: "infralink", fields: {} }),
+  ).toMatchObject({ devices: 1, skipped: [] });
+  expect((await cabinet()).controllers.find(({ letter }) => letter === "A")?.plantIds).toContain(
+    plant.id,
+  );
+});
+
+test("FA-207, FA-209: VLAN auf einzelnen Busblättern gilt allein für die zugehörige SPS", async () => {
+  const bus = { ...referenceSheet("ABA"), plants: [], description: "Keine SPS-Beschreibung" };
+  const bad = await previewOf(await optionalHeader(["VLAN-ID", "4095"], bus));
+  expect(bad.blockers).toContainEqual(expect.stringContaining("VLAN-ID"));
+  const single = await optionalHeader(["VLAN-ID", "00077"], bus);
+  const report = await previewOf(single);
+  expect(report.blockers).toEqual([]);
+  expect(report.controllers).toMatchObject([
+    { gaDevice: "AAA", differences: [{ key: "AAA|vlan", file: "77", selectable: true }] },
+  ]);
+  expect(await applyChoices(owner, single, report, { default: "file", fields: {} })).toMatchObject({
+    updated: 1,
+    skipped: [],
+  });
+  const record = await h.database.admin.query<{ vlan: string; description: string }>(
+    "select vlan,description from sps_controller where letter='A'",
+  );
+  expect(record.rows).toEqual([{ vlan: "77", description: "Schaltschrank Busgate Nord" }]);
+  const multiple = async (vlan: string) =>
+    writeWorkbook(
+      [bus, { ...referenceSheet("AAA"), plants: [] }].map((entry, index) => {
+        const rows = b5ControllerRows(entry).map((row) => [...row]);
+        rows[10] = [null, "VLAN-ID", index ? vlan : "00078"];
+        return { name: b5SheetName(entry.gaDevice), rows, controller: true };
+      }),
+    );
+  const conflict = await previewOf(await multiple("79"));
+  expect(conflict.blockers).toContainEqual(expect.stringContaining("widersprüchliche VLAN"));
+  const same = await previewOf(await multiple("78"));
+  expect(same.blockers).toEqual([]);
+  expect(
+    same.controllers.flatMap((c) => c.differences.filter((d) => d.field === "vlan")),
+  ).toMatchObject([{ key: "AAA|vlan", file: "78", infralink: "77" }]);
+});
+
+test("FA-204, FA-708: eine parallele Umnummerierung darf keine ungeprüften B5-Namen erzeugen", async () => {
+  const device = secondValve("AAA", "R02", 20, 2114);
+  const file = await workbook([
+    {
+      ...referenceSheet("AAA"),
+      deviceInstance: 1_500_228,
+      plants: [{ code: 2114, name: "Besprechung", devices: [device] }],
+    },
+  ]);
+  const preview = await previewOf(file);
+  expect(preview.blockers).toEqual([]);
+  const db = h.database.admin;
+  const result = await db.query<{ id: string; control_cabinet_id: string }>(
+    "select id,control_cabinet_id from plant where tenant_id=$1 and code=2114",
+    [h.tenant],
+  );
+  const plant = result.rows[0];
+  if (!plant) {
+    throw new Error("Anlage 2114 fehlt");
+  }
+  const lock = await db.connect();
+  try {
+    await lock.query("begin");
+    await lock.query("select id from control_cabinet where id=$1 for update", [
+      plant.control_cabinet_id,
+    ]);
+    await lock.query("update plant set code=2116,version=version+1 where id=$1", [plant.id]);
+    const request = h
+      .upload(owner, `/projects/${project}/imports/b5?checksum=${preview.checksum}`, file)
+      .field(
+        "choices",
+        JSON.stringify({ default: "infralink", fields: {}, versions: versionsOf(preview) }),
+      );
+    const response = await waitForConcurrentWrite(lock, request);
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({
+      code: "APPLY_FAILED",
+      message: expect.stringContaining("Anlagenzuordnung"),
+    });
+    expect(await objectRow("B015_228_2116_AAA_R02Vtl20_AO01")).toBeUndefined();
+    expect(await objectRow(device.name + "_AO01")).toBeUndefined();
+  } finally {
+    await lock.query("rollback");
+    lock.release();
+    await db.query("update plant set code=2114,version=version+1 where id=$1", [plant.id]);
+  }
+});
+
+test("FA-204, PR-02, 6.2: nach einem IWS-Wechsel nur ausdrücklich bestätigte Zielnamen anlegen", async () => {
+  const device = secondValve("AAA", "R02", 19);
+  const input = await workbook([
+    {
+      ...referenceSheet("AAA"),
+      deviceInstance: 1_500_228,
+      plants: [{ code: 2112, name: "Raum Nord", devices: [device] }],
+    },
+  ]);
+  const original = await previewOf(input);
+  expect(original.blockers).toEqual([]);
+  expect(original.devices.find((row) => row.name === device.name)?.differences).toEqual([]);
+
+  const existing = secondValve("AAA", "R01", 1);
+  const replacement = await workbook(
+    secondCabinet([]).map((sheet) =>
+      withObjects(sheet, (name, object) =>
+        name === existing.name ? { ...object, unit: "%" } : object,
+      ),
+    ),
+  );
+  const earlier = await previewOf(replacement);
+  const key = existing.name + "_AO01|unit";
+  expect(earlier.devices.find((row) => row.name === existing.name)?.differences).toContainEqual(
+    expect.objectContaining({ key, selectable: true, file: "%" }),
+  );
+
+  const group = buildingGroupSummarySchema
+    .array()
+    .parse((await h.call(owner, "get", "/building-groups")).body)
+    .find((row) => row.number === 228);
+  const code = iwsCodeSchema
+    .array()
+    .parse((await h.call(owner, "get", "/iws-codes")).body)
+    .find((row) => row.letter === "B" && row.number === 16);
+  if (!group || !code) {
+    throw new Error("Gebäudegruppe 228 oder B16 fehlt");
+  }
+  expect(
+    (
+      await h.call(owner, "put", "/building-groups/" + group.id + "/iws-codes", {
+        version: group.version,
+        iwsCodeIds: [...group.iwsCodes.map((row) => row.id), code.id],
+      })
+    ).status,
+  ).toBe(204);
+  const result = await h.database.admin.query<{ id: string }>(
+    "select id from control_cabinet where first_plant=1112 and tenant_id=$1",
+    [h.tenant],
+  );
+  const path = "/cabinets/" + (result.rows[0]?.id ?? "");
+  const cabinet = cabinetDetailSchema.parse((await h.call(owner, "get", path)).body);
+  expect(
+    (
+      await h.call(owner, "patch", path, {
+        version: cabinet.version,
+        name: cabinet.name,
+        roomNumber: cabinet.roomNumber,
+        iwsCodeId: code.id,
+        remark: cabinet.remark,
+      })
+    ).status,
+  ).toBe(200);
+
+  const stale = await applyChoices(owner, replacement, earlier, {
+    default: "infralink",
+    fields: { [key]: "file" },
+  });
+  expect(stale).toMatchObject({
+    updated: 0,
+    devices: 0,
+    skipped: [
+      { name: existing.name, reason: expect.stringContaining("seit der Vorschau geändert") },
+    ],
+  });
+  expect((await objectRow("B016_228_2112_AAA_R01Vtl01_AO01"))?.unit).toBe("V");
+
+  const target = "B016_228_2112_AAA_R02Vtl19_AO01";
+  const choices = { default: "infralink", fields: {} } as const;
+  expect(await applyChoices(owner, input, original, choices)).toMatchObject({
+    devices: 0,
+    skipped: [{ reason: expect.stringContaining("nicht bestätigt") }],
+  });
+  expect(await objectRow(target)).toBeUndefined();
+  const next = await previewOf(input);
+  expect(next.blockers).toEqual([]);
+  const change = next.devices
+    .find((row) => row.name === device.name)
+    ?.differences.find((d) => d.field === "objectName");
+  expect(change).toMatchObject({ file: device.name + "_AO01", infralink: target });
+  if (!change) {
+    throw new Error("Zielname fehlt");
+  }
+  expect(
+    await applyChoices(owner, input, next, { ...choices, fields: { [change.key]: "infralink" } }),
+  ).toMatchObject({ devices: 1, skipped: [] });
+  expect(await objectRow(target)).toBeDefined();
+  expect(await objectRow(device.name + "_AO01")).toBeUndefined();
+
+  const again = await previewOf(input);
+  const repeated = again.devices.find((row) => row.name === device.name);
+  expect(repeated).toMatchObject({
+    status: "different",
+    note: expect.stringContaining("Zuordnung"),
+  });
+  expect(repeated?.differences.every((diff) => !diff.selectable && diff.field !== "object")).toBe(
+    true,
+  );
+  expect(
+    await applyChoices(owner, input, again, { ...choices, fields: { [change.key]: "infralink" } }),
+  ).toMatchObject({ devices: 0, updated: 0 });
 });

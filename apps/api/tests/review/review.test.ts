@@ -215,6 +215,10 @@ async function state(agent: TestAgent) {
   );
 }
 
+async function ipWarnings() {
+  return (await state(planner)).findings.filter((finding) => finding.rule === "PR-11");
+}
+
 async function act(agent: TestAgent, action: string, extra: JsonBody = {}) {
   const current = await state(owner);
   return h.call(agent, "post", `/controllers/${ids.controllerB}/actions`, {
@@ -229,6 +233,87 @@ const revisions = { a: "", b: "" };
 let ao01 = "";
 
 describe("Prüfen, Freigeben, Abnehmen (M9)", () => {
+  test("FA-207, PR-11: eine IP nur bei weiteren SPS im selben Mandanten einmal melden", async () => {
+    const db = h.database.admin;
+    const ip = "192.0.2.12";
+    const other = h.database.tenantB;
+    const group = await insertId(
+      db,
+      "insert into building_group (tenant_id, number, name) values ($1, 228, 'Fremde Gruppe')",
+      [other],
+    );
+    const foreign = await insertId(
+      db,
+      "insert into control_cabinet (tenant_id, building_group_id, first_plant, name) values ($1, $2, 1111, 'Fremder Schrank')",
+      [other, group],
+    );
+    const add = (tenant: string, cabinet: string, letter: string, device: number) =>
+      insertId(
+        db,
+        "insert into sps_controller (tenant_id, control_cabinet_id, letter, device_instance, ip_address) values ($1, $2, $3, $4, $5)",
+        [tenant, cabinet, letter, device, ip],
+      );
+    await add(other, foreign, "B", 1_501_228);
+    const extra: Array<string> = [];
+    try {
+      await db.query("update sps_controller set ip_address=$2 where id=$1", [ids.controllerB, ip]);
+      expect(await ipWarnings()).toEqual([]);
+      for (const [letter, instance] of [
+        ["A", 1_500_228],
+        ["C", 1_502_228],
+      ] as const) {
+        extra.push(await add(h.tenant, ids.cabinet, letter, instance));
+      }
+      expect(await ipWarnings()).toMatchObject([
+        { severity: "warning", target: { controller: "BAA", field: "ipAddress" } },
+      ]);
+      await db.query(
+        "update sps_controller set subnet_mask='255.255.255.0',gateway='192.0.2.1' where id=$1",
+        [ids.controllerB],
+      );
+      expect(await ipWarnings()).toHaveLength(1);
+      await db.query("update sps_controller set ip_address='192.0.2.81' where id=$1", [
+        ids.controllerB,
+      ]);
+      expect(await ipWarnings()).toEqual([]);
+    } finally {
+      await db.query(
+        "update sps_controller set ip_address='',subnet_mask='',gateway='' where id=$1",
+        [ids.controllerB],
+      );
+      await db.query("delete from sps_controller where id=any($1::uuid[])", [extra]);
+    }
+  });
+
+  test("FA-702, PR-10, PR-17: ohne IWS und Geräte bleibt das Einreichen mit fehlendem Kopf gesperrt", async () => {
+    const db = h.database.admin;
+    const code = (
+      await db.query<{ iws_code_id: string }>(
+        "select iws_code_id from control_cabinet where id=$1",
+        [ids.cabinet],
+      )
+    ).rows[0]?.iws_code_id;
+    expect(code).toBeTruthy();
+    try {
+      await db.query("update control_cabinet set iws_code_id=null where id=$1", [ids.cabinet]);
+      await db.query(
+        "update sps_controller set status='execution-phase-5', subnet_mask='255.0.255.0' where id=$1",
+        [ids.controllerB],
+      );
+      const view = await state(contractor);
+      expect(view.findings.filter((f) => f.rule === "PR-17")).toHaveLength(4);
+      expect(view.findings.filter((f) => f.rule === "PR-10")).toMatchObject([
+        { target: { controller: "BAA", field: "subnetMask" } },
+      ]);
+      expect((await act(contractor, "submit-phase-5")).status).toBe(422);
+    } finally {
+      await db.query("update control_cabinet set iws_code_id=$1 where id=$2", [code, ids.cabinet]);
+      await db.query("update sps_controller set status='draft',subnet_mask='' where id=$1", [
+        ids.controllerB,
+      ]);
+    }
+  });
+
   test("Feldgeräte anlegen und eine Abweichung erzeugen (PR-18)", async () => {
     const valve = await h.call(
       planner,
@@ -301,6 +386,7 @@ describe("Prüfen, Freigeben, Abnehmen (M9)", () => {
 
   test("in Prüfung ist der Controller für alle gesperrt, auch Kopfdaten und Anlagen (Pflichtenheft 2.4)", async () => {
     const plants = await h.call(planner, "put", `/controllers/${ids.controllerB}/plants`, {
+      version: 1,
       plantIds: [ids.plant2111],
     });
     expect(plants.status).toBe(403);

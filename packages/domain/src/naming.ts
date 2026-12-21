@@ -97,7 +97,17 @@ export function formatGaDevice(
   deviceType = "A",
 ): Result<string, NameError> {
   const value = `${controller}${mstp}${deviceType}`;
-  return GA_DEVICE.test(value) ? ok(value) : nameError("gaDevice", value);
+  return CONTROLLER_LETTER.test(controller) &&
+    CONTROLLER_LETTER.test(mstp) &&
+    CONTROLLER_LETTER.test(deviceType)
+    ? ok(value)
+    : nameError("gaDevice", value);
+}
+
+/** FA-205, FA-209: Das eigene Blatt einer SPS, ohne MS/TP-Gerät. Ungültige Pfade liefern keine Kennung. */
+export function controllerGaDevice(letter: string): string {
+  const ga = formatGaDevice(letter);
+  return ga.ok ? ga.value : "";
 }
 
 function formatSegment(

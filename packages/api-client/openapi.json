@@ -1334,6 +1334,135 @@
         ]
       }
     },
+    "/structure/search": {
+      "get": {
+        "operationId": "StructureController_search",
+        "parameters": [
+          {
+            "name": "x-tenant-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "q",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "total": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "entries": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "cabinetId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "canOpenObjectLists": {
+                            "type": "boolean"
+                          },
+                          "number": {
+                            "type": "string"
+                          },
+                          "cabinetName": {
+                            "type": "string"
+                          },
+                          "groupName": {
+                            "type": "string"
+                          },
+                          "iws": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "gaDevice": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "deviceName": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "ipAddress": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "cabinetId",
+                          "canOpenObjectLists",
+                          "number",
+                          "cabinetName",
+                          "groupName",
+                          "iws",
+                          "gaDevice",
+                          "deviceName",
+                          "description",
+                          "ipAddress"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "total",
+                    "entries"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Struktur"
+        ]
+      }
+    },
     "/building-groups/{id}": {
       "patch": {
         "operationId": "StructureController_updateBuildingGroup",
@@ -1482,6 +1611,12 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "version": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "exclusiveMinimum": true,
+                    "maximum": 9007199254740991
+                  },
                   "iwsCodeIds": {
                     "maxItems": 100,
                     "type": "array",
@@ -1493,6 +1628,7 @@
                   }
                 },
                 "required": [
+                  "version",
                   "iwsCodeIds"
                 ],
                 "additionalProperties": false
@@ -2161,6 +2297,86 @@
         ]
       }
     },
+    "/iws-codes/{id}/impact": {
+      "get": {
+        "operationId": "StructureController_iwsImpact",
+        "parameters": [
+          {
+            "name": "x-tenant-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "version": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "exclusiveMinimum": true,
+                      "maximum": 9007199254740991
+                    },
+                    "cabinets": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "controllers": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "objects": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "locked": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "version",
+                    "cabinets",
+                    "controllers",
+                    "objects",
+                    "locked"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Struktur"
+        ]
+      }
+    },
     "/iws-codes/{id}": {
       "patch": {
         "operationId": "StructureController_changeIwsCode",
@@ -2400,8 +2616,40 @@
                     "canEdit": {
                       "type": "boolean"
                     },
+                    "canOpenObjectLists": {
+                      "type": "boolean"
+                    },
                     "hasB5Reference": {
                       "type": "boolean"
+                    },
+                    "controllerSuggestion": {
+                      "nullable": true,
+                      "type": "object",
+                      "properties": {
+                        "letter": {
+                          "type": "string"
+                        },
+                        "deviceName": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "deviceInstance": {
+                          "nullable": true,
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "instanceTaken": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "letter",
+                        "deviceName",
+                        "deviceInstance",
+                        "instanceTaken"
+                      ],
+                      "additionalProperties": false
                     },
                     "buildingGroup": {
                       "type": "object",
@@ -2617,6 +2865,12 @@
                             "minimum": -9007199254740991,
                             "maximum": 9007199254740991
                           },
+                          "canEditHeader": {
+                            "type": "boolean"
+                          },
+                          "canEditStructure": {
+                            "type": "boolean"
+                          },
                           "deviceName": {
                             "nullable": true,
                             "type": "string"
@@ -2648,12 +2902,33 @@
                                   "type": "string",
                                   "format": "uuid",
                                   "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "direct": {
+                                  "type": "object",
+                                  "properties": {
+                                    "fieldDevices": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "objects": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "fieldDevices",
+                                    "objects"
+                                  ],
+                                  "additionalProperties": false
                                 }
                               },
                               "required": [
                                 "fieldDevices",
                                 "objects",
-                                "plantId"
+                                "plantId",
+                                "direct"
                               ],
                               "additionalProperties": false
                             }
@@ -2706,6 +2981,26 @@
                                   "type": "integer",
                                   "minimum": -9007199254740991,
                                   "maximum": 9007199254740991
+                                },
+                                "counts": {
+                                  "type": "object",
+                                  "properties": {
+                                    "fieldDevices": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "objects": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "fieldDevices",
+                                    "objects"
+                                  ],
+                                  "additionalProperties": false
                                 }
                               },
                               "required": [
@@ -2714,7 +3009,8 @@
                                 "letter",
                                 "gaDevice",
                                 "name",
-                                "version"
+                                "version",
+                                "counts"
                               ],
                               "additionalProperties": false
                             }
@@ -2733,6 +3029,8 @@
                           "vlan",
                           "status",
                           "version",
+                          "canEditHeader",
+                          "canEditStructure",
                           "deviceName",
                           "plantIds",
                           "plantCounts",
@@ -2759,7 +3057,9 @@
                     "version",
                     "counts",
                     "canEdit",
+                    "canOpenObjectLists",
                     "hasB5Reference",
+                    "controllerSuggestion",
                     "buildingGroup",
                     "iwsCode",
                     "plants",
@@ -4572,6 +4872,12 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "version": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "exclusiveMinimum": true,
+                    "maximum": 9007199254740991
+                  },
                   "plantIds": {
                     "maxItems": 99,
                     "type": "array",
@@ -4583,6 +4889,7 @@
                   }
                 },
                 "required": [
+                  "version",
                   "plantIds"
                 ],
                 "additionalProperties": false
@@ -10484,7 +10791,9 @@
             "name": "mstpDeviceId",
             "required": false,
             "in": "query",
-            "schema": {}
+            "schema": {
+              "type": "string"
+            }
           },
           {
             "name": "apparatus",
@@ -11292,6 +11601,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "mstpDeviceId",
+            "required": false,
+            "in": "query",
+            "description": "MS/TP-ID oder direct für die SPS ohne Busgeräte, sonst alle",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -11648,6 +11966,15 @@
             "required": false,
             "in": "query",
             "schema": {}
+          },
+          {
+            "name": "mstpDeviceId",
+            "required": false,
+            "in": "query",
+            "description": "MS/TP-ID oder direct für die SPS ohne Busgeräte, sonst alle",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {

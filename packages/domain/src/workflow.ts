@@ -1,7 +1,6 @@
 import type { Result } from "./result.ts";
 import { err, ok } from "./result.ts";
-import type { ProjectStatus } from "./structure-access.ts";
-import type { ControllerStatus, ProjectPhase, Role } from "./values.ts";
+import type { ControllerStatus, ProjectPhase, ProjectStatus, Role } from "./values.ts";
 import { assertNever } from "./values.ts";
 
 /** Statusübergänge pro SPS-Controller und Rechte nach Rolle und Phase (Pflichtenheft 2.3, 2.4). */

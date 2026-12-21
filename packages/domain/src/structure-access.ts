@@ -4,7 +4,9 @@ import type { NameError, NameSegment, NamingScheme } from "./naming.ts";
 import { formatIwsSegment, parseObjectName } from "./naming.ts";
 import type { Result } from "./result.ts";
 import { err, ok } from "./result.ts";
-import type { ProjectPhase } from "./values.ts";
+import { projectRole } from "./access.ts";
+import { canEdit } from "./workflow.ts";
+import type { ControllerStatus, ProjectPhase, ProjectStatus } from "./values.ts";
 import { assertNever } from "./values.ts";
 
 /**
@@ -12,10 +14,6 @@ import { assertNever } from "./values.ts";
  * bearbeiten alles; Planer sehen die Schaltschränke ihrer Projekte und bearbeiten sie in Phase 3; Unternehmer und
  * Lesezugriff sehen sie nur.
  */
-
-export const PROJECT_STATUSES = ["open", "closed"] as const;
-/** Ein Projekt ist aktiv, bis es abgeschlossen wird (FA-304, geklärt am 8.12.2026). */
-export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
 
 /** Ein Projekt, in dem der Schaltschrank liegt, aus Sicht des anfragenden Kontos. */
 export type CabinetAssignment = {
@@ -76,6 +74,28 @@ export function canEditStructure(
     default:
       return assertNever(member.companyType);
   }
+}
+
+/** FA-207–209: Der B-PAT gehört in Phase 5 zu den Ausführungsdaten. Die Struktur bleibt separat geschützt. */
+export function controllerPermissions(
+  member: Member,
+  assignments: ReadonlyArray<CabinetAssignment>,
+  status: ControllerStatus,
+) {
+  const open = assignments.find(
+    (entry) => entry.projectStatus === "open" && entry.access === "edit",
+  );
+  const role = projectRole(member, open?.access);
+  const structure =
+    role !== undefined &&
+    canEditStructure(member, assignments) &&
+    canEdit(role, status, "structure");
+  return {
+    canEditStructure: structure,
+    canEditHeader:
+      structure ||
+      (role !== undefined && open?.phase === "phase-5" && canEdit(role, status, "execution-data")),
+  };
 }
 
 export type NameChange = { readonly iws?: IwsCode; readonly plant?: number };

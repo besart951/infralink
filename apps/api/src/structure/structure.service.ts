@@ -1,5 +1,6 @@
 import type {
   CabinetAssignment,
+  ControllerStatus,
   IwsCode,
   NameError,
   NumberStatus,
@@ -10,16 +11,21 @@ import type {
 } from "@infralink/domain";
 import {
   buildDeviceName,
+  cabinetRole,
   canEditMasterData,
   canEditStructure,
+  canManageProjects,
+  controllerPermissions,
   canViewCabinet,
   err,
   formatCabinetNumber,
+  formatIwsSegment,
   lowerThanFirstPlant,
   formatGaDevice,
   formatRoomCode,
   isValidDeviceInstance,
-  normalizeIpv4,
+  normalizeNetworkField,
+  normalizeVlan,
   normalizeNetwork,
   ok,
   suggestControllerLetter,
@@ -70,6 +76,7 @@ export type StructureError =
   | { readonly code: "CHECK_FAILED"; readonly constraint: string }
   | { readonly code: "FA-304"; readonly project: string }
   | { readonly code: "PR-08"; readonly reason: "format" | "zero-digit" | "plant-type-range" }
+  | { readonly code: "INVALID_VLAN" }
   | { readonly code: "PR-09"; readonly reason: "instance-taken" | "out-of-range" }
   | {
       readonly code: "PR-10";
@@ -114,16 +121,38 @@ export type BuildingGroupSummary = BuildingGroupWithIws & {
   readonly counts: Counts;
 };
 
-type ControllerView = ControllerRow & {
-  readonly deviceName: string | undefined;
-  readonly plantIds: ReadonlyArray<string>;
-  readonly plantCounts: ReadonlyArray<Counts & { readonly plantId: string }>;
-  readonly counts: Counts;
-  readonly mstpDevices: ReadonlyArray<MstpRow & { readonly gaDevice: string }>;
+type SearchHit = {
+  readonly cabinetId: string;
+  readonly number: string;
+  readonly cabinetName: string;
+  readonly groupName: string;
+  readonly iws: string | null;
+  readonly gaDevice: string | null;
+  readonly deviceName: string | null;
+  readonly description: string;
+  readonly ipAddress: string;
 };
 
+type ControllerView = ControllerRow &
+  ReturnType<typeof controllerPermissions> & {
+    readonly deviceName: string | undefined;
+    readonly plantIds: ReadonlyArray<string>;
+    readonly plantCounts: ReadonlyArray<
+      Counts & { readonly plantId: string; readonly direct: Counts }
+    >;
+    readonly counts: Counts;
+    readonly mstpDevices: ReadonlyArray<MstpView & { readonly counts: Counts }>;
+  };
+
 export type CabinetDetail = CabinetSummary & {
+  readonly canOpenObjectLists: boolean;
   readonly hasB5Reference: boolean;
+  readonly controllerSuggestion: {
+    readonly letter: string;
+    readonly deviceName: string | null;
+    readonly deviceInstance: number | null;
+    readonly instanceTaken: boolean;
+  } | null;
   readonly buildingGroup: BuildingGroupRow;
   readonly iwsCode: IwsCodeRow | undefined;
   readonly plants: ReadonlyArray<PlantRow & { readonly number: string; readonly counts: Counts }>;
@@ -163,6 +192,25 @@ type CabinetAccess = {
   readonly assignments: ReadonlyArray<CabinetAssignment>;
 };
 
+/** FA-204: Schrank und Anlage schützen die Namen der jeweils betroffenen SPS. */
+function canRenameObjects(
+  context: TenantContext,
+  assignments: ReadonlyArray<CabinetAssignment>,
+  states: ReadonlyArray<{ readonly status: ControllerStatus }>,
+): Result<undefined, StructureError> {
+  if (states.some(({ status }) => isLocked(status))) {
+    return err({ code: "CONTROLLER_LOCKED" });
+  }
+  if (
+    states.some(
+      ({ status }) => !controllerPermissions(context.member, assignments, status).canEditStructure,
+    )
+  ) {
+    return err(FORBIDDEN);
+  }
+  return ok(undefined);
+}
+
 type MstpView = MstpRow & { readonly gaDevice: string };
 
 /** GA-Gerät eines MS/TP-Geräts, z. B. ABA (FA-209). */
@@ -192,10 +240,15 @@ function numberingError(error: NumberingError): StructureError {
 /** Kopfdaten normieren; leere Felder bleiben leer, bis PR-17 sie in Phase 5 verlangt (FA-207, PR-10). */
 function normalizeHeader(
   input: ControllerInput,
+  previousVlan?: string | null,
 ): Result<
   { readonly header: ControllerHeader; readonly gatewayOutsideSubnet: boolean },
   StructureError
 > {
+  const vlan = normalizeVlan(input.vlan, previousVlan);
+  if (!vlan.ok) {
+    return vlan;
+  }
   const trimmed = {
     ipAddress: input.ipAddress.trim(),
     subnetMask: input.subnetMask.trim(),
@@ -204,7 +257,7 @@ function normalizeHeader(
   const base = {
     description: input.description.trim(),
     location: input.location.trim(),
-    vlan: input.vlan === null || input.vlan.trim() === "" ? null : input.vlan.trim(),
+    vlan: vlan.value,
   };
   if (trimmed.ipAddress !== "" && trimmed.subnetMask !== "" && trimmed.gateway !== "") {
     const network = normalizeNetwork(trimmed);
@@ -219,7 +272,7 @@ function normalizeHeader(
   for (const field of fields) {
     const value = trimmed[field];
     if (value !== "") {
-      const ip = normalizeIpv4(value);
+      const ip = normalizeNetworkField(field, value);
       if (!ip.ok) {
         return err({ code: "PR-10", field, value });
       }
@@ -274,7 +327,7 @@ export class StructureService {
       return err(NOT_FOUND);
     }
     const assignments =
-      (await this.projects.assignmentsFor(tx, context.userId, [cabinet.id])).get(cabinet.id) ?? [];
+      (await this.projects.assignmentsFor(tx, context, [cabinet.id])).get(cabinet.id) ?? [];
     // Wer den Schaltschrank nicht sehen darf, erfährt auch nicht, dass es ihn gibt.
     return canViewCabinet(context.member, assignments)
       ? ok({ cabinet, assignments })
@@ -300,6 +353,18 @@ export class StructureService {
     return status === "provisional" || canEditMasterData(context.member);
   }
 
+  /** Auch wenn ein Schrank in mehreren Projekten liegt, darf ein fremder Projektfilter
+   * dessen Zuordnungen nicht offenlegen (FA-104, FA-302). */
+  private async projectCabinets(tx: TenantTx, context: TenantContext, projectId: string) {
+    if (
+      !canManageProjects(context.member) &&
+      !(await this.projects.idsOfMember(tx, context.userId)).includes(projectId)
+    ) {
+      return [];
+    }
+    return this.projects.cabinetIds(tx, projectId);
+  }
+
   private async visibleCabinets(
     tx: TenantTx,
     context: TenantContext,
@@ -310,9 +375,11 @@ export class StructureService {
     // Der Bauherr sieht und bearbeitet alles; die Zuweisungen braucht es nur für andere (FA-104).
     const assignments = canEditMasterData(context.member)
       ? new Map<string, ReadonlyArray<CabinetAssignment>>()
-      : await this.projects.assignmentsFor(tx, context.userId, ids);
+      : await this.projects.assignmentsFor(tx, context, ids);
     const inProject =
-      projectId === undefined ? undefined : new Set(await this.projects.cabinetIds(tx, projectId));
+      projectId === undefined
+        ? undefined
+        : new Set(await this.projectCabinets(tx, context, projectId));
     return rows.flatMap((row) => {
       const own = assignments.get(row.id) ?? [];
       if (
@@ -327,6 +394,110 @@ export class StructureService {
 
   // ── Gebäudegruppen und IWS-Codes (FA-201) ────────────────────────────────
 
+  /** FA-201, FA-302. Nur erlaubte Zeilen lesen, dann dieselbe Namensbildung wie im Schrank anwenden. */
+  async search(
+    context: TenantContext,
+    term: string,
+    projectId: string | undefined,
+    offset: number,
+  ) {
+    return this.transaction(context, async (tx) => {
+      const ids =
+        projectId !== undefined
+          ? await this.projectCabinets(tx, context, projectId)
+          : canManageProjects(context.member)
+            ? undefined
+            : await this.projects.cabinetIdsOfMember(tx, context.userId);
+      const rows = await this.cabinets.explorerRows(tx, context.tenantId, ids);
+      const exact: Array<SearchHit> = [];
+      const partial: Array<SearchHit> = [];
+      const needle = term.toLowerCase();
+      const add = (hit: SearchHit, values: ReadonlyArray<string>) => {
+        const keys = values.map((v) => v.toLowerCase());
+        if (keys.includes(needle)) {
+          exact.push(hit);
+        } else if (keys.some((key) => key.includes(needle))) {
+          partial.push(hit);
+        }
+      };
+      let lastCabinet: string | undefined;
+      let lastController: string | undefined;
+      for (const row of rows) {
+        const { cabinetId, cabinetName, groupName, controller, iws, bus } = row;
+        const number = formatCabinetNumber(row);
+        const common = {
+          cabinetId,
+          cabinetName,
+          groupName,
+          number,
+          iws: iws ? iws.letter + iws.number : null,
+        };
+        if (cabinetId !== lastCabinet) {
+          lastCabinet = cabinetId;
+          const code = iws && formatIwsSegment(iws);
+          add({ ...common, gaDevice: null, deviceName: null, description: "", ipAddress: "" }, [
+            cabinetName,
+            number,
+            number.replaceAll(" ", "_"),
+            number.replaceAll(" ", ""),
+            common.iws ?? "",
+            code?.ok ? code.value : "",
+          ]);
+        }
+        if (!controller) {
+          continue;
+        }
+        const sheet = (child: typeof bus) => {
+          const ga = formatGaDevice(controller.letter, child?.letter, child?.deviceTypeLetter);
+          if (!ga.ok) {
+            return;
+          }
+          const deviceName = iws
+            ? (this.deviceName(
+                iws,
+                row.buildingGroup,
+                row.firstPlant,
+                controller.letter,
+                child ?? undefined,
+              ) ?? null)
+            : null;
+          const description = child?.name ?? controller.description;
+          const ipAddress = child ? "" : controller.ipAddress;
+          add({ ...common, gaDevice: ga.value, deviceName, description, ipAddress }, [
+            ga.value,
+            deviceName ?? "",
+            description,
+            ipAddress,
+          ]);
+        };
+        if (controller.id !== lastController) {
+          lastController = controller.id;
+          sheet(null);
+        }
+        if (bus) {
+          sheet(bus);
+        }
+      }
+      const all = [...exact, ...partial];
+      const page = all.slice(offset, offset + 30);
+      // FA-302: Zugang zu einem abgeschlossenen Projekt reicht für die Struktur.
+      // Für die Objektlisten gilt dieselbe Rolle wie beim Abruf der Feldgeräte.
+      const assignments = canManageProjects(context.member)
+        ? undefined
+        : await this.projects.assignmentsFor(tx, context, [
+            ...new Set(page.map((row) => row.cabinetId)),
+          ]);
+      return {
+        total: all.length,
+        entries: page.map((row) => ({
+          ...row,
+          canOpenObjectLists:
+            cabinetRole(context.member, assignments?.get(row.cabinetId) ?? []) !== undefined,
+        })),
+      };
+    });
+  }
+
   async listBuildingGroups(
     context: TenantContext,
     projectId: string | undefined,
@@ -338,6 +509,7 @@ export class StructureService {
       const counts = await this.counts.perCabinet(
         tx,
         visible.map((entry) => entry.row.id),
+        context.tenantId,
       );
       const owner = canEditMasterData(context.member) && projectId === undefined;
       return groups.flatMap((group) => {
@@ -373,8 +545,7 @@ export class StructureService {
           : err(fromWrite({ code: "NOT_FOUND" }));
       }
       // Gruppe und IWS-Codes in einer Transaktion: scheitert die Zuordnung, entsteht auch keine Gruppe.
-      const linked = await this.linkIws(tx, context, created.value, iwsCodeIds);
-      return linked.ok ? created : linked;
+      return this.linkIws(tx, context, created.value, iwsCodeIds, "reuse-version");
     });
   }
 
@@ -393,8 +564,13 @@ export class StructureService {
       if (!updated.ok) {
         return err(fromWrite(updated.error));
       }
-      const linked = await this.linkIws(tx, context, updated.value, iwsCodeIds);
-      return linked.ok ? updated : linked;
+      return this.linkIws(
+        tx,
+        context,
+        updated.value,
+        iwsCodeIds,
+        updated.value.version === version ? "advance-version" : "reuse-version",
+      );
     });
   }
 
@@ -403,11 +579,12 @@ export class StructureService {
     context: TenantContext,
     group: BuildingGroupRow,
     iwsCodeIds: ReadonlyArray<string> | undefined,
-  ): Promise<Result<undefined, StructureError>> {
+    mode: "advance-version" | "reuse-version",
+  ): Promise<Result<BuildingGroupRow, StructureError>> {
     if (iwsCodeIds === undefined) {
-      return ok(undefined);
+      return ok(group);
     }
-    const written = await this.groupIws.setIwsCodes(tx, actorOf(context), group, iwsCodeIds);
+    const written = await this.groupIws.setIwsCodes(tx, actorOf(context), group, iwsCodeIds, mode);
     if (written.ok) {
       return written;
     }
@@ -423,14 +600,21 @@ export class StructureService {
   async setBuildingGroupIws(
     context: TenantContext,
     id: string,
+    version: number,
     iwsCodeIds: ReadonlyArray<string>,
-  ): Promise<Result<undefined, StructureError>> {
+  ): Promise<Result<BuildingGroupRow, StructureError>> {
     if (!canEditMasterData(context.member)) {
       return err(FORBIDDEN);
     }
     return this.write(context, async (tx) => {
       const group = await this.groupIws.find(tx, id);
-      return group === undefined ? err(NOT_FOUND) : this.linkIws(tx, context, group, iwsCodeIds);
+      if (!group) {
+        return err(NOT_FOUND);
+      }
+      if (group.version !== version) {
+        return err({ code: "VERSION_CONFLICT" });
+      }
+      return this.linkIws(tx, context, group, iwsCodeIds, "advance-version");
     });
   }
 
@@ -448,6 +632,36 @@ export class StructureService {
     return this.write(context, async (tx) => {
       const created = await this.iwsCodes.create(tx, actorOf(context), values);
       return created.ok ? created : err(fromWrite(created.error));
+    });
+  }
+
+  async iwsImpact(
+    context: TenantContext,
+    id: string,
+  ): Promise<
+    Result<
+      { version: number; cabinets: number; controllers: number; objects: number; locked: number },
+      StructureError
+    >
+  > {
+    if (!canEditMasterData(context.member)) {
+      return err(FORBIDDEN);
+    }
+    return this.transaction(context, async (tx) => {
+      const before = await this.iwsCodes.find(tx, id);
+      if (before === undefined) {
+        return err(NOT_FOUND);
+      }
+      const ids = await this.cabinets.idsForIws(tx, context.tenantId, id, "read");
+      const statuses = await this.controllers.statesForCabinets(tx, context.tenantId, ids, "read");
+      const counts = await this.counts.perCabinet(tx, ids, context.tenantId);
+      return ok({
+        version: before.version,
+        cabinets: ids.length,
+        controllers: statuses.length,
+        objects: sum(counts.values()).objects,
+        locked: statuses.filter(({ status }) => isLocked(status)).length,
+      });
     });
   }
 
@@ -472,10 +686,22 @@ export class StructureService {
       if (!changed.ok) {
         return err(fromWrite(changed.error));
       }
-      const rename =
-        before.letter === values.letter && before.number === values.number
-          ? ok(NOTHING_RENAMED)
-          : await this.names.renameForIws(tx, actorOf(context), id, { iws: values });
+      if (before.letter === values.letter && before.number === values.number) {
+        return ok({ iwsCode: changed.value, rename: NOTHING_RENAMED });
+      }
+      const ids = await this.cabinets.idsForIws(tx, context.tenantId, id, "update");
+      const statuses = await this.controllers.statesForCabinets(
+        tx,
+        context.tenantId,
+        ids,
+        "update",
+      );
+      if (statuses.some(({ status }) => isLocked(status))) {
+        return err({ code: "CONTROLLER_LOCKED" });
+      }
+      // Die Feldgerätesperre bleibt gemäss ADR 0004 ausgenommen. Die Version
+      // jedes umbenannten Objekts steigt und meldet offene Entwürfe als Konflikt.
+      const rename = await this.names.renameForIws(tx, actorOf(context), id, { iws: values });
       return rename.ok
         ? ok({ iwsCode: changed.value, rename: rename.value })
         : err(fromWrite(rename.error));
@@ -499,6 +725,7 @@ export class StructureService {
       const counts = await this.counts.perCabinet(
         tx,
         visible.map((entry) => entry.row.id),
+        context.tenantId,
       );
       return ok(
         visible.map(({ row, canEdit }) => ({
@@ -635,6 +862,9 @@ export class StructureService {
         default:
           return input.kind satisfies never;
       }
+      if (input.iwsCodeId !== null) {
+        await this.iwsCodes.forAssignment(tx, context.tenantId, input.iwsCodeId);
+      }
       const created = await this.cabinets.create(tx, actor, {
         buildingGroupId: group.id,
         firstPlant,
@@ -678,7 +908,11 @@ export class StructureService {
     id: string,
   ): Promise<Result<CabinetDetail, StructureError>> {
     return this.write(context, async (tx) => {
-      const access = await this.access(tx, context, await this.cabinets.find(tx, id));
+      const access = await this.access(
+        tx,
+        context,
+        await this.cabinets.find(tx, id, context.tenantId),
+      );
       if (!access.ok) {
         return access;
       }
@@ -690,24 +924,46 @@ export class StructureService {
       const iwsCode =
         cabinet.iwsCodeId === null ? undefined : await this.iwsCodes.find(tx, cabinet.iwsCodeId);
       const plantRows = await this.plants.listByCabinet(tx, cabinet.id);
-      const controllerRows = await this.controllers.listByCabinet(tx, cabinet.id);
+      const controllerRows = await this.controllers.listByCabinet(tx, cabinet.id, context.tenantId);
       const controllerIds = controllerRows.map((row) => row.id);
       const [plantCounts, controllerCounts, cabinetCounts, plantIds, mstpRows] = [
         await this.counts.perPlant(
           tx,
           plantRows.map((row) => row.id),
+          context.tenantId,
         ),
-        await this.counts.perAssignment(tx, controllerIds),
-        await this.counts.perCabinet(tx, [cabinet.id]),
-        await this.controllers.plantIds(tx, controllerIds),
-        await this.mstp.listByControllers(tx, controllerIds),
+        await this.counts.perAssignment(tx, controllerIds, context.tenantId),
+        await this.counts.perCabinet(tx, [cabinet.id], context.tenantId),
+        await this.controllers.plantIds(tx, controllerIds, context.tenantId),
+        await this.mstp.listByControllers(tx, controllerIds, context.tenantId),
       ];
+      const canEdit = canEditStructure(context.member, assignments);
+      const letter = suggestControllerLetter(controllerRows.map((row) => row.letter));
+      // FA-205, FA-206. Nur den Vorschlag auf Kollision prüfen. Die Daten der
+      // belegenden SPS können einem anderen Projekt gehören.
+      let controllerSuggestion: CabinetDetail["controllerSuggestion"] = null;
+      if (canEdit && letter.ok) {
+        const instance =
+          iwsCode && suggestDeviceInstance(iwsCode.number, letter.value, group.number);
+        controllerSuggestion = {
+          letter: letter.value,
+          deviceName: iwsCode
+            ? (this.deviceName(iwsCode, group.number, cabinet.firstPlant, letter.value) ?? null)
+            : null,
+          deviceInstance: instance?.ok ? instance.value : null,
+          instanceTaken: instance?.ok
+            ? await this.controllers.instanceTaken(tx, instance.value, context.tenantId)
+            : false,
+        };
+      }
       return ok({
         ...cabinet,
         number: formatCabinetNumber({ buildingGroup: group.number, ...cabinet }),
         counts: countsOf(cabinetCounts, cabinet.id),
         hasB5Reference: await this.cabinets.hasB5Reference(tx, cabinet.id, context.tenantId),
-        canEdit: canEditStructure(context.member, assignments),
+        canOpenObjectLists: cabinetRole(context.member, assignments) !== undefined,
+        canEdit,
+        controllerSuggestion,
         buildingGroup: group,
         iwsCode,
         plants: plantRows.map((row) => ({
@@ -717,20 +973,30 @@ export class StructureService {
         })),
         controllers: controllerRows.map((row) => {
           const assigned = plantIds.get(row.id) ?? [];
-          const byPlant = controllerCounts.get(row.id) ?? new Map<string, Counts>();
+          const byPlant =
+            controllerCounts.byController.get(row.id) ??
+            new Map<string, Counts & { direct: Counts }>();
           const deviceName =
             iwsCode === undefined
               ? undefined
               : this.deviceName(iwsCode, group.number, cabinet.firstPlant, row.letter);
           return {
             ...row,
+            ...controllerPermissions(context.member, assignments, row.status),
             deviceName,
             plantIds: assigned,
-            plantCounts: assigned.map((plantId) => ({ plantId, ...countsOf(byPlant, plantId) })),
+            plantCounts: assigned.map((plantId) => ({
+              plantId,
+              ...countsOf(byPlant, plantId),
+              direct: byPlant.get(plantId)?.direct ?? { fieldDevices: 0, objects: 0 },
+            })),
             counts: sum(byPlant.values()),
             mstpDevices: mstpRows
               .filter((device) => device.controllerId === row.id)
-              .map((device) => withGaDevice(device, row.letter)),
+              .map((device) => ({
+                ...withGaDevice(device, row.letter),
+                counts: countsOf(controllerCounts.byBus, device.id),
+              })),
           };
         }),
       });
@@ -743,8 +1009,9 @@ export class StructureService {
     group: number,
     firstPlant: number,
     letter: string,
+    bus?: Pick<MstpRow, "letter" | "deviceTypeLetter">,
   ): string | undefined {
-    const ga = formatGaDevice(letter);
+    const ga = formatGaDevice(letter, bus?.letter, bus?.deviceTypeLetter);
     if (!ga.ok) {
       return undefined;
     }
@@ -770,14 +1037,38 @@ export class StructureService {
     },
   ): Promise<Result<CabinetRow, StructureError>> {
     return this.write(context, async (tx) => {
-      const editable = await this.editable(tx, context, await this.cabinets.find(tx, id));
+      // Dieselbe Reihenfolge wie bei der globalen IWS-Korrektur.
+      const iws =
+        values.iwsCodeId === null
+          ? undefined
+          : await this.iwsCodes.forAssignment(tx, context.tenantId, values.iwsCodeId);
+      const editable = await this.access(
+        tx,
+        context,
+        await this.cabinets.find(tx, id, context.tenantId, "update"),
+      );
       if (!editable.ok) {
         return editable;
       }
-      const before = editable.value;
+      const { cabinet: before, assignments } = editable.value;
+      if (!canEditStructure(context.member, assignments)) {
+        return err(FORBIDDEN);
+      }
+      if (values.iwsCodeId !== before.iwsCodeId) {
+        const statuses = await this.controllers.statesForCabinets(
+          tx,
+          context.tenantId,
+          [id],
+          "update",
+        );
+        const allowed = canRenameObjects(context, assignments, statuses);
+        if (!allowed.ok) {
+          return allowed;
+        }
+      }
       if (values.iwsCodeId === null && before.iwsCodeId !== null) {
         // Ohne IWS-Code lassen sich gespeicherte Object Names nicht mehr bilden (PR-02).
-        const counts = await this.counts.perCabinet(tx, [before.id]);
+        const counts = await this.counts.perCabinet(tx, [before.id], context.tenantId);
         if (countsOf(counts, before.id).objects > 0) {
           return err({ code: "IWS_HAS_OBJECTS" });
         }
@@ -786,15 +1077,12 @@ export class StructureService {
       if (!updated.ok) {
         return err(fromWrite(updated.error));
       }
-      if (values.iwsCodeId !== null && values.iwsCodeId !== before.iwsCodeId) {
-        const iws = await this.iwsCodes.find(tx, values.iwsCodeId);
-        if (iws !== undefined) {
-          const rename = await this.names.renameForCabinet(tx, actorOf(context), before.id, {
-            iws: { letter: iws.letter, number: iws.number },
-          });
-          if (!rename.ok) {
-            return err(fromWrite(rename.error));
-          }
+      if (iws !== undefined && values.iwsCodeId !== before.iwsCodeId) {
+        const rename = await this.names.renameForCabinet(tx, actorOf(context), before.id, {
+          iws: { letter: iws.letter, number: iws.number },
+        });
+        if (!rename.ok) {
+          return err(fromWrite(rename.error));
         }
       }
       return updated;
@@ -815,7 +1103,11 @@ export class StructureService {
     Result<{ readonly cabinet: CabinetRow; readonly rename: RenameOutcome }, StructureError>
   > {
     return this.write(context, async (tx) => {
-      const editable = await this.editable(tx, context, await this.cabinets.find(tx, id));
+      const editable = await this.editable(
+        tx,
+        context,
+        await this.cabinets.find(tx, id, context.tenantId),
+      );
       if (!editable.ok) {
         return editable;
       }
@@ -880,7 +1172,7 @@ export class StructureService {
     group: BuildingGroupRow,
     cabinetId: string,
   ): Promise<string> {
-    const cabinet = await this.cabinets.find(tx, cabinetId);
+    const cabinet = await this.cabinets.find(tx, cabinetId, group.tenantId);
     return cabinet === undefined
       ? ""
       : formatCabinetNumber({ buildingGroup: group.number, ...cabinet });
@@ -898,14 +1190,46 @@ export class StructureService {
     if (!this.numberChangeAllowed(context, plant.numberStatus)) {
       return err({ code: "CONFIRMED" });
     }
-    const cabinet = await this.cabinets.find(tx, plant.controlCabinetId);
-    const fits = checkPlantInCabinet(cabinet?.firstPlant ?? 0, code);
+    // FA-204, FA-708: Gerätespeicherungen halten FOR SHARE auf der SPS. Vor dem
+    // Lesen der Objektnamen zuerst Schrank und SPS sperren wie bei einer IWS-Korrektur.
+    const cabinet = await this.cabinets.find(
+      tx,
+      plant.controlCabinetId,
+      context.tenantId,
+      "update",
+    );
+    if (!cabinet) {
+      return err(NOT_FOUND);
+    }
+    const fits = checkPlantInCabinet(cabinet.firstPlant, code);
     if (!fits.ok) {
       return err(fits.error);
     }
     const valid = await this.checkPlantNumber(tx, group, code);
     if (!valid.ok) {
       return valid;
+    }
+    if (plant.code !== code) {
+      const states = await this.controllers.statesForCabinets(
+        tx,
+        context.tenantId,
+        [cabinet.id],
+        "update",
+      );
+      const plants = await this.controllers.plantIds(
+        tx,
+        states.map((row) => row.id),
+        context.tenantId,
+      );
+      const affected = states.filter((row) => plants.get(row.id)?.includes(plant.id));
+      const access = await this.access(tx, context, cabinet);
+      if (!access.ok) {
+        return access;
+      }
+      const allowed = canRenameObjects(context, access.value.assignments, affected);
+      if (!allowed.ok) {
+        return allowed;
+      }
     }
     const updated = await this.plants.update(tx, actorOf(context), plant, version, { code });
     if (!updated.ok) {
@@ -930,7 +1254,7 @@ export class StructureService {
       return err(FORBIDDEN);
     }
     return this.write(context, async (tx) => {
-      const before = await this.cabinets.find(tx, id);
+      const before = await this.cabinets.find(tx, id, context.tenantId);
       if (before === undefined) {
         return err(NOT_FOUND);
       }
@@ -956,7 +1280,11 @@ export class StructureService {
     },
   ): Promise<Result<PlantRow, StructureError>> {
     return this.write(context, async (tx) => {
-      const editable = await this.editable(tx, context, await this.cabinets.find(tx, cabinetId));
+      const editable = await this.editable(
+        tx,
+        context,
+        await this.cabinets.find(tx, cabinetId, context.tenantId),
+      );
       if (!editable.ok) {
         return editable;
       }
@@ -1029,7 +1357,7 @@ export class StructureService {
     const editable = await this.editable(
       tx,
       context,
-      await this.cabinets.find(tx, plant.controlCabinetId),
+      await this.cabinets.find(tx, plant.controlCabinetId, context.tenantId),
     );
     return editable.ok ? ok({ plant, cabinet: editable.value }) : editable;
   }
@@ -1153,7 +1481,7 @@ export class StructureService {
       const access = await this.access(
         tx,
         context,
-        await this.cabinets.find(tx, plant.controlCabinetId),
+        await this.cabinets.find(tx, plant.controlCabinetId, context.tenantId),
       );
       if (!access.ok) {
         return access;
@@ -1243,7 +1571,7 @@ export class StructureService {
     if (!isValidDeviceInstance(value)) {
       return err({ code: "PR-09", reason: "out-of-range" });
     }
-    if (await this.controllers.instanceTaken(tx, value, exceptId)) {
+    if (await this.controllers.instanceTaken(tx, value, cabinet.tenantId, exceptId)) {
       return err({ code: "PR-09", reason: "instance-taken" });
     }
     return ok(value);
@@ -1256,7 +1584,11 @@ export class StructureService {
     input: ControllerInput & { readonly plantIds: ReadonlyArray<string> },
   ): Promise<Result<ControllerSaved, StructureError>> {
     return this.write(context, async (tx) => {
-      const editable = await this.editable(tx, context, await this.cabinets.find(tx, cabinetId));
+      const editable = await this.editable(
+        tx,
+        context,
+        await this.cabinets.find(tx, cabinetId, context.tenantId),
+      );
       if (!editable.ok) {
         return editable;
       }
@@ -1265,7 +1597,7 @@ export class StructureService {
       if (!header.ok) {
         return header;
       }
-      const existing = await this.controllers.listByCabinet(tx, cabinet.id);
+      const existing = await this.controllers.listByCabinet(tx, cabinet.id, context.tenantId);
       const letter = suggestControllerLetter(existing.map((row) => row.letter));
       if (!letter.ok) {
         return err(numberingError(letter.error));
@@ -1288,6 +1620,8 @@ export class StructureService {
         actorOf(context),
         created.value,
         input.plantIds,
+        "initial",
+        [],
       );
       if (!linked.ok) {
         return err(fromWrite(linked.error));
@@ -1303,26 +1637,35 @@ export class StructureService {
     tx: TenantTx,
     context: TenantContext,
     controllerId: string,
+    permission: "canEditStructure" | "canEditHeader",
   ): Promise<
     Result<{ readonly controller: ControllerRow; readonly cabinet: CabinetRow }, StructureError>
   > {
-    // Gemeinsame Sperre wie bei Feldgeräten: ein Statusübergang wartet auf laufende Änderungen (M9).
-    const controller = await this.controllers.findLocked(tx, controllerId, "share");
+    // Änderungen an der SPS mit Statuswechseln und parallelen Speichervorgängen serialisieren.
+    const controller = await this.controllers.findLocked(
+      tx,
+      controllerId,
+      context.tenantId,
+      "update",
+    );
     if (controller === undefined) {
       return err(NOT_FOUND);
     }
-    const editable = await this.editable(
+    const found = await this.access(
       tx,
       context,
-      await this.cabinets.find(tx, controller.controlCabinetId),
+      await this.cabinets.find(tx, controller.controlCabinetId, context.tenantId),
     );
-    if (!editable.ok) {
-      return editable;
+    if (!found.ok) {
+      return found;
     }
-    // Kopfdaten, gesteuerte Anlagen und MS/TP-Geräte gehören zum gesperrten Stand (Pflichtenheft 2.4, FA-701).
-    return isLocked(controller.status)
-      ? err({ code: "CONTROLLER_LOCKED" })
-      : ok({ controller, cabinet: editable.value });
+    if (isLocked(controller.status)) {
+      return err({ code: "CONTROLLER_LOCKED" });
+    }
+    const { cabinet, assignments } = found.value;
+    return controllerPermissions(context.member, assignments, controller.status)[permission]
+      ? ok({ controller, cabinet })
+      : err(FORBIDDEN);
   }
 
   async updateController(
@@ -1344,12 +1687,12 @@ export class StructureService {
     version: number,
     input: ControllerInput & { readonly deviceInstance: number },
   ): Promise<Result<ControllerSaved, StructureError>> {
-    const found = await this.controllerContext(tx, context, controllerId);
+    const found = await this.controllerContext(tx, context, controllerId, "canEditHeader");
     if (!found.ok) {
       return found;
     }
     const { controller, cabinet } = found.value;
-    const header = normalizeHeader(input);
+    const header = normalizeHeader(input, controller.vlan);
     if (!header.ok) {
       return header;
     }
@@ -1376,18 +1719,25 @@ export class StructureService {
   async setControllerPlants(
     context: TenantContext,
     controllerId: string,
+    version: number,
     plantIds: ReadonlyArray<string>,
   ): Promise<Result<undefined, StructureError>> {
     return this.write(context, async (tx) => {
-      const found = await this.controllerContext(tx, context, controllerId);
+      const found = await this.controllerContext(tx, context, controllerId, "canEditStructure");
       if (!found.ok) {
         return found;
+      }
+      if (found.value.controller.version !== version) {
+        return err({ code: "VERSION_CONFLICT" });
       }
       const written = await this.controllers.setPlants(
         tx,
         actorOf(context),
         found.value.controller,
         plantIds,
+        "update",
+        (await this.controllers.plantIds(tx, [controllerId], context.tenantId)).get(controllerId) ??
+          [],
       );
       return written.ok ? written : err(fromWrite(written.error));
     });
@@ -1400,11 +1750,11 @@ export class StructureService {
     name: string,
   ): Promise<Result<MstpView, StructureError>> {
     return this.write(context, async (tx) => {
-      const found = await this.controllerContext(tx, context, controllerId);
+      const found = await this.controllerContext(tx, context, controllerId, "canEditStructure");
       if (!found.ok) {
         return found;
       }
-      const existing = await this.mstp.listByControllers(tx, [controllerId]);
+      const existing = await this.mstp.listByControllers(tx, [controllerId], context.tenantId);
       // Der 2. Buchstabe A steht für den Controller selbst; MS/TP-Geräte beginnen bei B.
       const letter = suggestControllerLetter(["A", ...existing.map((row) => row.letter)]);
       if (!letter.ok) {
@@ -1432,7 +1782,12 @@ export class StructureService {
       if (device === undefined) {
         return err(NOT_FOUND);
       }
-      const found = await this.controllerContext(tx, context, device.controllerId);
+      const found = await this.controllerContext(
+        tx,
+        context,
+        device.controllerId,
+        "canEditStructure",
+      );
       if (!found.ok) {
         return found;
       }

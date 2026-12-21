@@ -82,7 +82,11 @@ const upload = new ParseFilePipe({
 function httpError(error: B5ImportFailure): never {
   switch (error.code) {
     case "NOT_FOUND":
-      throw apiError(404, "NOT_FOUND", "Projekt nicht gefunden.");
+      throw apiError(
+        404,
+        "NOT_FOUND",
+        "Projekt oder Schaltschrank nicht verfügbar. Bitte Projekt und Schranknummer prüfen.",
+      );
     case "FORBIDDEN":
       throw apiError(
         403,

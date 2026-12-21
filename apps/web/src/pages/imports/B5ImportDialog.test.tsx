@@ -20,8 +20,6 @@ const fileName = "B015_228_2111_BAA_R01Vtl13_BO02";
 const targetName = "B015_228_2111_BAA_R02Vtl13_BO02";
 
 test("T-03: Beide Namen vor der Übernahme anzeigen und Bestätigung bei neuer Vorschau zurücksetzen", async () => {
-  HTMLDialogElement.prototype.showModal ??= showModal;
-  HTMLDialogElement.prototype.close ??= close;
   const report = {
     checksum: "abc",
     b4: { unknownRows: 34, unknownDevices: 33, missingPlant: 1 },
@@ -66,19 +64,7 @@ test("T-03: Beide Namen vor der Übernahme anzeigen und Bestätigung bei neuer V
   };
   const send = vi.fn(async () => Response.json(report));
   vi.stubGlobal("fetch", send);
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <Toaster>
-        <B5ImportDialog
-          tenantId="t1"
-          project={{ id: "p1", name: "Test" }}
-          onClose={() => undefined}
-        />
-      </Toaster>
-    </QueryClientProvider>,
-  );
-  const input = screen.getByLabelText(/B5-Datei/);
-  const check = screen.getByRole("button", { name: "Prüfen" });
+  const { input, check } = mountImport();
   fireEvent.change(input, { target: { files: [new File(["test"], "a.xlsx")] } });
   fireEvent.click(check);
   const group = await screen.findByRole("group", { name: /Abweichende Objektnamen/ });
@@ -99,4 +85,143 @@ test("T-03: Beide Namen vor der Übernahme anzeigen und Bestätigung bei neuer V
     (await screen.findByRole<HTMLButtonElement>("button", { name: "Übernehmen" })).disabled,
   ).toBe(true);
   expect(send).toHaveBeenCalledTimes(2);
+});
+
+function mountImport() {
+  HTMLDialogElement.prototype.showModal ??= showModal;
+  HTMLDialogElement.prototype.close ??= close;
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <Toaster>
+        <B5ImportDialog
+          tenantId="t1"
+          project={{ id: "p1", name: "Test" }}
+          onClose={() => undefined}
+        />
+      </Toaster>
+    </QueryClientProvider>,
+  );
+  const input = screen.getByLabelText(/B5-Datei/);
+  const check = screen.getByRole("button", { name: "Prüfen" });
+  return { input, check };
+}
+
+test("FA-207, 6.2: Sperre klar anzeigen und VLAN-Einzelwahl nur für die geprüfte Datei halten", async () => {
+  const report = {
+    checksum: "abc",
+    b4: { unknownRows: 0, unknownDevices: 0, missingPlant: 0 },
+    cabinet: "228 1111 00",
+    catalogVersion: { label: "V1" },
+    controllers: [],
+    variants: [],
+    structure: [],
+    issues: [],
+    blockers: [],
+    devices: [],
+    applied: null,
+    objectCount: 0,
+  };
+  const valid = {
+    ...report,
+    controllers: [
+      {
+        gaDevice: "BAA",
+        exists: true,
+        version: 3,
+        differences: [
+          { key: "BAA|vlan", field: "vlan", selectable: true, file: "4094", infralink: "1" },
+          {
+            key: "BAA|description",
+            field: "description",
+            selectable: false,
+            file: "",
+            infralink: "Zuluft West",
+          },
+        ],
+      },
+    ],
+  };
+  const send = vi
+    .fn(async () => Response.json(valid))
+    .mockResolvedValueOnce(Response.json({ ...report, blockers: ["VLAN-ID ungültig"] }));
+  vi.stubGlobal("fetch", send);
+  const { input, check } = mountImport();
+  function preview(name: string) {
+    fireEvent.change(input, { target: { files: [new File(["test"], name)] } });
+    fireEvent.click(check);
+  }
+  preview("gesperrt.xlsx");
+  expect(await screen.findByText("VLAN-ID ungültig")).toBeDefined();
+  expect(screen.queryByText(/0 Fehler/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Übernehmen" })).toBeNull();
+  expect(check.classList.contains("il-btn-primary")).toBe(true);
+  preview("vlan.xlsx");
+  const group = await screen.findByRole("group", { name: /BAA VLAN-ID/ });
+  expect(check.classList.contains("il-btn-primary")).toBe(false);
+  expect(
+    screen.getByRole("button", { name: "Übernehmen" }).classList.contains("il-btn-primary"),
+  ).toBe(true);
+  expect(screen.getByText(/SPS-Beschreibung/)).toBeTruthy();
+  expect(screen.queryByText(/folgt aus den Texten/)).toBeNull();
+  expect(
+    within(group).getByRole<HTMLInputElement>("radio", { name: "InfraLink «1»" }).checked,
+  ).toBe(true);
+  fireEvent.click(screen.getByRole("radio", { name: "Datei übernehmen" }));
+  expect(within(group).getByRole<HTMLInputElement>("radio", { name: "Datei «4094»" }).checked).toBe(
+    true,
+  );
+  preview("weitere.xlsx");
+  expect(
+    (await screen.findByRole<HTMLInputElement>("radio", { name: "InfraLink «1»" })).checked,
+  ).toBe(true);
+});
+
+const controllerPreview = (version: number) => ({
+  checksum: "123",
+  b4: { unknownRows: 0, unknownDevices: 0, missingPlant: 0 },
+  cabinet: "228 1111 00",
+  catalogVersion: { label: "V1" },
+  controllers: [
+    {
+      gaDevice: "AAA",
+      version,
+      exists: true,
+      differences: [
+        { key: "AAA|vlan", field: "vlan", selectable: true, file: "4094", infralink: "1" },
+      ],
+    },
+  ],
+  variants: [],
+  structure: [],
+  issues: [],
+  blockers: [],
+  devices: [],
+  applied: null,
+  objectCount: 0,
+});
+
+test("FA-208, FA-708: nach einem Versionskonflikt Datei behalten und mit neuer Vorschau fortfahren", async () => {
+  const message = "Controller AAA wurde seit der Vorschau geändert. Datei erneut prüfen.";
+  const send = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json(controllerPreview(6)))
+    .mockResolvedValueOnce(
+      Response.json({ code: "APPLY_FAILED", message, statusCode: 409 }, { status: 409 }),
+    )
+    .mockResolvedValueOnce(Response.json(controllerPreview(7)));
+  vi.stubGlobal("fetch", send);
+  const { input, check } = mountImport();
+  fireEvent.change(input, { target: { files: [new File(["test"], "stand.xlsx")] } });
+  fireEvent.click(check);
+  fireEvent.click(await screen.findByRole("radio", { name: "Datei übernehmen" }));
+  fireEvent.click(screen.getByRole("button", { name: "Übernehmen" }));
+  expect((await screen.findByRole("alert")).textContent).toContain(message);
+  expect(screen.queryByRole("button", { name: "Übernehmen" })).toBeNull();
+  expect(document.activeElement).toBe(check);
+  fireEvent.click(check);
+  expect(
+    (await screen.findByRole<HTMLInputElement>("radio", { name: "InfraLink «1»" })).checked,
+  ).toBe(true);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(send).toHaveBeenCalledTimes(3);
 });

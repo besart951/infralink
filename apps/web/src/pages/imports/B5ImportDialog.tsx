@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { FormEvent } from "react";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { api, tenantHeader, unwrap } from "../../api/client.ts";
 import { problemOf } from "../../api/problem.ts";
 import { catalogKey } from "../../api/catalog-queries.ts";
@@ -131,7 +131,8 @@ const FIELD_LABEL: ReadonlyMap<string, string> = new Map([
   ["ipAddress", "IP-Adresse"],
   ["subnetMask", "Subnetz"],
   ["gateway", "Gateway"],
-  ["location", "Location"],
+  ["vlan", "VLAN-ID"],
+  ["location", "Standort"],
   ["deviceInstance", "Device Instance"],
 ]);
 
@@ -154,7 +155,7 @@ export function B5ImportDialog({
   const [file, setFile] = useState<File>();
   const [report, setReport] = useState<Report>();
   const [namesChecked, setNamesChecked] = useState(false);
-  const [error, setError] = useState<string>();
+  const checkRef = useRef<HTMLButtonElement>(null);
   const [side, setSide] = useState<Side>("infralink");
   const [fields, setFields] = useState<Readonly<Record<string, Side>>>({});
 
@@ -169,7 +170,6 @@ export function B5ImportDialog({
     onSuccess: async (result) => {
       setNamesChecked(false);
       setReport(result);
-      setError(undefined);
       if (result.applied === null) {
         setFields({});
       } else {
@@ -183,9 +183,32 @@ export function B5ImportDialog({
         );
       }
     },
-    onError: (failure) =>
-      setError(problemOf(failure)?.message ?? "Keine Verbindung. Bitte erneut versuchen."),
+    onError: (_, { apply }) => {
+      if (apply) {
+        // Die Datei bleibt gewählt. Eine veraltete Entscheidung gilt nicht für die neue Vorschau.
+        setReport(undefined);
+        setSide("infralink");
+        setNamesChecked(false);
+        setFields({});
+      }
+    },
   });
+  const error =
+    run.isError && run.variables.selected === file
+      ? (problemOf(run.error)?.message ?? "Keine Verbindung. Bitte erneut versuchen.")
+      : undefined;
+  const applyError = error !== undefined && run.variables?.apply !== undefined;
+  useEffect(() => {
+    if (!error) {
+      return;
+    }
+    const button = checkRef.current;
+    if (applyError) {
+      button?.focus();
+    } else {
+      button?.form?.querySelector("input")?.focus();
+    }
+  }, [error, applyError]);
 
   function preview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -253,19 +276,30 @@ export function B5ImportDialog({
           type="file"
           accept=".xlsx,.xlsm"
           hint="Blätter «Projekt Controller …». Zuerst erscheint der Prüfbericht; übernommen wird erst danach."
-          error={error}
+          error={applyError ? undefined : error}
           onChange={(event) => {
             const input = event.target;
             setFile("files" in input ? (input.files?.[0] ?? undefined) : undefined);
+            setSide("infralink");
+            setFields({});
             setReport(undefined);
-            setError(undefined);
           }}
         />
         <div className="app-actions">
-          <Button type="submit" disabled={file === undefined || run.isPending}>
+          <Button
+            ref={checkRef}
+            type="submit"
+            variant={applicable ? "secondary" : "primary"}
+            disabled={file === undefined || run.isPending}
+          >
             Prüfen
           </Button>
         </div>
+        {applyError ? (
+          <p className="il-field-error app-form-alert" role="alert">
+            {error}
+          </p>
+        ) : null}
         {run.isPending ? <progress aria-label="Datei wird verarbeitet" /> : null}
       </form>
       {applicable && nameChanges.length > 0 ? (
@@ -329,6 +363,12 @@ function B5Report({ report, merge }: { readonly report: Report; readonly merge: 
     filter === "all" ? report.devices : report.devices.filter((entry) => entry.status === filter);
   const errors = count(report.issues, (issue) => issue.severity === "error");
   const warnings = report.issues.length - errors;
+  const blocked = report.blockers.length > 0;
+  const findings = [
+    ...(blocked ? ["Übernahme blockiert"] : []),
+    ...(!blocked || errors > 0 ? [`${errors} Fehler`] : []),
+    ...(!blocked || warnings > 0 ? [`${warnings} ${warnings === 1 ? "Hinweis" : "Hinweise"}`] : []),
+  ];
   const { unknownRows, unknownDevices, missingPlant } = report.b4;
   const withoutBase = count(report.variants, (variant) => variant.newApparatus);
   return (
@@ -366,8 +406,8 @@ function B5Report({ report, merge }: { readonly report: Report; readonly merge: 
           },
           {
             label: "Befunde",
-            value: `${errors} Fehler · ${warnings} Hinweise`,
-            tone: errors > 0 ? "bad" : warnings > 0 ? "accent" : "ok",
+            value: findings.join(" · "),
+            tone: blocked || errors > 0 ? "bad" : warnings > 0 ? "accent" : "ok",
           },
         ]}
       />
@@ -407,6 +447,7 @@ function B5Report({ report, merge }: { readonly report: Report; readonly merge: 
               .map((difference) => (
                 <DifferenceItem
                   key={difference.key}
+                  controller
                   difference={difference}
                   merge={merge}
                   blocked={undefined}
@@ -658,10 +699,12 @@ function notSelectable(difference: Difference, blocked: string | undefined): str
 
 /** Eine Abweichung: wählbar mit Datei oder InfraLink, sonst nur angezeigt mit Grund. */
 function DifferenceItem({
+  controller,
   difference,
   merge,
   blocked,
 }: {
+  readonly controller?: boolean;
   readonly difference: Difference;
   readonly merge: Merge;
   /** Gesperrtes oder unklares Gerät: keine Wahl, InfraLink bleibt. */
@@ -678,13 +721,18 @@ function DifferenceItem({
     );
   }
   const [record = ""] = difference.key.split("|");
-  const field = FIELD_LABEL.get(difference.field) ?? difference.field;
+  const field =
+    controller && difference.field === "description"
+      ? "SPS-Beschreibung"
+      : (FIELD_LABEL.get(difference.field) ?? difference.field);
   if (!difference.selectable || blocked !== undefined) {
     return (
       <li>
         <span className="il-mono">{record}</span> {field}: Datei {shown(difference.file)}, InfraLink{" "}
         {shown(difference.infralink)}{" "}
-        <span className="il-field-hint">({notSelectable(difference, blocked)})</span>
+        <span className="il-field-hint">
+          ({controller ? "in der Datei leer" : notSelectable(difference, blocked)})
+        </span>
       </li>
     );
   }

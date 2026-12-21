@@ -6,6 +6,7 @@ import {
   SEVERITIES,
   checkCabinetRules,
   checkControllerRules,
+  checkControllerHeader,
   hasNcAddressConflict,
   checkPlantRules,
   expandFieldDevice,
@@ -58,6 +59,19 @@ function device(overrides: Partial<FieldDevice> = {}): FieldDevice {
     ...overrides,
   };
 }
+
+test("PR-17, PR-10: Kopfprüfung braucht weder IWS noch Katalog oder Geräte", () => {
+  const { cabinetNumber, header, tenant } = input();
+  const findings = checkControllerHeader("BAA", {
+    cabinetNumber,
+    header: { ...header, subnetMask: "255.0.255.0", gateway: "" },
+    tenant,
+  });
+  expect(findings).toMatchObject([
+    { rule: "PR-17", target: { controller: "BAA", field: "gateway" } },
+    { rule: "PR-10", target: { controller: "BAA", field: "subnetMask" } },
+  ]);
+});
 
 function input(overrides: Partial<ControllerCheckInput> = {}): ControllerCheckInput {
   return {
@@ -421,6 +435,38 @@ describe("Controllerregeln", () => {
   test("PR-09: Device Instance im Mandanten vergeben", () => {
     const tenant = { deviceInstances: new Set([1_500_228]), ipAddresses: new Set<string>() };
     expect(rules(checkControllerRules(input({ tenant })))).toEqual(["PR-09"]);
+  });
+
+  test.each(["gateway", "ipAddress"] as const)(
+    "PR-10: Maske bei leerem Feld %s prüfen",
+    (field) => {
+      const header = { ...input().header, subnetMask: "255.0.255.0", [field]: "" };
+      expect(checkControllerRules(input({ header }))).toContainEqual(
+        expect.objectContaining({
+          rule: "PR-10",
+          severity: "blocks-save",
+          target: expect.objectContaining({ field: "subnetMask" }),
+        }),
+      );
+    },
+  );
+  test("PR-11: gültige IP auch ohne Gateway vergleichen, leere und ungültige Angaben auslassen", () => {
+    const tenant = {
+      deviceInstances: new Set<number>(),
+      ipAddresses: new Set(["10.14.147.110", "", "10.14.147.300"]),
+    };
+    const warnings = (ipAddress: string) =>
+      checkControllerRules(
+        input({
+          header: { ...input().header, ipAddress, gateway: "" },
+          tenant,
+        }),
+      ).filter((finding) => finding.rule === "PR-11");
+    expect(warnings("010.014.147.110")).toMatchObject([
+      { severity: "warning", target: { field: "ipAddress" } },
+    ]);
+    expect(warnings("")).toHaveLength(0);
+    expect(warnings("10.14.147.300")).toHaveLength(0);
   });
 
   test("PR-10 und PR-11: Netzwerk", () => {

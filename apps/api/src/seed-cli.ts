@@ -233,7 +233,7 @@ try {
     `/projects/${project.id}/imports/b5?checksum=${preview.checksum}`,
     b5,
     undefined,
-    values["accept-name-changes"] ? choices : undefined,
+    values["accept-name-changes"] ? choices : { ...choices, fields: {} },
   );
   say(
     `B5-Objektliste ${applied.cabinet} übernommen: ${applied.applied?.objects ?? 0} Objekte, ${applied.applied?.skipped.length ?? 0} Feldgeräte ausgelassen, ` +

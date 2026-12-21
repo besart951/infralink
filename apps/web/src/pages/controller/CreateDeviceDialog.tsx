@@ -18,6 +18,7 @@ import { useNotify } from "../../feedback/toaster.tsx";
 type Props = {
   readonly tenantId: string;
   readonly controllerId: string;
+  readonly mstp?: { readonly id: string; readonly gaDevice: string } | undefined;
   readonly initialPlantId: string | undefined;
   readonly onStateChange: (state: FormState) => void;
   readonly onClose: () => void;
@@ -29,7 +30,12 @@ type Props = {
 const NONE = "";
 
 /** Bisherige Auswahl für die nächste Stufe (FA-501). */
-type Selection = { plantId?: string; systemPart?: string; apparatus?: string };
+type Selection = {
+  mstpDeviceId?: string;
+  plantId?: string;
+  systemPart?: string;
+  apparatus?: string;
+};
 
 type CreateBody =
   paths["/controllers/{id}/field-devices"]["post"]["requestBody"]["content"]["application/json"];
@@ -45,6 +51,7 @@ function placeholderKey(address: string, field: string): string {
 export function CreateDeviceDialog({
   tenantId,
   controllerId,
+  mstp,
   initialPlantId,
   onClose,
   onCreated,
@@ -69,7 +76,7 @@ export function CreateDeviceDialog({
   const positionId = useId();
   const positionConflict = error?.atPosition ? error.message : undefined;
 
-  const selection: Selection = {};
+  const selection: Selection = mstp ? { mstpDeviceId: mstp.id } : {};
   if (plantId !== NONE) {
     selection.plantId = plantId;
   }
@@ -130,6 +137,7 @@ export function CreateDeviceDialog({
     };
   }
   const body: CreateBody = {
+    mstpDeviceId: mstp?.id ?? null,
     plantId,
     systemPart,
     apparatus,
@@ -243,7 +251,7 @@ export function CreateDeviceDialog({
       }
       saving={create.isPending}
       wide
-      title="Feldgerät anlegen"
+      title={mstp ? "Feldgerät anlegen · " + mstp.gaDevice : "Feldgerät anlegen"}
       onClose={onClose}
       submit={
         <Button type="submit" form="device-form" variant="primary" disabled={!canSubmit}>

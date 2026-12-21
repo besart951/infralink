@@ -198,6 +198,35 @@ body {
   border-inline-start: 1px solid var(--line);
 }
 
+.app-explorer-results {
+  padding: var(--space-2);
+  border-block-end: 1px solid var(--line);
+}
+.app-explorer-results ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.app-explorer-results p {
+  margin: var(--space-1);
+}
+.app-explorer-results a {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border-radius: var(--radius-md);
+  overflow-wrap: anywhere;
+  text-decoration: none;
+  color: var(--ink-soft);
+}
+.app-explorer-results a:is(:hover, :focus-visible, [aria-current="page"]) {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.app-explorer-results a:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
 .app-panel-search {
   padding: var(--space-2) var(--space-3);
   border-block-end: 1px solid var(--line);
@@ -273,10 +302,45 @@ body {
   gap: var(--space-2);
 }
 
+.app-sps-table .app-actions {
+  align-items: center;
+}
+.app-plant-table td:first-child,
+.app-plant-table td:nth-child(4),
+.app-plant-table td:nth-child(6),
+.app-sps-table td:last-child,
+.app-sps-bus td:first-child {
+  white-space: nowrap;
+}
+.app-sps-bus {
+  background: var(--bg-panel);
+}
+.app-sps-bus td:nth-child(2) .app-actions {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+
+.app-sps-description > span {
+  display: block;
+  max-inline-size: 32ch;
+  overflow-wrap: anywhere;
+}
+
+.app-controller > .il-panel-header,
 .app-cabinet > .il-panel-header,
 .app-cabinet > .il-panel-header .app-actions {
   flex-wrap: wrap;
   min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.app-controller > .il-panel-header > div:first-child {
+  flex: 1 1 18ch;
+  min-inline-size: 0;
+}
+
+.app-controller > .il-crumbs,
+.app-cabinet > .il-meta {
   overflow-wrap: anywhere;
 }
 
@@ -353,6 +417,18 @@ body {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1);
+}
+
+.app-sheet-links .il-chip {
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  color: var(--ink-soft);
+}
+.app-sheet-links .il-chip[aria-current="page"] {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  font-weight: 600;
 }
 
 .app-form {
@@ -514,6 +590,24 @@ body {
   background: var(--bg-inset);
 }
 
+.app-header-values {
+  margin: var(--space-3) 0 0;
+  display: grid;
+  gap: var(--space-2);
+}
+.app-header-values > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: var(--space-3);
+}
+.app-header-values dt {
+  color: var(--ink-muted);
+}
+.app-header-values dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+}
 .app-form-row {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
@@ -528,6 +622,18 @@ body {
   padding: var(--space-3);
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
+}
+
+.app-iws-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+  gap: var(--space-1);
+  max-block-size: 32vh;
+  overflow: auto;
+  padding: var(--space-1);
+}
+.app-iws-options .app-toggle-row {
+  padding-block: var(--space-1);
 }
 
 .app-tags {
@@ -918,6 +1024,18 @@ body {
   border: 1px solid var(--bad);
   border-radius: var(--radius-sm);
   background: var(--bad-soft);
+}
+
+.app-field-conflict {
+  display: grid;
+  gap: var(--space-1);
+}
+.app-form .app-conflict {
+  overflow-wrap: anywhere;
+  min-inline-size: 0;
+}
+.app-form .app-conflict .app-row-actions {
+  flex-wrap: wrap;
 }
 
 .app-conflict-values {

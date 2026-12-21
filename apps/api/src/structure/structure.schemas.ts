@@ -38,6 +38,13 @@ export const changedIwsCodeSchema = z.object({
   renamed: z.int(),
   skipped: z.array(z.string()),
 });
+export const iwsImpactSchema = z.object({
+  version,
+  cabinets: z.int(),
+  controllers: z.int(),
+  objects: z.int(),
+  locked: z.int(),
+});
 
 export const buildingGroupSchema = z.object({
   id: z.uuid(),
@@ -68,7 +75,7 @@ export const updateBuildingGroupBody = z.strictObject({
   version,
 });
 export type UpdateBuildingGroupBody = z.infer<typeof updateBuildingGroupBody>;
-export const setIwsCodesBody = z.strictObject({ iwsCodeIds });
+export const setIwsCodesBody = z.strictObject({ version, iwsCodeIds });
 export type SetIwsCodesBody = z.infer<typeof setIwsCodesBody>;
 
 export const suggestionSchema = z.object({ plantCode: z.int(), cabinetNumber: z.string() });
@@ -243,11 +250,13 @@ export const controllerSchema = z.object({
   version: z.int(),
 });
 const controllerViewSchema = controllerSchema.extend({
+  canEditHeader: z.boolean(),
+  canEditStructure: z.boolean(),
   deviceName: z.string().nullable(),
   plantIds: z.array(z.uuid()),
-  plantCounts: z.array(countsSchema.extend({ plantId: z.uuid() })),
+  plantCounts: z.array(countsSchema.extend({ plantId: z.uuid(), direct: countsSchema })),
   counts: countsSchema,
-  mstpDevices: z.array(mstpSchema),
+  mstpDevices: z.array(mstpSchema.extend({ counts: countsSchema })),
 });
 export const savedControllerSchema = z.object({
   controller: controllerSchema,
@@ -271,15 +280,42 @@ export const updateControllerBody = z.strictObject({
   version,
 });
 export type UpdateControllerBody = z.infer<typeof updateControllerBody>;
-export const setPlantsBody = z.strictObject({ plantIds: z.array(z.uuid()).max(99) });
+export const setPlantsBody = z.strictObject({ version, plantIds: z.array(z.uuid()).max(99) });
 export type SetPlantsBody = z.infer<typeof setPlantsBody>;
 export const createMstpBody = z.strictObject({ name: singleLine(120) });
 export type CreateMstpBody = z.infer<typeof createMstpBody>;
 export const renameMstpBody = z.strictObject({ name: singleLine(120), version });
 export type RenameMstpBody = z.infer<typeof renameMstpBody>;
 
+export const explorerSearchSchema = z.object({
+  total: z.int(),
+  entries: z.array(
+    z.object({
+      cabinetId: z.uuid(),
+      canOpenObjectLists: z.boolean(),
+      number: z.string(),
+      cabinetName: z.string(),
+      groupName: z.string(),
+      iws: z.string().nullable(),
+      gaDevice: z.string().nullable(),
+      deviceName: z.string().nullable(),
+      description: z.string(),
+      ipAddress: z.string(),
+    }),
+  ),
+});
+
 export const cabinetDetailSchema = cabinetSummarySchema.extend({
+  canOpenObjectLists: z.boolean(),
   hasB5Reference: z.boolean(),
+  controllerSuggestion: z
+    .object({
+      letter: z.string(),
+      deviceName: z.string().nullable(),
+      deviceInstance: z.int().nullable(),
+      instanceTaken: z.boolean(),
+    })
+    .nullable(),
   buildingGroup: buildingGroupSchema,
   iwsCode: iwsCodeSchema.nullable(),
   plants: z.array(plantViewSchema),

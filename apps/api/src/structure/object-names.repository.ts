@@ -4,7 +4,7 @@ import type { NameChange, NamingScheme } from "@infralink/domain";
 import { FZAG_NAMING_SCHEME, NAME_SEGMENTS, renameObjectName } from "@infralink/domain";
 import type { Result } from "@infralink/domain";
 import { ok } from "@infralink/domain";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { recordChange, recordObjectAudit } from "../db/change-log.ts";
 import { changeStamp } from "../db/change-stamp.ts";
 import type { WriteError } from "../db/guarded.ts";
@@ -55,6 +55,12 @@ function schemeOf(value: unknown): NamingScheme {
   return FZAG_NAMING_SCHEME;
 }
 
+const objectNameColumns = {
+  id: bacnetObjects.id,
+  name: bacnetObjects.objectName,
+  fieldDeviceId: bacnetObjects.fieldDeviceId,
+};
+
 /**
  * Benennt gespeicherte Object Names um, wenn sich ein Baustein ändert (FA-201, FA-204). BACnet-Objekte sind
  * materialisiert (AGENTS.md); die Umbenennung ist eine Massenänderung mit einem Ereignis und Geltungsbereich.
@@ -76,11 +82,13 @@ export class ObjectNameRepository {
     change: NameChange,
   ): Promise<Result<RenameOutcome, WriteError>> {
     const objects = await tx
-      .select({ id: bacnetObjects.id, name: bacnetObjects.objectName })
+      .select(objectNameColumns)
       .from(bacnetObjects)
       .innerJoin(spsControllers, eq(spsControllers.id, bacnetObjects.controllerId))
       .innerJoin(controlCabinets, eq(controlCabinets.id, spsControllers.controlCabinetId))
-      .where(eq(controlCabinets.iwsCodeId, iwsCodeId));
+      .where(
+        and(eq(bacnetObjects.tenantId, actor.tenantId), eq(controlCabinets.iwsCodeId, iwsCodeId)),
+      );
     // Ein IWS-Code kann in mehreren Gebäudegruppen vorkommen: alle im Mandanten laden neu.
     return this.apply(tx, actor, objects, change, { iwsCodeId }, { kind: "tenant" });
   }
@@ -93,10 +101,15 @@ export class ObjectNameRepository {
     change: NameChange,
   ): Promise<Result<RenameOutcome, WriteError>> {
     const objects = await tx
-      .select({ id: bacnetObjects.id, name: bacnetObjects.objectName })
+      .select(objectNameColumns)
       .from(bacnetObjects)
       .innerJoin(spsControllers, eq(spsControllers.id, bacnetObjects.controllerId))
-      .where(eq(spsControllers.controlCabinetId, cabinetId));
+      .where(
+        and(
+          eq(bacnetObjects.tenantId, actor.tenantId),
+          eq(spsControllers.controlCabinetId, cabinetId),
+        ),
+      );
     return this.apply(
       tx,
       actor,
@@ -115,10 +128,10 @@ export class ObjectNameRepository {
     change: NameChange,
   ): Promise<Result<RenameOutcome, WriteError>> {
     const objects = await tx
-      .select({ id: bacnetObjects.id, name: bacnetObjects.objectName })
+      .select(objectNameColumns)
       .from(bacnetObjects)
       .innerJoin(fieldDevices, eq(fieldDevices.id, bacnetObjects.fieldDeviceId))
-      .where(eq(fieldDevices.plantId, plantId));
+      .where(and(eq(bacnetObjects.tenantId, actor.tenantId), eq(fieldDevices.plantId, plantId)));
     return this.apply(
       tx,
       actor,
@@ -132,7 +145,11 @@ export class ObjectNameRepository {
   private async apply(
     tx: TenantTx,
     actor: Actor,
-    objects: ReadonlyArray<{ readonly id: string; readonly name: string }>,
+    objects: ReadonlyArray<{
+      readonly id: string;
+      readonly name: string;
+      readonly fieldDeviceId: string;
+    }>,
     change: NameChange,
     scope: Readonly<Record<string, string>>,
     visibility: Visibility,
@@ -142,6 +159,7 @@ export class ObjectNameRepository {
     }
     const scheme = await this.namingScheme(tx, actor.tenantId);
     const renames: Array<{ readonly id: string; readonly from: string; readonly to: string }> = [];
+    const devices = new Set<string>();
     const skipped: Array<string> = [];
     for (const object of objects) {
       const next = renameObjectName(object.name, change, scheme);
@@ -149,6 +167,7 @@ export class ObjectNameRepository {
         skipped.push(object.name);
       } else if (next.value !== object.name) {
         renames.push({ id: object.id, from: object.name, to: next.value });
+        devices.add(object.fieldDeviceId);
       }
     }
     const stamp = changeStamp(actor.actorId);
@@ -164,11 +183,19 @@ export class ObjectNameRepository {
              set object_name = renamed.name, version = target.version + 1, updated_at = now(),
                  changed_at = ${stamp.changedAt}, changed_by_code = ${stamp.changedByCode}
             from (values ${values}) as renamed(id, name)
-           where target.id = renamed.id`),
+           where target.id = renamed.id and target.tenant_id = ${actor.tenantId}::uuid`),
       );
       if (!written.ok) {
         return written;
       }
+    }
+    // FA-708: Die Bearbeitung sendet die Geräteversion. Je Gerät genau ein
+    // Versionsschritt, auch wenn sich mehrere seiner Objektnamen ändern.
+    for (const ids of chunks([...devices])) {
+      await tx
+        .update(fieldDevices)
+        .set({ version: sql`${fieldDevices.version}+1`, updatedAt: sql`now()` })
+        .where(and(eq(fieldDevices.tenantId, actor.tenantId), inArray(fieldDevices.id, [...ids])));
     }
     if (renames.length > 0) {
       await recordChange(tx, {

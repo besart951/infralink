@@ -145,6 +145,8 @@ Der Status gilt pro SPS-Controller. Was freigegeben oder abgenommen ist, ist ges
 
 ### 2.5 Einschränkungen
 
+- Die Anlagedatenbank bleibt führend. Korrekturen an IWS, Nummern und gesteuerten Anlagen erfolgen über die geprüften Zuordnungs- und Änderungswege. Für Gebäudegruppen, Schaltschränke und SPS gibt es keine allgemeine Verschiebe- oder Löschfunktion. Der Sektor gehört zur Gebäudegruppe und die Beschreibung zum Controller. Zusätzliche Gebäudebeschreibungen und freie SPS-Anzeigenamen sind nicht vorgesehen (Entscheid 21.12.2026, #227).
+
 - Die offizielle Vergabe von Schaltschrank- und Anlagenummern liegt bei der IH-Koordination der FZAG.
 - Der B5-Export muss das bestehende Format einhalten, damit nachgelagerte Abläufe unverändert weiterlaufen.
 - Daten liegen in der Schweiz (Bauherr mit kritischer Infrastruktur).
@@ -240,7 +242,7 @@ Priorität: **M** = Muss (MVP), **S** = Soll (nach MVP), **K** = Kann. Jede Anfo
 | FA-204 | Provisorische Nummern bestätigen oder ändern | M | Bestätigen setzt Status «bestätigt»; eine Änderung benennt alle abhängigen Objektnamen um und protokolliert das. Ändert sich die Nummer der ersten Anlage oder die Schaltschrank-Nr., fragt InfraLink, ob die andere Nummer den neuen Wert übernimmt (geklärt am 8.12.2026). Erhält eine Anlage im Schrank eine tiefere Nummer als die bisherige erste Anlage, fragt InfraLink ebenso, ob die Schaltschrank-Nr. sie übernimmt. Die Schaltschrank-Nr. bleibt eindeutig; ist sie vergeben, zählt der Vorschlag zur nächsten freien Nummer hoch (geklärt am 9.12.2026). Den IWS-Code eines Schaltschranks dürfen auch Planer in Phase 3 ändern |
 | FA-205 | SPS-Controller im Schaltschrank anlegen, Buchstabe automatisch | M | Dritter Controller in 228 1111 00 erhält «C»; Device Name `B015_228_1111_CAA` |
 | FA-206 | Device Instance vorschlagen | M | Vorschlag 1502228 für CAA; Doppelvergabe im Mandanten wird blockiert |
-| FA-207 | Kopfdaten pro Controller pflegen: Description, Location, IP, Subnetz, Gateway, VLAN optional | M | IP wird normiert gespeichert; Eingabe `010.014.147.110` ergibt `10.14.147.110` |
+| FA-207 | Kopfdaten pro Controller beim Anlegen und später pflegen. In Phase 5 darf der zugewiesene Unternehmer mit Bearbeitungsrecht die B-PAT-Felder der SPS in Ausführung ändern. | M | `010.014.147.110` wird als `10.14.147.110` gespeichert. VLAN ist optional. Neue und geänderte VLAN-IDs sind ganze Dezimalzahlen von 1 bis 4094. Unveränderte ältere Werte bleiben erhalten (Entscheid 21.12.2026, #218, #226). |
 | FA-208 | Einem Controller mehrere Anlagen zuordnen | M | Controller AAA steuert 1111, 1116, 1811, 3611–3614, 4211, 5712. Nur Anlagen seines eigenen Schaltschranks (geklärt 2026-12-08) |
 | FA-209 | MS/TP-Geräte unter einem Controller anlegen | M | MS/TP-Gerät erhält 2. Buchstaben, z. B. ABA, und eine eigene Objektliste |
 | FA-210 | Räume und Zonen pro Anlage verwalten | M | Neuer Raum «1-146 Ruheraum» erhält das nächste freie Kürzel R03 |
@@ -370,7 +372,7 @@ Importierte Datensätze sind «bestätigt». Ein erneuter Import gleicht ab: neu
 
 Pro Datei werden alle Blätter «Projekt Controller …» gelesen:
 
-- Kopf: GA-Gerät, Schaltschrank-Nr., Device Name, Instance, Description, Location, IP, Subnetz, Gateway, VLAN falls vorhanden; IWS-Code, Gebäudegruppe und Anlageart aus Q15–Q17
+- Kopf: GA-Gerät, Schaltschrank-Nr., Device Name, Instance, Description, Location, IP, Subnetz, Gateway und VLAN bei ausdrücklich beschriftetem Feld im Kopf. Alle Angaben auf SPS- und MS/TP-Blättern einer SPS gehören zu derselben VLAN-ID. Gleiche Werte werden zusammengeführt, widersprüchliche Werte im Prüfbericht gesperrt. Ohne VLAN-Feld bleibt der vorhandene Wert erhalten. Beim Export bleibt die Kopfstruktur der fertigen Excel-Referenz ohne zusätzliche VLAN-Zeile unverändert (#226). IWS-Code, Gebäudegruppe und Anlageart aus Q15–Q17
 - Zeilen ab 19: eine Zeile ohne Objekttyp-Endung ist ein Feldgerät, eine mit Endung `_AI01` … `_TL99` (NC dreistellig, z. B. `_NC007`) ist ein BACnet-Objekt; «Optional»-Kopfzeilen gehören zum vorangehenden Feldgerät
 - Anlageteil, Apparat und Position aus den Rohspalten N, O, P, nicht aus Formelergebnissen; Anlagecode aus dem Objektnamen
 - Zuordnung zur Katalogvorlage über Apparat, Variante und Objektadressen. Fehlen einem Gerät Objekte oder kommen welche hinzu, legt der Import pro unterschiedlicher Objektmenge eine Projektvorlage an (Variante 2, 3 …) und ordnet die Geräte ihr zu. Abweichende Werte einzelner Objekte bleiben Abweichungen am Gerät (FA-409, FA-410).

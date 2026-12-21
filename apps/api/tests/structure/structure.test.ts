@@ -1,4 +1,5 @@
 import "reflect-metadata";
+import { waitForConcurrentWrite } from "../support/concurrent-write.ts";
 import type { INestApplication } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import request from "supertest";
@@ -13,6 +14,7 @@ import {
   buildingGroupSchema,
   buildingGroupSummarySchema,
   cabinetDetailSchema,
+  explorerSearchSchema,
   cabinetSchema,
   cabinetSummarySchema,
   iwsCodeSchema,
@@ -148,6 +150,9 @@ afterAll(async () => {
   await database.stop();
 });
 
+const searchPath = (q: string, projectId?: string) =>
+  "/structure/search?q=" + encodeURIComponent(q) + (projectId ? "&projectId=" + projectId : "");
+
 const ids = {
   iws: "",
   group: "",
@@ -158,6 +163,7 @@ const ids = {
   controllerA: "",
   controllerC: "",
   project: "",
+  pastProject: "",
 };
 
 describe("Gebäudegruppen und IWS-Codes (FA-201)", () => {
@@ -172,6 +178,7 @@ describe("Gebäudegruppen und IWS-Codes (FA-201)", () => {
     expect(group.status).toBe(201);
     ids.group = buildingGroupSchema.parse(group.body).id;
     const linked = await call(owner, "put", `/building-groups/${ids.group}/iws-codes`, {
+      version: buildingGroupSchema.parse(group.body).version,
       iwsCodeIds: [ids.iws],
     });
     expect(linked.status).toBe(204);
@@ -316,8 +323,19 @@ describe("Schaltschränke und Anlagen (FA-203, FA-204, PR-08)", () => {
 
 describe("Controller, Räume, MS/TP (FA-205 bis FA-210)", () => {
   test("dritter Controller erhält C, Device Name B015_228_1111_CAA und Instance 1502228", async () => {
+    const proposal = async () =>
+      cabinetDetailSchema.parse((await call(owner, "get", `/cabinets/${ids.cabinet}`)).body)
+        .controllerSuggestion;
     const created: Array<z.infer<typeof savedControllerSchema>> = [];
     for (let index = 0; index < 3; index += 1) {
+      if (index === 2) {
+        expect(await proposal()).toEqual({
+          letter: "C",
+          deviceName: "B015_228_1111_CAA",
+          deviceInstance: 1_502_228,
+          instanceTaken: false,
+        });
+      }
       const response = await call(owner, "post", `/cabinets/${ids.cabinet}/controllers`, {
         ipAddress: "010.014.147.110",
         subnetMask: "255.255.255.0",
@@ -357,6 +375,98 @@ describe("Controller, Räume, MS/TP (FA-205 bis FA-210)", () => {
     expect(invalid.body).toMatchObject({ code: "PR-10" });
   });
 
+  test("FA-207: neue und geänderte VLAN-IDs werden auch serverseitig geprüft", async () => {
+    const invalid = await call(owner, "post", `/cabinets/${ids.cabinet}/controllers`, {
+      vlan: "4095",
+    });
+    expect(invalid.status).toBe(422);
+    expect(invalid.body).toMatchObject({ code: "INVALID_VLAN" });
+    const url = `/controllers/${ids.controllerC}`;
+    const current = cabinetDetailSchema
+      .parse((await call(owner, "get", `/cabinets/${ids.cabinet}`)).body)
+      .controllers.find((row) => row.id === ids.controllerC);
+    if (!current) {
+      throw new Error("CAA fehlt");
+    }
+    const { version, description, location, ipAddress, subnetMask, gateway, deviceInstance } =
+      current;
+    const header = {
+      version,
+      description,
+      location,
+      ipAddress,
+      subnetMask,
+      gateway,
+      deviceInstance,
+    };
+    expect((await call(owner, "patch", url, { ...header, vlan: "0" })).status).toBe(422);
+    await database.admin.query("update sps_controller set vlan='GA alt' where id=$1", [
+      ids.controllerC,
+    ]);
+    const kept = await call(owner, "patch", url, {
+      ...header,
+      vlan: "GA alt",
+      description: "Werkstatt",
+    });
+    expect(kept.status).toBe(200);
+    const saved = savedControllerSchema.parse(kept.body).controller;
+    expect(saved.vlan).toBe("GA alt");
+    const changed = await call(owner, "patch", url, {
+      ...header,
+      version: saved.version,
+      vlan: "0001",
+    });
+    expect(savedControllerSchema.parse(changed.body).controller.vlan).toBe("1");
+  });
+
+  test("PR-10: ungültige Maske ohne Gateway wird am Server abgewiesen", async () => {
+    const invalid = await call(owner, "post", `/cabinets/${ids.cabinet}/controllers`, {
+      ipAddress: "192.0.2.12",
+      subnetMask: "255.0.255.0",
+    });
+    expect(invalid.status).toBe(422);
+    expect(invalid.body).toMatchObject({
+      code: "PR-10",
+      message: expect.stringContaining("Subnetzmaske"),
+    });
+  });
+
+  test("FA-208, FA-708: mehrere SPS pro Anlage, keine verlorene Zuordnung", async () => {
+    const cabinet = async () =>
+      cabinetDetailSchema.parse((await call(owner, "get", `/cabinets/${ids.cabinet}`)).body);
+    const controller = async () => (await cabinet()).controllers.find((row) => row.letter === "B");
+    const before = await controller();
+    if (!before) {
+      throw new Error("BAA fehlt");
+    }
+    const path = `/controllers/${before.id}/plants`;
+    const input = { version: before.version, plantIds: [ids.plant2111] };
+    expect((await call(owner, "put", path, { plantIds: [] })).status).toBe(400);
+    const writes = await Promise.all([
+      call(owner, "put", path, input),
+      call(owner, "put", path, { ...input, plantIds: [ids.plant1111] }),
+    ]);
+    expect(writes.map((row) => row.status).sort((a, b) => a - b)).toEqual([204, 409]);
+    expect(writes.find((row) => row.status === 409)?.body).toMatchObject({
+      code: "VERSION_CONFLICT",
+    });
+    const saved = await controller();
+    if (!saved) {
+      throw new Error("BAA fehlt nach der Zuordnung");
+    }
+    const version = before.version + 1;
+    expect(saved.version).toBe(version);
+    expect(saved.plantIds).toEqual(writes[0]?.status === 204 ? [ids.plant2111] : [ids.plant1111]);
+    expect((await cabinet()).controllers.find((row) => row.letter === "A")?.plantIds).toHaveLength(
+      2,
+    );
+    expect((await call(owner, "put", path, { version, plantIds: saved.plantIds })).status).toBe(
+      204,
+    );
+    expect((await call(owner, "put", path, { version, plantIds: [] })).status).toBe(204);
+    expect(await controller()).toMatchObject({ version: version + 1, plantIds: [] });
+  });
+
   test("ein Controller steuert nur Anlagen seines Schaltschranks (FA-208)", async () => {
     const other = await call(owner, "post", `/building-groups/${ids.group}/cabinets`, {
       kind: "standard",
@@ -365,14 +475,24 @@ describe("Controller, Räume, MS/TP (FA-205 bis FA-210)", () => {
       iwsCodeId: ids.iws,
     });
     ids.otherCabinet = cabinetSchema.parse(other.body).id;
+    const proposal = cabinetDetailSchema.parse(
+      (await call(owner, "get", `/cabinets/${ids.otherCabinet}`)).body,
+    );
+    expect(proposal.controllerSuggestion).toEqual({
+      letter: "A",
+      deviceName: "B015_228_3611_AAA",
+      deviceInstance: 1_500_228,
+      instanceTaken: true,
+    });
     // Der Vorschlag 1500228 ist schon an A in 1111 00 vergeben (PR-09); dann wird manuell gesetzt.
     const suggested = await call(owner, "post", `/cabinets/${ids.otherCabinet}/controllers`, {});
     expect(suggested.body).toMatchObject({ code: "PR-09" });
     const controller = await call(owner, "post", `/cabinets/${ids.otherCabinet}/controllers`, {
       deviceInstance: 1_510_228,
     });
-    const id = savedControllerSchema.parse(controller.body).controller.id;
+    const { id, version } = savedControllerSchema.parse(controller.body).controller;
     const foreign = await call(owner, "put", `/controllers/${id}/plants`, {
+      version,
       plantIds: [ids.plant1111],
     });
     expect(foreign.status).toBe(409);
@@ -432,13 +552,40 @@ describe("Umbenennen der Objektnamen (FA-201, FA-204)", () => {
        values ($1, $2, $3, 'AO', 1, 'B015_228_2111_AAA_R03Vtl14_AO01', 'Ventil Stellsignal')`,
       [tenant, device, ids.controllerA],
     );
+    // FA-208: Eine belegte Zuordnung bleibt samt Versionsstand erhalten.
+    const blocked = await call(owner, "put", `/controllers/${ids.controllerA}/plants`, {
+      version: 1,
+      plantIds: [],
+    });
+    expect(blocked.status).toBe(409);
+    expect(blocked.body).toMatchObject({ code: "INVALID_REFERENCE" });
+    expect(
+      cabinetDetailSchema
+        .parse((await call(owner, "get", `/cabinets/${ids.cabinet}`)).body)
+        .controllers.find((entry) => entry.letter === "A"),
+    ).toMatchObject({
+      version: 1,
+      plantIds: expect.arrayContaining([ids.plant2111, ids.plant1111]),
+    });
     const plant = plantSchema.parse(
       (await call(owner, "post", `/plants/${ids.plant2111}/confirm`, { version: 1 })).body,
     );
-    const renumbered = await call(owner, "post", `/plants/${ids.plant2111}/number`, {
-      code: 2112,
-      version: plant.version,
-    });
+    const renumber = () =>
+      call(owner, "post", `/plants/${ids.plant2111}/number`, {
+        code: 2112,
+        version: plant.version,
+      });
+    // FA-204, FA-708: dieselbe SPS-Lesesperre wie bei einer laufenden Geräteänderung.
+    const lock = await admin.connect();
+    let renumbered: request.Response;
+    try {
+      await lock.query("begin");
+      await lock.query("select id from sps_controller where id=$1 for share", [ids.controllerA]);
+      renumbered = await waitForConcurrentWrite(lock, renumber());
+    } finally {
+      await lock.query("rollback");
+      lock.release();
+    }
     expect(renumbered.status).toBe(200);
     expect(renumbered.body).toMatchObject({
       renamed: 1,
@@ -463,6 +610,11 @@ describe("Umbenennen der Objektnamen (FA-201, FA-204)", () => {
     );
     // Jede Umbenennung erhöht die Version, damit offene Entwürfe den Konflikt sehen (FA-708).
     expect(versions.rows[0]?.version).toBe(3);
+    const aggregate = await admin.query<{ version: number }>(
+      "select version from field_device where id=$1",
+      [device],
+    );
+    expect(aggregate.rows[0]?.version).toBe(3);
     // Alte und neue Namen pro Objekt in seiner Historie (FA-204, FA-704).
     const audit = await admin.query<{ old_values: { objectName: string } }>(
       "select old_values from audit_log where entity = 'bacnet_object' and operation = 'update' and old_values ? 'objectName' order by id",
@@ -475,6 +627,119 @@ describe("Umbenennen der Objektnamen (FA-201, FA-204)", () => {
       "select count(*) from domain_event where entity = 'bacnet_object' and operation = 'bulk-update'",
     );
     expect(Number(events.rows[0]?.count)).toBe(2);
+  });
+
+  test("FA-201, FA-204, FA-708: IWS-Wirkung vorab, kein Umbenennen gesperrter Controller und keine Teiländerungen", async () => {
+    const path = `/iws-codes/${ids.iws}`;
+    const values = { letter: "B", number: 17, version: 2 };
+    const url = `/cabinets/${ids.cabinet}`;
+    const current = async () => cabinetDetailSchema.parse((await call(owner, "get", url)).body);
+    expect((await call(planner, "get", path + "/impact")).status).toBe(403);
+    expect((await call(planner, "patch", path, values)).status).toBe(403);
+    const impact = await call(owner, "get", path + "/impact");
+    expect(impact.status).toBe(200);
+    expect(impact.body).toMatchObject({ controllers: 4, objects: 1, locked: 0, version: 2 });
+    expect((await call(owner, "patch", path, { ...values, version: 1 })).body).toMatchObject({
+      code: "VERSION_CONFLICT",
+    });
+    const before = await current();
+    const other = iwsCodeSchema.parse(
+      (await call(owner, "post", "/iws-codes", { letter: "Z", number: 887 })).body,
+    );
+    const set = "/building-groups/" + ids.group + "/iws-codes";
+    const groupVersion = before.buildingGroup.version;
+    expect(
+      (await call(owner, "put", set, { version: groupVersion, iwsCodeIds: [ids.iws, other.id] }))
+        .status,
+    ).toBe(204);
+    const edit = {
+      name: before.name,
+      roomNumber: before.roomNumber,
+      remark: before.remark,
+      version: before.version,
+    };
+    const status = async (value: string) =>
+      database.admin.query("update sps_controller set status=$2 where id=$1", [
+        ids.controllerA,
+        value,
+      ]);
+    try {
+      await status("released-phase-3");
+      expect((await call(owner, "get", path + "/impact")).body).toMatchObject({ locked: 1 });
+      for (const [route, body] of [
+        [path, values],
+        [url, { ...edit, iwsCodeId: other.id }],
+      ] as const) {
+        const blocked = await call(owner, "patch", route, body);
+        expect(blocked.status).toBe(403);
+        expect(blocked.body).toMatchObject({ code: "CONTROLLER_LOCKED" });
+      }
+      const plant = plantSchema.parse(
+        (await current()).plants.find((row) => row.id === ids.plant2111),
+      );
+      const renumber = await call(owner, "post", `/plants/${ids.plant2111}/number`, {
+        code: 2113,
+        version: plant.version,
+      });
+      expect(renumber.status).toBe(403);
+      expect(renumber.body).toMatchObject({ code: "CONTROLLER_LOCKED" });
+      expect(await current()).toMatchObject({
+        version: before.version,
+        iwsCode: { id: ids.iws, letter: "B", number: 16, version: 2 },
+      });
+      expect(
+        (await database.admin.query("select object_name from bacnet_object")).rows,
+      ).toContainEqual({ object_name: "B016_228_2112_AAA_R03Vtl14_AO01" });
+      // Ein gleichzeitiger Wechsel muss den korrigierten Zielcode verwenden.
+      await status("draft");
+      const lock = await database.admin.connect();
+      try {
+        await lock.query("begin");
+        await lock.query("update iws_code set number=888,version=version+1 where id=$1", [
+          other.id,
+        ]);
+        const assigned = await waitForConcurrentWrite(
+          lock,
+          call(owner, "patch", url, { ...edit, iwsCodeId: other.id }),
+        );
+        const after = await current();
+        const savedNames = (await database.admin.query("select object_name from bacnet_object"))
+          .rows;
+        if (after.iwsCode?.id === other.id) {
+          expect(
+            (
+              await call(owner, "patch", url, {
+                ...edit,
+                iwsCodeId: ids.iws,
+                version: after.version,
+              })
+            ).status,
+          ).toBe(200);
+        }
+        expect(assigned.status).toBe(200);
+        expect(savedNames).toContainEqual({ object_name: "Z888_228_2112_AAA_R03Vtl14_AO01" });
+      } finally {
+        await lock.query("rollback");
+        lock.release();
+      }
+    } finally {
+      await status("draft");
+      expect(
+        (await call(owner, "put", set, { version: groupVersion + 1, iwsCodeIds: [ids.iws] }))
+          .status,
+      ).toBe(204);
+    }
+    expect(
+      (
+        await call(owner, "patch", url, {
+          ...edit,
+          version: (await current()).version,
+          iwsCodeId: null,
+        })
+      ).body,
+    ).toMatchObject({
+      code: "IWS_HAS_OBJECTS",
+    });
   });
 
   test("Zähler im Explorer (FA-551)", async () => {
@@ -513,6 +778,7 @@ describe("Projekte und Sichtbarkeit (FA-104, FA-301 bis FA-304)", () => {
       ).body,
     );
     ids.project = first.id;
+    ids.pastProject = first.id;
     expect(first).toMatchObject({ startDate: "2026-01-01", endDate: "2027-12-31", status: "open" });
     expect((await call(owner, "put", `/projects/${first.id}/cabinets/${ids.cabinet}`)).status).toBe(
       204,
@@ -564,6 +830,37 @@ describe("Projekte und Sichtbarkeit (FA-104, FA-301 bis FA-304)", () => {
     ids.project = third.id;
   });
 
+  test("FA-302, FA-104: Zugang nur über ein abgeschlossenes Projekt zeigt den Schrank ohne Objektlisten", async () => {
+    // Der Schrank ist auch einem Folgeprojekt zugeordnet. Dort ist der Planer noch nicht Mitglied.
+    await database.admin.query(
+      "insert into project_member (tenant_id, project_id, user_id, access) values ($1,$2,$3,'edit')",
+      [tenant, ids.pastProject, plannerId],
+    );
+    try {
+      const path = searchPath("ABA", ids.pastProject);
+      const search = await call(planner, "get", path);
+      expect(search.body).toMatchObject({
+        total: 1,
+        entries: [{ gaDevice: "ABA", canOpenObjectLists: false }],
+      });
+      expect((await call(planner, "get", `/cabinets/${ids.cabinet}`)).body).toMatchObject({
+        canEdit: false,
+        canOpenObjectLists: false,
+      });
+      expect(
+        (await call(planner, "get", `/controllers/${ids.controllerA}/field-devices`)).status,
+      ).toBe(404);
+      expect((await call(owner, "get", path)).body).toMatchObject({
+        entries: [{ gaDevice: "ABA", canOpenObjectLists: true }],
+      });
+    } finally {
+      await database.admin.query(
+        "delete from project_member where tenant_id=$1 and project_id=$2 and user_id=$3",
+        [tenant, ids.pastProject, plannerId],
+      );
+    }
+  });
+
   test("Planer sieht nur Schränke seines Projekts und bearbeitet sie in Phase 3", async () => {
     await database.admin.query(
       "insert into project_member (tenant_id, project_id, user_id, access) values ($1, $2, $3, 'edit'), ($1, $2, $4, 'edit')",
@@ -603,6 +900,60 @@ describe("Projekte und Sichtbarkeit (FA-104, FA-301 bis FA-304)", () => {
     ).toBe(403);
   });
 
+  test("FA-201, FA-302: Suche nach GA, Namen, IWS, IP und Schrank nur mit sichtbarem Pfad", async () => {
+    const search = async (q: string, projectId?: string) => {
+      const response = await call(planner, "get", searchPath(q, projectId));
+      expect(response.status).toBe(200);
+      return explorerSearchSchema.parse(response.body);
+    };
+    const aba = {
+      cabinetId: ids.cabinet,
+      number: "228 1111 00",
+      groupName: "Busgate Süd",
+      gaDevice: "ABA",
+      deviceName: "B016_228_1111_ABA",
+      description: "Raumregler",
+      canOpenObjectLists: true,
+    };
+    for (const q of ["aba", "RAUMREGLER", "B016_228_1111_aba"]) {
+      expect(await search(q, ids.project)).toMatchObject({ total: 1, entries: [aba] });
+    }
+    expect(await search("10.14.147.110")).toMatchObject({
+      total: 3,
+      entries: expect.arrayContaining([
+        expect.objectContaining({ gaDevice: "BAA", ipAddress: "10.14.147.110" }),
+      ]),
+    });
+    for (const q of ["228111100", "228 1111 00", "228_1111_00", "B16", "B016"]) {
+      expect(await search(q)).toMatchObject({
+        entries: expect.arrayContaining([
+          expect.objectContaining({ cabinetId: ids.cabinet, gaDevice: null }),
+        ]),
+      });
+    }
+    expect(await search("Unterstation")).toEqual({ entries: [], total: 0 });
+    expect(await search("B016_228_3611_AAA")).toEqual({ entries: [], total: 0 });
+    expect(await search("ABA", ids.pastProject)).toEqual({ entries: [], total: 0 });
+    expect((await call(owner, "get", searchPath("Unterstation", ids.project))).body).toEqual({
+      entries: [],
+      total: 0,
+    });
+    expect((await call(owner, "get", searchPath("Unterstation"))).body).toMatchObject({
+      total: 1,
+      entries: [{ cabinetId: ids.otherCabinet }],
+    });
+    expect((await call(owner, "get", searchPath("ABA", ids.pastProject))).body).toMatchObject({
+      total: 1,
+    });
+    expect((await call(owner, "get", searchPath("ABA") + "&offset=1")).body).toEqual({
+      total: 1,
+      entries: [],
+    });
+    expect((await call(owner, "get", searchPath("  "))).status).toBe(400);
+    expect((await call(owner, "get", searchPath("abc") + "&q=def")).status).toBe(400);
+    expect((await call(owner, "get", searchPath("a".repeat(201)))).status).toBe(400);
+  });
+
   test("Unternehmer sieht, bearbeitet aber die Struktur nicht", async () => {
     expect((await call(contractor, "get", `/cabinets/${ids.cabinet}`)).status).toBe(200);
     const room = await call(contractor, "post", `/plants/${ids.plant1111}/rooms`, {
@@ -633,6 +984,76 @@ describe("Projekte und Sichtbarkeit (FA-104, FA-301 bis FA-304)", () => {
     const projects = z.array(projectSchema).parse((await call(planner, "get", "/projects")).body);
     expect(projects.map((entry) => entry.id)).toEqual([ids.project]);
   });
+
+  test("FA-207, PR-17: Unternehmer pflegt nur den B-PAT einer ausführbaren SPS mit Projekt-Schreibrecht", async () => {
+    const url = `/controllers/${ids.controllerC}`;
+    const load = async () => {
+      const detail = cabinetDetailSchema.parse(
+        (await call(contractor, "get", `/cabinets/${ids.cabinet}`)).body,
+      );
+      const sps = detail.controllers.find((row) => row.id === ids.controllerC);
+      if (!sps) {
+        throw new Error("CAA fehlt");
+      }
+      return sps;
+    };
+    const status = (value: string) =>
+      database.admin.query("update sps_controller set status=$2 where id=$1", [
+        ids.controllerC,
+        value,
+      ]);
+    const access = (value: string) =>
+      database.admin.query(
+        "update project_member set access=$3 where project_id=$1 and user_id=$2",
+        [ids.project, contractorId, value],
+      );
+    const initial = await load();
+    const data = {
+      version: initial.version,
+      deviceInstance: initial.deviceInstance,
+      description: "Lüftung",
+      location: "1-125",
+      ipAddress: "192.000.002.021",
+      subnetMask: "255.255.255.0",
+      gateway: "192.0.2.1",
+      vlan: "40",
+    };
+    expect((await call(contractor, "patch", url, data)).status).toBe(403);
+    try {
+      await status("execution-phase-5");
+      expect((await call(planner, "patch", url, data)).status).toBe(403);
+      expect(
+        (await call(contractor, "put", url + "/plants", { version: initial.version, plantIds: [] }))
+          .status,
+      ).toBe(403);
+      expect((await call(contractor, "post", url + "/mstp-devices", { name: "Bus" })).status).toBe(
+        403,
+      );
+      const saved = await call(contractor, "patch", url, data);
+      expect(saved.status).toBe(200);
+      expect(
+        cabinetDetailSchema.parse((await call(contractor, "get", `/cabinets/${ids.cabinet}`)).body)
+          .controllerSuggestion,
+      ).toBeNull();
+      expect(await load()).toMatchObject({
+        canEditHeader: true,
+        canEditStructure: false,
+        ipAddress: "192.0.2.21",
+        version: initial.version + 1,
+      });
+      expect((await call(contractor, "patch", url, data)).status).toBe(409);
+      await access("read-only");
+      expect(await load()).toMatchObject({ canEditHeader: false });
+      expect((await call(contractor, "patch", url, data)).status).toBe(403);
+      await access("edit");
+      await status("review-phase-5");
+      expect(await load()).toMatchObject({ canEditHeader: false });
+      expect((await call(contractor, "patch", url, data)).status).toBe(403);
+    } finally {
+      await status("draft");
+      await access("edit");
+    }
+  });
 });
 
 describe("Fehler rollen alles zurück (Review M5, H1)", () => {
@@ -657,6 +1078,42 @@ describe("Fehler rollen alles zurück (Review M5, H1)", () => {
     expect(response.body).toMatchObject({ code: "FA-208" });
     const after = await database.admin.query("select id from sps_controller");
     expect(after.rows).toHaveLength(before.rows.length);
+  });
+
+  test("FA-201, FA-708: reine IWS-Zuordnung erhöht die Gruppenversion und verhindert verlorene Änderungen", async () => {
+    const group = buildingGroupSchema.parse(
+      (await call(owner, "post", "/building-groups", { number: 133, name: "Test Nord" })).body,
+    );
+    const path = "/building-groups/" + group.id;
+    const put = path + "/iws-codes";
+    const body = { name: group.name, sector: null, version: group.version, iwsCodeIds: [ids.iws] };
+    const linked = await call(owner, "patch", path, body);
+    expect(linked.status).toBe(200);
+    expect(linked.body).toMatchObject({ version: group.version + 1 });
+    const version = buildingGroupSchema.parse(linked.body).version;
+    expect((await call(owner, "put", put, { iwsCodeIds: [] })).status).toBe(400);
+    expect((await call(owner, "put", put, { version: group.version, iwsCodeIds: [] })).status).toBe(
+      409,
+    );
+    expect(
+      (await call(owner, "patch", path, { ...body, sector: "Süd", iwsCodeIds: [] })).status,
+    ).toBe(409);
+    const again = await call(owner, "patch", path, { ...body, version });
+    expect(again.body).toMatchObject({ version });
+    const list = z
+      .array(buildingGroupSummarySchema)
+      .parse((await call(owner, "get", "/building-groups")).body);
+    expect(list.find((row) => row.id === group.id)).toMatchObject({
+      version,
+      sector: null,
+      iwsCodes: [{ id: ids.iws }],
+    });
+    const outcomes = await Promise.all([
+      call(owner, "patch", path, { ...body, version, sector: "Ost" }),
+      call(owner, "put", put, { version, iwsCodeIds: [] }),
+    ]);
+    expect(outcomes.filter((r) => r.status === 409)).toHaveLength(1);
+    expect(outcomes.filter((r) => [200, 204].includes(r.status))).toHaveLength(1);
   });
 
   test("Gruppe mit IWS-Codes in einem Schritt; fehlerhafte Zuordnung legt keine Gruppe an (M6)", async () => {

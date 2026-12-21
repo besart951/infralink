@@ -1,14 +1,17 @@
+import { controllerGaDevice } from "@infralink/domain";
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate, useParams, useRouterState } from "@tanstack/react-router";
-import { useState } from "react";
+import { Link, useNavigate, useParams, useRouterState } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
 import {
   buildingGroupsQuery,
   cabinetQuery,
   cabinetsQuery,
   countLabel,
+  explorerSearchQuery,
   projectsQuery,
 } from "../api/structure-queries.ts";
 import {
+  Button,
   EmptyState,
   Field,
   PanelHeader,
@@ -48,9 +51,13 @@ export function Explorer({ tenantId, onNavigate }: Props) {
   const { group, cabinet, controller } = useParams({ strict: false });
   const path =
     group && cabinet && controller
-      ? [group, group + " " + cabinet, group + " " + cabinet + ":" + controller]
+      ? [
+          group,
+          group + " " + cabinet,
+          group + " " + cabinet + ":" + controllerGaDevice(controller.charAt(0)),
+        ]
       : [];
-  const current = path.at(-1);
+  const current = path.length ? path.at(-1) + ":" + controller : undefined;
   const [expandedPath, setExpandedPath] = useState(current);
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set(path));
   // Auch ein Direkteinstieg oder Link aus der Schrankübersicht öffnet den vollständigen Pfad.
@@ -63,10 +70,23 @@ export function Explorer({ tenantId, onNavigate }: Props) {
   const project = projectId === ALL ? undefined : projectId;
   const groups = useQuery(buildingGroupsQuery(tenantId, project));
   const projects = useQuery(projectsQuery(tenantId));
-  const toggle = (id: string) => setOpen((current) => toggled(current, id));
-
+  // Filtertreffer öffnen nur auf ausdrückliche Auswahl. Sonst würde jedes
+  // Zeichen die Detailabfragen zuvor geöffneter Schränke erneut starten.
+  const [searchOpen, setSearchOpen] = useState<ReadonlySet<string>>(() => new Set());
+  const term = filter.trim();
+  const toggle = (id: string) =>
+    (term ? setSearchOpen : setOpen)((current) => toggled(current, id));
   const visible = (groups.data ?? []).filter((group) =>
-    matches(filter, String(group.number).padStart(3, "0"), group.name),
+    matches(
+      term,
+      String(group.number).padStart(3, "0"),
+      group.name,
+      group.sector ?? "",
+      ...group.iwsCodes.flatMap((iws) => [
+        iws.letter + iws.number,
+        iws.letter + String(iws.number).padStart(3, "0"),
+      ]),
+    ),
   );
 
   return (
@@ -82,26 +102,46 @@ export function Explorer({ tenantId, onNavigate }: Props) {
               .filter((entry) => entry.status === "open")
               .map((entry) => ({ value: entry.id, label: entry.name })),
           ]}
-          onChange={(event) => setProjectId(event.target.value)}
+          onChange={(event) => {
+            setProjectId(event.target.value);
+            setSearchOpen(new Set());
+          }}
         />
         <SearchInput
-          placeholder="Gruppe, z. B. 228 …"
-          label="Gebäudegruppen filtern"
+          placeholder="Gruppe, Schrank, IWS, GA, IP …"
+          label="Gruppe, Schrank, IWS, GA-Gerät oder IP suchen"
+          maxLength={200}
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && filter && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              event.stopPropagation();
+              setFilter("");
+            }
+          }}
           value={filter}
-          onChange={(event) => setFilter(event.target.value)}
+          onChange={(event) => {
+            setFilter(event.target.value);
+            setSearchOpen(new Set());
+          }}
         />
       </div>
+      {term ? (
+        <ExplorerResults
+          key={JSON.stringify([project, term])}
+          term={term}
+          tenantId={tenantId}
+          projectId={project}
+          hasGroups={visible.length > 0}
+          onNavigate={onNavigate}
+        />
+      ) : null}
       {groups.isError ? (
         <LoadError error={groups.error} onRetry={() => void groups.refetch()} />
-      ) : visible.length === 0 ? (
+      ) : visible.length === 0 && term ? null : visible.length === 0 ? (
         <EmptyState
           title={groups.isPending ? "Wird geladen …" : "Keine Gebäudegruppen"}
           text={
-            groups.isPending
-              ? ""
-              : filter === ""
-                ? "Die Struktur erscheint nach dem Import der Anlagedatenbank."
-                : "Kein Treffer für diesen Filter."
+            groups.isPending ? "" : "Die Struktur erscheint nach dem Import der Anlagedatenbank."
           }
         />
       ) : (
@@ -112,7 +152,7 @@ export function Explorer({ tenantId, onNavigate }: Props) {
               tenantId={tenantId}
               projectId={project}
               group={group}
-              open={open}
+              open={term ? searchOpen : open}
               onToggle={toggle}
               onNavigate={onNavigate}
             />
@@ -123,6 +163,151 @@ export function Explorer({ tenantId, onNavigate }: Props) {
   );
 }
 
+/** FA-302, FA-551. Ein neuer Projekt- oder Suchbegriff entfernt die alten Links sofort.
+ * Native Links lassen sich mit Tab erreichen und in einem neuen Tab öffnen. */
+function ExplorerResults({
+  tenantId,
+  term,
+  projectId,
+  hasGroups,
+  onNavigate,
+}: {
+  readonly tenantId: string;
+  readonly term: string;
+  readonly projectId: string | undefined;
+  readonly hasGroups: boolean;
+  readonly onNavigate: (() => void) | undefined;
+}) {
+  const [ready, setReady] = useState(false);
+  const [pages, setPages] = useState([0]);
+  const offset = pages.at(-1) ?? 0;
+  const nextFocus = useRef(false);
+  const first = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    const timer = setTimeout(() => setReady(true), 200);
+    return () => clearTimeout(timer);
+  }, []);
+  const result = useQuery({
+    ...explorerSearchQuery(tenantId, term, projectId, offset),
+    enabled: ready,
+  });
+  const data = result.data;
+  useEffect(() => {
+    if (data && nextFocus.current) {
+      first.current?.focus();
+      nextFocus.current = false;
+    }
+  }, [data]);
+  if (result.isError) {
+    return <LoadError error={result.error} onRetry={() => void result.refetch()} />;
+  }
+  if (!ready || !data) {
+    return (
+      <p role="status" className="il-td-meta app-panel-search">
+        Suche läuft …
+      </p>
+    );
+  }
+  if (!data.total && !offset) {
+    return hasGroups ? null : (
+      <EmptyState title="Keine Treffer" text="Suchbegriff oder Projekt ändern." />
+    );
+  }
+  const end = offset + data.entries.length;
+  return (
+    <nav className="app-explorer-results" aria-label="Suchtreffer">
+      <p role="status" className="il-td-meta">
+        {data.entries.length ? `${offset + 1}–${end} von ${data.total}` : "Keine weiteren Treffer"}
+      </p>
+      <ul>
+        {data.entries.map((row, index) => {
+          const path = (
+            <span className="il-td-meta">
+              {row.groupName} ·{" "}
+              <span className="il-mono">
+                {row.number}
+                {row.iws ? " · " + row.iws : ""}
+              </span>
+            </span>
+          );
+          const label = row.gaDevice ? (
+            <>
+              <span className="il-mono">{row.gaDevice}</span> {row.description}
+            </>
+          ) : (
+            row.cabinetName
+          );
+          return (
+            <li key={row.cabinetId + ":" + row.gaDevice}>
+              {row.gaDevice && row.canOpenObjectLists ? (
+                <Link
+                  ref={index === 0 ? first : undefined}
+                  onClick={onNavigate}
+                  to="/m/$tenantId/anlagen/$group/$cabinet/$controller"
+                  params={{
+                    tenantId,
+                    group: row.number.slice(0, 3),
+                    cabinet: row.number.slice(4),
+                    controller: row.gaDevice,
+                  }}
+                  search={{}}
+                >
+                  <strong>{label}</strong>
+                  {path}
+                  <span>{row.cabinetName}</span>
+                  {row.deviceName ? <span className="il-mono">{row.deviceName}</span> : null}
+                  {row.ipAddress ? <span className="il-mono">{row.ipAddress}</span> : null}
+                </Link>
+              ) : (
+                <Link
+                  ref={index === 0 ? first : undefined}
+                  onClick={onNavigate}
+                  to="/m/$tenantId/schraenke/$cabinetId"
+                  params={{ tenantId, cabinetId: row.cabinetId }}
+                >
+                  <strong>{label}</strong>
+                  {path}
+                  {row.gaDevice ? (
+                    <>
+                      {row.deviceName ? <span className="il-mono">{row.deviceName}</span> : null}
+                      {row.ipAddress ? <span className="il-mono">{row.ipAddress}</span> : null}
+                      <span>Zum Schaltschrank · {row.cabinetName}</span>
+                    </>
+                  ) : null}
+                </Link>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {offset > 0 || end < data.total ? (
+        <div className="app-pager">
+          <Button
+            size="sm"
+            disabled={offset === 0}
+            onClick={() => {
+              nextFocus.current = true;
+              setPages(pages.slice(0, -1));
+            }}
+          >
+            Zurück
+          </Button>
+          <Button
+            size="sm"
+            disabled={end >= data.total}
+            onClick={() => {
+              nextFocus.current = true;
+              setPages([...pages, end]);
+            }}
+          >
+            Weiter
+          </Button>
+        </div>
+      ) : null}
+    </nav>
+  );
+}
+
 type GroupProps = {
   readonly tenantId: string;
   readonly projectId: string | undefined;
@@ -130,6 +315,7 @@ type GroupProps = {
     readonly id: string;
     readonly number: number;
     readonly name: string;
+    readonly sector: string | null;
     readonly counts: { readonly fieldDevices: number; readonly objects: number };
   };
   readonly open: ReadonlySet<string>;
@@ -146,7 +332,7 @@ function GroupNode({ tenantId, projectId, group, open, onToggle, onNavigate }: G
       <TreeNode
         kind="building"
         code={String(group.number).padStart(3, "0")}
-        name={group.name}
+        name={group.sector ? `${group.name} · Sektor ${group.sector}` : group.name}
         count={countLabel(group.counts)}
         open={expanded}
         onClick={() => onToggle(groupKey)}
@@ -192,10 +378,18 @@ function CabinetNode({ tenantId, groupNumber, cabinet, open, onToggle, onNavigat
   const expanded = open.has(cabinet.number);
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const route = useParams({ strict: false });
   const activePlant = useRouterState({ select: (state) => state.location.search.plantId });
   const detail = useQuery({ ...cabinetQuery(tenantId, cabinet.id), enabled: expanded });
   const cabinetPath = `/m/${tenantId}/schraenke/${cabinet.id}`;
   const shortNumber = cabinet.number.slice(4);
+  const openCabinet = () => {
+    void navigate({
+      to: "/m/$tenantId/schraenke/$cabinetId",
+      params: { tenantId, cabinetId: cabinet.id },
+    });
+    onNavigate?.();
+  };
   return (
     <>
       <TreeNode
@@ -210,34 +404,25 @@ function CabinetNode({ tenantId, groupNumber, cabinet, open, onToggle, onNavigat
           if (!expanded) {
             onToggle(cabinet.number);
           }
-          void navigate({
-            to: "/m/$tenantId/schraenke/$cabinetId",
-            params: { tenantId, cabinetId: cabinet.id },
-          });
-          onNavigate?.();
+          openCabinet();
         }}
       />
       {expanded
         ? (detail.data?.controllers ?? []).map((controller) => {
-            const key = cabinet.number + ":" + controller.letter + "AA";
+            const direct = controllerGaDevice(controller.letter);
+            const key = cabinet.number + ":" + direct;
             const controllerOpen = open.has(key);
-            const counts = new Map(controller.plantCounts.map((entry) => [entry.plantId, entry]));
+            const counts = new Map(
+              controller.plantCounts.map((entry) => [entry.plantId, entry.direct]),
+            );
             const plants = (detail.data?.plants ?? []).flatMap((plant) => {
               const own = counts.get(plant.id);
               return own ? [{ ...plant, counts: own }] : [];
             });
             const group = String(groupNumber).padStart(3, "0");
-            const active =
-              pathname ===
-              "/m/" +
-                tenantId +
-                "/anlagen/" +
-                group +
-                "/" +
-                shortNumber +
-                "/" +
-                controller.letter +
-                "AA";
+            const activeGa =
+              route.group === group && route.cabinet === shortNumber ? route.controller : undefined;
+            const active = activeGa === direct;
             return (
               <ControllerNodes
                 key={controller.id}
@@ -247,15 +432,23 @@ function CabinetNode({ tenantId, groupNumber, cabinet, open, onToggle, onNavigat
                     : controller.description
                 }
                 letter={controller.letter}
+                bus={controller.mstpDevices.map((row) => ({
+                  ...row,
+                  active: activeGa === row.gaDevice,
+                }))}
                 count={countLabel(controller.counts)}
                 open={controllerOpen}
                 plants={plants}
                 active={active}
                 activePlant={activePlant}
                 onToggle={() => onToggle(key)}
-                onClick={(plantId) => {
+                onClick={(plantId, gaDevice) => {
                   if (!controllerOpen) {
                     onToggle(key);
+                  }
+                  if (!detail.data?.canOpenObjectLists) {
+                    openCabinet();
+                    return;
                   }
                   void navigate({
                     to: "/m/$tenantId/anlagen/$group/$cabinet/$controller",
@@ -264,7 +457,7 @@ function CabinetNode({ tenantId, groupNumber, cabinet, open, onToggle, onNavigat
                       tenantId,
                       group,
                       cabinet: shortNumber,
-                      controller: `${controller.letter}AA`,
+                      controller: gaDevice ?? direct,
                     },
                   });
                   onNavigate?.();
@@ -290,7 +483,14 @@ type ControllerNodesProps = {
   }>;
   readonly active: boolean;
   readonly activePlant: string | undefined;
-  readonly onClick: (plantId?: string) => void;
+  readonly bus: ReadonlyArray<{
+    id: string;
+    name: string;
+    gaDevice: string;
+    counts: { fieldDevices: number; objects: number };
+    active: boolean;
+  }>;
+  readonly onClick: (plantId?: string, gaDevice?: string) => void;
   readonly onToggle: () => void;
 };
 
@@ -300,6 +500,7 @@ function ControllerNodes({
   count,
   open,
   plants,
+  bus,
   active,
   activePlant,
   onClick,
@@ -309,7 +510,7 @@ function ControllerNodes({
     <>
       <TreeNode
         kind="sps"
-        code={`${letter}AA`}
+        code={controllerGaDevice(letter)}
         name={label}
         count={count}
         open={open}
@@ -317,6 +518,19 @@ function ControllerNodes({
         onClick={() => onClick()}
         onToggle={onToggle}
       />
+      {open
+        ? bus.map((device) => (
+            <TreeNode
+              key={device.id}
+              kind="system"
+              code={device.gaDevice}
+              name={device.name || "MS/TP-Gerät"}
+              selected={device.active}
+              onClick={() => onClick(undefined, device.gaDevice)}
+              count={countLabel(device.counts)}
+            />
+          ))
+        : null}
       {open
         ? plants.map((plant) => (
             <TreeNode

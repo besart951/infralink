@@ -127,6 +127,24 @@ export function formatCabinetNumber(cabinet: CabinetNumber): string {
     : `${group} ${plant}.${String(cabinet.suffix).padStart(2, "0")}`;
 }
 
+/** FA-207: Freitext aus dem Bestand darf unverändert bleiben, neue IDs sind dezimal. */
+export function normalizeVlan(
+  input: string | null,
+  previous?: string | null,
+): Result<string | null, { readonly code: "INVALID_VLAN" }> {
+  const value = input?.trim() ?? "";
+  if (!value) {
+    return ok(null);
+  }
+  if (value === previous) {
+    return ok(previous);
+  }
+  if (!/^\d{1,20}$/.test(value) || Number(value) < 1 || Number(value) > 4094) {
+    return err({ code: "INVALID_VLAN" });
+  }
+  return ok(String(Number(value)));
+}
+
 export type Ipv4Error = {
   readonly code: "PR-10";
   readonly reason: "invalid-ipv4";
@@ -160,6 +178,37 @@ export type NetworkConfig = {
   readonly gateway: string;
 };
 
+/** PR-10: Auch bei unvollständigem Kopf muss die Maske zusammenhängende Einsen haben. */
+export function normalizeNetworkField(
+  field: keyof NetworkConfig,
+  value: string,
+): Result<string, NetworkError> {
+  const parsed = normalizeIpv4(value);
+  if (field !== "subnetMask") {
+    return parsed.ok ? parsed : err({ ...parsed.error, field });
+  }
+  if (parsed.ok) {
+    const inverted = (~toInt(parsed.value) >>> 0) + 1;
+    if ((inverted & (inverted - 1)) === 0) {
+      return parsed;
+    }
+  }
+  return err({ code: "PR-10", field, reason: "invalid-subnet-mask", value });
+}
+
+export function networkFieldMessage(field: keyof NetworkConfig): string {
+  switch (field) {
+    case "ipAddress":
+      return "Eine gültige IPv4-Adresse eingeben, z. B. 192.0.2.21.";
+    case "gateway":
+      return "Für das Gateway eine gültige IPv4-Adresse eingeben.";
+    case "subnetMask":
+      return "Eine gültige Subnetzmaske eingeben, z. B. 255.255.255.0.";
+    default:
+      return field satisfies never;
+  }
+}
+
 export type NormalizedNetwork = NetworkConfig & {
   /** Gateway ausserhalb des Subnetzes ist eine Warnung, kein Fehler (PR-10). */
   readonly gatewayOutsideSubnet: boolean;
@@ -174,26 +223,11 @@ export function normalizeNetwork(config: NetworkConfig): Result<NormalizedNetwor
   if (!ip.ok) {
     return err({ ...ip.error, field: "ipAddress" });
   }
-  const mask = normalizeIpv4(config.subnetMask);
+  const mask = normalizeNetworkField("subnetMask", config.subnetMask);
   if (!mask.ok) {
-    return err({
-      code: "PR-10",
-      reason: "invalid-subnet-mask",
-      field: "subnetMask",
-      value: config.subnetMask,
-    });
+    return mask;
   }
   const maskInt = toInt(mask.value);
-  const inverted = (~maskInt >>> 0) + 1;
-  // Eine gültige Maske hat zusammenhängende Einsen: das invertierte Plus eins ist eine Zweierpotenz.
-  if ((inverted & (inverted - 1)) !== 0) {
-    return err({
-      code: "PR-10",
-      reason: "invalid-subnet-mask",
-      field: "subnetMask",
-      value: config.subnetMask,
-    });
-  }
   const gateway = normalizeIpv4(config.gateway);
   if (!gateway.ok) {
     return err({ ...gateway.error, field: "gateway" });

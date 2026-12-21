@@ -185,17 +185,33 @@ export class BuildingGroupIwsRepository {
     actor: Actor,
     group: BuildingGroupRow,
     iwsCodeIds: ReadonlyArray<string>,
-  ): Promise<Result<undefined, WriteError>> {
+    mode: "advance-version" | "reuse-version" = "advance-version",
+  ): Promise<Result<BuildingGroupRow, WriteError>> {
+    // Auch eine reine Zuordnung gehört zur Version des Aggregats (FA-201, FA-708).
+    const expected = and(
+      eq(buildingGroups.tenantId, actor.tenantId),
+      eq(buildingGroups.id, group.id),
+      eq(buildingGroups.version, group.version),
+    );
+    const [locked] = await tx.select().from(buildingGroups).where(expected).for("update");
+    if (!locked) {
+      return err({ code: "VERSION_CONFLICT" });
+    }
     const current = await tx
       .select({ id: buildingGroupIwsCodes.iwsCodeId })
       .from(buildingGroupIwsCodes)
-      .where(eq(buildingGroupIwsCodes.buildingGroupId, group.id));
+      .where(
+        and(
+          eq(buildingGroupIwsCodes.tenantId, actor.tenantId),
+          eq(buildingGroupIwsCodes.buildingGroupId, group.id),
+        ),
+      );
     const before = new Set(current.map((row) => row.id));
     const after = new Set(iwsCodeIds);
     const added = [...after].filter((id) => !before.has(id));
     const removed = [...before].filter((id) => !after.has(id));
     if (added.length === 0 && removed.length === 0) {
-      return ok(undefined);
+      return ok(locked);
     }
     const written = await guarded(tx, async (savepoint) => {
       if (removed.length > 0) {
@@ -203,6 +219,7 @@ export class BuildingGroupIwsRepository {
           .delete(buildingGroupIwsCodes)
           .where(
             and(
+              eq(buildingGroupIwsCodes.tenantId, actor.tenantId),
               eq(buildingGroupIwsCodes.buildingGroupId, group.id),
               inArray(buildingGroupIwsCodes.iwsCodeId, removed),
             ),
@@ -221,16 +238,27 @@ export class BuildingGroupIwsRepository {
     if (!written.ok) {
       return written;
     }
+    const [updated] =
+      mode === "advance-version"
+        ? await tx
+            .update(buildingGroups)
+            .set({ version: group.version + 1, updatedAt: sql`now()` })
+            .where(expected)
+            .returning()
+        : [locked];
+    if (!updated) {
+      return err({ code: "VERSION_CONFLICT" });
+    }
     await recordChange(tx, {
       visibility: buildingGroupVisibility(group.id),
       ...actor,
       entity: "building_group",
       entityId: group.id,
       operation: "update",
-      version: group.version,
+      version: updated.version,
       oldValues: { iwsCodes: [...before].sort() },
       newValues: { iwsCodes: [...after].sort() },
     });
-    return ok(undefined);
+    return ok(updated);
   }
 }

@@ -1,13 +1,20 @@
 import { cabinetVisibility } from "../db/visibility.ts";
 import type { NumberStatus, Result } from "@infralink/domain";
 import { err, ok } from "@infralink/domain";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { AuditValues } from "../db/schema/audit-values.ts";
 import { recordChange } from "../db/change-log.ts";
 import type { TenantTx } from "../db/database.ts";
 import type { WriteError } from "../db/guarded.ts";
 import { guarded } from "../db/guarded.ts";
-import { b5References, spsControllers, controlCabinets } from "../db/schema/index.ts";
+import {
+  b5References,
+  spsControllers,
+  controlCabinets,
+  buildingGroups,
+  iwsCodes,
+  mstpDevices,
+} from "../db/schema/index.ts";
 import type { Actor } from "./actor.ts";
 
 export type CabinetRow = typeof controlCabinets.$inferSelect;
@@ -48,6 +55,58 @@ export class CabinetRepository {
       .limit(1);
     return ref !== undefined;
   }
+  /** Flache Suchprojektion ohne Feldgeräte und Zähler. Auch Schränke ohne SPS bleiben auffindbar. */
+  async explorerRows(
+    tx: TenantTx,
+    tenantId: string,
+    cabinetIds: ReadonlyArray<string> | undefined,
+  ) {
+    if (cabinetIds?.length === 0) {
+      return [];
+    }
+    const c = controlCabinets;
+    const s = spsControllers;
+    return tx
+      .select({
+        cabinetId: c.id,
+        cabinetName: c.name,
+        firstPlant: c.firstPlant,
+        suffix: c.suffix,
+        buildingGroup: buildingGroups.number,
+        groupName: buildingGroups.name,
+        iws: { letter: iwsCodes.letter, number: iwsCodes.number },
+        controller: {
+          id: s.id,
+          letter: s.letter,
+          description: s.description,
+          ipAddress: s.ipAddress,
+        },
+        bus: {
+          letter: mstpDevices.letter,
+          deviceTypeLetter: mstpDevices.deviceTypeLetter,
+          name: mstpDevices.name,
+        },
+      })
+      .from(c)
+      .innerJoin(buildingGroups, eq(buildingGroups.id, c.buildingGroupId))
+      .leftJoin(iwsCodes, eq(iwsCodes.id, c.iwsCodeId))
+      .leftJoin(s, eq(s.controlCabinetId, c.id))
+      .leftJoin(mstpDevices, eq(mstpDevices.controllerId, s.id))
+      .where(
+        and(
+          eq(c.tenantId, tenantId),
+          cabinetIds === undefined ? undefined : inArray(c.id, [...cabinetIds]),
+        ),
+      )
+      .orderBy(
+        asc(buildingGroups.number),
+        asc(c.firstPlant),
+        asc(c.suffix),
+        asc(s.letter),
+        asc(mstpDevices.letter),
+      );
+  }
+
   async listByGroup(tx: TenantTx, buildingGroupId: string): Promise<ReadonlyArray<CabinetRow>> {
     return tx
       .select()
@@ -56,12 +115,37 @@ export class CabinetRepository {
       .orderBy(asc(controlCabinets.firstPlant), asc(controlCabinets.suffix));
   }
 
+  /** Bei einer mandantenweiten Korrektur bleibt die Zuordnung bis zur Umbenennung stabil. */
+  async idsForIws(
+    tx: TenantTx,
+    tenantId: string,
+    id: string,
+    mode: "read" | "update",
+  ): Promise<ReadonlyArray<string>> {
+    const query = tx
+      .select({ id: controlCabinets.id })
+      .from(controlCabinets)
+      .where(and(eq(controlCabinets.tenantId, tenantId), eq(controlCabinets.iwsCodeId, id)))
+      .orderBy(asc(controlCabinets.id));
+    const rows = await (mode === "update" ? query.for("update") : query);
+    return rows.map((row) => row.id);
+  }
+
   async listAll(tx: TenantTx): Promise<ReadonlyArray<CabinetRow>> {
     return tx.select().from(controlCabinets);
   }
 
-  async find(tx: TenantTx, id: string): Promise<CabinetRow | undefined> {
-    const [row] = await tx.select().from(controlCabinets).where(eq(controlCabinets.id, id));
+  async find(
+    tx: TenantTx,
+    id: string,
+    tenantId: string,
+    mode: "read" | "update" = "read",
+  ): Promise<CabinetRow | undefined> {
+    const query = tx
+      .select()
+      .from(controlCabinets)
+      .where(and(eq(controlCabinets.tenantId, tenantId), eq(controlCabinets.id, id)));
+    const [row] = await (mode === "update" ? query.for("update") : query);
     return row;
   }
 
@@ -122,7 +206,13 @@ export class CabinetRepository {
       savepoint
         .update(controlCabinets)
         .set({ ...values, version: sql`${controlCabinets.version} + 1`, updatedAt: sql`now()` })
-        .where(and(eq(controlCabinets.id, before.id), eq(controlCabinets.version, expectedVersion)))
+        .where(
+          and(
+            eq(controlCabinets.tenantId, actor.tenantId),
+            eq(controlCabinets.id, before.id),
+            eq(controlCabinets.version, expectedVersion),
+          ),
+        )
         .returning(),
     );
     if (!updated.ok) {

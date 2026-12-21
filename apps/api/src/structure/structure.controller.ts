@@ -1,3 +1,4 @@
+import { networkFieldMessage } from "@infralink/domain";
 import {
   Body,
   Controller,
@@ -29,6 +30,7 @@ import {
   buildingGroupSchema,
   buildingGroupSummarySchema,
   cabinetDetailSchema,
+  explorerSearchSchema,
   cabinetSchema,
   cabinetSummarySchema,
   changeIwsCodeBody,
@@ -44,6 +46,7 @@ import {
   createRoomBody,
   iwsCodeBody,
   iwsCodeSchema,
+  iwsImpactSchema,
   mstpSchema,
   plantSchema,
   projectSchema,
@@ -168,8 +171,10 @@ function httpError(error: StructureError): never {
           ? "Diese Device Instance ist im Mandanten bereits vergeben; bitte eine freie manuell setzen."
           : "Die Device Instance liegt ausserhalb von 0–4'194'302; bitte manuell setzen.",
       );
+    case "INVALID_VLAN":
+      throw apiError(422, error.code, "VLAN-ID als ganze Zahl von 1 bis 4094 eingeben.");
     case "PR-10":
-      throw apiError(422, "PR-10", `Ungültige Adresse im Feld ${error.field}: «${error.value}».`);
+      throw apiError(422, "PR-10", networkFieldMessage(error.field));
     case "NO_FREE_NUMBER":
       throw apiError(409, "NO_FREE_NUMBER", `Keine freie Nummer mehr (${error.scope}).`);
     case "IWS_REQUIRED":
@@ -298,6 +303,27 @@ export class StructureController {
     return groups.map((group) => buildingGroupSummarySchema.parse(group));
   }
 
+  /** FA-201, FA-302. Höchstens 30 sichtbare Pfade, genaue Treffer zuerst. */
+  @Get("structure/search")
+  @ApiQuery({ name: "q", required: true, type: String })
+  @ApiQuery({ name: "projectId", required: false, schema: { type: "string", format: "uuid" } })
+  @ApiQuery({ name: "offset", required: false, type: Number })
+  @ZodResponse(200, explorerSearchSchema)
+  async search(
+    @CurrentTenant() context: TenantContext,
+    @Query("q") query: string,
+    @Query("projectId", projectQuery) projectId: string | undefined,
+    @Query("offset", new ParseIntPipe({ optional: true })) offset: number | undefined,
+  ): Promise<Dto<typeof explorerSearchSchema>> {
+    const parsed = z.string().trim().min(1).max(200).safeParse(query);
+    if (!parsed.success) {
+      throw apiError(400, "INVALID_SEARCH", "Einen Suchbegriff mit 1 bis 200 Zeichen eingeben.");
+    }
+    return explorerSearchSchema.parse(
+      await this.structure.search(context, parsed.data, projectId, Math.max(0, offset ?? 0)),
+    );
+  }
+
   @Post("building-groups")
   @ZodResponse(201, buildingGroupSchema)
   async createBuildingGroup(
@@ -329,7 +355,7 @@ export class StructureController {
     @Param("id", ParseUUIDPipe) id: string,
     @Body({ schema: setIwsCodesBody }) body: SetIwsCodesBody,
   ): Promise<void> {
-    unwrap(await this.structure.setBuildingGroupIws(context, id, body.iwsCodeIds));
+    unwrap(await this.structure.setBuildingGroupIws(context, id, body.version, body.iwsCodeIds));
   }
 
   /** Nächste freie Anlage- und Schaltschrank-Nr. (FA-203). */
@@ -390,6 +416,16 @@ export class StructureController {
     @Body({ schema: iwsCodeBody }) body: IwsCodeBody,
   ): Promise<Dto<typeof iwsCodeSchema>> {
     return toIws(unwrap(await this.structure.createIwsCode(context, body)));
+  }
+
+  /** Wirkung der Korrektur über alle betroffenen Schaltschränke, nur für die Stammdatenpflege. */
+  @Get("iws-codes/:id/impact")
+  @ZodResponse(200, iwsImpactSchema)
+  async iwsImpact(
+    @CurrentTenant() context: TenantContext,
+    @Param("id", ParseUUIDPipe) id: string,
+  ): Promise<Dto<typeof iwsImpactSchema>> {
+    return unwrap(await this.structure.iwsImpact(context, id));
   }
 
   /** IWS-Code ändern; abhängige Objektnamen werden umbenannt (FA-201, FA-204). */
@@ -590,7 +626,7 @@ export class StructureController {
     @Param("id", ParseUUIDPipe) id: string,
     @Body({ schema: setPlantsBody }) body: SetPlantsBody,
   ): Promise<void> {
-    unwrap(await this.structure.setControllerPlants(context, id, body.plantIds));
+    unwrap(await this.structure.setControllerPlants(context, id, body.version, body.plantIds));
   }
 
   /** MS/TP-Gerät mit nächstem 2. Buchstaben (FA-209). */

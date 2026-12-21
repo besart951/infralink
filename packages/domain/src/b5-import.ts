@@ -4,12 +4,78 @@ import { b2ReferenceLookup, NO_STATE_TEXT, plantOfName } from "./b5.ts";
 import type { CatalogTemplate, StateTextEntry } from "./catalog-import.ts";
 import type { CustomObjectValues, DeviceInput, ObjectValues } from "./field-device.ts";
 import { materializeDevice, templateCandidates } from "./field-device.ts";
+import { normalizeVlan } from "./formats.ts";
 import type { B4Combination, IwsCode, TemplateObject } from "./model.ts";
 import { templateObjectKey } from "./project-template.ts";
 import { objectAddress } from "./template.ts";
 import type { NamingScheme } from "./naming.ts";
+import { formatGaDevice } from "./naming.ts";
+import type { Result } from "./result.ts";
+import { err, ok } from "./result.ts";
 import type { HwPointCounts } from "./values.ts";
 import { HW_POINTS } from "./values.ts";
+
+/** FA-205, FA-209: Die beiden letzten Stellen unterscheiden das eigene Blatt und das konkrete Busgerät. */
+export type B5GaDevice = {
+  readonly controller: string;
+  readonly bus: { readonly letter: string; readonly deviceTypeLetter: string } | undefined;
+};
+
+const B5_GA_ERRORS = { format: "format", unassigned: "unassigned" } as const;
+type B5GaError = (typeof B5_GA_ERRORS)[keyof typeof B5_GA_ERRORS];
+
+export function parseB5GaDevice(value: string): Result<B5GaDevice, B5GaError> {
+  const controller = value.charAt(0);
+  const letter = value.charAt(1);
+  const deviceTypeLetter = value.slice(2);
+  if (!formatGaDevice(controller, letter, deviceTypeLetter).ok) {
+    return err(B5_GA_ERRORS.format);
+  }
+  if (letter === "A") {
+    return deviceTypeLetter === "A"
+      ? ok({ controller, bus: undefined })
+      : err(B5_GA_ERRORS.unassigned);
+  }
+  return ok({ controller, bus: { letter, deviceTypeLetter } });
+}
+
+/** FA-207, FA-209. Alle Blätter einer SPS teilen ihre optionale VLAN-ID. */
+export function b5ControllerVlans(
+  sheets: ReadonlyArray<Pick<B5ReadController, "sheet" | "gaDevice" | "vlan">>,
+  previous: ReadonlyMap<string, string | null>,
+) {
+  const values = new Map<string, string>();
+  const blockers: Array<string> = [];
+  for (const { sheet, gaDevice, vlan } of sheets) {
+    const code = parseB5GaDevice(gaDevice);
+    if (!code.ok) {
+      continue;
+    }
+    const letter = code.value.controller;
+    const stored = previous.get(letter);
+    const result = normalizeVlan(vlan ?? null, stored);
+    if (!result.ok) {
+      blockers.push(`${sheet}: VLAN-ID muss eine ganze Zahl von 1 bis 4094 sein.`);
+      continue;
+    }
+    if (result.value === null) {
+      continue;
+    }
+    // «00042» und «42» sind dieselbe ID. Ein unveränderter Altwert behält
+    // seine Schreibweise, auch wenn nur das Busblatt die kürzere Form enthält.
+    const prior = normalizeVlan(stored ?? null);
+    const value = stored && prior.ok && prior.value === result.value ? stored : result.value;
+    const first = values.get(letter);
+    if (first !== undefined && first !== value) {
+      blockers.push(
+        `${sheet}: widersprüchliche VLAN-IDs für Controller ${letter} (${first} und ${value}).`,
+      );
+      continue;
+    }
+    values.set(letter, value);
+  }
+  return { values, blockers };
+}
 
 /**
  * Plan für den Import bestehender B5-Dateien (Pflichtenheft 6.2, ADR 0007): Vorlage pro Feldgerät, Varianten als
@@ -42,6 +108,7 @@ export type B5TemplateChoice =
 
 export type B5PlannedDevice = {
   readonly device: B5ReadDevice;
+  readonly targetDeviceName: string;
   /** Zuordnung je Quellzeile vor dem Zusammenfassen der Werte nach Adresse (T-03). */
   readonly nameCollision: boolean;
   readonly objectNames: ReadonlyArray<{
@@ -439,7 +506,7 @@ function planObjectValues(
       values[address] = change;
     }
   }
-  return { values, objectNames };
+  return { values, objectNames, targetDeviceName: built.value.fieldDeviceName };
 }
 
 /**
@@ -449,6 +516,7 @@ function planObjectValues(
 export function planB5Import(
   controllers: ReadonlyArray<B5ReadController>,
   catalog: B5ImportCatalog,
+  cabinet?: Pick<Names, "iws" | "buildingGroup">,
 ): B5ImportPlan {
   const reference = b2ReferenceLookup(catalog.stateTexts);
   const devices: Array<Omit<B5PlannedDevice, "nameCollision">> = [];
@@ -464,8 +532,8 @@ export function planB5Import(
       continue;
     }
     const names: Names = {
-      iws,
-      buildingGroup: controller.buildingGroup,
+      iws: cabinet?.iws ?? iws,
+      buildingGroup: cabinet?.buildingGroup ?? controller.buildingGroup,
       gaDevice: controller.gaDevice,
     };
     for (const device of controller.devices) {
@@ -658,6 +726,7 @@ export function planB5Import(
         systemPartApparatusText: text,
         objectValues: planned.values,
         objectNames: planned.objectNames,
+        targetDeviceName: planned.targetDeviceName,
         b4Known,
         systemPartText: designation.systemPartText,
         apparatusText: designation.apparatusText,

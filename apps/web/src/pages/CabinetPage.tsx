@@ -1,4 +1,4 @@
-import { canEditMasterData, lowerThanFirstPlant, suggestControllerLetter } from "@infralink/domain";
+import { controllerGaDevice, canEditMasterData, lowerThanFirstPlant } from "@infralink/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import type { FormEvent } from "react";
@@ -21,12 +21,15 @@ import {
   MetaBar,
   PanelHeader,
   Tag,
-  Toggle,
 } from "../design-system/index.ts";
 import { ExportButton } from "../exports/ExportButton.tsx";
 import { useNotify } from "../feedback/toaster.tsx";
 import { LoadError } from "../feedback/LoadError.tsx";
 import { TableScroll } from "../shell/TableScroll.tsx";
+
+import { ControllerDialog } from "./controller/ControllerDialog.tsx";
+import { ControllerPlants } from "./controller/ControllerPlants.tsx";
+import { MstpDialog } from "./controller/MstpDialog.tsx";
 
 const route = getRouteApi("/m/$tenantId/schraenke/$cabinetId");
 
@@ -54,7 +57,8 @@ export function CabinetPage() {
   const notify = useNotify();
   const [editOpen, setEditOpen] = useState(false);
   const [plantOpen, setPlantOpen] = useState(false);
-  const [controllerOpen, setControllerOpen] = useState(false);
+  const [controllerOpen, setControllerOpen] = useState<string>();
+  const [bus, setBus] = useState<{ controllerId: string; deviceId?: string }>();
   const [renumber, setRenumber] = useState<RenumberTarget>();
 
   const confirm = useMutation({
@@ -104,26 +108,43 @@ export function CabinetPage() {
       </section>
     );
   }
+  const current = detail.controllers.find((row) => row.id === controllerOpen);
   const owner = member !== undefined && canEditMasterData(member);
-  const controllerLink = (letter: string, plantCode?: number, plantId?: string) => (
-    <Link
-      className="il-mono"
-      key={letter}
-      to="/m/$tenantId/anlagen/$group/$cabinet/$controller"
-      params={{
-        tenantId,
-        group: String(detail.buildingGroup.number).padStart(3, "0"),
-        cabinet: detail.number.slice(4),
-        controller: letter + "AA",
-      }}
-      search={plantId ? { plantId } : {}}
-      aria-label={
-        plantCode ? "Anlage " + plantCode + " bei " + letter + "AA" : "Controller " + letter + "AA"
-      }
-    >
-      {letter}AA
-    </Link>
-  );
+  const busParent = detail.controllers.find((row) => row.id === bus?.controllerId);
+  const busDevice = busParent?.mstpDevices.find((row) => row.id === bus?.deviceId);
+  const controllerLink = (
+    gaDevice: string,
+    plantCode?: number,
+    plantId?: string,
+    busName?: string,
+  ) =>
+    detail.canOpenObjectLists ? (
+      <Link
+        className="il-mono"
+        key={gaDevice}
+        to="/m/$tenantId/anlagen/$group/$cabinet/$controller"
+        params={{
+          tenantId,
+          group: String(detail.buildingGroup.number).padStart(3, "0"),
+          cabinet: detail.number.slice(4),
+          controller: gaDevice,
+        }}
+        search={plantId ? { plantId } : {}}
+        aria-label={
+          plantCode
+            ? "Anlage " + plantCode + " bei " + gaDevice
+            : busName !== undefined
+              ? "MS/TP-Gerät " + gaDevice + " " + busName
+              : "Controller " + gaDevice
+        }
+      >
+        {gaDevice}
+      </Link>
+    ) : (
+      <span key={gaDevice} className="il-mono">
+        {gaDevice}
+      </span>
+    );
   const iws = detail.iwsCode === null ? "–" : `${detail.iwsCode.letter}${detail.iwsCode.number}`;
 
   return (
@@ -137,19 +158,21 @@ export function CabinetPage() {
         }
         actions={
           <div className="app-actions">
-            <ExportButton
-              tenantId={tenantId}
-              label="B5 exportieren"
-              request={async () =>
-                unwrap(
-                  await api.POST("/cabinets/{id}/exports", {
-                    params: { path: { id: detail.id }, header: tenantHeader(tenantId) },
-                    body: { kind: "b5-xlsx" },
-                  }),
-                )
-              }
-            />
-            {detail.hasB5Reference ? (
+            {detail.canOpenObjectLists ? (
+              <ExportButton
+                tenantId={tenantId}
+                label="B5 exportieren"
+                request={async () =>
+                  unwrap(
+                    await api.POST("/cabinets/{id}/exports", {
+                      params: { path: { id: detail.id }, header: tenantHeader(tenantId) },
+                      body: { kind: "b5-xlsx" },
+                    }),
+                  )
+                }
+              />
+            ) : null}
+            {detail.canOpenObjectLists && detail.hasB5Reference ? (
               <ExportButton
                 tenantId={tenantId}
                 label="B5-Referenz"
@@ -194,6 +217,7 @@ export function CabinetPage() {
             label: "Gebäudegruppe",
             value: `${detail.buildingGroup.number} ${detail.buildingGroup.name}`,
           },
+          { label: "Sektor", value: detail.buildingGroup.sector || "–" },
           { label: "IWS", value: iws },
           { label: "Raum", value: detail.roomNumber ?? "–" },
           {
@@ -226,7 +250,7 @@ export function CabinetPage() {
         <EmptyState title="Keine Anlagen" text="Dieser Schaltschrank hat noch keine Anlage." />
       ) : (
         <TableScroll label="Anlagen">
-          <table className="il-table app-table">
+          <table className="il-table app-table app-plant-table">
             <thead>
               <tr>
                 <th scope="col">Anlage</th>
@@ -251,7 +275,9 @@ export function CabinetPage() {
                       <div className="app-actions">
                         {detail.controllers
                           .filter((c) => c.plantIds.includes(plant.id))
-                          .map((c) => controllerLink(c.letter, plant.code, plant.id))}
+                          .map((c) =>
+                            controllerLink(controllerGaDevice(c.letter), plant.code, plant.id),
+                          )}
                       </div>
                     ) : (
                       "–"
@@ -307,19 +333,29 @@ export function CabinetPage() {
       <div className="app-section-head">
         <h2 className="il-panel-label">SPS-Controller</h2>
         {detail.canEdit ? (
-          <Button icon="plus" onClick={() => setControllerOpen(true)}>
-            Controller
-          </Button>
+          detail.controllerSuggestion ? (
+            <Button icon="plus" onClick={() => setControllerOpen("new")}>
+              Controller
+            </Button>
+          ) : (
+            <span className="il-field-hint">Alle Controller-Buchstaben sind vergeben.</span>
+          )
         ) : null}
       </div>
+      {detail.canOpenObjectLists ? null : (
+        <p className="il-td-meta">
+          Objektlisten und B5-Export sind nur mit Zugang zu einem offenen Projekt verfügbar.
+        </p>
+      )}
       {detail.controllers.length === 0 ? (
         <EmptyState title="Keine Controller" text="Der erste Controller erhält den Buchstaben A." />
       ) : (
         <TableScroll label="SPS-Controller">
-          <table className="il-table app-table">
+          <table className="il-table app-table app-sps-table">
             <thead>
               <tr>
                 <th scope="col">GA-Gerät</th>
+                <th scope="col">SPS-Beschreibung</th>
                 <th scope="col">Device Name</th>
                 <th scope="col">Instance</th>
                 <th scope="col">IP</th>
@@ -327,32 +363,83 @@ export function CabinetPage() {
                 <th scope="col">Inhalt</th>
               </tr>
             </thead>
-            <tbody>
-              {detail.controllers.map((controller) => (
-                <tr key={controller.id}>
-                  <td className="il-mono">
-                    {controllerLink(controller.letter)}
-                    {controller.mstpDevices.map((device) => (
-                      <span key={device.id} className="il-field-hint app-row-issue">
-                        {device.gaDevice} {device.name}
-                      </span>
-                    ))}
+            {detail.controllers.map((controller) => (
+              <tbody key={controller.id}>
+                <tr>
+                  <td>
+                    <div className="app-actions">
+                      {controllerLink(controllerGaDevice(controller.letter))}
+                      {controller.canEditStructure ? (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-label={`MS/TP-Gerät bei ${controllerGaDevice(controller.letter)} anlegen`}
+                          onClick={() => setBus({ controllerId: controller.id })}
+                        >
+                          + MS/TP
+                        </Button>
+                      ) : null}
+                    </div>
+                  </td>
+                  <td className="app-sps-description">
+                    <span>{controller.description || "–"}</span>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={"Kopfdaten " + controllerGaDevice(controller.letter)}
+                      onClick={() => setControllerOpen(controller.id)}
+                    >
+                      Kopfdaten
+                    </Button>
                   </td>
                   <td className="il-mono">{controller.deviceName ?? "–"}</td>
                   <td className="il-mono">{controller.deviceInstance}</td>
                   <td className="il-mono">
                     {controller.ipAddress === "" ? "–" : controller.ipAddress}
                   </td>
-                  <td className="il-mono">
-                    {detail.plants
-                      .filter((plant) => controller.plantIds.includes(plant.id))
-                      .map((plant) => plant.code)
-                      .join(", ") || "–"}
+                  <td>
+                    <ControllerPlants
+                      tenantId={tenantId}
+                      plants={detail.plants}
+                      controller={controller}
+                    />
                   </td>
                   <td>{countLabel(controller.counts)}</td>
                 </tr>
-              ))}
-            </tbody>
+                {controller.mstpDevices.map((device) => (
+                  <tr key={device.id} className="app-sps-bus">
+                    <td>
+                      <div className="app-actions">
+                        {controllerLink(device.gaDevice, undefined, undefined, device.name)}
+                        <span className="il-td-meta">
+                          MS/TP an {controllerGaDevice(controller.letter)}
+                        </span>
+                      </div>
+                    </td>
+                    <td colSpan={5}>
+                      <div className="app-actions">
+                        <span>{device.name || "–"}</span>
+                        {controller.canEditStructure ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            aria-label={`MS/TP-Gerät ${device.gaDevice} umbenennen`}
+                            onClick={() =>
+                              setBus({ controllerId: controller.id, deviceId: device.id })
+                            }
+                          >
+                            Umbenennen
+                          </Button>
+                        ) : null}
+                      </div>
+                    </td>
+                    <td>
+                      <span className="il-td-meta">davon {countLabel(device.counts)}</span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            ))}
           </table>
         </TableScroll>
       )}
@@ -371,11 +458,22 @@ export function CabinetPage() {
           onClose={() => setRenumber(undefined)}
         />
       )}
-      {controllerOpen ? (
+      {busParent?.canEditStructure && (!bus?.deviceId || busDevice) ? (
+        <MstpDialog
+          tenantId={tenantId}
+          controllerId={busParent.id}
+          letter={busParent.letter}
+          device={busDevice}
+          onClose={() => setBus(undefined)}
+        />
+      ) : null}
+      {controllerOpen === "new" || current ? (
         <ControllerDialog
           tenantId={tenantId}
-          detail={detail}
-          onClose={() => setControllerOpen(false)}
+          target={
+            current ? { kind: "edit", controller: current } : { kind: "new", cabinet: detail }
+          }
+          onClose={() => setControllerOpen(undefined)}
         />
       ) : null}
     </section>
@@ -392,6 +490,10 @@ function EditCabinetDialog({ tenantId, detail, onClose }: DialogProps) {
   const queryClient = useQueryClient();
   const notify = useNotify();
   const groups = useQuery(buildingGroupsQuery(tenantId));
+  const [initial] = useState(detail);
+  const stale =
+    detail.version !== initial.version || detail.iwsCode?.version !== initial.iwsCode?.version;
+  const canAssign = detail.controllers.every((controller) => controller.canEditStructure);
   const [name, setName] = useState(detail.name);
   const [roomNumber, setRoomNumber] = useState(detail.roomNumber ?? "");
   const [iwsCodeId, setIwsCodeId] = useState(detail.iwsCodeId ?? "");
@@ -411,7 +513,7 @@ function EditCabinetDialog({ tenantId, detail, onClose }: DialogProps) {
             roomNumber: roomNumber.trim() === "" ? null : roomNumber.trim(),
             iwsCodeId: iwsCodeId === "" ? null : iwsCodeId,
             remark: remark.trim() === "" ? null : remark.trim(),
-            version: detail.version,
+            version: initial.version,
           },
         }),
       ),
@@ -425,7 +527,9 @@ function EditCabinetDialog({ tenantId, detail, onClose }: DialogProps) {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    save.mutate();
+    if (!stale && !save.isPending && (canAssign || iwsCodeId === (initial.iwsCodeId ?? ""))) {
+      save.mutate();
+    }
   }
 
   return (
@@ -436,7 +540,14 @@ function EditCabinetDialog({ tenantId, detail, onClose }: DialogProps) {
       footer={
         <>
           <Button onClick={onClose}>Abbrechen</Button>
-          <Button type="submit" form="cabinet-form" variant="primary" disabled={save.isPending}>
+          <Button
+            type="submit"
+            form="cabinet-form"
+            variant="primary"
+            disabled={
+              save.isPending || stale || (!canAssign && iwsCodeId !== (initial.iwsCodeId ?? ""))
+            }
+          >
             Speichern
           </Button>
         </>
@@ -444,7 +555,9 @@ function EditCabinetDialog({ tenantId, detail, onClose }: DialogProps) {
     >
       <form id="cabinet-form" className="app-form" onSubmit={submit}>
         <p className="il-field-error app-form-alert" role="alert">
-          {error ?? ""}
+          {stale
+            ? "Der Schaltschrank oder IWS-Code wurde inzwischen geändert. Bitte erneut öffnen."
+            : (error ?? "")}
         </p>
         <Field
           label="Bezeichnung"
@@ -458,16 +571,26 @@ function EditCabinetDialog({ tenantId, detail, onClose }: DialogProps) {
           value={roomNumber}
           onChange={(event) => setRoomNumber(event.target.value)}
         />
-        <Field
-          label="IWS-Code"
-          hint="Ein neuer IWS-Code benennt alle Objektnamen dieses Schaltschranks um."
-          value={iwsCodeId}
-          options={[
-            { value: "", label: "– kein IWS-Code –" },
-            ...iwsOptions.map((iws) => ({ value: iws.id, label: `${iws.letter}${iws.number}` })),
-          ]}
-          onChange={(event) => setIwsCodeId(event.target.value)}
-        />
+        {canAssign ? (
+          <Field
+            label="IWS-Code"
+            hint={`Eine Änderung betrifft nur diesen Schaltschrank und ${detail.counts.objects} ${detail.counts.objects === 1 ? "Objekt" : "Objekte"}. Geräte- und Objektnamen ändern sich mit dem Code.`}
+            value={iwsCodeId}
+            options={[
+              ...(detail.counts.objects === 0 || detail.iwsCode === null
+                ? [{ value: "", label: "– kein IWS-Code –" }]
+                : []),
+              ...iwsOptions.map((iws) => ({ value: iws.id, label: `${iws.letter}${iws.number}` })),
+            ]}
+            onChange={(event) => setIwsCodeId(event.target.value)}
+          />
+        ) : (
+          <p>
+            IWS-Code{" "}
+            <strong>{detail.iwsCode ? detail.iwsCode.letter + detail.iwsCode.number : "–"}</strong>{" "}
+            · Die Zuordnung ist gesperrt, solange eine SPS im Schrank nicht bearbeitet werden darf.
+          </p>
+        )}
         <Field
           label="Bemerkung"
           hint="Eigene Bemerkung in InfraLink; der Import der Anlagedatenbank ändert sie nicht."
@@ -654,166 +777,6 @@ function PlantDialog({ tenantId, detail, onClose }: DialogProps) {
             />
           </>
         ) : null}
-      </form>
-    </Dialog>
-  );
-}
-
-/** Neuer Controller: Buchstabe und Device Instance schlägt der Server vor (FA-205, FA-206); Anlagen nur aus diesem Schrank (FA-208). */
-function ControllerDialog({ tenantId, detail, onClose }: DialogProps) {
-  const queryClient = useQueryClient();
-  const notify = useNotify();
-  const [fields, setFields] = useState({
-    description: "",
-    location: "",
-    ipAddress: "",
-    subnetMask: "",
-    gateway: "",
-    vlan: "",
-    deviceInstance: "",
-  });
-  const [plantIds, setPlantIds] = useState<ReadonlySet<string>>(new Set());
-  const [error, setError] = useState<string>();
-  const suggested = suggestControllerLetter(
-    detail.controllers.map((controller) => controller.letter),
-  );
-  const next = suggested.ok ? suggested.value : "?";
-
-  const create = useMutation({
-    mutationFn: async () =>
-      unwrap(
-        await api.POST("/cabinets/{id}/controllers", {
-          params: { path: { id: detail.id }, header: tenantHeader(tenantId) },
-          body: {
-            description: fields.description,
-            location: fields.location,
-            ipAddress: fields.ipAddress,
-            subnetMask: fields.subnetMask,
-            gateway: fields.gateway,
-            vlan: fields.vlan.trim() === "" ? null : fields.vlan,
-            deviceInstance:
-              fields.deviceInstance.trim() === "" ? undefined : Number(fields.deviceInstance),
-            plantIds: [...plantIds],
-          },
-        }),
-      ),
-    onSuccess: async (saved) => {
-      await queryClient.invalidateQueries({ queryKey: structureKey(tenantId) });
-      notify(
-        `Controller ${saved.controller.letter}AA angelegt, Instance ${saved.controller.deviceInstance}` +
-          (saved.gatewayOutsideSubnet
-            ? ". Hinweis: Gateway liegt ausserhalb des Subnetzes (PR-10)."
-            : ""),
-        saved.gatewayOutsideSubnet ? "info" : "ok",
-      );
-      onClose();
-    },
-    onError: (failure) => setError(message(failure)),
-  });
-
-  function set(field: keyof typeof fields, value: string) {
-    setFields((current) => ({ ...current, [field]: value }));
-  }
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    create.mutate();
-  }
-
-  return (
-    <Dialog
-      open
-      wide
-      title={`Controller ${next}AA anlegen`}
-      onClose={onClose}
-      footer={
-        <>
-          <Button onClick={onClose}>Abbrechen</Button>
-          <Button
-            type="submit"
-            form="controller-form"
-            variant="primary"
-            disabled={create.isPending}
-          >
-            Anlegen
-          </Button>
-        </>
-      }
-    >
-      <form id="controller-form" className="app-form" onSubmit={submit}>
-        <p className="il-field-error app-form-alert" role="alert">
-          {error ?? ""}
-        </p>
-        <Field
-          label="Device Instance"
-          hint="Leer lassen für den Vorschlag aus IWS, Buchstabe und Gebäudegruppe (FA-206)."
-          inputMode="numeric"
-          mono
-          value={fields.deviceInstance}
-          onChange={(event) => set("deviceInstance", event.target.value)}
-        />
-        <Field
-          label="Description"
-          value={fields.description}
-          onChange={(event) => set("description", event.target.value)}
-        />
-        <Field
-          label="Location"
-          value={fields.location}
-          onChange={(event) => set("location", event.target.value)}
-        />
-        <div className="app-form-row">
-          <Field
-            label="IP-Adresse"
-            mono
-            inputMode="decimal"
-            value={fields.ipAddress}
-            onChange={(event) => set("ipAddress", event.target.value)}
-          />
-          <Field
-            label="Subnetzmaske"
-            mono
-            inputMode="decimal"
-            value={fields.subnetMask}
-            onChange={(event) => set("subnetMask", event.target.value)}
-          />
-          <Field
-            label="Gateway"
-            mono
-            inputMode="decimal"
-            value={fields.gateway}
-            onChange={(event) => set("gateway", event.target.value)}
-          />
-          <Field
-            label="VLAN"
-            mono
-            value={fields.vlan}
-            onChange={(event) => set("vlan", event.target.value)}
-          />
-        </div>
-        {detail.plants.length === 0 ? null : (
-          <fieldset className="app-fieldset">
-            <legend className="il-panel-label">Gesteuerte Anlagen</legend>
-            {detail.plants.map((plant) => (
-              <label key={plant.id} className="app-toggle-row">
-                <Toggle
-                  label={`${plant.number} ${plant.name}`}
-                  checked={plantIds.has(plant.id)}
-                  onChange={(event) => {
-                    const updated = new Set(plantIds);
-                    if (event.target.checked) {
-                      updated.add(plant.id);
-                    } else {
-                      updated.delete(plant.id);
-                    }
-                    setPlantIds(updated);
-                  }}
-                />
-                <span className="il-mono">{plant.code}</span> {plant.name}
-              </label>
-            ))}
-          </fieldset>
-        )}
       </form>
     </Dialog>
   );

@@ -1,4 +1,4 @@
-import { cabinetDetailSchema } from "../../src/structure/structure.schemas.ts";
+import { cabinetDetailSchema, mstpSchema } from "../../src/structure/structure.schemas.ts";
 import { randomUUID } from "node:crypto";
 import type TestAgent from "supertest/lib/agent.js";
 import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
@@ -16,6 +16,9 @@ import {
   objectPageSchema,
   previewSchema,
 } from "../../src/devices/field-device.schemas.ts";
+import { inTenantTransaction } from "../../src/db/tenant-transactions.ts";
+import { FieldDeviceRepository } from "../../src/devices/field-device.repository.ts";
+import { CountsRepository } from "../../src/structure/counts.repository.ts";
 import { insertId } from "../db/database.fixture.ts";
 import type { Harness, JsonBody } from "../support/harness.ts";
 import { startHarness } from "../support/harness.ts";
@@ -753,6 +756,112 @@ describe("Gesendeter Gesamtstand (Review M7)", () => {
   });
 });
 
+describe("MS/TP unter der SPS (FA-209, FA-552)", () => {
+  test("Vorschau und Anlage dürfen kein unbekanntes Busgerät als BAA behandeln", async () => {
+    const path = `/controllers/${ids.controllerB}/field-devices`;
+    const mstpDeviceId = randomUUID();
+    for (const suffix of ["/preview", ""]) {
+      expect((await h.call(planner, "post", path + suffix, body({ mstpDeviceId }))).status).toBe(
+        404,
+      );
+    }
+    expect(
+      (
+        await h.call(
+          planner,
+          "get",
+          `/controllers/${ids.controllerB}/field-device-options?mstpDeviceId=${mstpDeviceId}`,
+        )
+      ).status,
+    ).toBe(404);
+  });
+
+  test("BBA mit eigener Vorschau, Geräteliste, Zählern und gefilterter Objektseite, Gesamtprüfung bleibt vollständig", async () => {
+    const path = `/controllers/${ids.controllerB}`;
+    const mstp = mstpSchema.parse(
+      (await h.call(owner, "post", path + "/mstp-devices", { name: "Raumregler" })).body,
+    );
+    expect(mstp.gaDevice).toBe("BBA");
+    const rename = `/mstp-devices/${mstp.id}`;
+    const change = { version: mstp.version, name: "Regler West" };
+    expect((await h.call(owner, "patch", rename, change)).body).toMatchObject({
+      gaDevice: "BBA",
+      name: "Regler West",
+    });
+    expect((await h.call(owner, "patch", rename, change)).status).toBe(409);
+    const devices = path + "/field-devices";
+    const input = body({ mstpDeviceId: mstp.id, position: 14, textIndividual: "1-146" });
+    const preview = previewSchema.parse(
+      (await h.call(planner, "post", devices + "/preview", input)).body,
+    );
+    expect(preview.fieldDeviceName).toBe("B015_228_2111_BBA_R03Vtl14");
+    const created = createdDeviceSchema.parse((await h.call(planner, "post", devices, input)).body);
+    const list = async (query = "") =>
+      deviceListSchema.parse((await h.call(planner, "get", devices + query)).body);
+    const query = "?mstpDeviceId=" + mstp.id;
+    const bus = await list(query);
+    expect(bus.devices).toMatchObject([
+      { id: created.id, mstpDeviceId: mstp.id, name: preview.fieldDeviceName },
+    ]);
+    expect(bus.counters.types.AO).toBe(1);
+    expect(bus.counters.hw.AO).toBe(1);
+    const cabinet = cabinetDetailSchema.parse(
+      (await h.call(owner, "get", `/cabinets/${ids.cabinet}`)).body,
+    );
+    const b = cabinet.controllers.find((controller) => controller.id === ids.controllerB);
+    expect(b?.mstpDevices).toMatchObject([
+      { gaDevice: "BBA", counts: { fieldDevices: 1, objects: 1 } },
+    ]);
+    const plant = b?.plantCounts.find((plant) => plant.plantId === ids.plant2111);
+    expect(plant?.direct.fieldDevices).toBe((plant?.fieldDevices ?? 0) - 1);
+    expect(plant?.direct.objects).toBe((plant?.objects ?? 0) - 1);
+    const direct = await list("?mstpDeviceId=direct");
+    expect(direct.devices.every((device) => device.mstpDeviceId === null)).toBe(true);
+    expect((await list()).devices.length).toBe(direct.devices.length + 1);
+    const page = async (search: string) =>
+      objectPageSchema.parse((await h.call(planner, "get", path + "/objects" + search)).body);
+    expect(await page(query + "&type=AO&limit=1")).toMatchObject({
+      total: 1,
+      rows: [{ objectName: "B015_228_2111_BBA_R03Vtl14_AO01" }],
+    });
+    expect((await page(query + "&offset=1")).total).toBe(1);
+    expect((await page("?mstpDeviceId=direct&q=BBA")).total).toBe(0);
+    expect((await page("?q=BBA")).total).toBe(1);
+    expect((await h.call(owner, "get", path + "/objects?mstpDeviceId=invalid")).status).toBe(400);
+  });
+  test("FA-101, FA-209: die Abfragen zu Objektlisten und Zählern filtern zusätzlich zur RLS nach Mandant", async () => {
+    const counts = new CountsRepository();
+    const devices = new FieldDeviceRepository();
+    const other = randomUUID();
+    await inTenantTransaction(h.database.app.db, h.tenant, async (tx) => {
+      const own = await counts.perAssignment(tx, [ids.controllerB], h.tenant);
+      expect(own.byBus.size).toBe(1);
+      expect((await counts.perAssignment(tx, [ids.controllerB], other)).byBus.size).toBe(0);
+      expect((await counts.perCabinet(tx, [ids.cabinet], other)).size).toBe(0);
+      expect((await counts.perPlant(tx, [ids.plant2111], other)).size).toBe(0);
+      const foreign = { id: ids.controllerB, tenantId: other };
+      expect(await devices.listByController(tx, foreign, null)).toEqual([]);
+      expect(await devices.counterRows(tx, foreign, null)).toEqual([]);
+      expect(await devices.objectsOfController(tx, foreign)).toEqual([]);
+      expect(
+        await devices.objectPage(
+          tx,
+          foreign,
+          {
+            type: undefined,
+            plantId: undefined,
+            deviation: undefined,
+            responsibility: undefined,
+            query: undefined,
+            fieldDeviceIds: undefined,
+          },
+          { offset: 0, limit: 1 },
+        ),
+      ).toEqual({ total: 0, rows: [] });
+    });
+  });
+});
+
 describe("Rechte nach Status (Pflichtenheft 2.3, T-07)", () => {
   test("in Prüfung ist alles gesperrt; in Phase 5 bearbeitet der Unternehmer nur U-Objekte", async () => {
     const original = await deviceNamed("ZulTem01");
@@ -888,7 +997,14 @@ describe("Leistung (NFA-102)", () => {
       controllers: expect.arrayContaining([
         expect.objectContaining({
           id: controllerC,
-          plantCounts: [{ plantId: ids.plant2111, fieldDevices: 0, objects: 0 }],
+          plantCounts: [
+            {
+              plantId: ids.plant2111,
+              fieldDevices: 0,
+              objects: 0,
+              direct: { fieldDevices: 0, objects: 0 },
+            },
+          ],
         }),
       ]),
     });
@@ -949,7 +1065,14 @@ describe("Leistung (NFA-102)", () => {
       controllers: expect.arrayContaining([
         expect.objectContaining({
           id: controllerC,
-          plantCounts: [{ plantId: ids.plant2111, fieldDevices: 2000, objects: 20_000 }],
+          plantCounts: [
+            {
+              plantId: ids.plant2111,
+              fieldDevices: 2000,
+              objects: 20_000,
+              direct: { fieldDevices: 2000, objects: 20_000 },
+            },
+          ],
         }),
       ]),
     });

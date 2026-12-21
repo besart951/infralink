@@ -21,6 +21,16 @@ export class IwsCodeRepository {
     return row;
   }
 
+  /** FA-204: Bei Zuordnung erst den Zielcode, dann den Schrank und die SPS sperren. */
+  async forAssignment(tx: TenantTx, tenantId: string, id: string): Promise<IwsCodeRow | undefined> {
+    const [row] = await tx
+      .select()
+      .from(iwsCodes)
+      .where(and(eq(iwsCodes.tenantId, tenantId), eq(iwsCodes.id, id)))
+      .for("share");
+    return row;
+  }
+
   async create(
     tx: TenantTx,
     actor: Actor,
@@ -66,7 +76,13 @@ export class IwsCodeRepository {
       savepoint
         .update(iwsCodes)
         .set({ ...values, version: sql`${iwsCodes.version} + 1`, updatedAt: sql`now()` })
-        .where(and(eq(iwsCodes.id, before.id), eq(iwsCodes.version, expectedVersion)))
+        .where(
+          and(
+            eq(iwsCodes.tenantId, actor.tenantId),
+            eq(iwsCodes.id, before.id),
+            eq(iwsCodes.version, expectedVersion),
+          ),
+        )
         .returning(),
     );
     if (!updated.ok) {

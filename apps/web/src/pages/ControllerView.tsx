@@ -1,7 +1,14 @@
 import type { Result } from "@infralink/domain";
-import { err, ok, isLocked, isOneOf, RESPONSIBILITIES } from "@infralink/domain";
+import {
+  controllerGaDevice,
+  err,
+  ok,
+  isLocked,
+  isOneOf,
+  RESPONSIBILITIES,
+} from "@infralink/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getRouteApi, useNavigate } from "@tanstack/react-router";
+import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, tenantHeader, unwrap } from "../api/client.ts";
 import type { DeviceDetailDto, DeviceSummaryDto } from "../api/device-queries.ts";
@@ -29,6 +36,7 @@ import { LoadError } from "../feedback/LoadError.tsx";
 import { useNotify } from "../feedback/toaster.tsx";
 import { expectOk } from "./catalog/shared.ts";
 import type { FormState } from "./controller/DeviceFormDialog.tsx";
+import { ControllerDialog } from "./controller/ControllerDialog.tsx";
 import { CreateDeviceDialog } from "./controller/CreateDeviceDialog.tsx";
 import type { DraftField } from "./controller/device-draft.ts";
 import { deviceOfKey, missingDraftTarget, parseNc, saveBodyOf } from "./controller/device-draft.ts";
@@ -126,6 +134,7 @@ function ControllerWorkspace() {
     }
   };
   const [formState, setFormState] = useState<FormState>();
+  const [headerOpen, setHeaderOpen] = useState(false);
   const [discardRequested, setDiscardRequested] = useState(false);
   const [overlay, setOverlay] = useState<Overlay>();
   const draft = useListDraft<DraftField>({ history: true });
@@ -176,8 +185,15 @@ function ControllerWorkspace() {
   const resolved = useController(tenantId, group, cabinet, gaDevice);
   const controllerId = resolved.controller?.id;
   const presence = usePresence(controllerId, activeDevice);
+  const mstpDeviceId = resolved.mstp?.id ?? "direct";
+  const withBus = (resolved.controller?.mstpDevices.length ?? 0) > 0;
+  const sheetLabel = resolved.mstp
+    ? "MS/TP " + gaDevice
+    : resolved.controller
+      ? "Controller " + gaDevice
+      : "GA-Gerät " + gaDevice;
   const list = useQuery({
-    ...deviceListQuery(tenantId, controllerId ?? ""),
+    ...deviceListQuery(tenantId, controllerId ?? "", mstpDeviceId),
     enabled: controllerId !== undefined,
   });
   const review = useQuery({
@@ -185,6 +201,16 @@ function ControllerWorkspace() {
     enabled: controllerId !== undefined,
   });
   const [reviewOpen, setReviewOpen] = useState(false);
+  // Ein Prüfbericht gilt der ganzen SPS. Bei einem Sprung ins Busgerät bleibt
+  // dessen Entwurf auch nach der Rückkehr sichtbar und unter derselben Sperre.
+  const reviewList = useQuery({
+    ...deviceListQuery(tenantId, controllerId ?? ""),
+    enabled:
+      controllerId !== undefined &&
+      withBus &&
+      !resolved.mstp &&
+      (reviewOpen || dirtyDevices.size > 0),
+  });
 
   // Neue URL von aussen (Zurück, Link): Suchfeld während des Renderns nachführen (React «adjusting state»).
   if (search.q !== seenQuery) {
@@ -408,7 +434,7 @@ function ControllerWorkspace() {
     onDiscardDevice: saveAll.isPending ? undefined : discardDevice,
   };
 
-  const filter = {
+  const selection = {
     type: search.typ,
     q: search.q,
     plantId: search.plantId,
@@ -416,6 +442,7 @@ function ControllerWorkspace() {
     deviation: search.deviation,
     errors: search.errors,
   };
+  const filter = { ...selection, mstpDeviceId };
   const filterKey = JSON.stringify([tenantId, controllerId, filter]);
   const pendingText = text !== (search.q ?? "");
   const changeFilter = (patch: typeof search) =>
@@ -492,6 +519,18 @@ function ControllerWorkspace() {
   };
 
   const data = list.data;
+  const reviewDevices = withBus ? reviewList.data?.devices : data?.devices;
+  const visibleDevices =
+    withBus && !resolved.mstp && reviewDevices && data
+      ? [
+          ...data.devices,
+          ...reviewDevices.filter(
+            (device) =>
+              device.mstpDeviceId !== null &&
+              (device.id === reviewTarget?.deviceId || dirtyDevices.has(device.id)),
+          ),
+        ]
+      : (data?.devices ?? []);
   const storageKey = userId && controllerId ? viewKey(tenantId, userId, controllerId) : undefined;
   const [layout, setLayout] = useState<{ key: string; columns: ObjectView["columns"] }>();
   const columns = layout && layout.key === storageKey ? layout.columns : undefined;
@@ -502,7 +541,7 @@ function ControllerWorkspace() {
     setLayout(next && storageKey ? { key: storageKey, columns: next.columns } : undefined);
     void navigate({ search: next?.search ?? {}, replace: true });
   };
-  const hasFilters = Object.values(filter).some((value) => value !== undefined);
+  const hasFilters = Object.values(selection).some((value) => value !== undefined);
   const filtered = columns !== undefined || hasFilters;
   const plants = new Map(
     resolved.cabinet?.plants
@@ -523,7 +562,7 @@ function ControllerWorkspace() {
   const formDetail =
     overlay?.kind === "spec" || overlay?.kind === "custom" ? overlay.detail : undefined;
   const formDevice =
-    formDetail && data?.devices.find((device) => device.id === formDetail.device.id);
+    formDetail && visibleDevices.find((device) => device.id === formDetail.device.id);
   const formAccess = {
     holder:
       formDevice?.lockedBy && formDevice.lockedBy.userId !== userId
@@ -557,9 +596,29 @@ function ControllerWorkspace() {
     );
   };
 
+  if (resolved.state === "restricted" && resolved.cabinet) {
+    return (
+      <section className="app-view app-controller">
+        <title>{gaDevice + " · " + resolved.cabinet.number + " · InfraLink"}</title>
+        <EmptyState
+          title="Objektliste nicht verfügbar"
+          text="Für Objektlisten brauchen Sie Zugang zu einem offenen Projekt dieses Schaltschranks."
+          action={
+            <Link
+              to="/m/$tenantId/schraenke/$cabinetId"
+              params={{ tenantId, cabinetId: resolved.cabinet.id }}
+            >
+              Zum Schaltschrank <span className="il-mono">{resolved.cabinet.number}</span>
+            </Link>
+          }
+        />
+      </section>
+    );
+  }
+
   return (
     <section
-      className="app-view"
+      className="app-view app-controller"
       aria-labelledby="controller-title"
       onBlurCapture={(event) => {
         if (event.target.tagName === "INPUT") {
@@ -627,10 +686,21 @@ function ControllerWorkspace() {
       }}
     >
       <PanelHeader
-        title={<span id="controller-title">Controller {gaDevice}</span>}
-        subtitle={resolved.cabinet?.name}
+        title={<span id="controller-title">{sheetLabel}</span>}
+        subtitle={
+          resolved.mstp
+            ? resolved.mstp.name || "MS/TP-Gerät"
+            : resolved.controller
+              ? resolved.controller.description || "Ohne SPS-Beschreibung"
+              : undefined
+        }
         actions={
           <div className="app-actions app-controller-actions">
+            {resolved.controller && !resolved.mstp ? (
+              <Button size="sm" onClick={() => setHeaderOpen(true)}>
+                Kopfdaten
+              </Button>
+            ) : null}
             {data?.canEdit.length || draft.canUndo || draft.canRedo ? (
               <>
                 <Button
@@ -738,8 +808,7 @@ function ControllerWorkspace() {
       />
       <title>
         {(controllerId
-          ? "Controller " +
-            gaDevice +
+          ? sheetLabel +
             " · " +
             group +
             " " +
@@ -750,14 +819,48 @@ function ControllerWorkspace() {
       <Breadcrumb
         items={[
           { label: group, kind: "code" },
-          { label: cabinet, kind: "code" },
+          {
+            label: resolved.cabinet ? `${cabinet} ${resolved.cabinet.name}` : cabinet,
+            kind: "code",
+          },
           { label: gaDevice, kind: "sps" },
           ...(selectedPlant === undefined
             ? []
             : [{ label: "Anlage " + selectedPlant, kind: "current" as const }]),
         ]}
       />
-      {controllerId === undefined || review.data === undefined ? null : (
+      {withBus && resolved.controller ? (
+        <nav className="app-chips app-sheet-links" aria-label="GA-Blätter">
+          {[
+            {
+              gaDevice: controllerGaDevice(resolved.controller.letter),
+              name: "SPS · Prüfung und Export",
+            },
+            ...resolved.controller.mstpDevices,
+          ].map((sheet) => (
+            <Link
+              key={sheet.gaDevice}
+              to="/m/$tenantId/anlagen/$group/$cabinet/$controller"
+              params={{ tenantId, group, cabinet, controller: sheet.gaDevice }}
+              search={selectedPlant ? { plantId: search.plantId } : {}}
+              aria-current={sheet.gaDevice === gaDevice ? "page" : undefined}
+              title={sheet.name || "MS/TP-Gerät"}
+              className="il-chip"
+            >
+              {sheet.gaDevice}
+              {sheet.name ? " · " + sheet.name : ""}
+            </Link>
+          ))}
+        </nav>
+      ) : null}
+      {headerOpen && resolved.controller ? (
+        <ControllerDialog
+          tenantId={tenantId}
+          target={{ kind: "edit", controller: resolved.controller }}
+          onClose={() => setHeaderOpen(false)}
+        />
+      ) : null}
+      {resolved.mstp || controllerId === undefined || review.data === undefined ? null : (
         <ReviewBar
           gaDevice={gaDevice}
           tenantId={tenantId}
@@ -768,6 +871,9 @@ function ControllerWorkspace() {
           onTogglePanel={() => (reviewTarget ? back() : setReviewOpen((open) => !open))}
         />
       )}
+      {reviewOpen && withBus && reviewList.isError ? (
+        <LoadError error={reviewList.error} onRetry={() => void reviewList.refetch()} />
+      ) : null}
       {reviewOpen && controllerId !== undefined && review.data !== undefined ? (
         <ReviewPanel
           key={controllerId}
@@ -777,7 +883,7 @@ function ControllerWorkspace() {
           tenantId={tenantId}
           controllerId={controllerId}
           state={review.data}
-          devices={data?.devices ?? []}
+          devices={reviewDevices ?? []}
         />
       ) : null}
       {reviewTarget ? (
@@ -785,7 +891,7 @@ function ControllerWorkspace() {
           <Button ref={focusReturn} size="sm" onClick={back} aria-keyshortcuts="Escape">
             Zurück zum Prüfbericht
           </Button>
-          {data && !data.devices.some((device) => device.id === reviewTarget.deviceId) ? (
+          {reviewDevices && !reviewDevices.some((device) => device.id === reviewTarget.deviceId) ? (
             <span role="status" tabIndex={-1} ref={focusReturn}>
               Feldgerät nicht mehr vorhanden.
             </span>
@@ -797,17 +903,25 @@ function ControllerWorkspace() {
           Tab zum nächsten Feld · Strg+S oder ⌘S zum Speichern · Esc zurück aus dem Gerät
         </span>
       ) : null}
-      <PresenceLine entries={presence} userId={userId} devices={data?.devices ?? []} />
+      <PresenceLine entries={presence} userId={userId} devices={visibleDevices} />
       {reviewTarget || counters === undefined ? null : (
         <>
           <MetaBar
             items={[
               {
-                label: filtered ? "Feldgeräte am Controller" : "Feldgeräte",
+                label: withBus
+                  ? "Feldgeräte " + gaDevice
+                  : filtered
+                    ? "Feldgeräte am Controller"
+                    : "Feldgeräte",
                 value: String(data?.devices.length ?? 0),
               },
               {
-                label: filtered ? "Objekte am Controller" : "Objekte",
+                label: withBus
+                  ? "Objekte " + gaDevice
+                  : filtered
+                    ? "Objekte am Controller"
+                    : "Objekte",
                 value: String(Object.values(counters.types).reduce((sum, count) => sum + count, 0)),
               },
               ...(["DO", "AO", "DI", "AI"] as const).map((point) => ({
@@ -997,13 +1111,13 @@ function ControllerWorkspace() {
           {filtered && !target && dirtyDevices.size > 0 ? (
             <span className="il-td-meta">Offene Entwürfe</span>
           ) : null}
-          {!filtered && data.devices.length === 0 ? (
+          {!filtered && visibleDevices.length === 0 ? (
             <EmptyState
               title="Keine Feldgeräte"
               text={
                 canCreate
                   ? "Legen Sie das erste Feldgerät aus einer Vorlage an."
-                  : "Dieser Controller hat noch keine Feldgeräte."
+                  : "Dieses GA-Gerät hat noch keine Feldgeräte."
               }
               action={
                 canCreate ? (
@@ -1023,10 +1137,10 @@ function ControllerWorkspace() {
               onBack={back}
               devices={
                 filtered || reviewTarget
-                  ? data.devices.filter(
+                  ? visibleDevices.filter(
                       (device) => device.id === target?.deviceId || dirtyDevices.has(device.id),
                     )
-                  : data.devices
+                  : visibleDevices
               }
               canEdit={data.canEdit}
               draft={draft}
@@ -1039,6 +1153,7 @@ function ControllerWorkspace() {
       )}
       {overlay?.kind === "create" && controllerId !== undefined ? (
         <CreateDeviceDialog
+          mstp={resolved.mstp}
           initialPlantId={selectedPlant === undefined ? undefined : search.plantId}
           onStateChange={setFormState}
           tenantId={tenantId}
