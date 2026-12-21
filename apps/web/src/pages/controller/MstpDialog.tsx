@@ -6,6 +6,7 @@ import { problemOf } from "../../api/problem.ts";
 import { structureKey } from "../../api/structure-queries.ts";
 import { Button, Dialog, Field } from "../../design-system/index.ts";
 import { useNotify } from "../../feedback/toaster.tsx";
+import { ConflictCell } from "./ConflictCell.tsx";
 
 type Device = paths["/mstp-devices/{id}"]["patch"]["responses"][200]["content"]["application/json"];
 
@@ -22,7 +23,7 @@ export function MstpDialog({ tenantId, controllerId, letter, device, onClose }: 
   const client = useQueryClient();
   const notify = useNotify();
   const form = useId();
-  const [initial] = useState(device);
+  const [initial, setInitial] = useState(device);
   const [name, setName] = useState(device?.name ?? "");
   const stale = device?.version !== initial?.version;
   const save = useMutation({
@@ -83,12 +84,28 @@ export function MstpDialog({ tenantId, controllerId, letter, device, onClose }: 
       >
         <p className="il-field-error app-form-alert" role="alert">
           {stale
-            ? "Die Bezeichnung wurde inzwischen geändert. Bitte erneut öffnen."
+            ? "Die Bezeichnung wurde inzwischen geändert. Bitte den Namen vergleichen."
             : save.isError
               ? (problemOf(save.error)?.message ??
                 "Speichern fehlgeschlagen. Bitte erneut versuchen.")
               : ""}
         </p>
+        {stale && device ? (
+          <ConflictCell
+            label="Bezeichnung"
+            mine={name}
+            theirs={device.name}
+            onKeepMine={() => setInitial(device)}
+            onTakeTheirs={() => {
+              setInitial(device);
+              setName(device.name);
+            }}
+            onResolved={() => {
+              save.reset();
+              document.getElementById(form)?.querySelector("input")?.focus();
+            }}
+          />
+        ) : null}
         <Field
           required
           maxLength={120}

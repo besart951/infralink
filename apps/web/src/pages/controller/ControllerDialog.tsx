@@ -7,14 +7,15 @@ import {
 } from "@infralink/domain";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { ChangeEvent, FormEvent } from "react";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { api, tenantHeader, unwrap } from "../../api/client.ts";
 import { problemOf } from "../../api/problem.ts";
 import { reviewKey } from "../../api/review-queries.ts";
 import { structureKey } from "../../api/structure-queries.ts";
 import { Button, Dialog, Field } from "../../design-system/index.ts";
+import { useListDraft } from "../../drafts/use-list-draft.ts";
 import { useNotify } from "../../feedback/toaster.tsx";
-
+import { ConflictCell } from "./ConflictCell.tsx";
 import { PlantSelection } from "./ControllerPlants.tsx";
 
 type Cabinet = paths["/cabinets/{id}"]["get"]["responses"][200]["content"]["application/json"];
@@ -53,22 +54,44 @@ function headerFields(controller?: Header) {
   };
 }
 
-/** FA-205–207. Versionsstand und Entwurf bleiben zusammen, auch wenn die Liste live aktualisiert wird. */
+const editableFields = [
+  ["deviceInstance", "Device Instance"],
+  ["description", "Beschreibung"],
+  ["location", "Standort"],
+  ["ipAddress", "IP-Adresse"],
+  ["subnetMask", "Subnetzmaske"],
+  ["gateway", "Gateway"],
+  ["vlan", "VLAN"],
+] as const;
+
+/** FA-205–207, FA-708. Fremde Änderungen an unberührten Feldern bleiben beim Speichern erhalten. */
 export function ControllerDialog({ tenantId, target, onClose }: Props) {
   const client = useQueryClient();
   const notify = useNotify();
   const formId = useId();
   const controller = target.kind === "edit" ? target.controller : undefined;
   const cabinet = target.kind === "new" ? target.cabinet : undefined;
-  const [initial] = useState(controller);
-  const [fields, setFields] = useState(() => headerFields(initial));
+  const formRef = useRef<HTMLFormElement>(null);
+  const id = controller?.id ?? "new";
+  const draft = useListDraft<keyof ReturnType<typeof headerFields>>();
+  const current = { ...headerFields(controller), version: controller?.version ?? 0 };
+  const fields = headerFields(controller);
+  for (const [key] of editableFields) {
+    fields[key] = draft.value(id, current, key);
+  }
+  const conflicts = editableFields.filter(
+    ([key]) => fields[key] !== current[key] && draft.isConflict(id, current, key),
+  );
+  function focusField(key: string) {
+    formRef.current?.querySelector<HTMLInputElement>(`input[name="${key}"]`)?.focus();
+  }
   const [plantIds, setPlantIds] = useState<ReadonlySet<string>>(new Set());
   const [error, setError] = useState<string>();
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<keyof typeof fields, string>>>({});
   const suggestion = cabinet?.controllerSuggestion;
-  const [opened] = useState(suggestion);
+  const [opened, setOpened] = useState(suggestion);
   const stale =
-    controller?.version !== initial?.version ||
+    conflicts.length > 0 ||
     opened?.letter !== suggestion?.letter ||
     opened?.deviceName !== suggestion?.deviceName;
   const name = "Controller " + (controller?.letter ?? suggestion?.letter ?? "?") + "AA";
@@ -116,7 +139,7 @@ export function ControllerDialog({ tenantId, target, onClose }: Props) {
           params: { path: { id: target.controller.id }, header },
           body: {
             ...body,
-            version: initial?.version ?? target.controller.version,
+            version: target.controller.version,
             deviceInstance: Number(fields.deviceInstance),
           },
         }),
@@ -128,7 +151,7 @@ export function ControllerDialog({ tenantId, target, onClose }: Props) {
         client.invalidateQueries({ queryKey: reviewKey(tenantId, saved.controller.id) }),
       ]);
       notify(
-        `Controller ${saved.controller.letter}AA ${initial ? "gespeichert" : "angelegt"}, Instance ${saved.controller.deviceInstance}` +
+        `Controller ${saved.controller.letter}AA ${controller ? "gespeichert" : "angelegt"}, Instance ${saved.controller.deviceInstance}` +
           (saved.gatewayOutsideSubnet
             ? ". Hinweis: Gateway liegt ausserhalb des Subnetzes (PR-10)."
             : ""),
@@ -140,8 +163,10 @@ export function ControllerDialog({ tenantId, target, onClose }: Props) {
       const problem = problemOf(failure);
       if (problem?.code === "PR-09") {
         setFieldErrors({ deviceInstance: problem.message });
+        focusField("deviceInstance");
+      }
+      if (problem?.code === "PR-09" || problem?.code === "VERSION_CONFLICT") {
         void client.invalidateQueries({ queryKey: structureKey(tenantId) });
-        return;
       }
       setError(problem?.message ?? "Keine Verbindung. Bitte erneut versuchen.");
     },
@@ -182,7 +207,7 @@ export function ControllerDialog({ tenantId, target, onClose }: Props) {
       value: fields[key],
       onChange: (event: ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
         const value = event.target.value;
-        setFields((current) => ({ ...current, [key]: value }));
+        draft.set(id, current, key, value);
         setFieldErrors((current) => ({ ...current, [key]: undefined }));
         setError(undefined);
       },
@@ -199,14 +224,14 @@ export function ControllerDialog({ tenantId, target, onClose }: Props) {
         errors[field] = networkFieldMessage(field);
       }
     }
-    const vlan = normalizeVlan(fields.vlan, initial?.vlan);
+    const vlan = normalizeVlan(fields.vlan, controller?.vlan);
     if (!vlan.ok) {
       errors.vlan = "Ganze Zahl von 1 bis 4094 eingeben.";
     }
     setFieldErrors(errors);
     const first = Object.keys(errors)[0];
     if (first) {
-      event.currentTarget.querySelector<HTMLInputElement>(`input[name="${first}"]`)?.focus();
+      focusField(first);
       return;
     }
     if (vlan.ok && !stale && !unavailable && !save.isPending) {
@@ -235,14 +260,36 @@ export function ControllerDialog({ tenantId, target, onClose }: Props) {
         </>
       }
     >
-      <form id={formId} className="app-form" onSubmit={submit}>
+      <form id={formId} ref={formRef} className="app-form" onSubmit={submit}>
         <p className="il-field-error app-form-alert" role="alert">
           {unavailable
             ? "Es kann kein weiterer Controller angelegt werden."
             : stale
-              ? "Die Kopfdaten wurden inzwischen geändert. Eingaben vergleichen und den Dialog erneut öffnen."
+              ? controller
+                ? "Kopfdaten wurden parallel geändert. Bitte pro Feld entscheiden."
+                : "Der Vorschlag wurde inzwischen geändert. Bitte die neue Kennung prüfen."
               : (error ?? "")}
         </p>
+        {stale && !unavailable && cabinet ? (
+          <Button onClick={() => setOpened(suggestion)}>Neuen Vorschlag bestätigen</Button>
+        ) : null}
+        {conflicts.map(([key, label]) => (
+          <div className="app-sps-conflict" key={key}>
+            <strong>{label}</strong>
+            <ConflictCell
+              label={label}
+              mine={fields[key]}
+              theirs={current[key]}
+              onKeepMine={() => draft.keepMine(id, current, key)}
+              onTakeTheirs={() => draft.takeTheirs(id, key)}
+              onResolved={() => {
+                setFieldErrors((prior) => ({ ...prior, [key]: undefined }));
+                setError(undefined);
+                focusField(key);
+              }}
+            />
+          </div>
+        ))}
         {deviceName ? (
           <div>
             <span className="il-td-meta">Device Name</span>{" "}

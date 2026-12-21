@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, expect, test, vi } from "vite-plus/test";
 import { Toaster } from "../../feedback/toaster.tsx";
 import { expectAccessible } from "../../test/accessibility.ts";
@@ -176,4 +176,58 @@ test("FA-104: Kopfdaten ohne Schreibrecht nur lesen", () => {
   expect(screen.getByText("1-125")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Speichern" })).toBeNull();
   expect(screen.queryByRole("textbox")).toBeNull();
+});
+
+test("FA-207, FA-708: pro Feld entscheiden und zwischenzeitliche Zuordnungen beibehalten", async () => {
+  const send = vi.fn<typeof fetch>(async () =>
+    Response.json({ controller: header, gatewayOutsideSubnet: false }),
+  );
+  vi.stubGlobal("fetch", send);
+  const client = new QueryClient();
+  const { rerender, container } = render(view(client));
+  field("Standort", "1-126");
+  field("Beschreibung", "Zuluft West");
+  field("Gateway", "192.0.2.254");
+  const live = {
+    ...header,
+    version: 4,
+    description: "Fortluft",
+    location: "1-127",
+    ipAddress: "192.0.2.2",
+  };
+  rerender(view(client, live));
+  expect(screen.getByDisplayValue("192.0.2.2")).toBeTruthy();
+  expect(screen.getAllByRole("group", { name: /Konflikt/ })).toHaveLength(2);
+  const location = screen.getByRole("group", { name: "Konflikt Standort" });
+  expect(location.textContent).toContain("1-127");
+  await expectAccessible(container);
+  fireEvent.click(within(location).getByRole("button", { name: "Meins behalten" }));
+  expect(screen.getByRole("button", { name: "Speichern" }).hasAttribute("disabled")).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Neuen übernehmen" }));
+  expect(screen.getByDisplayValue("Fortluft")).toBeTruthy();
+  rerender(view(client, { ...live, version: 5 }));
+  fireEvent.click(screen.getByRole("button", { name: "Speichern" }));
+  await waitFor(() => expect(send).toHaveBeenCalledOnce());
+  const args = send.mock.calls[0];
+  if (!args) {
+    throw new Error("PATCH fehlt");
+  }
+  expect(await new Request(...args).json()).toMatchObject({
+    version: 5,
+    location: "1-126",
+    description: "Fortluft",
+    ipAddress: "192.0.2.2",
+    gateway: "192.0.2.254",
+  });
+});
+test("PR-09: der Server meldet eine eben vergebene Instanz am fokussierten Feld", async () => {
+  const send = vi.fn<typeof fetch>(async () =>
+    Response.json({ code: "PR-09", message: "Instanz belegt" }, { status: 409 }),
+  );
+  vi.stubGlobal("fetch", send);
+  render(view(new QueryClient()));
+  field("Device Instance *", "1501228");
+  fireEvent.click(screen.getByRole("button", { name: "Speichern" }));
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Instanz belegt"));
+  expect(document.activeElement).toBe(screen.getByRole("textbox", { name: /Device Instance/ }));
 });

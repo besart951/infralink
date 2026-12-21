@@ -81,7 +81,7 @@ export function ControllerPlants(props: Props) {
       <Button
         variant="ghost"
         size="sm"
-        aria-label={`Anlagen ${controller.letter}AA bearbeiten`}
+        aria-label={`${codes || "Zuordnen"} · Anlagen ${controller.letter}AA bearbeiten`}
         onClick={() => setOpen(true)}
       >
         {codes ? <span className="il-mono">{codes}</span> : "Zuordnen"}
@@ -100,7 +100,7 @@ function PlantDialog({
   const client = useQueryClient();
   const notify = useNotify();
   const form = useId();
-  const [initial] = useState(controller);
+  const [initial, setInitial] = useState(controller);
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set(initial.plantIds));
   const stale = controller.version !== initial.version;
   const occupied = controller.plantCounts.some(
@@ -129,6 +129,31 @@ function PlantDialog({
     onError: () => client.invalidateQueries({ queryKey: structureKey(tenantId) }),
   });
   const disabled = save.isPending || stale || occupied || !changed;
+  const changes = plants.flatMap((plant) => {
+    const assigned = controller.plantIds.includes(plant.id);
+    return assigned === initial.plantIds.includes(plant.id)
+      ? []
+      : [plant.code + (assigned ? " zugeordnet" : " gelöst")];
+  });
+  function reconcile() {
+    // FA-708: Nur die eigenen Änderungen auf die aktuelle Liste anwenden.
+    const merged = new Set(controller.plantIds);
+    for (const plant of plants) {
+      if (selected.has(plant.id)) {
+        if (!initial.plantIds.includes(plant.id)) {
+          merged.add(plant.id);
+        }
+      } else if (
+        initial.plantIds.includes(plant.id) &&
+        !controller.plantCounts.some((row) => row.plantId === plant.id && row.fieldDevices > 0)
+      ) {
+        merged.delete(plant.id);
+      }
+    }
+    setSelected(merged);
+    setInitial(controller);
+    save.reset();
+  }
   return (
     <Dialog
       open
@@ -157,12 +182,17 @@ function PlantDialog({
       >
         <p className="il-field-error app-form-alert" role="alert">
           {stale || occupied
-            ? "Die Zuordnung oder der Controller wurde inzwischen geändert. Bitte erneut öffnen."
+            ? "Die SPS wurde inzwischen geändert. " +
+              (changes.length ? changes.join(", ") + ". " : "") +
+              (occupied
+                ? "Belegte Anlagen bleiben zugeordnet."
+                : "Ihre Auswahl bleibt beim Abgleich erhalten.")
             : save.isError
               ? (problemOf(save.error)?.message ??
                 "Speichern fehlgeschlagen. Bitte erneut versuchen.")
               : ""}
         </p>
+        {stale || occupied ? <Button onClick={reconcile}>Auswahl abgleichen</Button> : null}
         <PlantSelection
           plants={plants}
           selected={selected}

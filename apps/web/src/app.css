@@ -1026,6 +1026,18 @@ body {
   background: var(--bad-soft);
 }
 
+.app-sps-conflict {
+  display: grid;
+  gap: var(--space-1);
+}
+.app-form .app-conflict {
+  overflow-wrap: anywhere;
+  min-inline-size: 0;
+}
+.app-form .app-conflict .app-row-actions {
+  flex-wrap: wrap;
+}
+
 .app-conflict-values {
   display: inline-flex;
   flex-direction: column;

@@ -40,7 +40,7 @@ function view(client: QueryClient, controller = current) {
   );
 }
 function open() {
-  fireEvent.click(screen.getByRole("button", { name: "Anlagen BAA bearbeiten" }));
+  fireEvent.click(screen.getByRole("button", { name: /2111 · Anlagen BAA bearbeiten/ }));
 }
 test("FA-208: nur freie Anlagen lösen, belegte kennzeichnen und Zuordnungen gemeinsam speichern", async () => {
   const send = vi.fn<typeof fetch>(async () => new Response(null, { status: 204 }));
@@ -75,4 +75,23 @@ test("FA-208, FA-708: keine Aktion ohne Recht, Entwurf bei Live-Konflikt gesperr
   rerender(view(client, { ...current, version: 4 }));
   expect(screen.getByRole("alert").textContent).toContain("geändert");
   expect(screen.getByRole("button", { name: "Speichern" }).hasAttribute("disabled")).toBe(true);
+});
+
+test("FA-208, FA-708: parallele Änderungen vergleichen, fremde Freigabe nicht rückgängig machen", async () => {
+  const send = vi.fn<typeof fetch>(async () => new Response(null, { status: 204 }));
+  vi.stubGlobal("fetch", send);
+  const client = new QueryClient();
+  const { rerender } = render(view(client, { ...current, plantCounts: [] }));
+  open();
+  fireEvent.click(screen.getByRole("switch", { name: /1111 Lüftung/ }));
+  rerender(view(client, { ...current, version: 4, plantIds: [], plantCounts: [] }));
+  expect(screen.getByRole("alert").textContent).toContain("2111");
+  fireEvent.click(screen.getByRole("button", { name: "Auswahl abgleichen" }));
+  fireEvent.click(screen.getByRole("button", { name: "Speichern" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  const args = send.mock.calls[0];
+  if (!args) {
+    throw new Error("PUT fehlt");
+  }
+  expect(await new Request(...args).json()).toEqual({ version: 4, plantIds: ["north"] });
 });

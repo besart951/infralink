@@ -63,3 +63,21 @@ test("FA-209, FA-708: Live-Umbenennung sperrt den veralteten Entwurf", () => {
   expect(screen.getByRole("alert").textContent).toContain("geändert");
   expect(screen.getByRole("button", { name: "Speichern" }).hasAttribute("disabled")).toBe(true);
 });
+
+test("FA-209, FA-708: neue Bezeichnung vergleichen und mit neuer Version fortsetzen", async () => {
+  const send = vi.fn<typeof fetch>(async () => Response.json(device));
+  vi.stubGlobal("fetch", send);
+  const client = new QueryClient();
+  const close = vi.fn();
+  const { rerender } = render(view(client, close, device));
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "West" } });
+  rerender(view(client, close, { ...device, version: 3, name: "Süd" }));
+  fireEvent.click(screen.getByRole("button", { name: "Meins behalten" }));
+  fireEvent.click(screen.getByRole("button", { name: "Speichern" }));
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  const args = send.mock.calls[0];
+  if (!args) {
+    throw new Error("PATCH fehlt");
+  }
+  expect(await new Request(...args).json()).toEqual({ version: 3, name: "West" });
+});
