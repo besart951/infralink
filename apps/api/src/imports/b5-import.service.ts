@@ -10,7 +10,6 @@ import type {
   BacnetObject,
   CabinetNumber,
   Result,
-  Role,
 } from "@infralink/domain";
 import {
   captureB5Reference,
@@ -24,7 +23,6 @@ import {
   b5CustomObject,
   b5FileValue,
   cabinetRole,
-  canEdit,
   canEditMasterData,
   canEditStructure,
   canManageProjects,
@@ -216,7 +214,7 @@ function matchingBus(devices: ReadonlyArray<MstpRow>, controllerId: string, ga: 
 
 type Analysis = {
   readonly project: ProjectRow;
-  readonly role: Role;
+  readonly additions: ReadonlyMap<string, ControllerRow>;
   readonly controllers: ReadonlyArray<B5ReadController>;
   readonly number: CabinetNumber;
   readonly catalogVersionId: string;
@@ -741,29 +739,41 @@ export class B5ImportService {
         matches.set(entry, candidate);
       }
     }
+    const additions = new Map<string, ControllerRow>();
     for (const controller of controllers) {
       const letter = controller.gaDevice.charAt(0);
-      const mstpLetter = controller.gaDevice.charAt(1);
+      const parent = letter + "AA";
       const own = existing.controllers.find((entry) => entry.letter === letter);
-      const changes = plan.devices.some(
-        (entry) => entry.gaDevice === controller.gaDevice && !matches.has(entry),
-      );
-      if (own !== undefined && changes && !canEdit(role, own.status, "structure")) {
-        blockers.push(
-          `${controller.sheet}: Controller ${letter} ist nicht mehr im Entwurf; neue Geräte aus dem Import nimmt er nicht auf (6.2).`,
-        );
-      }
-      if (mstpLetter !== "A" && mstpLetter !== "") {
-        const ownMstp =
-          own === undefined ? undefined : matchingBus(existing.mstp, own.id, controller.gaDevice);
-        structure.push({ kind: "mstp", label: controller.gaDevice, exists: ownMstp !== undefined });
-        const parentSheet = controllers.some(
-          (entry) => entry.gaDevice.charAt(0) === letter && entry.gaDevice.charAt(1) === "A",
-        );
-        if (own === undefined && !parentSheet) {
+      const isBus = controller.gaDevice.charAt(1) !== "A";
+      const ownMstp =
+        isBus && own ? matchingBus(existing.mstp, own.id, controller.gaDevice) : undefined;
+      const changes =
+        (isBus && !ownMstp) ||
+        plan.devices.some((entry) => entry.gaDevice === controller.gaDevice && !matches.has(entry));
+      if (own && changes && !additions.has(parent)) {
+        additions.set(parent, own);
+        if (own.status !== "draft") {
           blockers.push(
-            `${controller.sheet}: Controller ${letter}AA fehlt in InfraLink und in der Datei; das MS/TP-Gerät braucht ihn.`,
+            `${controller.sheet}: Controller ${parent} ist nicht mehr im Entwurf und nimmt keine neuen Geräte oder Anlagen auf (6.2).`,
           );
+        }
+      }
+      if (isBus) {
+        structure.push({ kind: "mstp", label: controller.gaDevice, exists: ownMstp !== undefined });
+        if (!sheetCodes.has(parent)) {
+          if (!own) {
+            blockers.push(
+              `${controller.sheet}: Controller ${parent} fehlt in InfraLink und in der Datei; das MS/TP-Gerät braucht ihn.`,
+            );
+          } else if (!controllerReports.some((entry) => entry.gaDevice === parent)) {
+            // Auch ein einzelnes Busblatt muss die SPS-Version an die Übernahme binden.
+            controllerReports.push({
+              gaDevice: parent,
+              exists: true,
+              version: own.version,
+              differences: [],
+            });
+          }
         }
         continue;
       }
@@ -1036,7 +1046,16 @@ export class B5ImportService {
         0,
       ),
     };
-    return ok({ project, role, controllers, number, catalogVersionId, plan, existing, report });
+    return ok({
+      project,
+      additions,
+      controllers,
+      number,
+      catalogVersionId,
+      plan,
+      existing,
+      report,
+    });
   }
 
   /**
@@ -1156,6 +1175,33 @@ export class B5ImportService {
       }
       cabinet = created.value;
       structureCount += 1;
+    } else {
+      // FA-208, FA-708: dieselbe Sperrreihenfolge wie bei der manuellen Zuordnung.
+      const current = await this.cabinets.find(tx, cabinet.id, "update");
+      if (
+        !current ||
+        current.version !== cabinet.version ||
+        (await this.projects.openProjectOf(tx, cabinet.id)) !== existing.cabinetProject
+      ) {
+        return failed(
+          "Schaltschrank oder Projektzuordnung wurde inzwischen geändert. Datei erneut prüfen.",
+        );
+      }
+      for (const [ga, parent] of analysis.additions) {
+        const locked = await this.controllers.findLocked(tx, parent.id, "update");
+        const expected = choices.versions.controllers[ga];
+        if (expected === undefined) {
+          return failed(`Die Vorschauversion für Controller ${ga} fehlt. Datei erneut prüfen.`);
+        }
+        if (
+          !locked ||
+          locked.status !== "draft" ||
+          locked.version !== parent.version ||
+          locked.version !== expected
+        ) {
+          return failed(`Controller ${ga} wurde seit der Vorschau geändert. Datei erneut prüfen.`);
+        }
+      }
     }
     if (existing.cabinetProject === undefined) {
       const added = await this.projects.addCabinet(tx, actor, project, cabinet.id);

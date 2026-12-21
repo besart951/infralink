@@ -170,3 +170,53 @@ test("FA-207, 6.2: Sperre klar anzeigen und VLAN-Einzelwahl nur für die geprüf
     (await screen.findByRole<HTMLInputElement>("radio", { name: "InfraLink «1»" })).checked,
   ).toBe(true);
 });
+
+const controllerPreview = (version: number) => ({
+  checksum: "123",
+  b4: { unknownRows: 0, unknownDevices: 0, missingPlant: 0 },
+  cabinet: "228 1111 00",
+  catalogVersion: { label: "V1" },
+  controllers: [
+    {
+      gaDevice: "AAA",
+      version,
+      exists: true,
+      differences: [
+        { key: "AAA|vlan", field: "vlan", selectable: true, file: "4094", infralink: "1" },
+      ],
+    },
+  ],
+  variants: [],
+  structure: [],
+  issues: [],
+  blockers: [],
+  devices: [],
+  applied: null,
+  objectCount: 0,
+});
+
+test("FA-208, FA-708: nach einem Versionskonflikt Datei behalten und mit neuer Vorschau fortfahren", async () => {
+  const message = "Controller AAA wurde seit der Vorschau geändert. Datei erneut prüfen.";
+  const send = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json(controllerPreview(6)))
+    .mockResolvedValueOnce(
+      Response.json({ code: "APPLY_FAILED", message, statusCode: 409 }, { status: 409 }),
+    )
+    .mockResolvedValueOnce(Response.json(controllerPreview(7)));
+  vi.stubGlobal("fetch", send);
+  const { input, check } = mountImport();
+  fireEvent.change(input, { target: { files: [new File(["test"], "stand.xlsx")] } });
+  fireEvent.click(check);
+  fireEvent.click(await screen.findByRole("radio", { name: "Datei übernehmen" }));
+  fireEvent.click(screen.getByRole("button", { name: "Übernehmen" }));
+  expect((await screen.findByRole("alert")).textContent).toContain(message);
+  expect(screen.queryByRole("button", { name: "Übernehmen" })).toBeNull();
+  expect(document.activeElement).toBe(check);
+  fireEvent.click(check);
+  expect(
+    (await screen.findByRole<HTMLInputElement>("radio", { name: "InfraLink «1»" })).checked,
+  ).toBe(true);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(send).toHaveBeenCalledTimes(3);
+});

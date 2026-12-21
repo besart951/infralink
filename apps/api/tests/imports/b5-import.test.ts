@@ -8,6 +8,7 @@ import {
 } from "../../src/catalog/catalog.schemas.ts";
 import { inTenantTransaction } from "../../src/db/tenant-transactions.ts";
 import { ExportDataRepository } from "../../src/exports/export-data.repository.ts";
+import { cabinetDetailSchema, plantSchema } from "../../src/structure/structure.schemas.ts";
 import { CabinetRepository } from "../../src/structure/cabinet.repository.ts";
 import { writeWorkbook } from "../../src/exports/workbook.ts";
 import { readSheetsStartingWith } from "../../src/imports/workbook.ts";
@@ -191,8 +192,8 @@ async function workbook(controllers: ReadonlyArray<B5Controller>): Promise<Buffe
 }
 
 /** Ventil R0x VtlNN im zweiten Schaltschrank 228 1112 00, an Controller A oder seinem MS/TP-Gerät B. */
-function secondValve(gaDevice: string, room: string, position: number): B5Device {
-  const name = `B015_228_2112_${gaDevice}_${room}Vtl${String(position).padStart(2, "0")}`;
+function secondValve(gaDevice: string, room: string, position: number, plant = 2112): B5Device {
+  const name = `B015_228_${plant}_${gaDevice}_${room}Vtl${String(position).padStart(2, "0")}`;
   return device(name, room, "Vtl", "Ventil", position, [
     object({
       objectName: `${name}_AO01`,
@@ -247,7 +248,12 @@ async function applyAs(agent: TestAgent, body: Buffer) {
   const preview = b5ImportReportSchema.parse(
     (await h.upload(agent, `/projects/${project}/imports/b5/preview`, body)).body,
   );
-  return h.upload(agent, `/projects/${project}/imports/b5?checksum=${preview.checksum}`, body);
+  return h
+    .upload(agent, `/projects/${project}/imports/b5?checksum=${preview.checksum}`, body)
+    .field(
+      "choices",
+      JSON.stringify({ default: "infralink", fields: {}, versions: versionsOf(preview) }),
+    );
 }
 
 async function publish(label: string) {
@@ -1500,4 +1506,111 @@ test("FA-209: Mehrdeutige oder nicht abbildbare Kennungen werden nicht dem falsc
     })),
   );
   expect((await previewOf(duplicate)).blockers).toContainEqual(expect.stringContaining("mehrfach"));
+});
+
+test("FA-209, 6.2: auch leere neue Busblätter erfordern einen Controller im Entwurf", async () => {
+  const admin = h.database.admin;
+  const bus = await workbook([{ ...referenceSheet("ACA"), plants: [] }]);
+  for (const [status, agent] of [
+    ["released-phase-3", planner],
+    ["execution-phase-5", owner],
+  ] as const) {
+    await admin.query("update sps_controller set status=$1 where letter='A'", [status]);
+    try {
+      const preview = b5ImportReportSchema.parse(
+        (await h.upload(agent, `/projects/${project}/imports/b5/preview`, bus)).body,
+      );
+      expect(preview.blockers, status).toContainEqual(
+        expect.stringContaining("nicht mehr im Entwurf"),
+      );
+      const applied = await h.upload(
+        agent,
+        `/projects/${project}/imports/b5?checksum=${preview.checksum}`,
+        bus,
+      );
+      expect(applied.status).toBe(409);
+      expect(applied.body).toMatchObject({ code: "BLOCKED" });
+    } finally {
+      await admin.query("update sps_controller set status='draft' where letter='A'");
+    }
+  }
+  expect((await admin.query("select id from mstp_device where letter='C'")).rowCount).toBe(0);
+  const draft = await previewOf(bus);
+  expect(draft.controllers).toEqual([
+    expect.objectContaining({ gaDevice: "AAA", version: expect.any(Number), differences: [] }),
+  ]);
+  const noPreview = await h.upload(
+    owner,
+    `/projects/${project}/imports/b5?checksum=${draft.checksum}`,
+    bus,
+  );
+  expect(noPreview.status).toBe(409);
+  expect(noPreview.body).toMatchObject({
+    code: "APPLY_FAILED",
+    message: expect.stringContaining("erneut prüfen"),
+  });
+  expect(await applyChoices(owner, bus, draft, { default: "infralink", fields: {} })).toMatchObject(
+    { structure: 1, devices: 0 },
+  );
+});
+
+test("FA-208, FA-708: ein veralteter B5-Import hängt eine inzwischen entfernte Anlage nicht wieder an", async () => {
+  const result = await h.database.admin.query<{ id: string }>(
+    "select control_cabinet_id as id from sps_controller where letter='A'",
+  );
+  const id = result.rows[0]?.id ?? "";
+  const cabinet = async () =>
+    cabinetDetailSchema.parse((await h.call(owner, "get", "/cabinets/" + id)).body);
+  const plant = plantSchema.parse(
+    (
+      await h.call(owner, "post", "/cabinets/" + id + "/plants", {
+        code: 2114,
+        name: "Besprechung",
+      })
+    ).body,
+  );
+  const original = (await cabinet()).controllers.find(({ letter }) => letter === "A");
+  if (!original) {
+    throw Error("AAA fehlt");
+  }
+  const assign = async (version: number, plantIds: ReadonlyArray<string>) =>
+    h.call(owner, "put", "/controllers/" + original.id + "/plants", { version, plantIds });
+  expect((await assign(original.version, [...original.plantIds, plant.id])).status).toBe(204);
+  const device = secondValve("AAA", "R02", 18, 2114);
+  const input = await workbook([
+    {
+      ...referenceSheet("AAA"),
+      deviceInstance: original.deviceInstance ?? undefined,
+      description: "Stand der Datei",
+      plants: [{ code: 2114, name: "Besprechung", devices: [device] }],
+    },
+  ]);
+  const preview = await previewOf(input);
+  expect(preview.blockers).toEqual([]);
+  const versions = versionsOf(preview);
+  expect(versions.controllers.AAA).toBe(original.version + 1);
+  expect((await assign(original.version + 1, original.plantIds)).status).toBe(204);
+  const stale = await h
+    .upload(owner, `/projects/${project}/imports/b5?checksum=${preview.checksum}`, input)
+    .field("choices", JSON.stringify({ default: "file", fields: {}, versions }));
+  expect(stale.status).toBe(409);
+  expect(stale.body).toMatchObject({
+    code: "APPLY_FAILED",
+    message: expect.stringContaining("seit der Vorschau geändert"),
+  });
+  const after = (await cabinet()).controllers.find(({ letter }) => letter === "A");
+  expect(after?.version).toBe(original.version + 2);
+  expect(after?.plantIds).toEqual(original.plantIds);
+  expect(after?.description).toBe(original.description);
+  expect(
+    (await h.database.admin.query("select id from field_device where plant_id=$1", [plant.id]))
+      .rowCount,
+  ).toBe(0);
+  const next = await previewOf(input);
+  expect(
+    await applyChoices(owner, input, next, { default: "infralink", fields: {} }),
+  ).toMatchObject({ devices: 1, skipped: [] });
+  expect((await cabinet()).controllers.find(({ letter }) => letter === "A")?.plantIds).toContain(
+    plant.id,
+  );
 });

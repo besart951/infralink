@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { FormEvent } from "react";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { api, tenantHeader, unwrap } from "../../api/client.ts";
 import { problemOf } from "../../api/problem.ts";
 import { catalogKey } from "../../api/catalog-queries.ts";
@@ -155,7 +155,7 @@ export function B5ImportDialog({
   const [file, setFile] = useState<File>();
   const [report, setReport] = useState<Report>();
   const [namesChecked, setNamesChecked] = useState(false);
-  const [error, setError] = useState<string>();
+  const checkRef = useRef<HTMLButtonElement>(null);
   const [side, setSide] = useState<Side>("infralink");
   const [fields, setFields] = useState<Readonly<Record<string, Side>>>({});
 
@@ -170,7 +170,6 @@ export function B5ImportDialog({
     onSuccess: async (result) => {
       setNamesChecked(false);
       setReport(result);
-      setError(undefined);
       if (result.applied === null) {
         setFields({});
       } else {
@@ -184,9 +183,32 @@ export function B5ImportDialog({
         );
       }
     },
-    onError: (failure) =>
-      setError(problemOf(failure)?.message ?? "Keine Verbindung. Bitte erneut versuchen."),
+    onError: (_, { apply }) => {
+      if (apply) {
+        // Die Datei bleibt gewählt. Eine veraltete Entscheidung gilt nicht für die neue Vorschau.
+        setReport(undefined);
+        setSide("infralink");
+        setNamesChecked(false);
+        setFields({});
+      }
+    },
   });
+  const error =
+    run.isError && run.variables.selected === file
+      ? (problemOf(run.error)?.message ?? "Keine Verbindung. Bitte erneut versuchen.")
+      : undefined;
+  const applyError = error !== undefined && run.variables?.apply !== undefined;
+  useEffect(() => {
+    if (!error) {
+      return;
+    }
+    const button = checkRef.current;
+    if (applyError) {
+      button?.focus();
+    } else {
+      button?.form?.querySelector("input")?.focus();
+    }
+  }, [error, applyError]);
 
   function preview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -254,21 +276,30 @@ export function B5ImportDialog({
           type="file"
           accept=".xlsx,.xlsm"
           hint="Blätter «Projekt Controller …». Zuerst erscheint der Prüfbericht; übernommen wird erst danach."
-          error={error}
+          error={applyError ? undefined : error}
           onChange={(event) => {
             const input = event.target;
             setFile("files" in input ? (input.files?.[0] ?? undefined) : undefined);
             setSide("infralink");
             setFields({});
             setReport(undefined);
-            setError(undefined);
           }}
         />
         <div className="app-actions">
-          <Button type="submit" disabled={file === undefined || run.isPending}>
+          <Button
+            ref={checkRef}
+            type="submit"
+            variant={report === undefined ? "primary" : "secondary"}
+            disabled={file === undefined || run.isPending}
+          >
             Prüfen
           </Button>
         </div>
+        {applyError ? (
+          <p className="il-field-error app-form-alert" role="alert">
+            {error}
+          </p>
+        ) : null}
         {run.isPending ? <progress aria-label="Datei wird verarbeitet" /> : null}
       </form>
       {applicable && nameChanges.length > 0 ? (
