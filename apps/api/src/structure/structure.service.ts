@@ -307,7 +307,7 @@ export class StructureService {
       return err(NOT_FOUND);
     }
     const assignments =
-      (await this.projects.assignmentsFor(tx, context.userId, [cabinet.id])).get(cabinet.id) ?? [];
+      (await this.projects.assignmentsFor(tx, context, [cabinet.id])).get(cabinet.id) ?? [];
     // Wer den Schaltschrank nicht sehen darf, erfährt auch nicht, dass es ihn gibt.
     return canViewCabinet(context.member, assignments)
       ? ok({ cabinet, assignments })
@@ -355,7 +355,7 @@ export class StructureService {
     // Der Bauherr sieht und bearbeitet alles; die Zuweisungen braucht es nur für andere (FA-104).
     const assignments = canEditMasterData(context.member)
       ? new Map<string, ReadonlyArray<CabinetAssignment>>()
-      : await this.projects.assignmentsFor(tx, context.userId, ids);
+      : await this.projects.assignmentsFor(tx, context, ids);
     const inProject =
       projectId === undefined
         ? undefined
@@ -464,7 +464,7 @@ export class StructureService {
       // Für die Objektlisten gilt dieselbe Rolle wie beim Abruf der Feldgeräte.
       const assignments = canManageProjects(context.member)
         ? undefined
-        : await this.projects.assignmentsFor(tx, context.userId, [
+        : await this.projects.assignmentsFor(tx, context, [
             ...new Set(page.map((row) => row.cabinetId)),
           ]);
       return {
@@ -489,6 +489,7 @@ export class StructureService {
       const counts = await this.counts.perCabinet(
         tx,
         visible.map((entry) => entry.row.id),
+        context.tenantId,
       );
       const owner = canEditMasterData(context.member) && projectId === undefined;
       return groups.flatMap((group) => {
@@ -638,7 +639,7 @@ export class StructureService {
         ids,
         "read",
       );
-      const counts = await this.counts.perCabinet(tx, ids);
+      const counts = await this.counts.perCabinet(tx, ids, context.tenantId);
       return ok({
         version: before.version,
         cabinets: ids.length,
@@ -709,6 +710,7 @@ export class StructureService {
       const counts = await this.counts.perCabinet(
         tx,
         visible.map((entry) => entry.row.id),
+        context.tenantId,
       );
       return ok(
         visible.map(({ row, canEdit }) => ({
@@ -909,11 +911,12 @@ export class StructureService {
         await this.counts.perPlant(
           tx,
           plantRows.map((row) => row.id),
+          context.tenantId,
         ),
-        await this.counts.perAssignment(tx, controllerIds),
-        await this.counts.perCabinet(tx, [cabinet.id]),
+        await this.counts.perAssignment(tx, controllerIds, context.tenantId),
+        await this.counts.perCabinet(tx, [cabinet.id], context.tenantId),
         await this.controllers.plantIds(tx, controllerIds),
-        await this.mstp.listByControllers(tx, controllerIds),
+        await this.mstp.listByControllers(tx, controllerIds, context.tenantId),
       ];
       const canEdit = canEditStructure(context.member, assignments);
       const letter = suggestControllerLetter(controllerRows.map((row) => row.letter));
@@ -930,7 +933,7 @@ export class StructureService {
             : null,
           deviceInstance: instance?.ok ? instance.value : null,
           instanceTaken: instance?.ok
-            ? await this.controllers.instanceTaken(tx, instance.value)
+            ? await this.controllers.instanceTaken(tx, instance.value, context.tenantId)
             : false,
         };
       }
@@ -1049,7 +1052,7 @@ export class StructureService {
       }
       if (values.iwsCodeId === null && before.iwsCodeId !== null) {
         // Ohne IWS-Code lassen sich gespeicherte Object Names nicht mehr bilden (PR-02).
-        const counts = await this.counts.perCabinet(tx, [before.id]);
+        const counts = await this.counts.perCabinet(tx, [before.id], context.tenantId);
         if (countsOf(counts, before.id).objects > 0) {
           return err({ code: "IWS_HAS_OBJECTS" });
         }
@@ -1512,7 +1515,7 @@ export class StructureService {
     if (!isValidDeviceInstance(value)) {
       return err({ code: "PR-09", reason: "out-of-range" });
     }
-    if (await this.controllers.instanceTaken(tx, value, exceptId)) {
+    if (await this.controllers.instanceTaken(tx, value, cabinet.tenantId, exceptId)) {
       return err({ code: "PR-09", reason: "instance-taken" });
     }
     return ok(value);
@@ -1683,7 +1686,7 @@ export class StructureService {
       if (!found.ok) {
         return found;
       }
-      const existing = await this.mstp.listByControllers(tx, [controllerId]);
+      const existing = await this.mstp.listByControllers(tx, [controllerId], context.tenantId);
       // Der 2. Buchstabe A steht für den Controller selbst; MS/TP-Geräte beginnen bei B.
       const letter = suggestControllerLetter(["A", ...existing.map((row) => row.letter)]);
       if (!letter.ok) {

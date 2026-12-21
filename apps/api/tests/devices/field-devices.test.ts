@@ -16,6 +16,9 @@ import {
   objectPageSchema,
   previewSchema,
 } from "../../src/devices/field-device.schemas.ts";
+import { inTenantTransaction } from "../../src/db/tenant-transactions.ts";
+import { FieldDeviceRepository } from "../../src/devices/field-device.repository.ts";
+import { CountsRepository } from "../../src/structure/counts.repository.ts";
 import { insertId } from "../db/database.fixture.ts";
 import type { Harness, JsonBody } from "../support/harness.ts";
 import { startHarness } from "../support/harness.ts";
@@ -825,6 +828,37 @@ describe("MS/TP unter der SPS (FA-209, FA-552)", () => {
     expect((await page("?mstpDeviceId=direct&q=BBA")).total).toBe(0);
     expect((await page("?q=BBA")).total).toBe(1);
     expect((await h.call(owner, "get", path + "/objects?mstpDeviceId=invalid")).status).toBe(400);
+  });
+  test("FA-101, FA-209: die Abfragen zu Objektlisten und Zählern filtern zusätzlich zur RLS nach Mandant", async () => {
+    const counts = new CountsRepository();
+    const devices = new FieldDeviceRepository();
+    const other = randomUUID();
+    await inTenantTransaction(h.database.app.db, h.tenant, async (tx) => {
+      const own = await counts.perAssignment(tx, [ids.controllerB], h.tenant);
+      expect(own.byBus.size).toBe(1);
+      expect((await counts.perAssignment(tx, [ids.controllerB], other)).byBus.size).toBe(0);
+      expect((await counts.perCabinet(tx, [ids.cabinet], other)).size).toBe(0);
+      expect((await counts.perPlant(tx, [ids.plant2111], other)).size).toBe(0);
+      const foreign = { id: ids.controllerB, tenantId: other };
+      expect(await devices.listByController(tx, foreign, null)).toEqual([]);
+      expect(await devices.counterRows(tx, foreign, null)).toEqual([]);
+      expect(await devices.objectsOfController(tx, foreign)).toEqual([]);
+      expect(
+        await devices.objectPage(
+          tx,
+          foreign,
+          {
+            type: undefined,
+            plantId: undefined,
+            deviation: undefined,
+            responsibility: undefined,
+            query: undefined,
+            fieldDeviceIds: undefined,
+          },
+          { offset: 0, limit: 1 },
+        ),
+      ).toEqual({ total: 0, rows: [] });
+    });
   });
 });
 

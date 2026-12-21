@@ -1,4 +1,4 @@
-import { count, countDistinct, eq, inArray } from "drizzle-orm";
+import { and, count, countDistinct, eq, inArray } from "drizzle-orm";
 import type { TenantTx } from "../db/database.ts";
 import { bacnetObjects, fieldDevices, spsControllers } from "../db/schema/index.ts";
 
@@ -11,6 +11,7 @@ export class CountsRepository {
   async perCabinet(
     tx: TenantTx,
     cabinetIds: ReadonlyArray<string>,
+    tenantId: string,
   ): Promise<ReadonlyMap<string, Counts>> {
     if (cabinetIds.length === 0) {
       return new Map();
@@ -24,14 +25,19 @@ export class CountsRepository {
       .from(fieldDevices)
       .innerJoin(spsControllers, eq(spsControllers.id, fieldDevices.controllerId))
       .leftJoin(bacnetObjects, eq(bacnetObjects.fieldDeviceId, fieldDevices.id))
-      .where(inArray(spsControllers.controlCabinetId, [...cabinetIds]))
+      .where(
+        and(
+          eq(fieldDevices.tenantId, tenantId),
+          inArray(spsControllers.controlCabinetId, [...cabinetIds]),
+        ),
+      )
       .groupBy(spsControllers.controlCabinetId);
     return new Map(
       rows.map((row) => [row.key, { fieldDevices: row.fieldDevices, objects: row.objects }]),
     );
   }
 
-  async perAssignment(tx: TenantTx, controllerIds: ReadonlyArray<string>) {
+  async perAssignment(tx: TenantTx, controllerIds: ReadonlyArray<string>, tenantId: string) {
     // Eine Gruppierung für alle SPS, Anlagen und MS/TP-Blätter des Schranks.
     const result = {
       byController: new Map<string, Map<string, Counts & { direct: Counts }>>(),
@@ -50,7 +56,12 @@ export class CountsRepository {
       })
       .from(fieldDevices)
       .leftJoin(bacnetObjects, eq(bacnetObjects.fieldDeviceId, fieldDevices.id))
-      .where(inArray(fieldDevices.controllerId, [...controllerIds]))
+      .where(
+        and(
+          eq(fieldDevices.tenantId, tenantId),
+          inArray(fieldDevices.controllerId, [...controllerIds]),
+        ),
+      )
       .groupBy(fieldDevices.controllerId, fieldDevices.plantId, fieldDevices.mstpDeviceId);
     for (const row of rows) {
       const plants =
@@ -72,6 +83,7 @@ export class CountsRepository {
   async perPlant(
     tx: TenantTx,
     plantIds: ReadonlyArray<string>,
+    tenantId: string,
   ): Promise<ReadonlyMap<string, Counts>> {
     if (plantIds.length === 0) {
       return new Map();
@@ -84,7 +96,7 @@ export class CountsRepository {
       })
       .from(fieldDevices)
       .leftJoin(bacnetObjects, eq(bacnetObjects.fieldDeviceId, fieldDevices.id))
-      .where(inArray(fieldDevices.plantId, [...plantIds]))
+      .where(and(eq(fieldDevices.tenantId, tenantId), inArray(fieldDevices.plantId, [...plantIds])))
       .groupBy(fieldDevices.plantId);
     return new Map(
       rows.map((row) => [row.key, { fieldDevices: row.fieldDevices, objects: row.objects }]),

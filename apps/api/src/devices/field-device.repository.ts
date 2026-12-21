@@ -19,8 +19,10 @@ import type { TenantTx } from "../db/database.ts";
 import type { WriteError } from "../db/guarded.ts";
 import { guarded } from "../db/guarded.ts";
 import { bacnetObjects, fieldDevices, plants } from "../db/schema/index.ts";
+import type { ControllerRow } from "../structure/controller.repository.ts";
 import type { Actor } from "../structure/actor.ts";
 
+type ControllerRef = Pick<ControllerRow, "id" | "tenantId">;
 export type FieldDeviceRow = typeof fieldDevices.$inferSelect;
 export type BacnetObjectRow = typeof bacnetObjects.$inferSelect;
 
@@ -269,14 +271,20 @@ export type ImportedStamps = {
 export class FieldDeviceRepository {
   async listByController(
     tx: TenantTx,
-    controllerId: string,
+    controller: ControllerRef,
     mstpDeviceId?: string | null,
   ): Promise<ReadonlyArray<FieldDeviceRow & { readonly plantCode: number }>> {
     return tx
       .select({ device: fieldDevices, plantCode: plants.code })
       .from(fieldDevices)
       .innerJoin(plants, eq(plants.id, fieldDevices.plantId))
-      .where(and(eq(fieldDevices.controllerId, controllerId), sheetFilter(mstpDeviceId)))
+      .where(
+        and(
+          eq(fieldDevices.tenantId, controller.tenantId),
+          eq(fieldDevices.controllerId, controller.id),
+          sheetFilter(mstpDeviceId),
+        ),
+      )
       .orderBy(
         asc(plants.code),
         asc(fieldDevices.systemPart),
@@ -305,7 +313,7 @@ export class FieldDeviceRepository {
   }
 
   /** FA-553: Für die Zähler weder alle Texte und Zeitstempel laden noch 20'000 Namen sortieren. */
-  async counterRows(tx: TenantTx, controllerId: string, mstpDeviceId?: string | null) {
+  async counterRows(tx: TenantTx, controller: ControllerRef, mstpDeviceId?: string | null) {
     const o = bacnetObjects;
     const filter = sheetFilter(mstpDeviceId);
     const devices =
@@ -313,7 +321,13 @@ export class FieldDeviceRepository {
       tx
         .select({ id: fieldDevices.id })
         .from(fieldDevices)
-        .where(and(eq(fieldDevices.controllerId, controllerId), filter));
+        .where(
+          and(
+            eq(fieldDevices.tenantId, controller.tenantId),
+            eq(fieldDevices.controllerId, controller.id),
+            filter,
+          ),
+        );
     return tx
       .select({
         fieldDeviceId: o.fieldDeviceId,
@@ -328,12 +342,18 @@ export class FieldDeviceRepository {
         remark: o.remark,
       })
       .from(o)
-      .where(and(eq(o.controllerId, controllerId), devices && inArray(o.fieldDeviceId, devices)));
+      .where(
+        and(
+          eq(o.tenantId, controller.tenantId),
+          eq(o.controllerId, controller.id),
+          devices && inArray(o.fieldDeviceId, devices),
+        ),
+      );
   }
 
   async objectsOfController(
     tx: TenantTx,
-    controllerId: string,
+    controller: ControllerRef,
     candidates?: ObjectFilter,
   ): Promise<ReadonlyArray<BacnetObjectRow>> {
     // NFA-102: Bei kombinierter Fehlersuche alle Objekte der passenden Geräte prüfen
@@ -355,12 +375,18 @@ export class FieldDeviceRepository {
             .select({ id: o.fieldDeviceId })
             .from(o)
             .innerJoin(fieldDevices, eq(fieldDevices.id, o.fieldDeviceId))
-            .where(this.filter(controllerId, candidates))
+            .where(this.filter(controller, candidates))
         : undefined;
     return tx
       .select()
       .from(bacnetObjects)
-      .where(and(eq(o.controllerId, controllerId), devices && inArray(o.fieldDeviceId, devices)))
+      .where(
+        and(
+          eq(o.tenantId, controller.tenantId),
+          eq(o.controllerId, controller.id),
+          devices && inArray(o.fieldDeviceId, devices),
+        ),
+      )
       .orderBy(asc(bacnetObjects.objectName));
   }
 
@@ -622,10 +648,11 @@ export class FieldDeviceRepository {
     return ok(undefined);
   }
 
-  private filter(controllerId: string, filter: ObjectFilter): SQL | undefined {
+  private filter(controller: ControllerRef, filter: ObjectFilter): SQL | undefined {
     const query = filter.query?.trim();
     return and(
-      eq(bacnetObjects.controllerId, controllerId),
+      eq(bacnetObjects.tenantId, controller.tenantId),
+      eq(bacnetObjects.controllerId, controller.id),
       sheetFilter(filter.mstpDeviceId),
       filter.type === undefined ? undefined : eq(bacnetObjects.type, filter.type),
       filter.plantId === undefined ? undefined : eq(fieldDevices.plantId, filter.plantId),
@@ -660,11 +687,11 @@ export class FieldDeviceRepository {
   /** Seite der Objektliste mit Gesamtzahl (FA-552, NFA-102). */
   async objectPage(
     tx: TenantTx,
-    controllerId: string,
+    controller: ControllerRef,
     filter: ObjectFilter,
     page: { readonly offset: number; readonly limit: number },
   ): Promise<{ readonly total: number; readonly rows: ReadonlyArray<BacnetObjectRow> }> {
-    const where = this.filter(controllerId, filter);
+    const where = this.filter(controller, filter);
     // Gesamtzahl und Treffer aus demselben Scan, auch bei teurer Freitextsuche.
     const rows = await tx
       .select({ object: bacnetObjects, total: sql<number>`count(*) over ()`.mapWith(Number) })

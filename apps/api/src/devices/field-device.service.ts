@@ -538,7 +538,7 @@ export class FieldDeviceService {
       return err(NOT_FOUND);
     }
     const assignments =
-      (await this.projects.assignmentsFor(tx, context.userId, [cabinet.id])).get(cabinet.id) ?? [];
+      (await this.projects.assignmentsFor(tx, context, [cabinet.id])).get(cabinet.id) ?? [];
     const role = cabinetRole(context.member, assignments);
     if (role === undefined) {
       // Wer den Schrank nicht sehen darf, erfährt nicht, dass es ihn gibt.
@@ -747,7 +747,7 @@ export class FieldDeviceService {
           ? undefined
           : await this.devices.positions(tx, controllerId, plant.id, selection.apparatus);
       const position = positions === undefined ? undefined : suggestPosition(positions);
-      const mstpRows = await this.mstp.listByControllers(tx, [controllerId]);
+      const mstpRows = await this.mstp.listByControllers(tx, [controllerId], context.tenantId);
       if (
         selection.mstpDeviceId !== undefined &&
         !mstpRows.some((row) => row.id === selection.mstpDeviceId)
@@ -1111,12 +1111,12 @@ export class FieldDeviceService {
       if (!scope.ok) {
         return scope;
       }
-      const rows = await this.devices.listByController(tx, controllerId, mstpDeviceId);
+      const rows = await this.devices.listByController(tx, scope.value.controller, mstpDeviceId);
       const holders = await this.locks.holdersOf(
         tx,
         rows.map((row) => row.id),
       );
-      const objects = await this.devices.counterRows(tx, controllerId, mstpDeviceId);
+      const objects = await this.devices.counterRows(tx, scope.value.controller, mstpDeviceId);
       const byDevice = new Map<string, typeof objects>();
       for (const object of objects) {
         const list = byDevice.get(object.fieldDeviceId);
@@ -1693,7 +1693,7 @@ export class FieldDeviceService {
         return scope;
       }
       if (!filter.errors) {
-        return ok(await this.devices.objectPage(tx, controllerId, filter, page));
+        return ok(await this.devices.objectPage(tx, scope.value.controller, filter, page));
       }
       const report = await this.controllerFindings(tx, scope.value, { candidates: filter });
       // Ein Gerätefehler betrifft alle zugehörigen Objekte. Kopfmeldungen bleiben im Prüfbericht.
@@ -1715,7 +1715,7 @@ export class FieldDeviceService {
       return ok(
         await this.devices.objectPage(
           tx,
-          controllerId,
+          scope.value.controller,
           { ...filter, failures: { deviceIds, objectNames: [...objectNames] } },
           page,
         ),
@@ -1915,7 +1915,7 @@ export class FieldDeviceService {
     readonly names: ReadonlyMap<string, string>;
     readonly gaCache: ReadonlyMap<string | null, string>;
   }> {
-    const rows = await this.devices.listByController(tx, scope.controller.id);
+    const rows = await this.devices.listByController(tx, scope.controller);
     const names = new Map<string, string>();
     const gaCache = new Map<string | null, string>();
     for (const row of rows) {
@@ -1963,7 +1963,7 @@ export class FieldDeviceService {
     readonly objects: ReadonlyArray<BacnetObjectRow>;
   }> {
     const { rows, names, gaCache } = await this.deviceNames(tx, scope);
-    const objects = await this.devices.objectsOfController(tx, scope.controller.id, candidates);
+    const objects = await this.devices.objectsOfController(tx, scope.controller, candidates);
     const target = onlyDevice === undefined ? undefined : rows.find((row) => row.id === onlyDevice);
     if (onlyDevice !== undefined && target === undefined) {
       return { findings: [], names, rows, objects };
@@ -2125,7 +2125,7 @@ export class FieldDeviceService {
       return err(NOT_FOUND);
     }
     const assignments =
-      (await this.projects.assignmentsFor(tx, context.userId, [cabinet.id])).get(cabinet.id) ?? [];
+      (await this.projects.assignmentsFor(tx, context, [cabinet.id])).get(cabinet.id) ?? [];
     return cabinetRole(context.member, assignments) === undefined ? err(NOT_FOUND) : ok(undefined);
   }
 
@@ -2143,7 +2143,7 @@ export class FieldDeviceService {
       return err(NOT_FOUND);
     }
     const assignments =
-      (await this.projects.assignmentsFor(tx, context.userId, [cabinet.id])).get(cabinet.id) ?? [];
+      (await this.projects.assignmentsFor(tx, context, [cabinet.id])).get(cabinet.id) ?? [];
     if (cabinetRole(context.member, assignments) === undefined) {
       return err(NOT_FOUND);
     }
@@ -2173,7 +2173,7 @@ export class FieldDeviceService {
     content: CatalogContent | undefined,
   ): Promise<ReadonlyArray<B5Controller>> {
     const { rows, names, gaCache } = await this.deviceNames(tx, scope);
-    const objects = await this.devices.objectsOfController(tx, scope.controller.id);
+    const objects = await this.devices.objectsOfController(tx, scope.controller);
     const references = b2ReferenceLookup(content?.stateTexts ?? []);
     const byDevice = new Map<string, Array<BacnetObjectRow>>();
     for (const object of objects) {
@@ -2196,7 +2196,11 @@ export class FieldDeviceService {
     }).replaceAll(" ", "_");
     // Ein Blatt pro Controller und MS/TP-Gerät, auch ohne Feldgeräte (Pflichtenheft 6.4).
     const mstpSheets = new Map<string, string>();
-    for (const mstp of await this.mstp.listByControllers(tx, [scope.controller.id])) {
+    for (const mstp of await this.mstp.listByControllers(
+      tx,
+      [scope.controller.id],
+      scope.controller.tenantId,
+    )) {
       const ga = formatGaDevice(scope.controller.letter, mstp.letter, mstp.deviceTypeLetter);
       if (ga.ok) {
         mstpSheets.set(ga.value, mstp.name);

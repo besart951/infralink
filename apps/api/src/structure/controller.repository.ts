@@ -94,11 +94,21 @@ export class ControllerRepository {
   }
 
   /** Belegte Device Instances im Mandanten, für Vorschlag und PR-09. */
-  async instanceTaken(tx: TenantTx, deviceInstance: number, exceptId?: string): Promise<boolean> {
+  async instanceTaken(
+    tx: TenantTx,
+    deviceInstance: number,
+    tenantId: string,
+    exceptId?: string,
+  ): Promise<boolean> {
     const rows = await tx
       .select({ id: spsControllers.id })
       .from(spsControllers)
-      .where(eq(spsControllers.deviceInstance, deviceInstance));
+      .where(
+        and(
+          eq(spsControllers.tenantId, tenantId),
+          eq(spsControllers.deviceInstance, deviceInstance),
+        ),
+      );
     return rows.some((row) => row.id !== exceptId);
   }
 
@@ -307,6 +317,7 @@ export class MstpRepository {
   async listByControllers(
     tx: TenantTx,
     controllerIds: ReadonlyArray<string>,
+    tenantId: string,
   ): Promise<ReadonlyArray<MstpRow>> {
     if (controllerIds.length === 0) {
       return [];
@@ -314,7 +325,12 @@ export class MstpRepository {
     return tx
       .select()
       .from(mstpDevices)
-      .where(inArray(mstpDevices.controllerId, [...controllerIds]))
+      .where(
+        and(
+          eq(mstpDevices.tenantId, tenantId),
+          inArray(mstpDevices.controllerId, [...controllerIds]),
+        ),
+      )
       .orderBy(asc(mstpDevices.letter), asc(mstpDevices.deviceTypeLetter));
   }
 

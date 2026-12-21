@@ -625,7 +625,7 @@ export class B5ImportService {
           );
     if (cabinet !== undefined) {
       // FA-302: Auch der Abgleich in der Vorschau darf keine fremden Kopfdaten zeigen.
-      const access = await this.projects.assignmentsFor(tx, context.userId, [cabinet.id]);
+      const access = await this.projects.assignmentsFor(tx, context, [cabinet.id]);
       if (!canViewCabinet(context.member, access.get(cabinet.id) ?? [])) {
         return err({ code: "NOT_FOUND" });
       }
@@ -668,6 +668,7 @@ export class B5ImportService {
       mstp: await this.mstp.listByControllers(
         tx,
         ownControllers.map((row) => row.id),
+        context.tenantId,
       ),
       plants: cabinet === undefined ? [] : await this.plants.listByCabinet(tx, cabinet.id),
       devices:
@@ -791,7 +792,7 @@ export class B5ImportService {
         } else if (
           !isValidDeviceInstance(instance) ||
           newInstances.has(instance) ||
-          (await this.controllers.instanceTaken(tx, instance))
+          (await this.controllers.instanceTaken(tx, instance, context.tenantId))
         ) {
           blockers.push(
             `${controller.sheet}: Device Instance ${instance} ist ungültig oder vergeben (PR-09).`,
