@@ -117,29 +117,34 @@ export function CabinetPage() {
     plantCode?: number,
     plantId?: string,
     busName?: string,
-  ) => (
-    <Link
-      className="il-mono"
-      key={gaDevice}
-      to="/m/$tenantId/anlagen/$group/$cabinet/$controller"
-      params={{
-        tenantId,
-        group: String(detail.buildingGroup.number).padStart(3, "0"),
-        cabinet: detail.number.slice(4),
-        controller: gaDevice,
-      }}
-      search={plantId ? { plantId } : {}}
-      aria-label={
-        plantCode
-          ? "Anlage " + plantCode + " bei " + gaDevice
-          : busName !== undefined
-            ? "MS/TP-Gerät " + gaDevice + " " + busName
-            : "Controller " + gaDevice
-      }
-    >
-      {gaDevice}
-    </Link>
-  );
+  ) =>
+    detail.canOpenObjectLists ? (
+      <Link
+        className="il-mono"
+        key={gaDevice}
+        to="/m/$tenantId/anlagen/$group/$cabinet/$controller"
+        params={{
+          tenantId,
+          group: String(detail.buildingGroup.number).padStart(3, "0"),
+          cabinet: detail.number.slice(4),
+          controller: gaDevice,
+        }}
+        search={plantId ? { plantId } : {}}
+        aria-label={
+          plantCode
+            ? "Anlage " + plantCode + " bei " + gaDevice
+            : busName !== undefined
+              ? "MS/TP-Gerät " + gaDevice + " " + busName
+              : "Controller " + gaDevice
+        }
+      >
+        {gaDevice}
+      </Link>
+    ) : (
+      <span key={gaDevice} className="il-mono">
+        {gaDevice}
+      </span>
+    );
   const iws = detail.iwsCode === null ? "–" : `${detail.iwsCode.letter}${detail.iwsCode.number}`;
 
   return (
@@ -153,19 +158,21 @@ export function CabinetPage() {
         }
         actions={
           <div className="app-actions">
-            <ExportButton
-              tenantId={tenantId}
-              label="B5 exportieren"
-              request={async () =>
-                unwrap(
-                  await api.POST("/cabinets/{id}/exports", {
-                    params: { path: { id: detail.id }, header: tenantHeader(tenantId) },
-                    body: { kind: "b5-xlsx" },
-                  }),
-                )
-              }
-            />
-            {detail.hasB5Reference ? (
+            {detail.canOpenObjectLists ? (
+              <ExportButton
+                tenantId={tenantId}
+                label="B5 exportieren"
+                request={async () =>
+                  unwrap(
+                    await api.POST("/cabinets/{id}/exports", {
+                      params: { path: { id: detail.id }, header: tenantHeader(tenantId) },
+                      body: { kind: "b5-xlsx" },
+                    }),
+                  )
+                }
+              />
+            ) : null}
+            {detail.canOpenObjectLists && detail.hasB5Reference ? (
               <ExportButton
                 tenantId={tenantId}
                 label="B5-Referenz"
@@ -333,6 +340,11 @@ export function CabinetPage() {
           )
         ) : null}
       </div>
+      {detail.canOpenObjectLists ? null : (
+        <p className="il-td-meta">
+          Objektlisten und B5-Export sind nur mit Zugang zu einem offenen Projekt verfügbar.
+        </p>
+      )}
       {detail.controllers.length === 0 ? (
         <EmptyState title="Keine Controller" text="Der erste Controller erhält den Buchstaben A." />
       ) : (

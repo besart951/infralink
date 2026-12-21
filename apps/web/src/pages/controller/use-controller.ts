@@ -36,23 +36,26 @@ export function useController(tenantId: string, group: string, cabinet: string, 
     enabled: cabinetId !== undefined,
   });
   const sheet = resolveSheet(detail.data?.controllers ?? [], gaDevice);
-  const controller = sheet?.controller;
+  const restricted = detail.data?.canOpenObjectLists === false;
+  const controller = restricted ? undefined : sheet?.controller;
   const failed = groups.isError || cabinets.isError || detail.isError;
   const missing =
     (groups.data !== undefined && groupId === undefined) ||
     (cabinets.data !== undefined && cabinetId === undefined) ||
-    (detail.data !== undefined && controller === undefined);
+    (detail.data !== undefined && !sheet);
   return {
     controller,
-    mstp: sheet?.mstp,
+    mstp: restricted ? undefined : sheet?.mstp,
     cabinet: detail.data,
     state: failed
       ? ("error" as const)
       : missing
         ? ("missing" as const)
-        : controller === undefined
-          ? ("loading" as const)
-          : ("ready" as const),
+        : restricted
+          ? ("restricted" as const)
+          : controller === undefined
+            ? ("loading" as const)
+            : ("ready" as const),
     retry: () => {
       void groups.refetch();
       void cabinets.refetch();

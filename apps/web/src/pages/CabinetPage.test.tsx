@@ -16,7 +16,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("FA-201, FA-207, FA-209: Sektor, SPS-Beschreibung, technische Kennung und Busname bleiben getrennt", async () => {
+function renderCabinet(canOpenObjectLists: boolean) {
   const counts = { fieldDevices: 0, objects: 0 };
   const cabinet = {
     id: "c",
@@ -25,6 +25,7 @@ test("FA-201, FA-207, FA-209: Sektor, SPS-Beschreibung, technische Kennung und B
     numberStatus: "confirmed",
     counts,
     canEdit: false,
+    canOpenObjectLists,
     buildingGroup: { number: 228, name: "Busgate Süd", sector: "Betrieb" },
     iwsCode: { letter: "B", number: 15 },
     importIssue: null,
@@ -67,6 +68,19 @@ test("FA-201, FA-207, FA-209: Sektor, SPS-Beschreibung, technische Kennung und B
       </Toaster>
     </QueryClientProvider>,
   );
+}
+test("FA-302: Bei Zugang nur über abgeschlossene Projekte bleiben Stammdaten sichtbar und Objektlisten geschlossen", async () => {
+  renderCabinet(false);
+  const table = within(await screen.findByRole("region", { name: "SPS-Controller" }));
+  expect(table.getByText("BAA")).toBeTruthy();
+  expect(table.getByText("BBA")).toBeTruthy();
+  expect(table.queryByRole("link")).toBeNull();
+  expect(screen.queryByRole("button", { name: "B5 exportieren" })).toBeNull();
+  expect(screen.getByText(/Objektlisten.*offenen Projekt/)).toBeTruthy();
+});
+
+test("FA-201, FA-207, FA-209: Sektor, SPS-Beschreibung, technische Kennung und Busname bleiben getrennt", async () => {
+  renderCabinet(true);
   const table = within(await screen.findByRole("region", { name: "SPS-Controller" }));
   expect(screen.getByText("228 Busgate Süd")).toBeTruthy();
   expect(screen.getByText("Sektor:")).toBeTruthy();

@@ -10,6 +10,7 @@ import type {
 } from "@infralink/domain";
 import {
   buildDeviceName,
+  cabinetRole,
   canEditMasterData,
   canEditStructure,
   canManageProjects,
@@ -143,6 +144,7 @@ type ControllerView = ControllerRow &
   };
 
 export type CabinetDetail = CabinetSummary & {
+  readonly canOpenObjectLists: boolean;
   readonly hasB5Reference: boolean;
   readonly controllerSuggestion: {
     readonly letter: string;
@@ -457,7 +459,22 @@ export class StructureService {
         }
       }
       const all = [...exact, ...partial];
-      return { total: all.length, entries: all.slice(offset, offset + 30) };
+      const page = all.slice(offset, offset + 30);
+      // FA-302: Zugang zu einem abgeschlossenen Projekt reicht für die Struktur.
+      // Für die Objektlisten gilt dieselbe Rolle wie beim Abruf der Feldgeräte.
+      const assignments = canManageProjects(context.member)
+        ? undefined
+        : await this.projects.assignmentsFor(tx, context.userId, [
+            ...new Set(page.map((row) => row.cabinetId)),
+          ]);
+      return {
+        total: all.length,
+        entries: page.map((row) => ({
+          ...row,
+          canOpenObjectLists:
+            cabinetRole(context.member, assignments?.get(row.cabinetId) ?? []) !== undefined,
+        })),
+      };
     });
   }
 
@@ -922,6 +939,7 @@ export class StructureService {
         number: formatCabinetNumber({ buildingGroup: group.number, ...cabinet }),
         counts: countsOf(cabinetCounts, cabinet.id),
         hasB5Reference: await this.cabinets.hasB5Reference(tx, cabinet.id, context.tenantId),
+        canOpenObjectLists: cabinetRole(context.member, assignments) !== undefined,
         canEdit,
         controllerSuggestion,
         buildingGroup: group,

@@ -826,6 +826,37 @@ describe("Projekte und Sichtbarkeit (FA-104, FA-301 bis FA-304)", () => {
     ids.project = third.id;
   });
 
+  test("FA-302, FA-104: Zugang nur über ein abgeschlossenes Projekt zeigt den Schrank ohne Objektlisten", async () => {
+    // Der Schrank ist auch einem Folgeprojekt zugeordnet. Dort ist der Planer noch nicht Mitglied.
+    await database.admin.query(
+      "insert into project_member (tenant_id, project_id, user_id, access) values ($1,$2,$3,'edit')",
+      [tenant, ids.pastProject, plannerId],
+    );
+    try {
+      const path = searchPath("ABA", ids.pastProject);
+      const search = await call(planner, "get", path);
+      expect(search.body).toMatchObject({
+        total: 1,
+        entries: [{ gaDevice: "ABA", canOpenObjectLists: false }],
+      });
+      expect((await call(planner, "get", `/cabinets/${ids.cabinet}`)).body).toMatchObject({
+        canEdit: false,
+        canOpenObjectLists: false,
+      });
+      expect(
+        (await call(planner, "get", `/controllers/${ids.controllerA}/field-devices`)).status,
+      ).toBe(404);
+      expect((await call(owner, "get", path)).body).toMatchObject({
+        entries: [{ gaDevice: "ABA", canOpenObjectLists: true }],
+      });
+    } finally {
+      await database.admin.query(
+        "delete from project_member where tenant_id=$1 and project_id=$2 and user_id=$3",
+        [tenant, ids.pastProject, plannerId],
+      );
+    }
+  });
+
   test("Planer sieht nur Schränke seines Projekts und bearbeitet sie in Phase 3", async () => {
     await database.admin.query(
       "insert into project_member (tenant_id, project_id, user_id, access) values ($1, $2, $3, 'edit'), ($1, $2, $4, 'edit')",
@@ -878,6 +909,7 @@ describe("Projekte und Sichtbarkeit (FA-104, FA-301 bis FA-304)", () => {
       gaDevice: "ABA",
       deviceName: "B016_228_1111_ABA",
       description: "Raumregler",
+      canOpenObjectLists: true,
     };
     for (const q of ["aba", "RAUMREGLER", "B016_228_1111_aba"]) {
       expect(await search(q, ids.project)).toMatchObject({ total: 1, entries: [aba] });

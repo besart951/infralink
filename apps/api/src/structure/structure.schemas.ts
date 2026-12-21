@@ -292,6 +292,7 @@ export const explorerSearchSchema = z.object({
   entries: z.array(
     z.object({
       cabinetId: z.uuid(),
+      canOpenObjectLists: z.boolean(),
       number: z.string(),
       cabinetName: z.string(),
       groupName: z.string(),
@@ -305,6 +306,7 @@ export const explorerSearchSchema = z.object({
 });
 
 export const cabinetDetailSchema = cabinetSummarySchema.extend({
+  canOpenObjectLists: z.boolean(),
   hasB5Reference: z.boolean(),
   controllerSuggestion: z
     .object({

@@ -224,7 +224,7 @@ function ExplorerResults({
           );
           return (
             <li key={row.cabinetId + ":" + row.gaDevice}>
-              {row.gaDevice ? (
+              {row.gaDevice && row.canOpenObjectLists ? (
                 <Link
                   ref={index === 0 ? first : undefined}
                   onClick={onNavigate}
@@ -252,8 +252,17 @@ function ExplorerResults({
                   to="/m/$tenantId/schraenke/$cabinetId"
                   params={{ tenantId, cabinetId: row.cabinetId }}
                 >
-                  <strong>{row.cabinetName}</strong>
+                  <strong>
+                    {row.gaDevice ? row.gaDevice + " " + row.description : row.cabinetName}
+                  </strong>
                   {path}
+                  {row.gaDevice ? (
+                    <>
+                      {row.deviceName ? <span className="il-mono">{row.deviceName}</span> : null}
+                      {row.ipAddress ? <span className="il-mono">{row.ipAddress}</span> : null}
+                      <span>Zum Schaltschrank · {row.cabinetName}</span>
+                    </>
+                  ) : null}
                 </Link>
               )}
             </li>
@@ -363,6 +372,13 @@ function CabinetNode({ tenantId, groupNumber, cabinet, open, onToggle, onNavigat
   const detail = useQuery({ ...cabinetQuery(tenantId, cabinet.id), enabled: expanded });
   const cabinetPath = `/m/${tenantId}/schraenke/${cabinet.id}`;
   const shortNumber = cabinet.number.slice(4);
+  const openCabinet = () => {
+    void navigate({
+      to: "/m/$tenantId/schraenke/$cabinetId",
+      params: { tenantId, cabinetId: cabinet.id },
+    });
+    onNavigate?.();
+  };
   return (
     <>
       <TreeNode
@@ -377,11 +393,7 @@ function CabinetNode({ tenantId, groupNumber, cabinet, open, onToggle, onNavigat
           if (!expanded) {
             onToggle(cabinet.number);
           }
-          void navigate({
-            to: "/m/$tenantId/schraenke/$cabinetId",
-            params: { tenantId, cabinetId: cabinet.id },
-          });
-          onNavigate?.();
+          openCabinet();
         }}
       />
       {expanded
@@ -421,6 +433,10 @@ function CabinetNode({ tenantId, groupNumber, cabinet, open, onToggle, onNavigat
                 onClick={(plantId, gaDevice) => {
                   if (!controllerOpen) {
                     onToggle(key);
+                  }
+                  if (!detail.data?.canOpenObjectLists) {
+                    openCabinet();
+                    return;
                   }
                   void navigate({
                     to: "/m/$tenantId/anlagen/$group/$cabinet/$controller",

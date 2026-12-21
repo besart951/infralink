@@ -589,6 +589,26 @@ function ControllerWorkspace() {
     );
   };
 
+  if (resolved.state === "restricted" && resolved.cabinet) {
+    return (
+      <section className="app-view app-controller">
+        <title>{gaDevice + " · " + resolved.cabinet.number + " · InfraLink"}</title>
+        <EmptyState
+          title="Objektliste nicht verfügbar"
+          text="Für Objektlisten brauchen Sie Zugang zu einem offenen Projekt dieses Schaltschranks."
+          action={
+            <Link
+              to="/m/$tenantId/schraenke/$cabinetId"
+              params={{ tenantId, cabinetId: resolved.cabinet.id }}
+            >
+              Zum Schaltschrank {resolved.cabinet.number}
+            </Link>
+          }
+        />
+      </section>
+    );
+  }
+
   return (
     <section
       className="app-view app-controller"

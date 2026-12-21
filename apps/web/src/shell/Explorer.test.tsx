@@ -10,6 +10,7 @@ afterEach(() => {
 });
 const cabinet = {
   cabinetId: "c",
+  canOpenObjectLists: true,
   number: "228 1111 00",
   cabinetName: "Zentrale",
   groupName: "Busgate Süd",
@@ -26,7 +27,7 @@ const sps = {
   description: "Zuluft",
   ipAddress: "192.0.2.1",
 };
-function renderExplorer() {
+function renderExplorer(canOpenObjectLists = true) {
   const urls: Array<URL> = [];
   vi.stubGlobal("scrollTo", vi.fn());
   vi.stubGlobal("fetch", async (request: Request) => {
@@ -39,7 +40,7 @@ function renderExplorer() {
       const entries = url.searchParams.has("projectId")
         ? []
         : url.searchParams.get("q") === "BAA"
-          ? [sps]
+          ? [{ ...sps, canOpenObjectLists }]
           : [cabinet];
       return Response.json({ total: entries.length, entries });
     }
@@ -86,6 +87,15 @@ test("FA-201, FA-302: Suche behält den Pfad, trennt Projekte und verwirft veral
   await screen.findByRole("treeitem", { name: /Busgate Süd/ });
   expect(screen.queryByText("Keine Treffer")).toBeNull();
 });
+test("FA-302: Ein GA-Treffer ohne offenes Projekt öffnet die lesbare Schrankansicht", async () => {
+  renderExplorer(false);
+  const input = await screen.findByRole("searchbox");
+  fireEvent.change(input, { target: { value: "BAA" } });
+  const link = await screen.findByRole("link", { name: /B015_228_1111_BAA/ });
+  expect(link.getAttribute("href")).toBe("/m/t/schraenke/c");
+  expect(link.textContent).toContain("Zum Schaltschrank");
+});
+
 test("FA-551: Schrank per Link, Gruppenbegriff bleibt im Baum bedienbar", async () => {
   renderExplorer();
   const input = await screen.findByRole("searchbox");
