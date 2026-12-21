@@ -223,9 +223,19 @@ function ExplorerResults({
         {data.entries.map((row, index) => {
           const path = (
             <span className="il-td-meta">
-              {row.groupName} · {row.number}
-              {row.iws ? " · " + row.iws : ""}
+              {row.groupName} ·{" "}
+              <span className="il-mono">
+                {row.number}
+                {row.iws ? " · " + row.iws : ""}
+              </span>
             </span>
+          );
+          const label = row.gaDevice ? (
+            <>
+              <span className="il-mono">{row.gaDevice}</span> {row.description}
+            </>
+          ) : (
+            row.cabinetName
           );
           return (
             <li key={row.cabinetId + ":" + row.gaDevice}>
@@ -242,9 +252,7 @@ function ExplorerResults({
                   }}
                   search={{}}
                 >
-                  <strong>
-                    {row.gaDevice} {row.description}
-                  </strong>
+                  <strong>{label}</strong>
                   {path}
                   <span>{row.cabinetName}</span>
                   {row.deviceName ? <span className="il-mono">{row.deviceName}</span> : null}
@@ -257,9 +265,7 @@ function ExplorerResults({
                   to="/m/$tenantId/schraenke/$cabinetId"
                   params={{ tenantId, cabinetId: row.cabinetId }}
                 >
-                  <strong>
-                    {row.gaDevice ? row.gaDevice + " " + row.description : row.cabinetName}
-                  </strong>
+                  <strong>{label}</strong>
                   {path}
                   {row.gaDevice ? (
                     <>

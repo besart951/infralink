@@ -154,8 +154,13 @@ test("FA-207, 6.2: Sperre klar anzeigen und VLAN-Einzelwahl nur für die geprüf
   expect(await screen.findByText("VLAN-ID ungültig")).toBeDefined();
   expect(screen.queryByText(/0 Fehler/)).toBeNull();
   expect(screen.queryByRole("button", { name: "Übernehmen" })).toBeNull();
+  expect(check.classList.contains("il-btn-primary")).toBe(true);
   preview("vlan.xlsx");
   const group = await screen.findByRole("group", { name: /BAA VLAN-ID/ });
+  expect(check.classList.contains("il-btn-primary")).toBe(false);
+  expect(
+    screen.getByRole("button", { name: "Übernehmen" }).classList.contains("il-btn-primary"),
+  ).toBe(true);
   expect(screen.getByText(/SPS-Beschreibung/)).toBeTruthy();
   expect(screen.queryByText(/folgt aus den Texten/)).toBeNull();
   expect(

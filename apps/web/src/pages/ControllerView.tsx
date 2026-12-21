@@ -608,7 +608,7 @@ function ControllerWorkspace() {
               to="/m/$tenantId/schraenke/$cabinetId"
               params={{ tenantId, cabinetId: resolved.cabinet.id }}
             >
-              Zum Schaltschrank {resolved.cabinet.number}
+              Zum Schaltschrank <span className="il-mono">{resolved.cabinet.number}</span>
             </Link>
           }
         />

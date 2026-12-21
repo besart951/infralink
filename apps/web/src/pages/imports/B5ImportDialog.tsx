@@ -289,7 +289,7 @@ export function B5ImportDialog({
           <Button
             ref={checkRef}
             type="submit"
-            variant={report === undefined ? "primary" : "secondary"}
+            variant={applicable ? "secondary" : "primary"}
             disabled={file === undefined || run.isPending}
           >
             Prüfen
