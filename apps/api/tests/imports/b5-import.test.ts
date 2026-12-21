@@ -163,7 +163,20 @@ const controller: B5Controller = {
 };
 
 async function file(): Promise<Buffer> {
-  return workbook([controller]);
+  return optionalHeader(["VLAN-ID:", "00042"]);
+}
+
+async function optionalHeader(cells: ReadonlyArray<string>, entry = controller): Promise<Buffer> {
+  const rows = b5ControllerRows(entry).map((row) => [...row]);
+  rows[10] = [null, ...cells];
+  return writeWorkbook([{ name: b5SheetName(entry.gaDevice), rows, controller: true }]);
+}
+
+async function currentVlan() {
+  const result = await h.database.admin.query<{ vlan: string | null }>(
+    "select vlan from sps_controller where letter='B'",
+  );
+  return result.rows[0]?.vlan;
 }
 
 async function workbook(controllers: ReadonlyArray<B5Controller>): Promise<Buffer> {
@@ -311,6 +324,24 @@ describe("B5-Import (6.2, T-02, ADR 0007)", () => {
     expect(report.applied).toBeNull();
   });
 
+  test("FA-207, PR-10: keine Anlage mit ungültiger VLAN-ID, doppelter Angabe oder unterbrochener Maske", async () => {
+    for (const [body, field] of [
+      [await optionalHeader(["VLAN", "4095"]), "VLAN"],
+      [await optionalHeader(["VLAN", "10", "VLAN-ID", "12"]), "VLAN"],
+      [await workbook([{ ...controller, subnetMask: "255.0.255.0", gateway: "" }]), "Subnetzmaske"],
+    ] as const) {
+      const report = await previewOf(body);
+      expect(report.blockers).toContainEqual(expect.stringContaining(field));
+      const blocked = await h.upload(
+        owner,
+        `/projects/${project}/imports/b5?checksum=${report.checksum}`,
+        body,
+      );
+      expect(blocked.body).toMatchObject({ code: "BLOCKED" });
+      expect(await currentVlan()).toBeUndefined();
+    }
+  });
+
   test("PR-20: Ungültige HW-Anzahl sperrt die Übernahme trotz gültiger Prüfsumme", async () => {
     const body = await writeWorkbook(
       secondCabinet([secondValve("ABA", "R02", 29)]).map((entry) => {
@@ -376,6 +407,7 @@ describe("B5-Import (6.2, T-02, ADR 0007)", () => {
     );
     const report = b5ImportReportSchema.parse(response.body);
     expect(report.applied).toMatchObject({ devices: 3, objects: 5, variants: 2, skipped: [] });
+    expect(await currentVlan()).toBe("42");
 
     const admin = h.database.admin;
     const objects = await admin.query<{
@@ -917,6 +949,56 @@ describe("Abgleich vorhandener Daten (6.2, ADR 0007, zweiter Schritt)", () => {
   const unitKey = `${prefix}_R03Vtl14_AO01|unit`;
   const extraKey = `${prefix}_R03Ulh01_BI02|object`;
 
+  test("FA-207, 6.2: VLAN nur ausdrücklich und mit passender Version übernehmen", async () => {
+    const key = "BAA|vlan";
+    const body = await optionalHeader(["VLAN:", "4094"]);
+    const report = await previewOf(body);
+    expect(report.controllers[0]?.differences).toEqual([
+      expect.objectContaining({
+        field: "vlan",
+        key,
+        selectable: true,
+        file: "4094",
+        infralink: "42",
+      }),
+    ]);
+    const apply = async (selected: boolean, stale = false) => {
+      const versions = versionsOf(report);
+      const result = await h
+        .upload(owner, `/projects/${project}/imports/b5?checksum=${report.checksum}`, body)
+        .field(
+          "choices",
+          JSON.stringify({
+            default: "infralink",
+            fields: selected ? { [key]: "file" } : {},
+            versions: stale ? { ...versions, controllers: { BAA: 999 } } : versions,
+          }),
+        );
+      return b5ImportReportSchema.parse(result.body).applied;
+    };
+    expect(await apply(false)).toMatchObject({ updated: 0 });
+    expect(await apply(true, true)).toMatchObject({
+      updated: 0,
+      skipped: [{ name: "BAA", reason: "seit der Vorschau geändert" }],
+    });
+    expect(await currentVlan()).toBe("42");
+    expect(await apply(true)).toMatchObject({ updated: 1, skipped: [] });
+    expect(await currentVlan()).toBe("4094");
+    for (const source of [
+      body,
+      await workbook([controller]),
+      await optionalHeader(["", "12"]),
+      await optionalHeader(["VLAN", ""]),
+    ]) {
+      const again = await previewOf(source);
+      expect(again.controllers[0]?.differences.filter((diff) => diff.selectable)).toEqual([]);
+      expect(again.blockers).toEqual([]);
+    }
+    expect((await previewOf(await optionalHeader(["VLAN", "2e3"]))).blockers).toContainEqual(
+      expect.stringContaining("VLAN"),
+    );
+  });
+
   test("Vorschau zeigt wählbare Abweichungen; Description ist nicht wählbar", async () => {
     const report = await previewOf(await workbook([changed()]));
     const valveReport = report.devices.find((entry) => entry.name === valve.name);
@@ -1025,6 +1107,7 @@ describe("Abgleich vorhandener Daten (6.2, ADR 0007, zweiter Schritt)", () => {
       "select description from sps_controller where letter = 'B'",
     );
     expect(controllerRow.rows[0]?.description).toBe("Klimazentrale Busgate Süd Ost");
+    expect(await currentVlan()).toBe("4094");
     const extra = await h.database.admin.query<{ origin: string }>(
       "select origin from bacnet_object where object_name = $1",
       [`${prefix}_R03Ulh01_BI02`],

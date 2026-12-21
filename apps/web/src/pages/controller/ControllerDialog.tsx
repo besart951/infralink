@@ -1,6 +1,7 @@
 import type { paths } from "@infralink/api-client";
 import {
   normalizeNetworkField,
+  normalizeVlan,
   networkFieldMessage,
   isValidDeviceInstance,
 } from "@infralink/domain";
@@ -95,8 +96,8 @@ export function ControllerDialog({ tenantId, target, onClose }: Props) {
           ? "Manuelle Eingabe anstelle des belegten Vorschlags " + proposed + "."
           : "Vorschlag aus IWS, Controller und Gebäudegruppe. Leer lassen für " + proposed + ".";
   const save = useMutation({
-    mutationFn: async () => {
-      const body = { ...fields, vlan: fields.vlan.trim() === "" ? null : fields.vlan.trim() };
+    mutationFn: async (vlan: string | null) => {
+      const body = { ...fields, vlan };
       const header = tenantHeader(tenantId);
       if (target.kind === "new") {
         return unwrap(
@@ -198,14 +199,18 @@ export function ControllerDialog({ tenantId, target, onClose }: Props) {
         errors[field] = networkFieldMessage(field);
       }
     }
+    const vlan = normalizeVlan(fields.vlan, initial?.vlan);
+    if (!vlan.ok) {
+      errors.vlan = "Ganze Zahl von 1 bis 4094 eingeben.";
+    }
     setFieldErrors(errors);
     const first = Object.keys(errors)[0];
     if (first) {
       event.currentTarget.querySelector<HTMLInputElement>(`input[name="${first}"]`)?.focus();
       return;
     }
-    if (!stale && !unavailable && !save.isPending) {
-      save.mutate();
+    if (vlan.ok && !stale && !unavailable && !save.isPending) {
+      save.mutate(vlan.value);
     }
   }
   return (
@@ -274,7 +279,13 @@ export function ControllerDialog({ tenantId, target, onClose }: Props) {
             {...bind("subnetMask")}
           />
           <Field label="Gateway" mono inputMode="decimal" maxLength={15} {...bind("gateway")} />
-          <Field label="VLAN" mono {...bind("vlan")} />
+          <Field
+            label="VLAN"
+            mono
+            inputMode="numeric"
+            hint={fieldErrors.vlan ? undefined : "Optional, 1 bis 4094"}
+            {...bind("vlan")}
+          />
         </div>
         {cabinet && cabinet.plants.length > 0 ? (
           <PlantSelection plants={cabinet.plants} selected={plantIds} onChange={setPlantIds} />

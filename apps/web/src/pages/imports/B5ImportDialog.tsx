@@ -131,6 +131,7 @@ const FIELD_LABEL: ReadonlyMap<string, string> = new Map([
   ["ipAddress", "IP-Adresse"],
   ["subnetMask", "Subnetz"],
   ["gateway", "Gateway"],
+  ["vlan", "VLAN-ID"],
   ["location", "Location"],
   ["deviceInstance", "Device Instance"],
 ]);
@@ -257,6 +258,8 @@ export function B5ImportDialog({
           onChange={(event) => {
             const input = event.target;
             setFile("files" in input ? (input.files?.[0] ?? undefined) : undefined);
+            setSide("infralink");
+            setFields({});
             setReport(undefined);
             setError(undefined);
           }}
@@ -329,6 +332,12 @@ function B5Report({ report, merge }: { readonly report: Report; readonly merge: 
     filter === "all" ? report.devices : report.devices.filter((entry) => entry.status === filter);
   const errors = count(report.issues, (issue) => issue.severity === "error");
   const warnings = report.issues.length - errors;
+  const blocked = report.blockers.length > 0;
+  const findings = [
+    ...(blocked ? ["Übernahme blockiert"] : []),
+    ...(!blocked || errors > 0 ? [`${errors} Fehler`] : []),
+    ...(!blocked || warnings > 0 ? [`${warnings} ${warnings === 1 ? "Hinweis" : "Hinweise"}`] : []),
+  ];
   const { unknownRows, unknownDevices, missingPlant } = report.b4;
   const withoutBase = count(report.variants, (variant) => variant.newApparatus);
   return (
@@ -366,8 +375,8 @@ function B5Report({ report, merge }: { readonly report: Report; readonly merge: 
           },
           {
             label: "Befunde",
-            value: `${errors} Fehler · ${warnings} Hinweise`,
-            tone: errors > 0 ? "bad" : warnings > 0 ? "accent" : "ok",
+            value: findings.join(" · "),
+            tone: blocked || errors > 0 ? "bad" : warnings > 0 ? "accent" : "ok",
           },
         ]}
       />

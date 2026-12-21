@@ -23,6 +23,7 @@ import {
   formatRoomCode,
   isValidDeviceInstance,
   normalizeNetworkField,
+  normalizeVlan,
   normalizeNetwork,
   ok,
   suggestControllerLetter,
@@ -73,6 +74,7 @@ export type StructureError =
   | { readonly code: "CHECK_FAILED"; readonly constraint: string }
   | { readonly code: "FA-304"; readonly project: string }
   | { readonly code: "PR-08"; readonly reason: "format" | "zero-digit" | "plant-type-range" }
+  | { readonly code: "INVALID_VLAN" }
   | { readonly code: "PR-09"; readonly reason: "instance-taken" | "out-of-range" }
   | {
       readonly code: "PR-10";
@@ -216,10 +218,15 @@ function numberingError(error: NumberingError): StructureError {
 /** Kopfdaten normieren; leere Felder bleiben leer, bis PR-17 sie in Phase 5 verlangt (FA-207, PR-10). */
 function normalizeHeader(
   input: ControllerInput,
+  previousVlan?: string | null,
 ): Result<
   { readonly header: ControllerHeader; readonly gatewayOutsideSubnet: boolean },
   StructureError
 > {
+  const vlan = normalizeVlan(input.vlan, previousVlan);
+  if (!vlan.ok) {
+    return vlan;
+  }
   const trimmed = {
     ipAddress: input.ipAddress.trim(),
     subnetMask: input.subnetMask.trim(),
@@ -228,7 +235,7 @@ function normalizeHeader(
   const base = {
     description: input.description.trim(),
     location: input.location.trim(),
-    vlan: input.vlan === null || input.vlan.trim() === "" ? null : input.vlan.trim(),
+    vlan: vlan.value,
   };
   if (trimmed.ipAddress !== "" && trimmed.subnetMask !== "" && trimmed.gateway !== "") {
     const network = normalizeNetwork(trimmed);
@@ -1566,7 +1573,7 @@ export class StructureService {
       return found;
     }
     const { controller, cabinet } = found.value;
-    const header = normalizeHeader(input);
+    const header = normalizeHeader(input, controller.vlan);
     if (!header.ok) {
       return header;
     }

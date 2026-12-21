@@ -32,7 +32,8 @@ import {
   err,
   isB5MergeField,
   isValidDeviceInstance,
-  normalizeIpv4,
+  normalizeNetworkField,
+  normalizeVlan,
   objectAddress,
   formatRoomCode,
   hwPointsText,
@@ -363,6 +364,8 @@ function headerFailure(error: StructureError): string {
       return "Device Instance ungültig oder vergeben (PR-09)";
     case "PR-10":
       return "Netzadresse ungültig (PR-10)";
+    case "INVALID_VLAN":
+      return "VLAN-ID muss eine ganze Zahl von 1 bis 4094 sein";
     default:
       return error.code;
   }
@@ -470,9 +473,12 @@ export class B5ImportService {
       return {
         controller: result.controller,
         issues: [...result.issues, ...checks],
-        blockers: checks
-          .filter((check) => check.severity === "error")
-          .map((check) => check.sheet + " Zeile " + check.row + " " + check.message),
+        blockers: [...checks, ...result.issues.filter((entry) => entry.row <= 11)].flatMap(
+          (check) =>
+            check.severity === "error"
+              ? [check.sheet + " Zeile " + check.row + " " + check.message]
+              : [],
+        ),
       };
     });
     return inTenantResult(
@@ -730,6 +736,10 @@ export class B5ImportService {
         continue;
       }
       structure.push({ kind: "controller", label: controller.gaDevice, exists: own !== undefined });
+      const vlan = normalizeVlan(controller.vlan ?? null, own?.vlan);
+      if (!vlan.ok) {
+        blockers.push(`${controller.sheet}: ${headerFailure(vlan.error)}.`);
+      }
       if (own === undefined) {
         const instance = controller.deviceInstance;
         if (instance === undefined) {
@@ -748,14 +758,14 @@ export class B5ImportService {
         if (instance !== undefined) {
           newInstances.add(instance);
         }
-        for (const [field, value] of [
-          ["IP-Adresse", controller.ipAddress],
-          ["Subnetzmaske", controller.subnetMask],
-          ["Gateway", controller.gateway],
+        for (const [field, label] of [
+          ["ipAddress", "IP-Adresse"],
+          ["subnetMask", "Subnetzmaske"],
+          ["gateway", "Gateway"],
         ] as const) {
-          const trimmed = withoutLeadingZeros(value).trim();
-          if (trimmed !== "" && !normalizeIpv4(trimmed).ok) {
-            blockers.push(`${controller.sheet}: ${field} «${value}» ist ungültig (PR-10).`);
+          const value = controller[field].trim();
+          if (value !== "" && !normalizeNetworkField(field, value).ok) {
+            blockers.push(`${controller.sheet}: ${label} «${value}» ist ungültig (PR-10).`);
           }
         }
       }
@@ -769,6 +779,7 @@ export class B5ImportService {
                 ["ipAddress", withoutLeadingZeros(controller.ipAddress), own.ipAddress],
                 ["subnetMask", withoutLeadingZeros(controller.subnetMask), own.subnetMask],
                 ["gateway", withoutLeadingZeros(controller.gateway), own.gateway],
+                ["vlan", text(vlan.ok ? (vlan.value ?? own.vlan) : own.vlan), text(own.vlan)],
                 ["deviceInstance", text(controller.deviceInstance), text(own.deviceInstance)],
               ] as const
             ).flatMap(([field, file, infralink]) =>
@@ -1145,6 +1156,10 @@ export class B5ImportService {
       if (controllerRows.has(letter) || (mstpLetter !== "A" && mstpLetter !== "")) {
         continue;
       }
+      const vlan = normalizeVlan(controller.vlan ?? null);
+      if (!vlan.ok) {
+        return failed(headerFailure(vlan.error));
+      }
       const created = await this.controllers.create(tx, actor, {
         controlCabinetId: cabinet.id,
         letter,
@@ -1154,7 +1169,7 @@ export class B5ImportService {
         ipAddress: withoutLeadingZeros(controller.ipAddress).trim(),
         subnetMask: withoutLeadingZeros(controller.subnetMask).trim(),
         gateway: withoutLeadingZeros(controller.gateway).trim(),
-        vlan: null,
+        vlan: vlan.value,
       });
       if (!created.ok) {
         return failed(`Controller ${controller.gaDevice}: ${created.error.code}`);
@@ -1464,7 +1479,7 @@ export class B5ImportService {
           ipAddress: pick("ipAddress", withoutLeadingZeros(file.ipAddress), own.ipAddress),
           subnetMask: pick("subnetMask", withoutLeadingZeros(file.subnetMask), own.subnetMask),
           gateway: pick("gateway", withoutLeadingZeros(file.gateway), own.gateway),
-          vlan: own.vlan,
+          vlan: fields.has("vlan") && file.vlan ? file.vlan : own.vlan,
           deviceInstance:
             fields.has("deviceInstance") && file.deviceInstance !== undefined
               ? file.deviceInstance

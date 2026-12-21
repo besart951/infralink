@@ -127,6 +127,24 @@ export function formatCabinetNumber(cabinet: CabinetNumber): string {
     : `${group} ${plant}.${String(cabinet.suffix).padStart(2, "0")}`;
 }
 
+/** FA-207: Freitext aus dem Bestand darf unverändert bleiben, neue IDs sind dezimal. */
+export function normalizeVlan(
+  input: string | null,
+  previous?: string | null,
+): Result<string | null, { readonly code: "INVALID_VLAN" }> {
+  const value = input?.trim() ?? "";
+  if (!value) {
+    return ok(null);
+  }
+  if (value === previous) {
+    return ok(previous);
+  }
+  if (!/^\d{1,20}$/.test(value) || Number(value) < 1 || Number(value) > 4094) {
+    return err({ code: "INVALID_VLAN" });
+  }
+  return ok(String(Number(value)));
+}
+
 export type Ipv4Error = {
   readonly code: "PR-10";
   readonly reason: "invalid-ipv4";

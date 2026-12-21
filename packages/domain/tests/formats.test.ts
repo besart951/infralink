@@ -5,9 +5,30 @@ import {
   lowerThanFirstPlant,
   normalizeIpv4,
   normalizeNetwork,
+  normalizeVlan,
   parseCabinetNumber,
   validatePlantNumber,
 } from "../src/index.ts";
+
+test("FA-207: VLAN ist optional, für neue Werte gelten dezimale IDs von 1 bis 4094", () => {
+  for (const empty of [null, "", "  "]) {
+    expect(normalizeVlan(empty)).toEqual({ ok: true, value: null });
+  }
+  for (const [input, value] of [
+    ["1", "1"],
+    [" 00042 ", "42"],
+    ["4094", "4094"],
+  ] as const) {
+    expect(normalizeVlan(input)).toEqual({ ok: true, value });
+  }
+  for (const value of ["0", "4095", "-1", "+1", "0x10", "1e2", "2.5", "VLAN 1", "1 2", "#N/A"]) {
+    expect(normalizeVlan(value)).toMatchObject({ ok: false, error: { code: "INVALID_VLAN" } });
+  }
+  expect(normalizeVlan("GA alt", "GA alt")).toEqual({ ok: true, value: "GA alt" });
+  expect(normalizeVlan("GA neu", "GA alt").ok).toBe(false);
+  expect(normalizeVlan("0040", "0040")).toEqual({ ok: true, value: "0040" });
+  expect(normalizeVlan("", "GA alt")).toEqual({ ok: true, value: null });
+});
 
 const ranges = [
   { from: 1111, to: 1399 },

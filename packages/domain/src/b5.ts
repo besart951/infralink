@@ -671,6 +671,8 @@ export type B5ReadDevice = Omit<B5Device, "objects"> & {
 };
 
 export type B5ReadController = Omit<B5Controller, "plants"> & {
+  /** FA-207: ohne Beschriftung fehlt das Feld, mit leerer Zelle ist es ein leerer String. */
+  readonly vlan?: string;
   readonly sheet: string;
   readonly plantNames: ReadonlyMap<number, string>;
   readonly devices: ReadonlyArray<B5ReadDevice>;
@@ -984,6 +986,28 @@ export function readB5ControllerSheet(
       }
     }
   }
+  // FA-207: B2:C10 sind fest, D2 ff. sind Bemerkungen. Nur die freie Kopfzeile vor
+  // der Objekttabelle kann eine zusätzliche, ausdrücklich beschriftete Angabe enthalten.
+  const label = /^vlan(?:[ -]?id)?\s*:?$/i;
+  const extra = at(11) ?? [];
+  const labels = extra
+    .slice(columnIndex("B"), columnIndex("J"))
+    .flatMap((value, index) => (label.test(value.trim()) ? [columnIndex("B") + index] : []));
+  for (let line = 2; line <= 10; line += 1) {
+    if (label.test(cell(at(line), "B"))) {
+      issue(
+        line,
+        "error",
+        "VLAN überschreibt ein festes Kopffeld. Die B5-Kopfzeilen 2 bis 10 beibehalten.",
+      );
+    }
+  }
+  if (labels.length > 1) {
+    issue(11, "error", "Mehrere VLAN-Angaben im Kopf. Nur eine VLAN-ID angeben.");
+  }
+  const [column] = labels;
+  const vlan =
+    labels.length === 1 && column !== undefined ? (extra[column + 1] ?? "").trim() : undefined;
   const instance = numberOrUndefined(head(5));
   return {
     controller: {
@@ -997,6 +1021,7 @@ export function readB5ControllerSheet(
       ipAddress: head(8),
       subnetMask: head(9),
       gateway: head(10),
+      vlan,
       iws: cell(at(15), "Q"),
       buildingGroup: numberOrUndefined(cell(at(16), "Q")) ?? 0,
       firstPlant,

@@ -171,6 +171,8 @@ function httpError(error: StructureError): never {
           ? "Diese Device Instance ist im Mandanten bereits vergeben; bitte eine freie manuell setzen."
           : "Die Device Instance liegt ausserhalb von 0–4'194'302; bitte manuell setzen.",
       );
+    case "INVALID_VLAN":
+      throw apiError(422, error.code, "VLAN-ID als ganze Zahl von 1 bis 4094 eingeben.");
     case "PR-10":
       throw apiError(422, "PR-10", networkFieldMessage(error.field));
     case "NO_FREE_NUMBER":

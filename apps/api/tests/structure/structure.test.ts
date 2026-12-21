@@ -373,6 +373,50 @@ describe("Controller, Räume, MS/TP (FA-205 bis FA-210)", () => {
     expect(invalid.body).toMatchObject({ code: "PR-10" });
   });
 
+  test("FA-207: neue und geänderte VLAN-IDs werden auch serverseitig geprüft", async () => {
+    const invalid = await call(owner, "post", `/cabinets/${ids.cabinet}/controllers`, {
+      vlan: "4095",
+    });
+    expect(invalid.status).toBe(422);
+    expect(invalid.body).toMatchObject({ code: "INVALID_VLAN" });
+    const url = `/controllers/${ids.controllerC}`;
+    const current = cabinetDetailSchema
+      .parse((await call(owner, "get", `/cabinets/${ids.cabinet}`)).body)
+      .controllers.find((row) => row.id === ids.controllerC);
+    if (!current) {
+      throw new Error("CAA fehlt");
+    }
+    const { version, description, location, ipAddress, subnetMask, gateway, deviceInstance } =
+      current;
+    const header = {
+      version,
+      description,
+      location,
+      ipAddress,
+      subnetMask,
+      gateway,
+      deviceInstance,
+    };
+    expect((await call(owner, "patch", url, { ...header, vlan: "0" })).status).toBe(422);
+    await database.admin.query("update sps_controller set vlan='GA alt' where id=$1", [
+      ids.controllerC,
+    ]);
+    const kept = await call(owner, "patch", url, {
+      ...header,
+      vlan: "GA alt",
+      description: "Werkstatt",
+    });
+    expect(kept.status).toBe(200);
+    const saved = savedControllerSchema.parse(kept.body).controller;
+    expect(saved.vlan).toBe("GA alt");
+    const changed = await call(owner, "patch", url, {
+      ...header,
+      version: saved.version,
+      vlan: "0001",
+    });
+    expect(savedControllerSchema.parse(changed.body).controller.vlan).toBe("1");
+  });
+
   test("PR-10: ungültige Maske ohne Gateway wird am Server abgewiesen", async () => {
     const invalid = await call(owner, "post", `/cabinets/${ids.cabinet}/controllers`, {
       ipAddress: "192.0.2.12",

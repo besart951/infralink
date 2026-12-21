@@ -89,6 +89,32 @@ test("FA-206, PR-09: belegte Instanz erklären und nur eine freie Dezimalzahl se
   expect(await new Request(...args).json()).toMatchObject({ deviceInstance: 1_510_228 });
 });
 
+test("FA-207: VLAN-Fehler am Feld korrigieren, gültige Grenze speichern", async () => {
+  const send = vi.fn<typeof fetch>(async () =>
+    Response.json({ controller: header, gatewayOutsideSubnet: false }),
+  );
+  vi.stubGlobal("fetch", send);
+  render(view(new QueryClient()));
+  const input = screen.getByRole("textbox", { name: "VLAN" });
+  const submit = screen.getByRole("button", { name: "Speichern" });
+  for (const value of ["0", "4095", "2e3", "GA"]) {
+    field("VLAN", value);
+    fireEvent.click(submit);
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(input);
+    expect(screen.getByText(/1 bis 4094/)).toBeTruthy();
+  }
+  expect(send).not.toHaveBeenCalled();
+  field("VLAN", "4094");
+  fireEvent.click(submit);
+  await waitFor(() => expect(send).toHaveBeenCalledOnce());
+  const args = send.mock.calls[0];
+  if (!args) {
+    throw new Error("Kopfdaten fehlen");
+  }
+  expect(await new Request(...args).json()).toMatchObject({ vlan: "4094" });
+});
+
 test("PR-10: ungültige Subnetzmaske ohne Gateway am Eingabefeld korrigieren", () => {
   const send = vi.fn<typeof fetch>();
   vi.stubGlobal("fetch", send);

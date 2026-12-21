@@ -294,6 +294,32 @@ describe("B5-Export (Pflichtenheft 6.4)", () => {
 });
 
 describe("B5-Import liest, was der Export schreibt (Pflichtenheft 6.2, T-03)", () => {
+  test("FA-207, T-03: optionale VLAN-Angabe nur im beschrifteten Kopf lesen, Layout unverändert", () => {
+    const rows = asText(b5ControllerRows({ ...controller, description: "VLAN" })).map((row) => [
+      ...row,
+    ]);
+    const read = () => readB5ControllerSheet("Projekt Controller BAA", rows);
+    expect(rows[10]?.every((value) => !value)).toBe(true);
+    expect(read().controller.vlan).toBeUndefined();
+    rows[10] = ["", "", "4094", "Bemerkung", "Schrank 3"];
+    expect(read().controller.vlan).toBeUndefined();
+    rows[10] = ["", "VLAN-ID:", "4094"];
+    expect(read().controller.vlan).toBe("4094");
+    rows[10] = ["", " vlan ", ""];
+    expect(read().controller.vlan).toBe("");
+    rows[10] = ["", "VLAN Name", "Verwaltung"];
+    expect(read().controller.vlan).toBeUndefined();
+    rows[10] = ["", "VLAN", "7", "VLAN-ID:", "12"];
+    expect(read().controller.vlan).toBeUndefined();
+    expect(read().issues).toContainEqual(
+      expect.objectContaining({
+        row: 11,
+        severity: "error",
+        message: expect.stringContaining("VLAN"),
+      }),
+    );
+  });
+
   test("Rundlauf: Kopf, Anlagen, Feldgeräte und Objekte", () => {
     const { controller: read, issues } = readB5ControllerSheet(
       "Projekt Controller BAA",
