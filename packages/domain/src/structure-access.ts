@@ -6,7 +6,7 @@ import type { Result } from "./result.ts";
 import { err, ok } from "./result.ts";
 import { projectRole } from "./access.ts";
 import { canEdit } from "./workflow.ts";
-import type { ControllerStatus, ProjectPhase } from "./values.ts";
+import type { ControllerStatus, ProjectPhase, ProjectStatus } from "./values.ts";
 import { assertNever } from "./values.ts";
 
 /**
@@ -14,10 +14,6 @@ import { assertNever } from "./values.ts";
  * bearbeiten alles; Planer sehen die Schaltschränke ihrer Projekte und bearbeiten sie in Phase 3; Unternehmer und
  * Lesezugriff sehen sie nur.
  */
-
-export const PROJECT_STATUSES = ["open", "closed"] as const;
-/** Ein Projekt ist aktiv, bis es abgeschlossen wird (FA-304, geklärt am 8.12.2026). */
-export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
 
 /** Ein Projekt, in dem der Schaltschrank liegt, aus Sicht des anfragenden Kontos. */
 export type CabinetAssignment = {
