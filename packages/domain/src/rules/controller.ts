@@ -1,7 +1,12 @@
 import { findB4Combination, isRoomOrZone } from "../b4.ts";
 import type { Deviation } from "../deviation.ts";
 import { composeDescription } from "../description.ts";
-import { normalizeNetworkField, networkFieldMessage, normalizeNetwork } from "../formats.ts";
+import {
+  normalizeIpv4,
+  normalizeNetworkField,
+  networkFieldMessage,
+  normalizeNetwork,
+} from "../formats.ts";
 import type {
   B4Combination,
   BacnetObject,
@@ -156,6 +161,26 @@ export function checkControllerHeader(
       { field: "deviceInstance" },
     );
   }
+  checkNetwork(context, header);
+  // Die Eindeutigkeit hängt weder vom Gateway noch von der Subnetzmaske ab.
+  const ip = normalizeIpv4(header.ipAddress);
+  if (ip.ok && input.tenant.ipAddresses.has(ip.value)) {
+    add(
+      context,
+      "PR-11",
+      "warning",
+      `IP-Adresse ${ip.value} ist im Mandanten bereits vergeben.`,
+      "Prüfen, ob die Adresse doppelt verwendet wird.",
+      { field: "ipAddress" },
+    );
+  }
+  return findings;
+}
+
+function checkNetwork(
+  context: Pick<Context, "findings" | "controller">,
+  header: ControllerHeader,
+): void {
   const networkFields = ["ipAddress", "subnetMask", "gateway"] as const;
   if (networkFields.some((field) => header[field].trim() === "")) {
     // Unvollständig (PR-17 meldet das); ausgefüllte Adressen trotzdem einzeln prüfen (PR-10).
@@ -171,9 +196,9 @@ export function checkControllerHeader(
         );
       }
     }
-    return findings;
+    return;
   }
-  const network = normalizeNetwork(input.header);
+  const network = normalizeNetwork(header);
   if (!network.ok) {
     add(
       context,
@@ -183,7 +208,7 @@ export function checkControllerHeader(
       networkFieldMessage(network.error.field),
       { field: network.error.field },
     );
-    return findings;
+    return;
   }
   if (network.value.gatewayOutsideSubnet) {
     add(
@@ -197,17 +222,6 @@ export function checkControllerHeader(
       },
     );
   }
-  if (input.tenant.ipAddresses.has(network.value.ipAddress)) {
-    add(
-      context,
-      "PR-11",
-      "warning",
-      `IP-Adresse ${network.value.ipAddress} ist im Mandanten bereits vergeben.`,
-      "Prüfen, ob die Adresse doppelt verwendet wird.",
-      { field: "ipAddress" },
-    );
-  }
-  return findings;
 }
 
 function checkObject(

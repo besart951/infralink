@@ -53,6 +53,7 @@ import {
   planTemplateUpdate,
   changedValues,
   normalizeCustomTexts,
+  normalizeIpv4,
   normalizeObjectValues,
   selectableApparatus,
   selectableSystemParts,
@@ -1970,6 +1971,14 @@ export class FieldDeviceService {
     if (onlyDevice !== undefined && target === undefined) {
       return { findings: [], names, rows, objects };
     }
+    const ip = normalizeIpv4(scope.controller.ipAddress);
+    const duplicates = new Set<string>();
+    if (
+      ip.ok &&
+      (await this.controllers.ipTaken(tx, scope.controller.tenantId, ip.value, scope.controller.id))
+    ) {
+      duplicates.add(ip.value);
+    }
     const findings = [
       ...checkControllerHeader(await this.gaDevice(tx, scope, null), {
         // Ein Controller hat immer einen Schrank (Fremdschlüssel); PR-21 greift erst beim Import.
@@ -1986,7 +1995,8 @@ export class FieldDeviceService {
           subnetMask: scope.controller.subnetMask ?? "",
           gateway: scope.controller.gateway ?? "",
         },
-        tenant: { deviceInstances: new Set(), ipAddresses: new Set() },
+        // PR-09 wird durch sps_controller_instance_uq bereits beim Schreiben erzwungen.
+        tenant: { deviceInstances: new Set(), ipAddresses: duplicates },
       }),
     ];
     if (!scope.iws || rows.length === 0) {

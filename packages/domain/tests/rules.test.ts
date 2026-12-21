@@ -450,6 +450,25 @@ describe("Controllerregeln", () => {
       );
     },
   );
+  test("PR-11: gültige IP auch ohne Gateway vergleichen, leere und ungültige Angaben auslassen", () => {
+    const tenant = {
+      deviceInstances: new Set<number>(),
+      ipAddresses: new Set(["10.14.147.110", "", "10.14.147.300"]),
+    };
+    const warnings = (ipAddress: string) =>
+      checkControllerRules(
+        input({
+          header: { ...input().header, ipAddress, gateway: "" },
+          tenant,
+        }),
+      ).filter((finding) => finding.rule === "PR-11");
+    expect(warnings("010.014.147.110")).toMatchObject([
+      { severity: "warning", target: { field: "ipAddress" } },
+    ]);
+    expect(warnings("")).toHaveLength(0);
+    expect(warnings("10.14.147.300")).toHaveLength(0);
+  });
+
   test("PR-10 und PR-11: Netzwerk", () => {
     const header = { ...input().header, gateway: "10.14.148.1" };
     const tenant = { deviceInstances: new Set<number>(), ipAddresses: new Set(["10.14.147.110"]) };

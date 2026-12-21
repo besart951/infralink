@@ -2,7 +2,7 @@ import type { ControllerStatus } from "@infralink/domain";
 import { cabinetVisibility, visibilityOfController } from "../db/visibility.ts";
 import type { Result } from "@infralink/domain";
 import { err, ok } from "@infralink/domain";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import { recordChange } from "../db/change-log.ts";
 import type { TenantTx } from "../db/database.ts";
 import type { WriteError } from "../db/guarded.ts";
@@ -109,6 +109,27 @@ export class ControllerRepository {
       .where(and(eq(spsControllers.tenantId, tenantId), eq(spsControllers.id, id)));
     const [row] = await (mode === "share" ? query.for("share") : query.for("update"));
     return row;
+  }
+
+  /** PR-11: Nur die Belegung der geprüften IP melden. Fremde Projekt- und Schrankdaten bleiben privat. */
+  async ipTaken(
+    tx: TenantTx,
+    tenantId: string,
+    address: string,
+    exceptId: string,
+  ): Promise<boolean> {
+    const [match] = await tx
+      .select({ id: spsControllers.id })
+      .from(spsControllers)
+      .where(
+        and(
+          eq(spsControllers.tenantId, tenantId),
+          ne(spsControllers.id, exceptId),
+          eq(spsControllers.ipAddress, address),
+        ),
+      )
+      .limit(1);
+    return match !== undefined;
   }
 
   /** Belegte Device Instances im Mandanten, für Vorschlag und PR-09. */
