@@ -243,6 +243,8 @@ export const controllerSchema = z.object({
   version: z.int(),
 });
 const controllerViewSchema = controllerSchema.extend({
+  canEditHeader: z.boolean(),
+  canEditStructure: z.boolean(),
   deviceName: z.string().nullable(),
   plantIds: z.array(z.uuid()),
   plantCounts: z.array(countsSchema.extend({ plantId: z.uuid() })),

@@ -12,6 +12,7 @@ import {
   buildDeviceName,
   canEditMasterData,
   canEditStructure,
+  controllerPermissions,
   canViewCabinet,
   err,
   formatCabinetNumber,
@@ -114,13 +115,14 @@ export type BuildingGroupSummary = BuildingGroupWithIws & {
   readonly counts: Counts;
 };
 
-type ControllerView = ControllerRow & {
-  readonly deviceName: string | undefined;
-  readonly plantIds: ReadonlyArray<string>;
-  readonly plantCounts: ReadonlyArray<Counts & { readonly plantId: string }>;
-  readonly counts: Counts;
-  readonly mstpDevices: ReadonlyArray<MstpRow & { readonly gaDevice: string }>;
-};
+type ControllerView = ControllerRow &
+  ReturnType<typeof controllerPermissions> & {
+    readonly deviceName: string | undefined;
+    readonly plantIds: ReadonlyArray<string>;
+    readonly plantCounts: ReadonlyArray<Counts & { readonly plantId: string }>;
+    readonly counts: Counts;
+    readonly mstpDevices: ReadonlyArray<MstpRow & { readonly gaDevice: string }>;
+  };
 
 export type CabinetDetail = CabinetSummary & {
   readonly hasB5Reference: boolean;
@@ -724,6 +726,7 @@ export class StructureService {
               : this.deviceName(iwsCode, group.number, cabinet.firstPlant, row.letter);
           return {
             ...row,
+            ...controllerPermissions(context.member, assignments, row.status),
             deviceName,
             plantIds: assigned,
             plantCounts: assigned.map((plantId) => ({ plantId, ...countsOf(byPlant, plantId) })),
@@ -1303,26 +1306,26 @@ export class StructureService {
     tx: TenantTx,
     context: TenantContext,
     controllerId: string,
+    permission: "canEditStructure" | "canEditHeader",
   ): Promise<
     Result<{ readonly controller: ControllerRow; readonly cabinet: CabinetRow }, StructureError>
   > {
-    // Gemeinsame Sperre wie bei Feldgeräten: ein Statusübergang wartet auf laufende Änderungen (M9).
-    const controller = await this.controllers.findLocked(tx, controllerId, "share");
+    // Änderungen an der SPS mit Statuswechseln und parallelen Speichervorgängen serialisieren.
+    const controller = await this.controllers.findLocked(tx, controllerId, "update");
     if (controller === undefined) {
       return err(NOT_FOUND);
     }
-    const editable = await this.editable(
+    const found = await this.access(
       tx,
       context,
       await this.cabinets.find(tx, controller.controlCabinetId),
     );
-    if (!editable.ok) {
-      return editable;
-    }
-    // Kopfdaten, gesteuerte Anlagen und MS/TP-Geräte gehören zum gesperrten Stand (Pflichtenheft 2.4, FA-701).
-    return isLocked(controller.status)
-      ? err({ code: "CONTROLLER_LOCKED" })
-      : ok({ controller, cabinet: editable.value });
+    if (!found.ok) return found;
+    if (isLocked(controller.status)) return err({ code: "CONTROLLER_LOCKED" });
+    const { cabinet, assignments } = found.value;
+    return controllerPermissions(context.member, assignments, controller.status)[permission]
+      ? ok({ controller, cabinet })
+      : err(FORBIDDEN);
   }
 
   async updateController(
@@ -1344,7 +1347,7 @@ export class StructureService {
     version: number,
     input: ControllerInput & { readonly deviceInstance: number },
   ): Promise<Result<ControllerSaved, StructureError>> {
-    const found = await this.controllerContext(tx, context, controllerId);
+    const found = await this.controllerContext(tx, context, controllerId, "canEditHeader");
     if (!found.ok) {
       return found;
     }
@@ -1379,7 +1382,7 @@ export class StructureService {
     plantIds: ReadonlyArray<string>,
   ): Promise<Result<undefined, StructureError>> {
     return this.write(context, async (tx) => {
-      const found = await this.controllerContext(tx, context, controllerId);
+      const found = await this.controllerContext(tx, context, controllerId, "canEditStructure");
       if (!found.ok) {
         return found;
       }
@@ -1400,7 +1403,7 @@ export class StructureService {
     name: string,
   ): Promise<Result<MstpView, StructureError>> {
     return this.write(context, async (tx) => {
-      const found = await this.controllerContext(tx, context, controllerId);
+      const found = await this.controllerContext(tx, context, controllerId, "canEditStructure");
       if (!found.ok) {
         return found;
       }
@@ -1432,7 +1435,12 @@ export class StructureService {
       if (device === undefined) {
         return err(NOT_FOUND);
       }
-      const found = await this.controllerContext(tx, context, device.controllerId);
+      const found = await this.controllerContext(
+        tx,
+        context,
+        device.controllerId,
+        "canEditStructure",
+      );
       if (!found.ok) {
         return found;
       }

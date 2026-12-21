@@ -633,6 +633,67 @@ describe("Projekte und Sichtbarkeit (FA-104, FA-301 bis FA-304)", () => {
     const projects = z.array(projectSchema).parse((await call(planner, "get", "/projects")).body);
     expect(projects.map((entry) => entry.id)).toEqual([ids.project]);
   });
+
+  test("FA-207, PR-17: Unternehmer pflegt nur den B-PAT einer ausführbaren SPS mit Projekt-Schreibrecht", async () => {
+    const url = `/controllers/${ids.controllerC}`;
+    const load = async () => {
+      const detail = cabinetDetailSchema.parse(
+        (await call(contractor, "get", `/cabinets/${ids.cabinet}`)).body,
+      );
+      const sps = detail.controllers.find((row) => row.id === ids.controllerC);
+      if (!sps) throw new Error("CAA fehlt");
+      return sps;
+    };
+    const status = (value: string) =>
+      database.admin.query("update sps_controller set status=$2 where id=$1", [
+        ids.controllerC,
+        value,
+      ]);
+    const access = (value: string) =>
+      database.admin.query(
+        "update project_member set access=$3 where project_id=$1 and user_id=$2",
+        [ids.project, contractorId, value],
+      );
+    const initial = await load();
+    const data = {
+      version: initial.version,
+      deviceInstance: initial.deviceInstance,
+      description: "Lüftung",
+      location: "1-125",
+      ipAddress: "192.000.002.021",
+      subnetMask: "255.255.255.0",
+      gateway: "192.0.2.1",
+      vlan: "40",
+    };
+    expect((await call(contractor, "patch", url, data)).status).toBe(403);
+    try {
+      await status("execution-phase-5");
+      expect((await call(planner, "patch", url, data)).status).toBe(403);
+      expect((await call(contractor, "put", url + "/plants", { plantIds: [] })).status).toBe(403);
+      expect((await call(contractor, "post", url + "/mstp-devices", { name: "Bus" })).status).toBe(
+        403,
+      );
+      const saved = await call(contractor, "patch", url, data);
+      expect(saved.status).toBe(200);
+      expect(await load()).toMatchObject({
+        canEditHeader: true,
+        canEditStructure: false,
+        ipAddress: "192.0.2.21",
+        version: initial.version + 1,
+      });
+      expect((await call(contractor, "patch", url, data)).status).toBe(409);
+      await access("read-only");
+      expect(await load()).toMatchObject({ canEditHeader: false });
+      expect((await call(contractor, "patch", url, data)).status).toBe(403);
+      await access("edit");
+      await status("review-phase-5");
+      expect(await load()).toMatchObject({ canEditHeader: false });
+      expect((await call(contractor, "patch", url, data)).status).toBe(403);
+    } finally {
+      await status("draft");
+      await access("edit");
+    }
+  });
 });
 
 describe("Fehler rollen alles zurück (Review M5, H1)", () => {

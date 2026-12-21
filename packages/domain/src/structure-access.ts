@@ -4,7 +4,9 @@ import type { NameError, NameSegment, NamingScheme } from "./naming.ts";
 import { formatIwsSegment, parseObjectName } from "./naming.ts";
 import type { Result } from "./result.ts";
 import { err, ok } from "./result.ts";
-import type { ProjectPhase } from "./values.ts";
+import { projectRole } from "./access.ts";
+import { canEdit } from "./workflow.ts";
+import type { ControllerStatus, ProjectPhase } from "./values.ts";
 import { assertNever } from "./values.ts";
 
 /**
@@ -76,6 +78,28 @@ export function canEditStructure(
     default:
       return assertNever(member.companyType);
   }
+}
+
+/** FA-207–209: Der B-PAT gehört in Phase 5 zu den Ausführungsdaten. Die Struktur bleibt separat geschützt. */
+export function controllerPermissions(
+  member: Member,
+  assignments: ReadonlyArray<CabinetAssignment>,
+  status: ControllerStatus,
+): { readonly canEditHeader: boolean; readonly canEditStructure: boolean } {
+  const open = assignments.find(
+    (entry) => entry.projectStatus === "open" && entry.access === "edit",
+  );
+  const role = projectRole(member, open?.access);
+  const structure =
+    role !== undefined &&
+    canEditStructure(member, assignments) &&
+    canEdit(role, status, "structure");
+  return {
+    canEditStructure: structure,
+    canEditHeader:
+      structure ||
+      (role !== undefined && open?.phase === "phase-5" && canEdit(role, status, "execution-data")),
+  };
 }
 
 export type NameChange = { readonly iws?: IwsCode; readonly plant?: number };

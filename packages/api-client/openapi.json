@@ -2617,6 +2617,12 @@
                             "minimum": -9007199254740991,
                             "maximum": 9007199254740991
                           },
+                          "canEditHeader": {
+                            "type": "boolean"
+                          },
+                          "canEditStructure": {
+                            "type": "boolean"
+                          },
                           "deviceName": {
                             "nullable": true,
                             "type": "string"
@@ -2733,6 +2739,8 @@
                           "vlan",
                           "status",
                           "version",
+                          "canEditHeader",
+                          "canEditStructure",
                           "deviceName",
                           "plantIds",
                           "plantCounts",
