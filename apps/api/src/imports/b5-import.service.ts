@@ -26,7 +26,6 @@ import {
   canEditMasterData,
   canEditStructure,
   canManageProjects,
-  canViewCabinet,
   checkPlantInCabinet,
   err,
   isB5MergeField,
@@ -627,7 +626,7 @@ export class B5ImportService {
     if (cabinet !== undefined) {
       // FA-302: Auch der Abgleich in der Vorschau darf keine fremden Kopfdaten zeigen.
       const access = await this.projects.assignmentsFor(tx, context, [cabinet.id]);
-      if (!canViewCabinet(context.member, access.get(cabinet.id) ?? [])) {
+      if (cabinetRole(context.member, access.get(cabinet.id) ?? []) === undefined) {
         return err({ code: "NOT_FOUND" });
       }
     }

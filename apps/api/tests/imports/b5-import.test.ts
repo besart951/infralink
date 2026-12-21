@@ -493,12 +493,34 @@ describe("B5-Import (6.2, T-02, ADR 0007)", () => {
     expect(visible.controllers[0]?.differences).toContainEqual(
       expect.objectContaining({ field: "vlan", infralink: "42" }),
     );
-    for (const suffix of ["/preview", `?checksum=${visible.checksum}`]) {
-      const response = await h.upload(other, path + suffix, input);
-      expect(response.status).toBe(404);
-      expect(response.body).toMatchObject({ code: "NOT_FOUND" });
-      expect(response.body).not.toHaveProperty("controllers");
-    }
+    const expectDenied = async () => {
+      for (const suffix of ["/preview", `?checksum=${visible.checksum}`]) {
+        const response = await h.upload(other, path + suffix, input);
+        expect(response.status).toBe(404);
+        expect(response.body).toMatchObject({ code: "NOT_FOUND" });
+        expect(response.body).not.toHaveProperty("controllers");
+        expect(response.body).not.toHaveProperty("devices");
+      }
+    };
+    await expectDenied();
+    // FA-104: Struktur im abgeschlossenen Projekt sichtbar, aktuelle Objektliste nicht.
+    const past = await insertId(
+      h.database.admin,
+      "insert into project (tenant_id, name, start_date, end_date,status,closed_at) values ($1,'Umbau','2025-01-01','2025-12-31','closed',now())",
+      [h.tenant],
+    );
+    await h.database.admin.query(
+      "insert into project_member (tenant_id, project_id, user_id, access) values ($1,$2,$3,'edit')",
+      [h.tenant, past, member],
+    );
+    const cabinet = await h.database.admin.query<{ id: string }>(
+      "insert into project_control_cabinet(tenant_id,project_id,control_cabinet_id) select tenant_id,$2,control_cabinet_id from project_control_cabinet where tenant_id=$1 and project_id=$3 returning control_cabinet_id as id",
+      [h.tenant, past, project],
+    );
+    expect((await h.call(other, "get", "/cabinets/" + cabinet.rows[0]?.id)).body).toMatchObject({
+      canOpenObjectLists: false,
+    });
+    await expectDenied();
     expect(await currentVlan()).toBe("42");
   });
 
