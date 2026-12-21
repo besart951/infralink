@@ -282,6 +282,14 @@ export type RenameMstpBody = z.infer<typeof renameMstpBody>;
 
 export const cabinetDetailSchema = cabinetSummarySchema.extend({
   hasB5Reference: z.boolean(),
+  controllerSuggestion: z
+    .object({
+      letter: z.string(),
+      deviceName: z.string().nullable(),
+      deviceInstance: z.int().nullable(),
+      instanceTaken: z.boolean(),
+    })
+    .nullable(),
   buildingGroup: buildingGroupSchema,
   iwsCode: iwsCodeSchema.nullable(),
   plants: z.array(plantViewSchema),

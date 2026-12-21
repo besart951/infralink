@@ -48,6 +48,47 @@ function view(client: QueryClient, controller = header, onClose = () => {}) {
 function field(name: string, value: string) {
   fireEvent.change(screen.getByRole("textbox", { name }), { target: { value } });
 }
+test("FA-206, PR-09: belegte Instanz erklären und nur eine freie Dezimalzahl senden", async () => {
+  const proposal = {
+    letter: "A",
+    deviceName: "B015_228_3611_AAA",
+    deviceInstance: 1_500_228,
+    instanceTaken: true,
+  };
+  const send = vi.fn<typeof fetch>(async () =>
+    Response.json({ controller: header, gatewayOutsideSubnet: false }),
+  );
+  vi.stubGlobal("fetch", send);
+  const close = vi.fn();
+  const client = new QueryClient();
+  const cabinet = { id: "cab", canEdit: true, plants: [], controllerSuggestion: proposal };
+  render(
+    <QueryClientProvider client={client}>
+      <Toaster>
+        <ControllerDialog tenantId="tenant" target={{ kind: "new", cabinet }} onClose={close} />
+      </Toaster>
+    </QueryClientProvider>,
+  );
+  expect(screen.getByText("B015_228_3611_AAA")).toBeTruthy();
+  expect(screen.getByText(/1500228.*vergeben/)).toBeTruthy();
+  const input = screen.getByRole("textbox", { name: /Device Instance/ });
+  const submit = screen.getByRole("button", { name: "Anlegen" });
+  for (const value of ["1500228", "1e6", "0xB", "1.5", "4194303"]) {
+    fireEvent.change(input, { target: { value } });
+    fireEvent.click(submit);
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+  }
+  expect(send).not.toHaveBeenCalled();
+  fireEvent.change(input, { target: { value: "1510228" } });
+  fireEvent.click(submit);
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  const args = send.mock.calls[0];
+  if (!args) {
+    throw new Error("Anlage fehlt");
+  }
+  expect(await new Request(...args).json()).toMatchObject({ deviceInstance: 1_510_228 });
+});
+
 test("PR-10: ungültige Subnetzmaske ohne Gateway am Eingabefeld korrigieren", () => {
   const send = vi.fn<typeof fetch>();
   vi.stubGlobal("fetch", send);

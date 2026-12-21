@@ -2,7 +2,7 @@ import type { paths } from "@infralink/api-client";
 import {
   normalizeNetworkField,
   networkFieldMessage,
-  suggestControllerLetter,
+  isValidDeviceInstance,
 } from "@infralink/domain";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { ChangeEvent, FormEvent } from "react";
@@ -33,7 +33,10 @@ type Header = Pick<
   | "deviceInstance"
 >;
 type Target =
-  | { readonly kind: "new"; readonly cabinet: Cabinet }
+  | {
+      readonly kind: "new";
+      readonly cabinet: Pick<Cabinet, "id" | "plants" | "canEdit" | "controllerSuggestion">;
+    }
   | { readonly kind: "edit"; readonly controller: Header };
 type Props = { readonly tenantId: string; readonly target: Target; readonly onClose: () => void };
 
@@ -61,10 +64,36 @@ export function ControllerDialog({ tenantId, target, onClose }: Props) {
   const [plantIds, setPlantIds] = useState<ReadonlySet<string>>(new Set());
   const [error, setError] = useState<string>();
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<keyof typeof fields, string>>>({});
-  const stale = controller?.version !== initial?.version;
-  const suggested = suggestControllerLetter(cabinet?.controllers.map((c) => c.letter) ?? []);
-  const name =
-    "Controller " + (controller?.letter ?? (suggested.ok ? suggested.value : "?")) + "AA";
+  const suggestion = cabinet?.controllerSuggestion;
+  const [opened] = useState(suggestion);
+  const stale =
+    controller?.version !== initial?.version ||
+    opened?.letter !== suggestion?.letter ||
+    opened?.deviceName !== suggestion?.deviceName;
+  const name = "Controller " + (controller?.letter ?? suggestion?.letter ?? "?") + "AA";
+  const deviceName = controller?.deviceName ?? suggestion?.deviceName;
+  const proposed = suggestion?.deviceInstance ?? undefined;
+  const instanceText = fields.deviceInstance.trim();
+  const instance = instanceText === "" ? proposed : Number(instanceText);
+  const taken = suggestion?.instanceTaken && instance === proposed;
+  const instanceIssue = taken
+    ? `Vorschlag ${proposed} ist bereits vergeben (PR-09). Eine freie Nummer eingeben.`
+    : instanceText !== "" &&
+        (!/^\d+$/.test(instanceText) || !isValidDeviceInstance(Number(instanceText)))
+      ? "Eine ganze Zahl von 0 bis 4'194'302 eingeben."
+      : undefined;
+  const unavailable = Boolean(cabinet && (!cabinet.canEdit || !suggestion));
+  const hint = controller
+    ? undefined
+    : proposed === undefined
+      ? deviceName
+        ? "Der IWS-Code ergibt keinen gültigen Vorschlag. Nummer manuell eingeben."
+        : "Ohne IWS-Code ist kein Vorschlag möglich. Nummer manuell eingeben."
+      : taken
+        ? undefined
+        : suggestion?.instanceTaken
+          ? "Manuelle Eingabe anstelle des belegten Vorschlags " + proposed + "."
+          : "Vorschlag aus IWS, Controller und Gebäudegruppe. Leer lassen für " + proposed + ".";
   const save = useMutation({
     mutationFn: async () => {
       const body = { ...fields, vlan: fields.vlan.trim() === "" ? null : fields.vlan.trim() };
@@ -75,8 +104,7 @@ export function ControllerDialog({ tenantId, target, onClose }: Props) {
             params: { path: { id: target.cabinet.id }, header },
             body: {
               ...body,
-              deviceInstance:
-                fields.deviceInstance.trim() === "" ? undefined : Number(fields.deviceInstance),
+              deviceInstance: instanceText === "" ? undefined : Number(instanceText),
               plantIds: [...plantIds],
             },
           }),
@@ -107,8 +135,15 @@ export function ControllerDialog({ tenantId, target, onClose }: Props) {
       );
       onClose();
     },
-    onError: (failure) =>
-      setError(problemOf(failure)?.message ?? "Keine Verbindung. Bitte erneut versuchen."),
+    onError: (failure) => {
+      const problem = problemOf(failure);
+      if (problem?.code === "PR-09") {
+        setFieldErrors({ deviceInstance: problem.message });
+        void client.invalidateQueries({ queryKey: structureKey(tenantId) });
+        return;
+      }
+      setError(problem?.message ?? "Keine Verbindung. Bitte erneut versuchen.");
+    },
   });
   if (controller && !controller.canEditHeader) {
     return (
@@ -155,6 +190,9 @@ export function ControllerDialog({ tenantId, target, onClose }: Props) {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const errors: typeof fieldErrors = {};
+    if (instanceIssue || instance === undefined) {
+      errors.deviceInstance = instanceIssue ?? "Device Instance eingeben.";
+    }
     for (const field of ["ipAddress", "subnetMask", "gateway"] as const) {
       if (fields[field].trim() !== "" && !normalizeNetworkField(field, fields[field]).ok) {
         errors[field] = networkFieldMessage(field);
@@ -166,7 +204,7 @@ export function ControllerDialog({ tenantId, target, onClose }: Props) {
       event.currentTarget.querySelector<HTMLInputElement>(`input[name="${first}"]`)?.focus();
       return;
     }
-    if (!stale && !save.isPending) {
+    if (!stale && !unavailable && !save.isPending) {
       save.mutate();
     }
   }
@@ -181,7 +219,12 @@ export function ControllerDialog({ tenantId, target, onClose }: Props) {
           <Button onClick={onClose} disabled={save.isPending}>
             Abbrechen
           </Button>
-          <Button type="submit" form={formId} variant="primary" disabled={save.isPending || stale}>
+          <Button
+            type="submit"
+            form={formId}
+            variant="primary"
+            disabled={save.isPending || stale || unavailable || taken}
+          >
             {controller ? "Speichern" : "Anlegen"}
           </Button>
         </>
@@ -189,24 +232,27 @@ export function ControllerDialog({ tenantId, target, onClose }: Props) {
     >
       <form id={formId} className="app-form" onSubmit={submit}>
         <p className="il-field-error app-form-alert" role="alert">
-          {stale
-            ? "Die Kopfdaten wurden inzwischen geändert. Eingaben vergleichen und den Dialog erneut öffnen."
-            : (error ?? "")}
+          {unavailable
+            ? "Es kann kein weiterer Controller angelegt werden."
+            : stale
+              ? "Die Kopfdaten wurden inzwischen geändert. Eingaben vergleichen und den Dialog erneut öffnen."
+              : (error ?? "")}
         </p>
-        {controller?.deviceName ? (
-          <span className="app-preview il-mono">{controller.deviceName}</span>
+        {deviceName ? (
+          <div>
+            <span className="il-td-meta">Device Name</span>{" "}
+            <span className="il-mono">{deviceName}</span>
+          </div>
         ) : null}
         <Field
           label="Device Instance"
-          hint={
-            controller
-              ? undefined
-              : "Leer lassen für den Vorschlag aus IWS, Buchstabe und Gebäudegruppe."
-          }
+          hint={hint}
+          placeholder={proposed?.toString()}
           inputMode="numeric"
           mono
-          required={controller !== undefined}
+          required={controller !== undefined || proposed === undefined}
           {...bind("deviceInstance")}
+          error={instanceIssue ?? fieldErrors.deviceInstance}
         />
         <div className="app-form-row">
           <Field label="Beschreibung" maxLength={200} {...bind("description")} />

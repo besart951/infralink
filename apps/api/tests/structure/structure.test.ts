@@ -316,8 +316,19 @@ describe("Schaltschränke und Anlagen (FA-203, FA-204, PR-08)", () => {
 
 describe("Controller, Räume, MS/TP (FA-205 bis FA-210)", () => {
   test("dritter Controller erhält C, Device Name B015_228_1111_CAA und Instance 1502228", async () => {
+    const proposal = async () =>
+      cabinetDetailSchema.parse((await call(owner, "get", `/cabinets/${ids.cabinet}`)).body)
+        .controllerSuggestion;
     const created: Array<z.infer<typeof savedControllerSchema>> = [];
     for (let index = 0; index < 3; index += 1) {
+      if (index === 2) {
+        expect(await proposal()).toEqual({
+          letter: "C",
+          deviceName: "B015_228_1111_CAA",
+          deviceInstance: 1_502_228,
+          instanceTaken: false,
+        });
+      }
       const response = await call(owner, "post", `/cabinets/${ids.cabinet}/controllers`, {
         ipAddress: "010.014.147.110",
         subnetMask: "255.255.255.0",
@@ -413,6 +424,15 @@ describe("Controller, Räume, MS/TP (FA-205 bis FA-210)", () => {
       iwsCodeId: ids.iws,
     });
     ids.otherCabinet = cabinetSchema.parse(other.body).id;
+    const proposal = cabinetDetailSchema.parse(
+      (await call(owner, "get", `/cabinets/${ids.otherCabinet}`)).body,
+    );
+    expect(proposal.controllerSuggestion).toEqual({
+      letter: "A",
+      deviceName: "B015_228_3611_AAA",
+      deviceInstance: 1_500_228,
+      instanceTaken: true,
+    });
     // Der Vorschlag 1500228 ist schon an A in 1111 00 vergeben (PR-09); dann wird manuell gesetzt.
     const suggested = await call(owner, "post", `/cabinets/${ids.otherCabinet}/controllers`, {});
     expect(suggested.body).toMatchObject({ code: "PR-09" });
@@ -744,6 +764,10 @@ describe("Projekte und Sichtbarkeit (FA-104, FA-301 bis FA-304)", () => {
       );
       const saved = await call(contractor, "patch", url, data);
       expect(saved.status).toBe(200);
+      expect(
+        cabinetDetailSchema.parse((await call(contractor, "get", `/cabinets/${ids.cabinet}`)).body)
+          .controllerSuggestion,
+      ).toBeNull();
       expect(await load()).toMatchObject({
         canEditHeader: true,
         canEditStructure: false,

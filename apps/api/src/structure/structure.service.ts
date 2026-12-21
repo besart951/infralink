@@ -128,6 +128,12 @@ type ControllerView = ControllerRow &
 
 export type CabinetDetail = CabinetSummary & {
   readonly hasB5Reference: boolean;
+  readonly controllerSuggestion: {
+    readonly letter: string;
+    readonly deviceName: string | null;
+    readonly deviceInstance: number | null;
+    readonly instanceTaken: boolean;
+  } | null;
   readonly buildingGroup: BuildingGroupRow;
   readonly iwsCode: IwsCodeRow | undefined;
   readonly plants: ReadonlyArray<PlantRow & { readonly number: string; readonly counts: Counts }>;
@@ -706,12 +712,32 @@ export class StructureService {
         await this.controllers.plantIds(tx, controllerIds),
         await this.mstp.listByControllers(tx, controllerIds),
       ];
+      const canEdit = canEditStructure(context.member, assignments);
+      const letter = suggestControllerLetter(controllerRows.map((row) => row.letter));
+      // FA-205, FA-206. Nur den Vorschlag auf Kollision prüfen. Die Daten der
+      // belegenden SPS können einem anderen Projekt gehören.
+      let controllerSuggestion: CabinetDetail["controllerSuggestion"] = null;
+      if (canEdit && letter.ok) {
+        const instance =
+          iwsCode && suggestDeviceInstance(iwsCode.number, letter.value, group.number);
+        controllerSuggestion = {
+          letter: letter.value,
+          deviceName: iwsCode
+            ? (this.deviceName(iwsCode, group.number, cabinet.firstPlant, letter.value) ?? null)
+            : null,
+          deviceInstance: instance?.ok ? instance.value : null,
+          instanceTaken: instance?.ok
+            ? await this.controllers.instanceTaken(tx, instance.value)
+            : false,
+        };
+      }
       return ok({
         ...cabinet,
         number: formatCabinetNumber({ buildingGroup: group.number, ...cabinet }),
         counts: countsOf(cabinetCounts, cabinet.id),
         hasB5Reference: await this.cabinets.hasB5Reference(tx, cabinet.id, context.tenantId),
-        canEdit: canEditStructure(context.member, assignments),
+        canEdit,
+        controllerSuggestion,
         buildingGroup: group,
         iwsCode,
         plants: plantRows.map((row) => ({

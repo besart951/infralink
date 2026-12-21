@@ -2403,6 +2403,35 @@
                     "hasB5Reference": {
                       "type": "boolean"
                     },
+                    "controllerSuggestion": {
+                      "nullable": true,
+                      "type": "object",
+                      "properties": {
+                        "letter": {
+                          "type": "string"
+                        },
+                        "deviceName": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "deviceInstance": {
+                          "nullable": true,
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "instanceTaken": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "letter",
+                        "deviceName",
+                        "deviceInstance",
+                        "instanceTaken"
+                      ],
+                      "additionalProperties": false
+                    },
                     "buildingGroup": {
                       "type": "object",
                       "properties": {
@@ -2810,6 +2839,7 @@
                     "counts",
                     "canEdit",
                     "hasB5Reference",
+                    "controllerSuggestion",
                     "buildingGroup",
                     "iwsCode",
                     "plants",

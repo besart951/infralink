@@ -325,9 +325,13 @@ export function CabinetPage() {
       <div className="app-section-head">
         <h2 className="il-panel-label">SPS-Controller</h2>
         {detail.canEdit ? (
-          <Button icon="plus" onClick={() => setControllerOpen("new")}>
-            Controller
-          </Button>
+          detail.controllerSuggestion ? (
+            <Button icon="plus" onClick={() => setControllerOpen("new")}>
+              Controller
+            </Button>
+          ) : (
+            <span className="il-field-hint">Alle Controller-Buchstaben sind vergeben.</span>
+          )
         ) : null}
       </div>
       {detail.controllers.length === 0 ? (
