@@ -72,6 +72,7 @@ export type B5TemplateChoice =
 
 export type B5PlannedDevice = {
   readonly device: B5ReadDevice;
+  readonly targetDeviceName: string;
   /** Zuordnung je Quellzeile vor dem Zusammenfassen der Werte nach Adresse (T-03). */
   readonly nameCollision: boolean;
   readonly objectNames: ReadonlyArray<{
@@ -469,7 +470,7 @@ function planObjectValues(
       values[address] = change;
     }
   }
-  return { values, objectNames };
+  return { values, objectNames, targetDeviceName: built.value.fieldDeviceName };
 }
 
 /**
@@ -479,6 +480,7 @@ function planObjectValues(
 export function planB5Import(
   controllers: ReadonlyArray<B5ReadController>,
   catalog: B5ImportCatalog,
+  cabinet?: Pick<Names, "iws" | "buildingGroup">,
 ): B5ImportPlan {
   const reference = b2ReferenceLookup(catalog.stateTexts);
   const devices: Array<Omit<B5PlannedDevice, "nameCollision">> = [];
@@ -494,8 +496,8 @@ export function planB5Import(
       continue;
     }
     const names: Names = {
-      iws,
-      buildingGroup: controller.buildingGroup,
+      iws: cabinet?.iws ?? iws,
+      buildingGroup: cabinet?.buildingGroup ?? controller.buildingGroup,
       gaDevice: controller.gaDevice,
     };
     for (const device of controller.devices) {
@@ -688,6 +690,7 @@ export function planB5Import(
         systemPartApparatusText: text,
         objectValues: planned.values,
         objectNames: planned.objectNames,
+        targetDeviceName: planned.targetDeviceName,
         b4Known,
         systemPartText: designation.systemPartText,
         apparatusText: designation.apparatusText,

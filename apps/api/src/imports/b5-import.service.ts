@@ -35,6 +35,7 @@ import {
   objectAddress,
   controllerGaDevice,
   formatGaDevice,
+  formatIwsSegment,
   formatRoomCode,
   hwPointsText,
   isRoomOrZone,
@@ -591,33 +592,10 @@ export class B5ImportService {
     if (catalogVersionId === undefined || version === undefined) {
       return err({ code: "NO_CATALOG" });
     }
-    const content = await this.catalog.content(tx, catalogVersionId);
-    const projectTemplates = await this.templates.listByProject(tx, projectId);
-    const plan = planB5Import(controllers, {
-      scheme: await this.names.namingScheme(tx, context.tenantId),
-      templates: content.templates,
-      stateTexts: content.stateTexts,
-      combinations: content.combinations,
-      systemParts: content.systemParts,
-      apparatus: content.apparatus,
-      projectTemplates: projectTemplates.map((row) => ({
-        id: row.id,
-        pattern: row.pattern,
-        variant: row.variant,
-        objects: row.objects,
-      })),
-    });
-
     // Bestand in InfraLink.
     const group = (await this.groups.list(tx)).find(
       (entry) => entry.number === number.buildingGroup,
     );
-    const iwsRow =
-      iws === undefined
-        ? undefined
-        : (await this.iwsCodes.list(tx)).find(
-            (entry) => entry.letter === iws.letter && entry.number === iws.number,
-          );
     const cabinet =
       group === undefined
         ? undefined
@@ -638,13 +616,48 @@ export class B5ImportService {
         "Der Schaltschrank liegt in einem anderen offenen Projekt (FA-304); bitte dort importieren.",
       );
     }
+    // FA-204, PR-02: Die Datei belegt die Herkunft. Das Ziel muss der tatsächlichen
+    // Zuordnung beim Anlegen entsprechen, auch nach einer Korrektur seit der Vorschau.
+    const codes = await this.iwsCodes.list(tx);
+    const iwsRow =
+      cabinet === undefined
+        ? codes.find((entry) => iws && entry.letter === iws.letter && entry.number === iws.number)
+        : codes.find((entry) => entry.id === cabinet.iwsCodeId);
+    const targetIws = cabinet === undefined ? iws : iwsRow;
+    const segment = targetIws && formatIwsSegment(targetIws);
+    const content = await this.catalog.content(tx, catalogVersionId);
+    const projectTemplates = await this.templates.listByProject(tx, projectId);
+    const plan = planB5Import(
+      controllers,
+      {
+        scheme: await this.names.namingScheme(tx, context.tenantId),
+        templates: content.templates,
+        stateTexts: content.stateTexts,
+        combinations: content.combinations,
+        systemParts: content.systemParts,
+        apparatus: content.apparatus,
+        projectTemplates: projectTemplates.map((row) => ({
+          id: row.id,
+          pattern: row.pattern,
+          variant: row.variant,
+          objects: row.objects,
+        })),
+      },
+      targetIws && { iws: targetIws, buildingGroup: number.buildingGroup },
+    );
+
+    if (cabinet && !iwsRow && plan.devices.length) {
+      blockers.push(
+        "Dem Schaltschrank fehlt der IWS-Code für die Zielnamen. Bitte zuerst am Schaltschrank zuordnen (PR-02).",
+      );
+    }
     const linked =
       group === undefined || iwsRow === undefined
         ? false
         : ((await this.groupIws.listWithIws(tx))
             .find((entry) => entry.id === group.id)
             ?.iwsCodes.some((entry) => entry.id === iwsRow.id) ?? false);
-    if (!linked && !canEditMasterData(context.member)) {
+    if (targetIws && !linked && !canEditMasterData(context.member)) {
       blockers.push(
         "Gebäudegruppe oder IWS-Code fehlen oder sind nicht verknüpft; das darf nur der Bauherr (Stammdaten).",
       );
@@ -688,7 +701,11 @@ export class B5ImportService {
         label: String(number.buildingGroup).padStart(3, "0"),
         exists: group !== undefined,
       },
-      { kind: "iws-code", label: first.iws, exists: iwsRow !== undefined },
+      {
+        kind: "iws-code",
+        label: segment?.ok ? segment.value : first.iws,
+        exists: iwsRow !== undefined,
+      },
       { kind: "cabinet", label: cabinetLabel, exists: cabinet !== undefined },
     ];
     const plantCodes = new Set(plan.devices.map((entry) => entry.device.plant));
@@ -716,8 +733,8 @@ export class B5ImportService {
     const controllerReports: Array<B5ImportReport["controllers"][number]> = [];
     const newInstances = new Set<number>();
     const byName = new Map(existing.devices.map((device) => [device.name, device]));
-    // Fehlender Anlagecode in der Gerätezeile. Nur ein kompletter, unveränderter Satz von
-    // Objektnamen belegt beim Wiederimport die Zugehörigkeit. Keine Schreibfreigabe daraus ableiten.
+    // Bei fehlendem Anlagecode oder korrigiertem IWS-Code belegt nur der komplette
+    // Satz der Zielnamen die Zuordnung. Ein abweichender Quellname bleibt schreibgeschützt.
     const matches = new Map<B5PlannedDevice, ExistingDevice>();
     for (const entry of plan.devices) {
       const name = entry.device.name;
@@ -726,16 +743,19 @@ export class B5ImportService {
         matches.set(entry, own);
         continue;
       }
-      if (entry.nameCollision || !name.includes("__") || !entry.objectNames.length) {
+      if (
+        entry.nameCollision ||
+        !entry.objectNames.length ||
+        entry.objectNames.length !== entry.device.objects.length
+      ) {
         continue;
       }
-      const candidate = byName.get(name.replace("__", "_" + entry.device.plant + "_"));
-      const names = new Set(entry.objectNames.map((o) => o.source));
+      const candidate = byName.get(entry.targetDeviceName);
+      const names = new Set(entry.objectNames.map((o) => o.target));
       if (
         candidate &&
         names.size === entry.objectNames.length &&
         names.size === candidate.objects.length &&
-        entry.objectNames.every((o) => o.source === o.target) &&
         candidate.objects.every((o) => names.has(o.objectName))
       ) {
         matches.set(entry, candidate);
@@ -958,8 +978,15 @@ export class B5ImportService {
       const objects = new Map(
         own.objects.map((object) => [object.objectName, toBacnetObject(object)]),
       );
+      const resolvedNames =
+        own.name === entry.device.name
+          ? undefined
+          : new Map(entry.objectNames.map(({ row, target }) => [row, target]));
+      const fileNames = new Set<string>();
       for (const object of entry.device.objects) {
-        const match = objects.get(object.objectName);
+        const name = resolvedNames?.get(object.row) ?? object.objectName;
+        fileNames.add(name);
+        const match = objects.get(name);
         if (match === undefined) {
           differences.push({
             key: `${object.objectName}|object`,
@@ -980,7 +1007,6 @@ export class B5ImportService {
           );
         }
       }
-      const fileNames = new Set(entry.device.objects.map((object) => object.objectName));
       for (const object of own.objects) {
         if (!fileNames.has(object.objectName)) {
           differences.push({
@@ -996,7 +1022,9 @@ export class B5ImportService {
         differences.length === 0
           ? undefined
           : own.name !== entry.device.name
-            ? "Anlagecode fehlt. Zuordnung über die Objektnamen, kein Abgleich."
+            ? entry.device.name.includes("__")
+              ? "Anlagecode fehlt. Zuordnung über die Objektnamen, kein Abgleich."
+              : "Quellname weicht ab. Zuordnung über die Zielnamen, kein Abgleich."
             : (ambiguity(entry.device) ??
               (entry.nameCollision
                 ? COLLISION
@@ -1149,7 +1177,7 @@ export class B5ImportService {
         return failed("IWS-Code wurde inzwischen geändert. Datei erneut prüfen.");
       }
     }
-    if (iwsRow === undefined && iws !== undefined) {
+    if (!existing.cabinet && iwsRow === undefined && iws !== undefined) {
       const created = await this.iwsCodes.create(tx, actor, iws);
       if (!created.ok) {
         return failed(`IWS-Code: ${created.error.code}`);
@@ -1501,10 +1529,7 @@ export class B5ImportService {
           if (device.gaDevice !== sheet.gaDevice) {
             continue;
           }
-          const firstName = device.objectNames[0]?.target;
-          if (firstName) {
-            targets.set(device.device.row, firstName.replace(/_[A-Z]{2}\d{2,3}$/, ""));
-          }
+          targets.set(device.device.row, device.targetDeviceName);
           for (const object of device.objectNames) {
             targets.set(object.row, object.target);
           }

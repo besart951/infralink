@@ -8,7 +8,12 @@ import {
 } from "../../src/catalog/catalog.schemas.ts";
 import { inTenantTransaction } from "../../src/db/tenant-transactions.ts";
 import { ExportDataRepository } from "../../src/exports/export-data.repository.ts";
-import { cabinetDetailSchema, plantSchema } from "../../src/structure/structure.schemas.ts";
+import {
+  buildingGroupSummarySchema,
+  cabinetDetailSchema,
+  iwsCodeSchema,
+  plantSchema,
+} from "../../src/structure/structure.schemas.ts";
 import { CabinetRepository } from "../../src/structure/cabinet.repository.ts";
 import { writeWorkbook } from "../../src/exports/workbook.ts";
 import { readSheetsStartingWith } from "../../src/imports/workbook.ts";
@@ -1670,4 +1675,86 @@ test("FA-207, FA-209: VLAN auf einzelnen Busblättern gilt allein für die zugeh
   expect(
     same.controllers.flatMap((c) => c.differences.filter((d) => d.field === "vlan")),
   ).toMatchObject([{ key: "AAA|vlan", file: "78", infralink: "77" }]);
+});
+
+test("FA-204, PR-02, 6.2: nach einem IWS-Wechsel nur ausdrücklich bestätigte Zielnamen anlegen", async () => {
+  const device = secondValve("AAA", "R02", 19);
+  const input = await workbook([
+    {
+      ...referenceSheet("AAA"),
+      deviceInstance: 1_500_228,
+      plants: [{ code: 2112, name: "Raum Nord", devices: [device] }],
+    },
+  ]);
+  const original = await previewOf(input);
+  expect(original.blockers).toEqual([]);
+  expect(original.devices.find((row) => row.name === device.name)?.differences).toEqual([]);
+
+  const group = buildingGroupSummarySchema
+    .array()
+    .parse((await h.call(owner, "get", "/building-groups")).body)
+    .find((row) => row.number === 228);
+  const code = iwsCodeSchema
+    .array()
+    .parse((await h.call(owner, "get", "/iws-codes")).body)
+    .find((row) => row.letter === "B" && row.number === 16);
+  if (!group || !code) throw new Error("Gebäudegruppe 228 oder B16 fehlt");
+  expect(
+    (
+      await h.call(owner, "put", "/building-groups/" + group.id + "/iws-codes", {
+        version: group.version,
+        iwsCodeIds: [...group.iwsCodes.map((row) => row.id), code.id],
+      })
+    ).status,
+  ).toBe(204);
+  const result = await h.database.admin.query<{ id: string }>(
+    "select id from control_cabinet where first_plant=1112 and tenant_id=$1",
+    [h.tenant],
+  );
+  const path = "/cabinets/" + (result.rows[0]?.id ?? "");
+  const cabinet = cabinetDetailSchema.parse((await h.call(owner, "get", path)).body);
+  expect(
+    (
+      await h.call(owner, "patch", path, {
+        version: cabinet.version,
+        name: cabinet.name,
+        roomNumber: cabinet.roomNumber,
+        iwsCodeId: code.id,
+        remark: cabinet.remark,
+      })
+    ).status,
+  ).toBe(200);
+
+  const target = "B016_228_2112_AAA_R02Vtl19_AO01";
+  const choices = { default: "infralink", fields: {} } as const;
+  expect(await applyChoices(owner, input, original, choices)).toMatchObject({
+    devices: 0,
+    skipped: [{ reason: expect.stringContaining("nicht bestätigt") }],
+  });
+  expect(await objectRow(target)).toBeUndefined();
+  const next = await previewOf(input);
+  expect(next.blockers).toEqual([]);
+  const change = next.devices
+    .find((row) => row.name === device.name)
+    ?.differences.find((d) => d.field === "objectName");
+  expect(change).toMatchObject({ file: device.name + "_AO01", infralink: target });
+  if (!change) throw new Error("Zielname fehlt");
+  expect(
+    await applyChoices(owner, input, next, { ...choices, fields: { [change.key]: "infralink" } }),
+  ).toMatchObject({ devices: 1, skipped: [] });
+  expect(await objectRow(target)).toBeDefined();
+  expect(await objectRow(device.name + "_AO01")).toBeUndefined();
+
+  const again = await previewOf(input);
+  const repeated = again.devices.find((row) => row.name === device.name);
+  expect(repeated).toMatchObject({
+    status: "different",
+    note: expect.stringContaining("Zuordnung"),
+  });
+  expect(repeated?.differences.every((diff) => !diff.selectable && diff.field !== "object")).toBe(
+    true,
+  );
+  expect(
+    await applyChoices(owner, input, again, { ...choices, fields: { [change.key]: "infralink" } }),
+  ).toMatchObject({ devices: 0, updated: 0 });
 });

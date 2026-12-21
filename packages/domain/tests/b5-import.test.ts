@@ -225,6 +225,23 @@ describe("B5-Import planen (Pflichtenheft 6.2, T-02)", () => {
     expect(plan.devices).toHaveLength(2);
   });
 
+  test("FA-204, PR-02: aktueller Schrank bestimmt Zielnamen, die Excel-Namen bleiben als Herkunft erhalten", () => {
+    const source = valve(14, true);
+    const plan = planB5Import([controllerWith([source])], catalog, {
+      iws: { letter: "Q", number: 88 },
+      buildingGroup: 228,
+    });
+    expect(plan.devices[0]?.device.name).toBe(source.name);
+    expect(plan.devices[0]?.targetDeviceName).toBe("Q088_228_2111_BAA_R03Vtl14");
+    expect(plan.devices[0]?.objectNames).toEqual(
+      source.objects.map(({ row, objectName }) => ({
+        row,
+        source: objectName,
+        target: objectName.replace("B015", "Q088"),
+      })),
+    );
+  });
+
   test("IWS-Code aus dem Kopf", () => {
     expect(parseB5Iws("B015")).toEqual({ letter: "B", number: 15 });
     expect(parseB5Iws("B15")).toEqual({ letter: "B", number: 15 });
