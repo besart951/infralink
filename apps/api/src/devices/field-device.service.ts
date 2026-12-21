@@ -2195,14 +2195,15 @@ export class FieldDeviceService {
       suffix: scope.cabinet.suffix,
     }).replaceAll(" ", "_");
     // Ein Blatt pro Controller und MS/TP-Gerät, auch ohne Feldgeräte (Pflichtenheft 6.4).
-    const mstpSheets = (await this.mstp.listByControllers(tx, [scope.controller.id])).flatMap(
-      (mstp) => {
-        const ga = formatGaDevice(scope.controller.letter, mstp.letter, mstp.deviceTypeLetter);
-        return ga.ok ? [ga.value] : [];
-      },
-    );
+    const mstpSheets = new Map<string, string>();
+    for (const mstp of await this.mstp.listByControllers(tx, [scope.controller.id])) {
+      const ga = formatGaDevice(scope.controller.letter, mstp.letter, mstp.deviceTypeLetter);
+      if (ga.ok) {
+        mstpSheets.set(ga.value, mstp.name);
+      }
+    }
     const gaDevices = [
-      ...new Set([`${scope.controller.letter}AA`, ...mstpSheets, ...gaCache.values()]),
+      ...new Set([`${scope.controller.letter}AA`, ...mstpSheets.keys(), ...gaCache.values()]),
     ].toSorted();
     return gaDevices.map((ga) => {
       const deviceRows = rows.filter(
@@ -2234,7 +2235,8 @@ export class FieldDeviceService {
           ga,
         ].join(separator),
         deviceInstance: scope.controller.deviceInstance ?? undefined,
-        description: scope.controller.description ?? "",
+        // Der B5-Import liest C6 als Bezeichnung des jeweiligen MS/TP-Geräts.
+        description: mstpSheets.get(ga) ?? scope.controller.description ?? "",
         location: scope.controller.location ?? "",
         ipAddress: scope.controller.ipAddress ?? "",
         subnetMask: scope.controller.subnetMask ?? "",

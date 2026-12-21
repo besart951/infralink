@@ -10,6 +10,7 @@ import { inTenantTransaction } from "../../src/db/tenant-transactions.ts";
 import { ExportDataRepository } from "../../src/exports/export-data.repository.ts";
 import { CabinetRepository } from "../../src/structure/cabinet.repository.ts";
 import { writeWorkbook } from "../../src/exports/workbook.ts";
+import { readSheetsStartingWith } from "../../src/imports/workbook.ts";
 import { b5ImportReportSchema } from "../../src/imports/imports.schemas.ts";
 import { insertId } from "../db/database.fixture.ts";
 import type { Harness } from "../support/harness.ts";
@@ -1446,4 +1447,57 @@ test("T-03, ADR 0008 – nur ein unvollständiges MS/TP-Blatt zurückstellen, ei
   const after = await storedReferences();
   expect(after.map((ref) => ref.ga)).toEqual(["DAA", "DBA", "EAA"]);
   expect(after.filter((ref) => ref.ga !== "DBA")).toEqual(before);
+});
+
+test("FA-209, T-03: ABA und ABB behalten ihre Geräteart, den Blattnamen und ihre eigene Bezeichnung in C6", async () => {
+  const bus = { ...referenceSheet("ABB"), description: "Raumregler Nord" };
+  const input = await workbook([...secondCabinet([]), bus]);
+  const preview = await previewOf(input);
+  expect(preview.blockers).toEqual([]);
+  expect(preview.structure.filter(({ kind }) => kind === "mstp")).toEqual([
+    { kind: "mstp", label: "ABA", exists: true },
+    { kind: "mstp", label: "ABB", exists: false },
+  ]);
+  expect(
+    await applyChoices(owner, input, preview, { default: "infralink", fields: {} }),
+  ).toMatchObject({ devices: 1, skipped: [] });
+  const cabinet = await h.database.admin.query<{ id: string; name: string; ga: string }>(
+    `select c.control_cabinet_id as id,m.name,c.letter||m.letter||m.device_type_letter as ga
+    from mstp_device m join sps_controller c on m.controller_id=c.id join field_device d on d.mstp_device_id=m.id
+    join bacnet_object o on o.field_device_id=d.id where o.object_name='B015_228_2112_ABB_R02Vtl17_AO01'`,
+  );
+  expect(cabinet.rows).toEqual([{ id: expect.any(String), name: bus.description, ga: "ABB" }]);
+  const reimport = await previewOf(input);
+  expect(reimport.structure.find(({ label }) => label === "ABB")?.exists).toBe(true);
+  expect(reimport.devices.find(({ name }) => name.includes("_ABB_"))?.status).not.toBe("new");
+  const sheets = await readSheetsStartingWith(
+    await exportCabinet(h, owner, cabinet.rows[0]?.id ?? ""),
+    "Projekt Controller",
+  );
+  if (!sheets.ok) {
+    throw Error(sheets.error.code);
+  }
+  const cell = (ga: string, row: number) =>
+    sheets.value.find(({ name }) => name === b5SheetName(ga))?.rows[row - 1]?.[columnIndex("C")];
+  expect(cell("AAA", 6)).toBe("Schaltschrank Busgate Nord");
+  expect(cell("ABA", 2)).toBe("ABA");
+  expect(cell("ABB", 2)).toBe("ABB");
+  expect(cell("ABB", 6)).toBe(bus.description);
+});
+
+test("FA-209: Mehrdeutige oder nicht abbildbare Kennungen werden nicht dem falschen GA-Gerät zugeordnet", async () => {
+  for (const ga of ["A", "AAB", "A0Z", "ABAA"]) {
+    const body = await workbook([{ ...referenceSheet(ga), plants: [] }]);
+    const preview = await previewOf(body);
+    expect(preview.blockers, ga).toContainEqual(expect.stringContaining("GA-Gerät"));
+  }
+  const sheet = referenceSheet("ACA");
+  const duplicate = await writeWorkbook(
+    ["Nord", "Süd"].map((suffix) => ({
+      name: b5SheetName("ACA") + " " + suffix,
+      rows: b5ControllerRows(sheet),
+      controller: true,
+    })),
+  );
+  expect((await previewOf(duplicate)).blockers).toContainEqual(expect.stringContaining("mehrfach"));
 });

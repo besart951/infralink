@@ -36,6 +36,7 @@ import {
   normalizeNetworkField,
   normalizeVlan,
   objectAddress,
+  formatGaDevice,
   formatRoomCode,
   hwPointsText,
   isRoomOrZone,
@@ -202,6 +203,16 @@ type Existing = {
   readonly plants: ReadonlyArray<PlantRow>;
   readonly devices: ReadonlyArray<ExistingDevice>;
 };
+
+// FA-209: Der zweite Buchstabe allein unterscheidet z. B. ABA und ABB nicht.
+function matchingBus(devices: ReadonlyArray<MstpRow>, controllerId: string, ga: string) {
+  return devices.find(
+    (entry) =>
+      entry.controllerId === controllerId &&
+      entry.letter === ga.charAt(1) &&
+      entry.deviceTypeLetter === ga.charAt(2),
+  );
+}
 
 type Analysis = {
   readonly project: ProjectRow;
@@ -543,7 +554,24 @@ export class B5ImportService {
     if (!parsedNumber.ok) {
       blockers.push(`Schaltschrank-Nr. «${first.cabinetNumber}» ist ungültig (PR-09).`);
     }
+    const sheetCodes = new Set<string>();
     for (const controller of controllers) {
+      const ga = controller.gaDevice;
+      const formatted = formatGaDevice(ga.charAt(0), ga.charAt(1), ga.slice(2));
+      if (!formatted.ok) {
+        blockers.push(
+          `${controller.sheet}: GA-Gerät in C2 muss aus drei Grossbuchstaben bestehen (PR-02).`,
+        );
+      } else if (ga.charAt(1) === "A" && ga.charAt(2) !== "A") {
+        blockers.push(
+          `${controller.sheet}: GA-Gerät ${ga} lässt sich keiner SPS und keinem MS/TP-Gerät zuordnen (FA-209).`,
+        );
+      } else if (sheetCodes.has(ga)) {
+        blockers.push(
+          `${controller.sheet}: GA-Gerät ${ga} kommt in der Datei mehrfach vor (FA-209).`,
+        );
+      }
+      sheetCodes.add(ga);
       if (controller.cabinetNumber !== first.cabinetNumber) {
         blockers.push(
           `${controller.sheet}: Schaltschrank-Nr. ${controller.cabinetNumber} weicht von ${first.cabinetNumber} ab; eine Datei gehört zu einem Schaltschrank.`,
@@ -727,11 +755,7 @@ export class B5ImportService {
       }
       if (mstpLetter !== "A" && mstpLetter !== "") {
         const ownMstp =
-          own === undefined
-            ? undefined
-            : existing.mstp.find(
-                (entry) => entry.controllerId === own.id && entry.letter === mstpLetter,
-              );
+          own === undefined ? undefined : matchingBus(existing.mstp, own.id, controller.gaDevice);
         structure.push({ kind: "mstp", label: controller.gaDevice, exists: ownMstp !== undefined });
         const parentSheet = controllers.some(
           (entry) => entry.gaDevice.charAt(0) === letter && entry.gaDevice.charAt(1) === "A",
@@ -1207,9 +1231,7 @@ export class B5ImportService {
       if (row === undefined || mstpLetter === "A" || mstpLetter === "") {
         continue;
       }
-      const own = existing.mstp.find(
-        (entry) => entry.controllerId === row.id && entry.letter === mstpLetter,
-      );
+      const own = matchingBus(existing.mstp, row.id, controller.gaDevice);
       if (own !== undefined) {
         mstpIds.set(controller.gaDevice, own.id);
         continue;
@@ -1217,6 +1239,7 @@ export class B5ImportService {
       const created = await this.mstp.create(tx, actor, {
         controllerId: row.id,
         letter: mstpLetter,
+        deviceTypeLetter: controller.gaDevice.charAt(2),
         name: controller.description,
       });
       if (!created.ok) {

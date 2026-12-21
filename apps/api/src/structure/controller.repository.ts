@@ -315,7 +315,7 @@ export class MstpRepository {
       .select()
       .from(mstpDevices)
       .where(inArray(mstpDevices.controllerId, [...controllerIds]))
-      .orderBy(asc(mstpDevices.letter));
+      .orderBy(asc(mstpDevices.letter), asc(mstpDevices.deviceTypeLetter));
   }
 
   async find(tx: TenantTx, id: string): Promise<MstpRow | undefined> {
@@ -326,7 +326,12 @@ export class MstpRepository {
   async create(
     tx: TenantTx,
     actor: Actor,
-    values: { readonly controllerId: string; readonly letter: string; readonly name: string },
+    values: {
+      readonly controllerId: string;
+      readonly letter: string;
+      readonly deviceTypeLetter?: string;
+      readonly name: string;
+    },
   ): Promise<Result<MstpRow, WriteError>> {
     const inserted = await guarded(tx, (savepoint) =>
       savepoint
@@ -349,7 +354,7 @@ export class MstpRepository {
       operation: "create",
       version: row.version,
       oldValues: undefined,
-      newValues: { letter: row.letter, name: row.name },
+      newValues: { letter: row.letter, deviceTypeLetter: row.deviceTypeLetter, name: row.name },
     });
     return ok(row);
   }
