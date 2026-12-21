@@ -62,15 +62,18 @@ export type ControllerCheckInput = {
   };
 };
 
+type HeaderInput = Pick<ControllerCheckInput, "cabinetNumber" | "header" | "tenant">;
+type DeviceInput = Omit<ControllerCheckInput, keyof HeaderInput>;
+
 type Context = {
-  readonly input: ControllerCheckInput;
+  readonly input: DeviceInput;
   readonly scheme: NamingScheme;
   readonly controller: string;
   readonly findings: Array<Finding>;
 };
 
 function add(
-  context: Context,
+  context: Pick<Context, "findings" | "controller">,
   rule: RuleId,
   severity: Severity,
   message: string,
@@ -95,8 +98,13 @@ function hasStateText(stateText: string | undefined): stateText is string {
   return stateText !== undefined && /[^\s;-]/.test(stateText);
 }
 
-function checkController(context: Context): void {
-  const { input } = context;
+/** PR-09–11, PR-17 und PR-21 gelten einmal pro SPS, auch ohne IWS, Katalog oder Geräte. */
+export function checkControllerHeader(
+  controller: string,
+  input: HeaderInput,
+): ReadonlyArray<Finding> {
+  const findings: Array<Finding> = [];
+  const context = { controller, findings };
   if (input.cabinetNumber === undefined || input.cabinetNumber.trim() === "") {
     add(
       context,
@@ -163,7 +171,7 @@ function checkController(context: Context): void {
         );
       }
     }
-    return;
+    return findings;
   }
   const network = normalizeNetwork(input.header);
   if (!network.ok) {
@@ -175,7 +183,7 @@ function checkController(context: Context): void {
       networkFieldMessage(network.error.field),
       { field: network.error.field },
     );
-    return;
+    return findings;
   }
   if (network.value.gatewayOutsideSubnet) {
     add(
@@ -199,6 +207,7 @@ function checkController(context: Context): void {
       { field: "ipAddress" },
     );
   }
+  return findings;
 }
 
 function checkObject(
@@ -566,9 +575,13 @@ function checkInstanceNumbers(context: Context): void {
  * Liefert alle Befunde; welche eine Aktion blockieren, entscheidet `blockingFindings`.
  */
 export function checkControllerRules(input: ControllerCheckInput): ReadonlyArray<Finding> {
+  return [...checkControllerHeader(input.name.gaDevice, input), ...checkControllerDevices(input)];
+}
+
+/** Geräte und Objekte eines einzelnen GA-Blatts prüfen (FA-209). */
+export function checkControllerDevices(input: DeviceInput): ReadonlyArray<Finding> {
   const scheme = input.scheme ?? FZAG_NAMING_SCHEME;
   const context: Context = { input, scheme, controller: input.name.gaDevice, findings: [] };
-  checkController(context);
   const seenObjectNames = new Map<string, string>();
   const seenDeviceNames = new Set<string>();
   for (const device of input.fieldDevices) {

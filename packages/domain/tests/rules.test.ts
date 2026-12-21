@@ -6,6 +6,7 @@ import {
   SEVERITIES,
   checkCabinetRules,
   checkControllerRules,
+  checkControllerHeader,
   hasNcAddressConflict,
   checkPlantRules,
   expandFieldDevice,
@@ -58,6 +59,19 @@ function device(overrides: Partial<FieldDevice> = {}): FieldDevice {
     ...overrides,
   };
 }
+
+test("PR-17, PR-10: Kopfprüfung braucht weder IWS noch Katalog oder Geräte", () => {
+  const { cabinetNumber, header, tenant } = input();
+  const findings = checkControllerHeader("BAA", {
+    cabinetNumber,
+    header: { ...header, subnetMask: "255.0.255.0", gateway: "" },
+    tenant,
+  });
+  expect(findings).toMatchObject([
+    { rule: "PR-17", target: { controller: "BAA", field: "gateway" } },
+    { rule: "PR-10", target: { controller: "BAA", field: "subnetMask" } },
+  ]);
+});
 
 function input(overrides: Partial<ControllerCheckInput> = {}): ControllerCheckInput {
   return {

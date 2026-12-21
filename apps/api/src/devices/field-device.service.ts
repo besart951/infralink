@@ -32,7 +32,8 @@ import {
   cabinetRole,
   canEdit,
   canonicalSystemPart,
-  checkControllerRules,
+  checkControllerHeader,
+  checkControllerDevices,
   hasNcAddressConflict,
   countController,
   designationText,
@@ -236,25 +237,6 @@ export type ControllerReview = {
   }>;
   readonly objects: ReadonlyArray<{ readonly row: BacnetObjectRow; readonly deviceName: string }>;
 };
-
-/**
- * Die Prüfung läuft pro MS/TP-Gerät; Befunde zu Kopfdaten des Controllers (ohne Feldgerät) kommen dann mehrfach.
- * Gleiche Befunde ohne Feldgerät erscheinen nur einmal.
- */
-function withoutRepeatedHeader(findings: ReadonlyArray<Finding>): ReadonlyArray<Finding> {
-  const seen = new Set<string>();
-  return findings.filter((finding) => {
-    if (finding.target.fieldDevice !== undefined) {
-      return true;
-    }
-    const key = `${finding.rule}|${finding.target.field ?? ""}|${finding.message}`;
-    if (seen.has(key)) {
-      return false;
-    }
-    seen.add(key);
-    return true;
-  });
-}
 
 /** M9, FA-514: Massenänderungen sperren exklusiv, einzelne Speicherungen gemeinsam. */
 const SCOPE_LOCKS = { read: undefined, write: "share", bulk: "update" } as const;
@@ -1983,8 +1965,30 @@ export class FieldDeviceService {
     const { rows, names, gaCache } = await this.deviceNames(tx, scope);
     const objects = await this.devices.objectsOfController(tx, scope.controller.id, candidates);
     const target = onlyDevice === undefined ? undefined : rows.find((row) => row.id === onlyDevice);
-    if (scope.iws === undefined || (onlyDevice !== undefined && target === undefined)) {
+    if (onlyDevice !== undefined && target === undefined) {
       return { findings: [], names, rows, objects };
+    }
+    const findings = [
+      ...checkControllerHeader(await this.gaDevice(tx, scope, null), {
+        // Ein Controller hat immer einen Schrank (Fremdschlüssel); PR-21 greift erst beim Import.
+        cabinetNumber: formatCabinetNumber({
+          buildingGroup: scope.buildingGroup,
+          firstPlant: scope.cabinet.firstPlant,
+          suffix: scope.cabinet.suffix,
+        }),
+        header: {
+          deviceInstance: scope.controller.deviceInstance,
+          description: scope.controller.description ?? "",
+          location: scope.controller.location ?? "",
+          ipAddress: scope.controller.ipAddress ?? "",
+          subnetMask: scope.controller.subnetMask ?? "",
+          gateway: scope.controller.gateway ?? "",
+        },
+        tenant: { deviceInstances: new Set(), ipAddresses: new Set() },
+      }),
+    ];
+    if (!scope.iws || rows.length === 0) {
+      return { findings, names, rows, objects };
     }
     const byDevice = new Map<string, Array<BacnetObjectRow>>();
     for (const object of objects) {
@@ -2022,10 +2026,7 @@ export class FieldDeviceService {
     );
     const latestContent =
       latest === undefined ? undefined : await this.catalog.content(tx, latest.id);
-    const findings: Array<Finding> = [];
-    // Ohne Feldgeräte gelten trotzdem die Kopfdaten des Controllers (PR-17).
-    const entries = groups.size === 0 ? [[null, []] as const] : [...groups.entries()];
-    for (const [mstpDeviceId, group] of entries) {
+    for (const [mstpDeviceId, group] of groups) {
       const first = group[0];
       const catalog =
         first === undefined
@@ -2061,27 +2062,13 @@ export class FieldDeviceService {
         group.map((row) => [names.get(row.id) ?? "", deviationsOf(byDevice.get(row.id) ?? [])]),
       );
       findings.push(
-        ...checkControllerRules({
+        ...checkControllerDevices({
           scheme: scope.scheme,
           name: {
             iws: scope.iws,
             buildingGroup: scope.buildingGroup,
             firstPlant: scope.cabinet.firstPlant,
             gaDevice: ga,
-          },
-          // Ein Controller hat immer einen Schrank (Fremdschlüssel); PR-21 greift erst beim Import.
-          cabinetNumber: formatCabinetNumber({
-            buildingGroup: scope.buildingGroup,
-            firstPlant: scope.cabinet.firstPlant,
-            suffix: scope.cabinet.suffix,
-          }),
-          header: {
-            deviceInstance: scope.controller.deviceInstance,
-            description: scope.controller.description ?? "",
-            location: scope.controller.location ?? "",
-            ipAddress: scope.controller.ipAddress ?? "",
-            subnetMask: scope.controller.subnetMask ?? "",
-            gateway: scope.controller.gateway ?? "",
           },
           fieldDevices,
           catalog: {
@@ -2096,11 +2083,10 @@ export class FieldDeviceService {
             ]),
           },
           deviations,
-          tenant: { deviceInstances: new Set(), ipAddresses: new Set() },
         }),
       );
     }
-    return { findings: withoutRepeatedHeader(findings), names, rows, objects };
+    return { findings, names, rows, objects };
   }
 
   /**

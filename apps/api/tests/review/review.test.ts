@@ -229,6 +229,35 @@ const revisions = { a: "", b: "" };
 let ao01 = "";
 
 describe("Prüfen, Freigeben, Abnehmen (M9)", () => {
+  test("FA-702, PR-10, PR-17: ohne IWS und Geräte bleibt das Einreichen mit fehlendem Kopf gesperrt", async () => {
+    const db = h.database.admin;
+    const code = (
+      await db.query<{ iws_code_id: string }>(
+        "select iws_code_id from control_cabinet where id=$1",
+        [ids.cabinet],
+      )
+    ).rows[0]?.iws_code_id;
+    expect(code).toBeTruthy();
+    try {
+      await db.query("update control_cabinet set iws_code_id=null where id=$1", [ids.cabinet]);
+      await db.query(
+        "update sps_controller set status='execution-phase-5', subnet_mask='255.0.255.0' where id=$1",
+        [ids.controllerB],
+      );
+      const view = await state(contractor);
+      expect(view.findings.filter((f) => f.rule === "PR-17")).toHaveLength(4);
+      expect(view.findings.filter((f) => f.rule === "PR-10")).toMatchObject([
+        { target: { controller: "BAA", field: "subnetMask" } },
+      ]);
+      expect((await act(contractor, "submit-phase-5")).status).toBe(422);
+    } finally {
+      await db.query("update control_cabinet set iws_code_id=$1 where id=$2", [code, ids.cabinet]);
+      await db.query("update sps_controller set status='draft',subnet_mask='' where id=$1", [
+        ids.controllerB,
+      ]);
+    }
+  });
+
   test("Feldgeräte anlegen und eine Abweichung erzeugen (PR-18)", async () => {
     const valve = await h.call(
       planner,
