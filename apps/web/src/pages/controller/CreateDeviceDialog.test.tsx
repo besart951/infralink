@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, expect, test, vi } from "vite-plus/test";
 import { sessionQuery, tenantsQuery } from "../../api/queries.ts";
 import { Toaster } from "../../feedback/toaster.tsx";
@@ -27,7 +27,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function setup(code = 2111) {
+function setup(code = 2111, mstp?: { id: string; gaDevice: string }) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
@@ -84,6 +84,7 @@ function setup(code = 2111) {
         <CreateDeviceDialog
           tenantId="t"
           controllerId="c"
+          mstp={mstp}
           initialPlantId="p"
           onClose={close}
           onCreated={vi.fn()}
@@ -96,6 +97,27 @@ function setup(code = 2111) {
   return { close, send };
 }
 
+test("FA-209: Vorschau und Anlegen bleiben auf dem MS/TP-Blatt", async () => {
+  const { send } = setup(2111, { id: "bus", gaDevice: "BBA" });
+  await screen.findByRole("option", { name: "R03 1-146" });
+  fireEvent.change(screen.getByLabelText("Anlageteil, Raum oder Zone"), {
+    target: { value: "R03" },
+  });
+  fireEvent.change(await screen.findByLabelText("Apparat"), { target: { value: "Vtl" } });
+  await screen.findByRole("table");
+  fireEvent.click(screen.getByRole("button", { name: "Anlegen" }));
+  const requests = () =>
+    send.mock.calls.map(([request]) => request).filter((request) => request.method === "POST");
+  await waitFor(() =>
+    expect(requests().filter((request) => request.url.endsWith("/field-devices"))).toHaveLength(1),
+  );
+  expect(requests().some((request) => request.url.endsWith("/preview"))).toBe(true);
+  for (const request of requests()) {
+    expect(await request.json()).toMatchObject({ mstpDeviceId: "bus", plantId: "p" });
+  }
+  const first = send.mock.calls[0]?.[0];
+  expect(first && new URL(first.url).searchParams.get("mstpDeviceId")).toBe("bus");
+});
 test("FA-501: Vorauswahl ist kein Entwurf. Raum und Zone enthalten keine doppelte Nummer", async () => {
   const { close } = setup();
   await screen.findByRole("option", { name: "R03 1-146" });

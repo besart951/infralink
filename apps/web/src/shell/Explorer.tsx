@@ -48,9 +48,9 @@ export function Explorer({ tenantId, onNavigate }: Props) {
   const { group, cabinet, controller } = useParams({ strict: false });
   const path =
     group && cabinet && controller
-      ? [group, group + " " + cabinet, group + " " + cabinet + ":" + controller]
+      ? [group, group + " " + cabinet, group + " " + cabinet + ":" + controller.charAt(0) + "AA"]
       : [];
-  const current = path.at(-1);
+  const current = path.length ? path.at(-1) + ":" + controller : undefined;
   const [expandedPath, setExpandedPath] = useState(current);
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set(path));
   // Auch ein Direkteinstieg oder Link aus der Schrankübersicht öffnet den vollständigen Pfad.
@@ -192,6 +192,7 @@ function CabinetNode({ tenantId, groupNumber, cabinet, open, onToggle, onNavigat
   const expanded = open.has(cabinet.number);
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const route = useParams({ strict: false });
   const activePlant = useRouterState({ select: (state) => state.location.search.plantId });
   const detail = useQuery({ ...cabinetQuery(tenantId, cabinet.id), enabled: expanded });
   const cabinetPath = `/m/${tenantId}/schraenke/${cabinet.id}`;
@@ -221,23 +222,17 @@ function CabinetNode({ tenantId, groupNumber, cabinet, open, onToggle, onNavigat
         ? (detail.data?.controllers ?? []).map((controller) => {
             const key = cabinet.number + ":" + controller.letter + "AA";
             const controllerOpen = open.has(key);
-            const counts = new Map(controller.plantCounts.map((entry) => [entry.plantId, entry]));
+            const counts = new Map(
+              controller.plantCounts.map((entry) => [entry.plantId, entry.direct]),
+            );
             const plants = (detail.data?.plants ?? []).flatMap((plant) => {
               const own = counts.get(plant.id);
               return own ? [{ ...plant, counts: own }] : [];
             });
             const group = String(groupNumber).padStart(3, "0");
-            const active =
-              pathname ===
-              "/m/" +
-                tenantId +
-                "/anlagen/" +
-                group +
-                "/" +
-                shortNumber +
-                "/" +
-                controller.letter +
-                "AA";
+            const activeGa =
+              route.group === group && route.cabinet === shortNumber ? route.controller : undefined;
+            const active = activeGa === controller.letter + "AA";
             return (
               <ControllerNodes
                 key={controller.id}
@@ -247,13 +242,17 @@ function CabinetNode({ tenantId, groupNumber, cabinet, open, onToggle, onNavigat
                     : controller.description
                 }
                 letter={controller.letter}
+                bus={controller.mstpDevices.map((row) => ({
+                  ...row,
+                  active: activeGa === row.gaDevice,
+                }))}
                 count={countLabel(controller.counts)}
                 open={controllerOpen}
                 plants={plants}
                 active={active}
                 activePlant={activePlant}
                 onToggle={() => onToggle(key)}
-                onClick={(plantId) => {
+                onClick={(plantId, gaDevice) => {
                   if (!controllerOpen) {
                     onToggle(key);
                   }
@@ -264,7 +263,7 @@ function CabinetNode({ tenantId, groupNumber, cabinet, open, onToggle, onNavigat
                       tenantId,
                       group,
                       cabinet: shortNumber,
-                      controller: `${controller.letter}AA`,
+                      controller: gaDevice ?? `${controller.letter}AA`,
                     },
                   });
                   onNavigate?.();
@@ -290,7 +289,14 @@ type ControllerNodesProps = {
   }>;
   readonly active: boolean;
   readonly activePlant: string | undefined;
-  readonly onClick: (plantId?: string) => void;
+  readonly bus: ReadonlyArray<{
+    id: string;
+    name: string;
+    gaDevice: string;
+    counts: { fieldDevices: number; objects: number };
+    active: boolean;
+  }>;
+  readonly onClick: (plantId?: string, gaDevice?: string) => void;
   readonly onToggle: () => void;
 };
 
@@ -300,6 +306,7 @@ function ControllerNodes({
   count,
   open,
   plants,
+  bus,
   active,
   activePlant,
   onClick,
@@ -317,6 +324,19 @@ function ControllerNodes({
         onClick={() => onClick()}
         onToggle={onToggle}
       />
+      {open
+        ? bus.map((device) => (
+            <TreeNode
+              key={device.id}
+              kind="system"
+              code={device.gaDevice}
+              name={device.name || "MS/TP-Gerät"}
+              selected={device.active}
+              onClick={() => onClick(undefined, device.gaDevice)}
+              count={countLabel(device.counts)}
+            />
+          ))
+        : null}
       {open
         ? plants.map((plant) => (
             <TreeNode

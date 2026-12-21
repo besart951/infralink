@@ -31,6 +31,8 @@ import { ControllerDialog } from "./controller/ControllerDialog.tsx";
 
 import { ControllerPlants } from "./controller/ControllerPlants.tsx";
 
+import { MstpDialog } from "./controller/MstpDialog.tsx";
+
 const route = getRouteApi("/m/$tenantId/schraenke/$cabinetId");
 
 type Detail = NonNullable<ReturnType<typeof useCabinet>["data"]>;
@@ -58,6 +60,7 @@ export function CabinetPage() {
   const [editOpen, setEditOpen] = useState(false);
   const [plantOpen, setPlantOpen] = useState(false);
   const [controllerOpen, setControllerOpen] = useState<string>();
+  const [bus, setBus] = useState<{ controllerId: string; deviceId?: string }>();
   const [renumber, setRenumber] = useState<RenumberTarget>();
 
   const confirm = useMutation({
@@ -109,23 +112,34 @@ export function CabinetPage() {
   }
   const current = detail.controllers.find((row) => row.id === controllerOpen);
   const owner = member !== undefined && canEditMasterData(member);
-  const controllerLink = (letter: string, plantCode?: number, plantId?: string) => (
+  const busParent = detail.controllers.find((row) => row.id === bus?.controllerId);
+  const busDevice = busParent?.mstpDevices.find((row) => row.id === bus?.deviceId);
+  const controllerLink = (
+    gaDevice: string,
+    plantCode?: number,
+    plantId?: string,
+    busName?: string,
+  ) => (
     <Link
       className="il-mono"
-      key={letter}
+      key={gaDevice}
       to="/m/$tenantId/anlagen/$group/$cabinet/$controller"
       params={{
         tenantId,
         group: String(detail.buildingGroup.number).padStart(3, "0"),
         cabinet: detail.number.slice(4),
-        controller: letter + "AA",
+        controller: gaDevice,
       }}
       search={plantId ? { plantId } : {}}
       aria-label={
-        plantCode ? "Anlage " + plantCode + " bei " + letter + "AA" : "Controller " + letter + "AA"
+        plantCode
+          ? "Anlage " + plantCode + " bei " + gaDevice
+          : busName !== undefined
+            ? "MS/TP-Gerät " + gaDevice + " " + busName
+            : "Controller " + gaDevice
       }
     >
-      {letter}AA
+      {gaDevice}
     </Link>
   );
   const iws = detail.iwsCode === null ? "–" : `${detail.iwsCode.letter}${detail.iwsCode.number}`;
@@ -255,7 +269,7 @@ export function CabinetPage() {
                       <div className="app-actions">
                         {detail.controllers
                           .filter((c) => c.plantIds.includes(plant.id))
-                          .map((c) => controllerLink(c.letter, plant.code, plant.id))}
+                          .map((c) => controllerLink(c.letter + "AA", plant.code, plant.id))}
                       </div>
                     ) : (
                       "–"
@@ -335,12 +349,37 @@ export function CabinetPage() {
             <tbody>
               {detail.controllers.map((controller) => (
                 <tr key={controller.id}>
-                  <td className="il-mono">
-                    {controllerLink(controller.letter)}
+                  <td>
+                    <div className="app-actions">
+                      {controllerLink(controller.letter + "AA")}
+                      {controller.canEditStructure ? (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-label={`MS/TP-Gerät bei ${controller.letter}AA anlegen`}
+                          onClick={() => setBus({ controllerId: controller.id })}
+                        >
+                          + MS/TP
+                        </Button>
+                      ) : null}
+                    </div>
                     {controller.mstpDevices.map((device) => (
-                      <span key={device.id} className="il-field-hint app-row-issue">
-                        {device.gaDevice} {device.name}
-                      </span>
+                      <div key={device.id} className="app-actions">
+                        {controllerLink(device.gaDevice, undefined, undefined, device.name)}
+                        <span>{device.name}</span>
+                        {controller.canEditStructure ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            aria-label={`MS/TP-Gerät ${device.gaDevice} umbenennen`}
+                            onClick={() =>
+                              setBus({ controllerId: controller.id, deviceId: device.id })
+                            }
+                          >
+                            Umbenennen
+                          </Button>
+                        ) : null}
+                      </div>
                     ))}
                   </td>
                   <td>
@@ -387,6 +426,15 @@ export function CabinetPage() {
           onClose={() => setRenumber(undefined)}
         />
       )}
+      {busParent?.canEditStructure && (!bus?.deviceId || busDevice) ? (
+        <MstpDialog
+          tenantId={tenantId}
+          controllerId={busParent.id}
+          letter={busParent.letter}
+          device={busDevice}
+          onClose={() => setBus(undefined)}
+        />
+      ) : null}
       {controllerOpen === "new" || current ? (
         <ControllerDialog
           tenantId={tenantId}

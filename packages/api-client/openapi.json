@@ -2654,12 +2654,33 @@
                                   "type": "string",
                                   "format": "uuid",
                                   "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "direct": {
+                                  "type": "object",
+                                  "properties": {
+                                    "fieldDevices": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "objects": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "fieldDevices",
+                                    "objects"
+                                  ],
+                                  "additionalProperties": false
                                 }
                               },
                               "required": [
                                 "fieldDevices",
                                 "objects",
-                                "plantId"
+                                "plantId",
+                                "direct"
                               ],
                               "additionalProperties": false
                             }
@@ -2712,6 +2733,26 @@
                                   "type": "integer",
                                   "minimum": -9007199254740991,
                                   "maximum": 9007199254740991
+                                },
+                                "counts": {
+                                  "type": "object",
+                                  "properties": {
+                                    "fieldDevices": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "objects": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "fieldDevices",
+                                    "objects"
+                                  ],
+                                  "additionalProperties": false
                                 }
                               },
                               "required": [
@@ -2720,7 +2761,8 @@
                                 "letter",
                                 "gaDevice",
                                 "name",
-                                "version"
+                                "version",
+                                "counts"
                               ],
                               "additionalProperties": false
                             }
@@ -10499,7 +10541,9 @@
             "name": "mstpDeviceId",
             "required": false,
             "in": "query",
-            "schema": {}
+            "schema": {
+              "type": "string"
+            }
           },
           {
             "name": "apparatus",
@@ -11307,6 +11351,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "mstpDeviceId",
+            "required": false,
+            "in": "query",
+            "description": "MS/TP-ID oder direct für die SPS ohne Busgeräte, sonst alle",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -11663,6 +11716,15 @@
             "required": false,
             "in": "query",
             "schema": {}
+          },
+          {
+            "name": "mstpDeviceId",
+            "required": false,
+            "in": "query",
+            "description": "MS/TP-ID oder direct für die SPS ohne Busgeräte, sonst alle",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {

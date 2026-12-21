@@ -1,0 +1,65 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeAll, expect, test, vi } from "vite-plus/test";
+import { Toaster } from "../../feedback/toaster.tsx";
+import { expectAccessible } from "../../test/accessibility.ts";
+import { MstpDialog } from "./MstpDialog.tsx";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+beforeAll(() => {
+  HTMLDialogElement.prototype.showModal ??= function () {
+    this.setAttribute("open", "");
+  };
+  HTMLDialogElement.prototype.close ??= function () {
+    this.removeAttribute("open");
+  };
+});
+const device = { id: "bus", gaDevice: "ABA", name: "Nord", version: 2 };
+function view(client: QueryClient, close: () => void, edit?: typeof device) {
+  return (
+    <QueryClientProvider client={client}>
+      <Toaster>
+        <MstpDialog tenantId="t" controllerId="c" letter="A" device={edit} onClose={close} />
+      </Toaster>
+    </QueryClientProvider>
+  );
+}
+test.each([true, false])(
+  "FA-209: MS/TP-Bezeichnung ändern oder anlegen (Änderung %s)",
+  async (edit) => {
+    const close = vi.fn();
+    const send = vi.fn<typeof fetch>(async () => Response.json(device));
+    vi.stubGlobal("fetch", send);
+    const { container } = render(view(new QueryClient(), close, edit ? device : undefined));
+    const field = screen.getByRole("textbox", { name: /Bezeichnung/ });
+    const save = screen.getByRole("button", { name: edit ? "Speichern" : "Anlegen" });
+    fireEvent.change(field, { target: { value: "   " } });
+    expect(save.hasAttribute("disabled")).toBe(true);
+    fireEvent.change(field, { target: { value: " West " } });
+    await expectAccessible(container);
+    fireEvent.click(save);
+    await waitFor(() => expect(close).toHaveBeenCalledOnce());
+    const args = send.mock.calls[0];
+    if (!args) {
+      throw new Error("Keine Anfrage");
+    }
+    const request = new Request(...args);
+    expect(request.method).toBe(edit ? "PATCH" : "POST");
+    expect(new URL(request.url).pathname).toBe(
+      edit ? "/mstp-devices/bus" : "/controllers/c/mstp-devices",
+    );
+    expect(await request.json()).toEqual(edit ? { version: 2, name: "West" } : { name: "West" });
+  },
+);
+test("FA-209, FA-708: Live-Umbenennung sperrt den veralteten Entwurf", () => {
+  const client = new QueryClient();
+  const close = vi.fn();
+  const { rerender } = render(view(client, close, device));
+  rerender(view(client, close, { ...device, version: 3, name: "Ost" }));
+  expect(screen.getByDisplayValue("Nord")).toBeTruthy();
+  expect(screen.getByRole("alert").textContent).toContain("geändert");
+  expect(screen.getByRole("button", { name: "Speichern" }).hasAttribute("disabled")).toBe(true);
+});

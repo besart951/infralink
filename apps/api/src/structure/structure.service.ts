@@ -119,9 +119,11 @@ type ControllerView = ControllerRow &
   ReturnType<typeof controllerPermissions> & {
     readonly deviceName: string | undefined;
     readonly plantIds: ReadonlyArray<string>;
-    readonly plantCounts: ReadonlyArray<Counts & { readonly plantId: string }>;
+    readonly plantCounts: ReadonlyArray<
+      Counts & { readonly plantId: string; readonly direct: Counts }
+    >;
     readonly counts: Counts;
-    readonly mstpDevices: ReadonlyArray<MstpRow & { readonly gaDevice: string }>;
+    readonly mstpDevices: ReadonlyArray<MstpView & { readonly counts: Counts }>;
   };
 
 export type CabinetDetail = CabinetSummary & {
@@ -719,7 +721,9 @@ export class StructureService {
         })),
         controllers: controllerRows.map((row) => {
           const assigned = plantIds.get(row.id) ?? [];
-          const byPlant = controllerCounts.get(row.id) ?? new Map<string, Counts>();
+          const byPlant =
+            controllerCounts.byController.get(row.id) ??
+            new Map<string, Counts & { direct: Counts }>();
           const deviceName =
             iwsCode === undefined
               ? undefined
@@ -729,11 +733,18 @@ export class StructureService {
             ...controllerPermissions(context.member, assignments, row.status),
             deviceName,
             plantIds: assigned,
-            plantCounts: assigned.map((plantId) => ({ plantId, ...countsOf(byPlant, plantId) })),
+            plantCounts: assigned.map((plantId) => ({
+              plantId,
+              ...countsOf(byPlant, plantId),
+              direct: byPlant.get(plantId)?.direct ?? { fieldDevices: 0, objects: 0 },
+            })),
             counts: sum(byPlant.values()),
             mstpDevices: mstpRows
               .filter((device) => device.controllerId === row.id)
-              .map((device) => withGaDevice(device, row.letter)),
+              .map((device) => ({
+                ...withGaDevice(device, row.letter),
+                counts: countsOf(controllerCounts.byBus, device.id),
+              })),
           };
         }),
       });

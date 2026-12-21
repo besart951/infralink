@@ -247,9 +247,9 @@ const controllerViewSchema = controllerSchema.extend({
   canEditStructure: z.boolean(),
   deviceName: z.string().nullable(),
   plantIds: z.array(z.uuid()),
-  plantCounts: z.array(countsSchema.extend({ plantId: z.uuid() })),
+  plantCounts: z.array(countsSchema.extend({ plantId: z.uuid(), direct: countsSchema })),
   counts: countsSchema,
-  mstpDevices: z.array(mstpSchema),
+  mstpDevices: z.array(mstpSchema.extend({ counts: countsSchema })),
 });
 export const savedControllerSchema = z.object({
   controller: controllerSchema,

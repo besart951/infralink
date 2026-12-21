@@ -15,7 +15,7 @@ import {
   UseGuards,
 } from "@nestjs/common";
 import { ApiCookieAuth, ApiQuery, ApiTags } from "@nestjs/swagger";
-import type { z } from "zod";
+import { z } from "zod";
 import { apiError } from "../http/api-error.ts";
 import { TenantHeader, ZodResponse } from "../http/openapi.ts";
 import type { TenantContext } from "../tenancy/tenant-context.ts";
@@ -342,6 +342,21 @@ function responsibilityParam(value: string | undefined): Responsibility | undefi
   return value !== undefined && isOneOf(RESPONSIBILITIES, value) ? value : undefined;
 }
 
+/** FA-209: ohne Filter bleibt die Gesamtsicht für Prüfung und Export erhalten. */
+function mstpParam(value: string | undefined): string | null | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (value === "direct") {
+    return null;
+  }
+  const parsed = z.uuid().safeParse(value);
+  if (!parsed.success) {
+    throw apiError(400, "INVALID_MSTP", "MS/TP-Gerät oder «direct» angeben.");
+  }
+  return parsed.data;
+}
+
 const optionalUuid = new ParseUUIDPipe({ optional: true });
 
 @ApiTags("Feldgeräte")
@@ -357,7 +372,7 @@ export class FieldDeviceController {
   @ApiQuery({ name: "plantId", required: false })
   @ApiQuery({ name: "systemPart", required: false })
   @ApiQuery({ name: "apparatus", required: false })
-  @ApiQuery({ name: "mstpDeviceId", required: false })
+  @ApiQuery({ name: "mstpDeviceId", type: String, required: false })
   @ZodResponse(200, deviceOptionsSchema)
   async options(
     @CurrentTenant() context: TenantContext,
@@ -452,12 +467,19 @@ export class FieldDeviceController {
   }
 
   @Get("controllers/:id/field-devices")
+  @ApiQuery({
+    name: "mstpDeviceId",
+    type: String,
+    required: false,
+    description: "MS/TP-ID oder direct für die SPS ohne Busgeräte, sonst alle",
+  })
   @ZodResponse(200, deviceListSchema)
   async list(
     @CurrentTenant() context: TenantContext,
     @Param("id", ParseUUIDPipe) id: string,
+    @Query("mstpDeviceId") mstpDeviceId: string | undefined,
   ): Promise<Dto<typeof deviceListSchema>> {
-    const result = unwrap(await this.devices.list(context, id));
+    const result = unwrap(await this.devices.list(context, id, mstpParam(mstpDeviceId)));
     return {
       devices: result.devices.map((device) => ({
         id: device.id,
@@ -492,6 +514,12 @@ export class FieldDeviceController {
 
   /** Objektliste mit Filtern, seitenweise (FA-552, NFA-102). */
   @Get("controllers/:id/objects")
+  @ApiQuery({
+    name: "mstpDeviceId",
+    type: String,
+    required: false,
+    description: "MS/TP-ID oder direct für die SPS ohne Busgeräte, sonst alle",
+  })
   @ApiQuery({ name: "type", required: false })
   @ApiQuery({ name: "plantId", required: false })
   @ApiQuery({ name: "responsibility", required: false })
@@ -505,6 +533,7 @@ export class FieldDeviceController {
   async objects(
     @CurrentTenant() context: TenantContext,
     @Param("id", ParseUUIDPipe) id: string,
+    @Query("mstpDeviceId") mstpDeviceId: string | undefined,
     @Query("type") type: string | undefined,
     @Query("plantId", optionalUuid) plantId: string | undefined,
     @Query("responsibility") responsibility: string | undefined,
@@ -516,6 +545,7 @@ export class FieldDeviceController {
     @Query("limit", new ParseIntPipe({ optional: true })) limit: number | undefined,
   ): Promise<Dto<typeof objectPageSchema>> {
     const filter = {
+      mstpDeviceId: mstpParam(mstpDeviceId),
       type: typeParam(type),
       plantId,
       responsibility: responsibilityParam(responsibility),

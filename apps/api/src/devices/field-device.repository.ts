@@ -11,7 +11,7 @@ import type {
 } from "@infralink/domain";
 import { err, objectAuditChanges, ok, snapshotObject } from "@infralink/domain";
 import type { SQL } from "drizzle-orm";
-import { and, asc, count, eq, ilike, inArray, or, sql } from "drizzle-orm";
+import { and, asc, count, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import type { ObjectAudit } from "../db/change-log.ts";
 import { recordChange, recordObjectAudit } from "../db/change-log.ts";
 import { changeStamp } from "../db/change-stamp.ts";
@@ -51,6 +51,7 @@ export type FieldDeviceValues = {
 
 /** Filter der Objektliste (FA-552). */
 export type ObjectFilter = {
+  readonly mstpDeviceId?: string | null;
   readonly type: BacnetObjectType | undefined;
   readonly plantId: string | undefined;
   readonly responsibility: Responsibility | undefined;
@@ -62,6 +63,16 @@ export type ObjectFilter = {
   readonly fieldDeviceIds: ReadonlyArray<string> | undefined;
   readonly query: string | undefined;
 };
+
+// FA-209. null = SPS-Blatt, UUID = MS/TP-Blatt, ausgelassen = gesamter Controller.
+function sheetFilter(mstpDeviceId: string | null | undefined): SQL | undefined {
+  if (mstpDeviceId === undefined) {
+    return undefined;
+  }
+  return mstpDeviceId === null
+    ? isNull(fieldDevices.mstpDeviceId)
+    : eq(fieldDevices.mstpDeviceId, mstpDeviceId);
+}
 
 const CHUNK = 500;
 
@@ -259,12 +270,13 @@ export class FieldDeviceRepository {
   async listByController(
     tx: TenantTx,
     controllerId: string,
+    mstpDeviceId?: string | null,
   ): Promise<ReadonlyArray<FieldDeviceRow & { readonly plantCode: number }>> {
     return tx
       .select({ device: fieldDevices, plantCode: plants.code })
       .from(fieldDevices)
       .innerJoin(plants, eq(plants.id, fieldDevices.plantId))
-      .where(eq(fieldDevices.controllerId, controllerId))
+      .where(and(eq(fieldDevices.controllerId, controllerId), sheetFilter(mstpDeviceId)))
       .orderBy(
         asc(plants.code),
         asc(fieldDevices.systemPart),
@@ -293,8 +305,15 @@ export class FieldDeviceRepository {
   }
 
   /** FA-553: Für die Zähler weder alle Texte und Zeitstempel laden noch 20'000 Namen sortieren. */
-  async counterRows(tx: TenantTx, controllerId: string) {
+  async counterRows(tx: TenantTx, controllerId: string, mstpDeviceId?: string | null) {
     const o = bacnetObjects;
+    const filter = sheetFilter(mstpDeviceId);
+    const devices =
+      filter &&
+      tx
+        .select({ id: fieldDevices.id })
+        .from(fieldDevices)
+        .where(and(eq(fieldDevices.controllerId, controllerId), filter));
     return tx
       .select({
         fieldDeviceId: o.fieldDeviceId,
@@ -309,7 +328,7 @@ export class FieldDeviceRepository {
         remark: o.remark,
       })
       .from(o)
-      .where(eq(o.controllerId, controllerId));
+      .where(and(eq(o.controllerId, controllerId), devices && inArray(o.fieldDeviceId, devices)));
   }
 
   async objectsOfController(
@@ -323,7 +342,8 @@ export class FieldDeviceRepository {
     const o = bacnetObjects;
     const restrict =
       candidates &&
-      (candidates.query?.trim() ||
+      (candidates.mstpDeviceId !== undefined ||
+        candidates.query?.trim() ||
         candidates.type ||
         candidates.plantId ||
         candidates.responsibility ||
@@ -606,6 +626,7 @@ export class FieldDeviceRepository {
     const query = filter.query?.trim();
     return and(
       eq(bacnetObjects.controllerId, controllerId),
+      sheetFilter(filter.mstpDeviceId),
       filter.type === undefined ? undefined : eq(bacnetObjects.type, filter.type),
       filter.plantId === undefined ? undefined : eq(fieldDevices.plantId, filter.plantId),
       filter.responsibility === undefined

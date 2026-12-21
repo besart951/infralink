@@ -766,6 +766,12 @@ export class FieldDeviceService {
           : await this.devices.positions(tx, controllerId, plant.id, selection.apparatus);
       const position = positions === undefined ? undefined : suggestPosition(positions);
       const mstpRows = await this.mstp.listByControllers(tx, [controllerId]);
+      if (
+        selection.mstpDeviceId !== undefined &&
+        !mstpRows.some((row) => row.id === selection.mstpDeviceId)
+      ) {
+        return err(NOT_FOUND);
+      }
       return ok({
         catalogVersion: catalog.version,
         plants: scope.value.plants.map((entry) => ({
@@ -870,7 +876,17 @@ export class FieldDeviceService {
       }
       position = next.value;
     }
-    const gaDevice = await this.gaDevice(tx, scope.value, input.mstpDeviceId);
+    // Kein Rückfall auf das SPS-Blatt bei fehlendem oder fremdem Busgerät (FA-209).
+    const mstp =
+      input.mstpDeviceId === null ? undefined : await this.mstp.find(tx, input.mstpDeviceId);
+    if (input.mstpDeviceId !== null && mstp?.controllerId !== controllerId) {
+      return err(NOT_FOUND);
+    }
+    const ga = formatGaDevice(scope.value.controller.letter, mstp?.letter, mstp?.deviceTypeLetter);
+    if (!ga.ok) {
+      return err(NOT_FOUND);
+    }
+    const gaDevice = ga.value;
     const materialized = materializeDevice(
       {
         template,
@@ -1097,6 +1113,7 @@ export class FieldDeviceService {
   async list(
     context: TenantContext,
     controllerId: string,
+    mstpDeviceId?: string | null,
   ): Promise<
     Result<
       {
@@ -1112,12 +1129,12 @@ export class FieldDeviceService {
       if (!scope.ok) {
         return scope;
       }
-      const rows = await this.devices.listByController(tx, controllerId);
+      const rows = await this.devices.listByController(tx, controllerId, mstpDeviceId);
       const holders = await this.locks.holdersOf(
         tx,
         rows.map((row) => row.id),
       );
-      const objects = await this.devices.counterRows(tx, controllerId);
+      const objects = await this.devices.counterRows(tx, controllerId, mstpDeviceId);
       const byDevice = new Map<string, typeof objects>();
       for (const object of objects) {
         const list = byDevice.get(object.fieldDeviceId);

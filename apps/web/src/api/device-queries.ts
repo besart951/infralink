@@ -10,10 +10,14 @@ export function devicesKey(tenantId: string, controllerId: string) {
   return [...structureKey(tenantId), "controller", controllerId, "devices"] as const;
 }
 
-async function fetchList(tenantId: string, controllerId: string) {
+async function fetchList(tenantId: string, controllerId: string, mstpDeviceId?: string) {
   return unwrap(
     await api.GET("/controllers/{id}/field-devices", {
-      params: { path: { id: controllerId }, header: tenantHeader(tenantId) },
+      params: {
+        path: { id: controllerId },
+        header: tenantHeader(tenantId),
+        query: { mstpDeviceId },
+      },
     }),
   );
 }
@@ -40,10 +44,10 @@ export function lockRefreshDelay(
   return next === Infinity ? false : next < now - 1000 ? 15_000 : Math.max(100, next - now + 50);
 }
 
-export const deviceListQuery = (tenantId: string, controllerId: string) =>
+export const deviceListQuery = (tenantId: string, controllerId: string, mstpDeviceId?: string) =>
   queryOptions({
-    queryKey: [...devicesKey(tenantId, controllerId), "list"],
-    queryFn: async () => fetchList(tenantId, controllerId),
+    queryKey: [...devicesKey(tenantId, controllerId), "list", mstpDeviceId],
+    queryFn: async () => fetchList(tenantId, controllerId, mstpDeviceId),
     refetchInterval: (query) => lockRefreshDelay(query.state.data?.devices ?? [], Date.now()),
   });
 
@@ -65,6 +69,7 @@ export const deviceDetailQuery = (tenantId: string, controllerId: string, id: st
   });
 
 export type OptionSelection = {
+  readonly mstpDeviceId?: string;
   readonly plantId?: string;
   readonly systemPart?: string;
   readonly apparatus?: string;
@@ -95,6 +100,7 @@ export const deviceOptionsQuery = (
   });
 
 export type ObjectQuery = {
+  readonly mstpDeviceId?: string;
   readonly plantId?: string;
   readonly errors?: boolean;
   readonly type?: string;

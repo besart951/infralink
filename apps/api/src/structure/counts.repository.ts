@@ -31,11 +31,12 @@ export class CountsRepository {
     );
   }
 
-  async perAssignment(
-    tx: TenantTx,
-    controllerIds: ReadonlyArray<string>,
-  ): Promise<ReadonlyMap<string, ReadonlyMap<string, Counts>>> {
-    const result = new Map<string, Map<string, Counts>>();
+  async perAssignment(tx: TenantTx, controllerIds: ReadonlyArray<string>) {
+    // Eine Gruppierung für alle SPS, Anlagen und MS/TP-Blätter des Schranks.
+    const result = {
+      byController: new Map<string, Map<string, Counts & { direct: Counts }>>(),
+      byBus: new Map<string, Counts>(),
+    };
     if (controllerIds.length === 0) {
       return result;
     }
@@ -43,17 +44,27 @@ export class CountsRepository {
       .select({
         controllerId: fieldDevices.controllerId,
         plantId: fieldDevices.plantId,
+        mstpDeviceId: fieldDevices.mstpDeviceId,
         fieldDevices: countDistinct(fieldDevices.id),
         objects: count(bacnetObjects.id),
       })
       .from(fieldDevices)
       .leftJoin(bacnetObjects, eq(bacnetObjects.fieldDeviceId, fieldDevices.id))
       .where(inArray(fieldDevices.controllerId, [...controllerIds]))
-      .groupBy(fieldDevices.controllerId, fieldDevices.plantId);
+      .groupBy(fieldDevices.controllerId, fieldDevices.plantId, fieldDevices.mstpDeviceId);
     for (const row of rows) {
-      const plants = result.get(row.controllerId) ?? new Map<string, Counts>();
-      plants.set(row.plantId, { fieldDevices: row.fieldDevices, objects: row.objects });
-      result.set(row.controllerId, plants);
+      const plants =
+        result.byController.get(row.controllerId) ?? new Map<string, Counts & { direct: Counts }>();
+      const before = plants.get(row.plantId);
+      const counts = { fieldDevices: row.fieldDevices, objects: row.objects };
+      plants.set(row.plantId, {
+        ...add(before ?? ZERO, counts),
+        direct: row.mstpDeviceId === null ? counts : (before?.direct ?? ZERO),
+      });
+      result.byController.set(row.controllerId, plants);
+      if (row.mstpDeviceId !== null) {
+        result.byBus.set(row.mstpDeviceId, add(countsOf(result.byBus, row.mstpDeviceId), counts));
+      }
     }
     return result;
   }
@@ -79,6 +90,10 @@ export class CountsRepository {
       rows.map((row) => [row.key, { fieldDevices: row.fieldDevices, objects: row.objects }]),
     );
   }
+}
+
+function add(a: Counts, b: Counts): Counts {
+  return { fieldDevices: a.fieldDevices + b.fieldDevices, objects: a.objects + b.objects };
 }
 
 export function countsOf(map: ReadonlyMap<string, Counts>, key: string): Counts {
