@@ -465,6 +465,36 @@ describe("B5-Import (6.2, T-02, ADR 0007)", () => {
     expect(audit.rows[0]?.count).toBe("3");
   });
 
+  test("FA-302, FA-207: B5 verrät weder VLAN noch andere Schrankdaten fremder Projekte", async () => {
+    const member = await h.member("planner", "extern@planer.example");
+    const other = await h.signIn("extern@planer.example");
+    const target = await insertId(
+      h.database.admin,
+      "insert into project (tenant_id, name, start_date, end_date) values ($1, 'Nord', '2026-01-01', '2026-12-31')",
+      [h.tenant],
+    );
+    await h.database.admin.query(
+      "insert into project_member (tenant_id, project_id, user_id, access) values ($1, $2, $3, 'edit')",
+      [h.tenant, target, member],
+    );
+    const path = `/projects/${target}/imports/b5`;
+    const input = await optionalHeader(["VLAN-ID:", "15"]);
+    const visible = b5ImportReportSchema.parse(
+      (await h.upload(owner, path + "/preview", input)).body,
+    );
+    expect(visible.blockers).toContainEqual(expect.stringContaining("anderen offenen Projekt"));
+    expect(visible.controllers[0]?.differences).toContainEqual(
+      expect.objectContaining({ field: "vlan", infralink: "42" }),
+    );
+    for (const suffix of ["/preview", `?checksum=${visible.checksum}`]) {
+      const response = await h.upload(other, path + suffix, input);
+      expect(response.status).toBe(404);
+      expect(response.body).toMatchObject({ code: "NOT_FOUND" });
+      expect(response.body).not.toHaveProperty("controllers");
+    }
+    expect(await currentVlan()).toBe("42");
+  });
+
   test("dieselbe Datei danach: alles gleich, Varianten wiederverwendet (ADR 0007)", async () => {
     const report = b5ImportReportSchema.parse(
       (await h.upload(owner, `/projects/${project}/imports/b5/preview`, await file())).body,
