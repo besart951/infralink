@@ -47,6 +47,23 @@ test("FA-207, FA-209: VLAN am Bus gehört zur SPS, leere Angaben ändern nichts"
   ]);
 });
 
+test("FA-207, FA-209: gleiche numerische VLAN-ID unabhängig von der Blattreihenfolge im Altformat belassen", () => {
+  const sheets = [
+    { sheet: "SPS", gaDevice: "AAA", vlan: "00042" },
+    { sheet: "Bus", gaDevice: "ABB", vlan: "42" },
+  ];
+  const previous = new Map([["A", "00042"]]);
+  for (const source of [sheets, sheets.toReversed(), sheets.slice(1)]) {
+    const result = b5ControllerVlans(source, previous);
+    expect(result.blockers).toEqual([]);
+    expect(result.values.get("A")).toBe("00042");
+  }
+  const changed = b5ControllerVlans([{ sheet: "Bus", gaDevice: "ABB", vlan: "0043" }], previous);
+  expect(changed.values.get("A")).toBe("43");
+  const text = b5ControllerVlans(sheets, new Map([["A", "4.2e1"]]));
+  expect(text.values.get("A")).toBe("42");
+});
+
 /** Ausschnitt aus dem Referenzprojekt 228 1111 00, Controller BAA (Pflichtenheft Kapitel 8). */
 function object(
   values: Partial<B5ReadObject> & Pick<B5ReadObject, "objectName" | "type" | "address">,

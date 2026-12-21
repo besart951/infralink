@@ -21,15 +21,20 @@ export type B5GaDevice = {
   readonly bus: { readonly letter: string; readonly deviceTypeLetter: string } | undefined;
 };
 
-export function parseB5GaDevice(value: string): Result<B5GaDevice, "format" | "unassigned"> {
+const B5_GA_ERRORS = { format: "format", unassigned: "unassigned" } as const;
+type B5GaError = (typeof B5_GA_ERRORS)[keyof typeof B5_GA_ERRORS];
+
+export function parseB5GaDevice(value: string): Result<B5GaDevice, B5GaError> {
   const controller = value.charAt(0);
   const letter = value.charAt(1);
   const deviceTypeLetter = value.slice(2);
   if (!formatGaDevice(controller, letter, deviceTypeLetter).ok) {
-    return err("format");
+    return err(B5_GA_ERRORS.format);
   }
   if (letter === "A") {
-    return deviceTypeLetter === "A" ? ok({ controller, bus: undefined }) : err("unassigned");
+    return deviceTypeLetter === "A"
+      ? ok({ controller, bus: undefined })
+      : err(B5_GA_ERRORS.unassigned);
   }
   return ok({ controller, bus: { letter, deviceTypeLetter } });
 }
@@ -47,7 +52,8 @@ export function b5ControllerVlans(
       continue;
     }
     const letter = code.value.controller;
-    const result = normalizeVlan(vlan ?? null, previous.get(letter));
+    const stored = previous.get(letter);
+    const result = normalizeVlan(vlan ?? null, stored);
     if (!result.ok) {
       blockers.push(`${sheet}: VLAN-ID muss eine ganze Zahl von 1 bis 4094 sein.`);
       continue;
@@ -55,14 +61,18 @@ export function b5ControllerVlans(
     if (result.value === null) {
       continue;
     }
+    // «00042» und «42» sind dieselbe ID. Ein unveränderter Altwert behält
+    // seine Schreibweise, auch wenn nur das Busblatt die kürzere Form enthält.
+    const prior = normalizeVlan(stored ?? null);
+    const value = stored && prior.ok && prior.value === result.value ? stored : result.value;
     const first = values.get(letter);
-    if (first !== undefined && first !== result.value) {
+    if (first !== undefined && first !== value) {
       blockers.push(
-        `${sheet}: widersprüchliche VLAN-IDs für Controller ${letter} (${first} und ${result.value}).`,
+        `${sheet}: widersprüchliche VLAN-IDs für Controller ${letter} (${first} und ${value}).`,
       );
       continue;
     }
-    values.set(letter, result.value);
+    values.set(letter, value);
   }
   return { values, blockers };
 }
