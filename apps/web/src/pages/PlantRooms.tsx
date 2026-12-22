@@ -105,7 +105,9 @@ export function PlantRooms({ tenantId, plant, canEdit, onStateChange, onClose }:
                     {roomPage.items.map((room) => (
                       <tr key={room.id}>
                         <td className="il-mono">{room.code}</td>
-                        <td>{room.numberConfirmed ? room.roomNumber : <Tag>Offen</Tag>}</td>
+                        <td className="il-mono">
+                          {room.numberConfirmed ? room.roomNumber : <Tag>Offen</Tag>}
+                        </td>
                         <td>{room.numberConfirmed && room.name ? room.name : "–"}</td>
                         {canEdit ? (
                           <td>
@@ -401,7 +403,7 @@ function RoomForm({
                                   Montageort (BB) · {row.mountingLocation}
                                 </span>
                               ) : null}
-                              <span className="app-room-result">
+                              <span className="app-room-result il-mono">
                                 Bisher {previous}
                                 {checked ? <strong> → Neu {selection?.number}</strong> : null}
                               </span>

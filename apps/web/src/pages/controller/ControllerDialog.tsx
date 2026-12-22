@@ -333,6 +333,7 @@ export function ControllerDialog({ tenantId, target, onClose }: Props) {
           />
           <Field
             label="SPS-Einbauort"
+            mono
             hint={
               isBpatPlaceholder(fields.location)
                 ? placeholderHint

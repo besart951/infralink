@@ -561,6 +561,7 @@ function NewCabinetDialog({ tenantId, groups, onClose }: NewCabinetProps) {
             />
             <Field
               label="Schrankstandort"
+              mono
               hint="Raum-Nr. des Schaltschranks, z. B. 1-125 oder 8-Dach."
               value={roomNumber}
               onChange={(event) => setRoomNumber(event.target.value)}

@@ -1,4 +1,9 @@
-import { BACNET_OBJECT_TYPES, RESPONSIBILITIES } from "@infralink/domain";
+import {
+  b4RequestPart,
+  parseTemplatePattern,
+  BACNET_OBJECT_TYPES,
+  RESPONSIBILITIES,
+} from "@infralink/domain";
 import type { BacnetObjectType, Responsibility } from "@infralink/domain";
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { FormEvent } from "react";
@@ -513,10 +518,19 @@ function NewApparatusDialog({
   });
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    create.mutate();
+    if (ready && !create.isPending) {
+      create.mutate();
+    }
   }
+  const pattern = parseTemplatePattern(fields.pattern.trim());
+  const invalidPatternPart = pattern.ok && !b4RequestPart(pattern.value.systemPart);
+  const invalidPart =
+    fields.b4SystemPart.trim() !== "" && !b4RequestPart(fields.b4SystemPart.trim());
+  const roomError = "Kürzel von R01 bis R99 oder Z01 bis Z99 verwenden.";
   const ready =
-    /^[A-Z][A-Za-z0-9]{2}[A-Z][a-z]{2}(NN|\d{2})$/.test(fields.pattern.trim()) &&
+    pattern.ok &&
+    !invalidPatternPart &&
+    !invalidPart &&
     fields.title.trim() !== "" &&
     /^[1-9]\d{3}$/.test(fields.plantCode) &&
     fields.reason.trim() !== "";
@@ -547,6 +561,7 @@ function NewApparatusDialog({
         <div className="app-form-row">
           <Field
             label="Muster"
+            error={invalidPatternPart ? roomError : undefined}
             hint="Anlageteil, Apparat, Position, z. B. AaaUlhNN."
             mono
             required
@@ -579,7 +594,8 @@ function NewApparatusDialog({
           />
           <Field
             label="Anlageteil in B4"
-            hint="Ohne Angabe aus dem Muster; Räume als R01."
+            hint="Ohne Angabe gilt das Muster. B4 führt Räume als R01 und Zonen als Z01."
+            error={invalidPart ? roomError : undefined}
             mono
             maxLength={3}
             value={fields.b4SystemPart}

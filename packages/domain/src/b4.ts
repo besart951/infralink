@@ -23,6 +23,12 @@ export function canonicalSystemPart(systemPart: string): string {
   return match?.[1] === undefined ? systemPart : `${match[1]}01`;
 }
 
+/** FA-411: B4 kennt RNN und ZNN als Muster. Konkrete Nummern bleiben auf 01–99 beschränkt. */
+export function b4RequestPart(input: string): string | undefined {
+  const part = input.replace(/^([RZ])NN$/, "$101");
+  return isInvalidRoomCode(part) ? undefined : canonicalSystemPart(part);
+}
+
 /** Ist das Anlageteil ein Raum oder eine Zone (Rnn/Znn)? Dann braucht das Feldgerät eine Raum-Nr. (PR-16). */
 export function isRoomOrZone(systemPart: string): boolean {
   return ROOM_OR_ZONE.test(systemPart);

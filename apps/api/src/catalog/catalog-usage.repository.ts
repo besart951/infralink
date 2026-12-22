@@ -182,7 +182,7 @@ export class CatalogUsageRepository {
     scope: CabinetScope,
   ): Promise<ReadonlyArray<DeviceUse & { readonly reason: ReplacementReason }>> {
     // Räume und Zonen führt B4 stellvertretend als R01 bzw. Z01 (canonicalSystemPart).
-    const canonical = sql`case when ${fieldDevices.systemPart} ~ '^[RZ][0-9]{2}$' then substr(${fieldDevices.systemPart}, 1, 1) || '01' else ${fieldDevices.systemPart} end`;
+    const canonical = sql`case when ${fieldDevices.systemPart} ~ '^[RZ](0[1-9]|[1-9][0-9])$' then substr(${fieldDevices.systemPart}, 1, 1) || '01' else ${fieldDevices.systemPart} end`;
     const retiring = await this.devices(tx)
       .innerJoin(
         b4Combinations,

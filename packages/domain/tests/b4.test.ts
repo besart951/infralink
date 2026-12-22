@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vite-plus/test";
 import type { B4Combination } from "../src/index.ts";
 import {
+  b4RequestPart,
   canonicalSystemPart,
   findB4Combination,
   isRoomOrZone,
@@ -74,4 +75,13 @@ test("PR-06 #242 · Ungültige Raumcodes auch bei fehlerhaften Katalogzeilen aus
     expect(selectableSystemParts(source, 2111)).not.toContain(systemPart);
     expect(selectableApparatus(source, 2111, systemPart)).toEqual([]);
   }
+});
+
+test("FA-411 PR-06 #242 · B4-Anträge führen gültige Muster auf den Vertreter zurück", () => {
+  for (const kind of ["R", "Z"]) {
+    expect(b4RequestPart(kind + "NN")).toBe(kind + "01");
+    expect(b4RequestPart(kind + "99")).toBe(kind + "01");
+    expect(b4RequestPart(kind + "00")).toBeUndefined();
+  }
+  expect(b4RequestPart("Zul")).toBe("Zul");
 });

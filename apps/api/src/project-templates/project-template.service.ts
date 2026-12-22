@@ -8,7 +8,7 @@ import type {
 } from "@infralink/domain";
 import {
   cabinetRole,
-  canonicalSystemPart,
+  b4RequestPart,
   checkProjectTemplateObjects,
   diffTemplates,
   err,
@@ -40,6 +40,7 @@ export type ProjectTemplateServiceError =
   | { readonly code: "VERSION_CONFLICT" }
   | { readonly code: "NO_CATALOG" }
   | { readonly code: "BASE_MISSING"; readonly pattern: string }
+  | { readonly code: "PR-06" }
   | { readonly code: "PATTERN"; readonly pattern: string }
   | { readonly code: "OBJECTS"; readonly error: ObjectsError }
   | { readonly code: "IN_USE"; readonly devices: number }
@@ -351,9 +352,15 @@ export class ProjectTemplateService {
             return err({ code: "OBJECTS", error: checked.error });
           }
           // Der B4-Antrag entsteht im selben Schritt; einen offenen für dieselbe Kombination nutzt er mit (FA-411).
+          const templatePart = b4RequestPart(parts.value.systemPart);
+          const systemPart =
+            input.b4SystemPart === undefined ? templatePart : b4RequestPart(input.b4SystemPart);
+          if (!templatePart || !systemPart) {
+            return err({ code: "PR-06" });
+          }
           const combination = {
             plantCode: input.plantCode,
-            systemPart: canonicalSystemPart(input.b4SystemPart ?? parts.value.systemPart),
+            systemPart,
             apparatus: parts.value.apparatus,
           };
           const open = await this.b4.openFor(tx, combination);

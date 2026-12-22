@@ -18,6 +18,7 @@ export function PlantLocationField({
       <Field
         id={roomId}
         label="Anlagenstandort"
+        mono
         hint="Raum-Nr. der Anlage, z. B. 0-221B. Bei unbekanntem Standort leer lassen."
         value={value}
         onChange={(event) => onChange(event.target.value)}

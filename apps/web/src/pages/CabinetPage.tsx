@@ -329,7 +329,7 @@ export function CabinetPage() {
                       </span>
                     )}
                   </td>
-                  <td>{plant.roomNumber ?? "–"}</td>
+                  <td className="il-mono">{plant.roomNumber ?? "–"}</td>
                   <td>
                     <Tag>{STATUS_LABEL[plant.numberStatus]}</Tag>
                   </td>
@@ -644,6 +644,7 @@ function EditCabinetDialog({ tenantId, detail, onClose }: DialogProps) {
         />
         <Field
           label="Schrankstandort"
+          mono
           value={roomNumber}
           onChange={(event) => setRoomNumber(event.target.value)}
         />
