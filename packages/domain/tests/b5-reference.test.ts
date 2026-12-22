@@ -135,3 +135,27 @@ test("T-03 #212 – namenlose Inhalte in B–BG auch ohne Stempel erhalten, leer
   expect(saved.sourceRows?.[1]?.cells[columnIndex("BG") - 1]).toBe(0);
   expect(saved.sourceRows?.[2]?.cells[columnIndex("M") - 1]).toBe(false);
 });
+
+test("T-03, FA-209 #243 · C4, C6 und C7 eines Busblatts nur im unveränderten Referenzstand zurückgeben", () => {
+  const live = [...current];
+  live[3] = row({ C: "B015_228_1111_ABA" });
+  live[5] = row({ C: "Klimazentrale" });
+  live[6] = row({ C: "B15 1-125" });
+  const raw = live.map((line) => line.map((cell) => String(cell ?? "")));
+  for (const [index, value] of [
+    [3, ""],
+    [5, "(B-PAT)"],
+    [6, "UG01"],
+  ] as const) {
+    raw[index] = row({ C: value }).map((cell) => String(cell ?? ""));
+  }
+  const saved = captureB5Reference(raw, live, new Map());
+  const projected = referenceRows(live, saved);
+  expect(read(projected, 4, "C") ?? "").toBe("");
+  expect(read(projected, 6, "C")).toBe("(B-PAT)");
+  expect(read(projected, 7, "C")).toBe("UG01");
+  expect(read(live, 7, "C")).toBe("B15 1-125");
+  const changed = [...live];
+  changed[6] = row({ C: "B15 8-Dach" });
+  expect(read(referenceRows(changed, saved), 7, "C")).toBe("B15 8-Dach");
+});

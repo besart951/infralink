@@ -898,6 +898,35 @@ type DeviceDraft = {
   objects: Array<B5ReadObject>;
 };
 
+export const B5_BLOCK_LABELS: ReadonlySet<string> = new Set([
+  "IWS Code:",
+  "Gebäudegruppe:",
+  "Anlageart/Laufnummer:",
+]);
+
+export function hasB5MasterHeader(rows: ReadonlyArray<ReadonlyArray<string>>) {
+  return (
+    cell(rows[15], "B") === "IWS Code:" &&
+    cell(rows[16], "B") === "Gebäudegruppe:" &&
+    cell(rows[17], "B") === "Anlageart/Laufnummer:"
+  );
+}
+
+/** T-02/T-03: Jeder Folgeblock kann unabhängig vom Kopf B/C/D oder N/Q/R verwenden. */
+export function b5PlantBlock(row: ReadonlyArray<string>) {
+  const normal = B5_BLOCK_LABELS.has(cell(row, "N"));
+  if (!B5_BLOCK_LABELS.has(cell(row, "B"))) return normal ? row : undefined;
+  const normalized = [...row];
+  for (const [from, to] of [
+    ["B", "N"],
+    ["C", "Q"],
+    ["D", "R"],
+  ] as const) {
+    normalized[columnIndex(to)] = row[columnIndex(from)] ?? "";
+  }
+  return normalized;
+}
+
 /**
  * Liest ein Blatt «Projekt Controller …» (Pflichtenheft 6.2). Zellen als Text, Index 0 = Spalte A; Datumswerte als
  * ISO-Text. Eine Zeile ohne Objekttyp-Endung ist ein Feldgerät, eine mit `_AI01` … `_TL99` (NC dreistellig) ein
@@ -919,10 +948,7 @@ export function readB5ControllerSheet(
     blockers.push(`${sheet} Zeile ${line} ${message}`);
   };
   // T-02: Nur bei den drei eindeutigen Beschriftungen den Kopf der Mastervorlage lesen.
-  const master =
-    cell(at(16), "B") === "IWS Code:" &&
-    cell(at(17), "B") === "Gebäudegruppe:" &&
-    cell(at(18), "B") === "Anlageart/Laufnummer:";
+  const master = hasB5MasterHeader(rows);
   const iws = master ? head(16) : cell(at(15), "Q");
   const buildingGroup = numberOrUndefined(master ? head(17) : cell(at(16), "Q")) ?? 0;
   const firstPlant = numberOrUndefined(master ? head(18) : cell(at(17), "Q")) ?? 0;
@@ -962,8 +988,13 @@ export function readB5ControllerSheet(
   const waiting = new Map<string, Array<B5ReadObject>>();
   for (let line = B5_FIRST_DATA_ROW; line <= rows.length; line += 1) {
     const data = at(line) ?? [];
-    const label = cell(data, master ? "B" : "N");
-    const value = cell(data, master ? "C" : "Q");
+    const header = b5PlantBlock(data);
+    if (B5_BLOCK_LABELS.has(cell(data, "B")) && B5_BLOCK_LABELS.has(cell(data, "N"))) {
+      block(line, "Doppelter Anlagenblock in B/C und N/Q. Bitte Spaltenzuordnung klären (PR-02).");
+      continue;
+    }
+    const label = cell(header, "N");
+    const value = cell(header, "Q");
     if (label === "IWS Code:") {
       const currentIws = parseB5Iws(value);
       const expected = parseB5Iws(iws);
@@ -983,8 +1014,13 @@ export function readB5ControllerSheet(
       continue;
     }
     if (label === "Anlageart/Laufnummer:") {
-      plant = numberOrUndefined(value) ?? plant;
-      const name = optional(cell(data, master ? "D" : "R"));
+      const next = numberOrUndefined(value);
+      if (!next || !Number.isInteger(next)) {
+        block(line, "Anlageart/Laufnummer fehlt im Folgeblock oder ist ungültig (PR-08).");
+        continue;
+      }
+      plant = next;
+      const name = optional(cell(header, "R"));
       if (name !== undefined) {
         plantNames.set(plant, name);
       }

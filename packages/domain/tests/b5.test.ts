@@ -3,6 +3,8 @@ import type { B5Controller, B5Device, B5Object, B5Row } from "../src/index.ts";
 import {
   auditB5Counters,
   b5ControllerRows,
+  captureB5Reference,
+  referenceRows,
   b2ReferenceLookup,
   b5Csv,
   b5FileName,
@@ -592,6 +594,37 @@ test("T-02 #243 · Beschrifteten Kopf der Mastervorlage C16–C18 lesen", () => 
   expect(result.controller.plantNames.get(1111)).toBe("Klimazentrale");
   expect(result.controller.devices.map((d) => d.plant)).toEqual([1111, 2111]);
   expect(result.issues).toEqual([]);
+  // Gemischte Vorlagen kommen mit einem N/Q-Folgeblock vor.
+  for (const [label, value] of [
+    ["IWS Code:", "B016"],
+    ["Gebäudegruppe:", "229"],
+  ] as const) {
+    const mixed = rows.map((row) => [...row]);
+    const repeated = mixed.find((row, i) => i >= 18 && row[columnIndex("N")] === label);
+    if (!repeated) throw Error("Folgeblock fehlt");
+    repeated[columnIndex("Q")] = value;
+    expect(readB5ControllerSheet("BAA", mixed).blockers).toContainEqual(
+      expect.stringContaining(value),
+    );
+  }
+  // Der klassische B/C/D-Folgeblock bleibt beim T-03-Export in N/Q/R erhalten.
+  const master = rows.map((row, i) =>
+    i >= 18 && row[columnIndex("N")]?.endsWith(":")
+      ? ["", row[columnIndex("N")] ?? "", row[columnIndex("Q")] ?? "", row[columnIndex("R")] ?? ""]
+      : row,
+  );
+  expect(readB5ControllerSheet("BAA", master).controller.devices.map((d) => d.plant)).toEqual([
+    1111, 2111,
+  ]);
+  const live = b5ControllerRows(controller);
+  const reference = captureB5Reference(master, live, new Map());
+  expect(reference.notes).toEqual([]);
+  const restored = referenceRows(live, reference);
+  expect(restored).toHaveLength(live.length);
+  expect(restored[16]?.[columnIndex("R")]).toBe("Klimazentrale");
+  expect(restored.slice(18).map((r) => r.slice(13, 18))).toEqual(
+    live.slice(18).map((r) => r.slice(13, 18)),
+  );
 });
 test("PR-17 #243 · Hinweiswerte aus der Mastervorlage nicht als Kopfdaten importieren", () => {
   const source = {
