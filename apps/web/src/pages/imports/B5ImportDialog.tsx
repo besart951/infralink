@@ -10,9 +10,6 @@ import { Button, Chip, Dialog, Field, Flag, MetaBar, Tag } from "../../design-sy
 import { useNotify } from "../../feedback/toaster.tsx";
 import { TableScroll } from "../../shell/TableScroll.tsx";
 
-/** Lange Listen im Bericht kürzen; die Zusammenfassung zählt immer alles. */
-const LIST_LIMIT = 300;
-
 type Side = "file" | "infralink";
 
 /** Wahl im Abgleich, wie sie die Übernahme erwartet (ADR 0007). */
@@ -426,6 +423,7 @@ export function B5ImportDialog({
       ) : null}
       {report === undefined ? null : (
         <B5Report
+          key={report.checksum}
           report={report}
           merge={{
             side,
@@ -459,6 +457,13 @@ function B5Report({ report, merge }: { readonly report: Report; readonly merge: 
   const [filter, setFilter] = useState<DeviceStatus | "all">("all");
   const devices =
     filter === "all" ? report.devices : report.devices.filter((entry) => entry.status === filter);
+  const devicePage = useTablePage(devices, "B5-Feldgeräte");
+  const headerIssues = report.issues.filter((issue) => issue.row <= 11);
+  const issuePage = useTablePage(
+    [...headerIssues, ...report.issues.filter((issue) => issue.row > 11)],
+    "B5-Befunde",
+    20,
+  );
   const errors = count(report.issues, (issue) => issue.severity === "error");
   const warnings = report.issues.length - errors;
   const blocked = report.blockers.length > 0;
@@ -528,6 +533,39 @@ function B5Report({ report, merge }: { readonly report: Report; readonly merge: 
             ? ""
             : ` ${report.applied.skipped.length} nicht übernommen (siehe unten).`}
         </p>
+      )}
+
+      {report.issues.length === 0 ? null : (
+        <details open={headerIssues.some((issue) => issue.severity === "warning")}>
+          <summary>
+            Befunde ({errors} Fehler, {warnings} {warnings === 1 ? "Hinweis" : "Hinweise"})
+          </summary>
+          {issuePage.navigation}
+          <TableScroll label="Befunde">
+            <table className="il-table app-table">
+              <thead>
+                <tr>
+                  <th scope="col">Blatt</th>
+                  <th scope="col">Zeile</th>
+                  <th scope="col">Art</th>
+                  <th scope="col">Meldung</th>
+                </tr>
+              </thead>
+              <tbody>
+                {issuePage.items.map((issue, index) => (
+                  <tr key={`${issue.sheet}-${issue.row}-${index}`}>
+                    <td>{issue.sheet}</td>
+                    <td className="il-mono">{issue.row}</td>
+                    <td>
+                      <Tag>{issue.severity === "error" ? "Fehler" : "Hinweis"}</Tag>
+                    </td>
+                    <td>{issue.message}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableScroll>
+        </details>
       )}
 
       <MergeChoice report={report} merge={merge} />
@@ -613,7 +651,14 @@ function B5Report({ report, merge }: { readonly report: Report; readonly merge: 
           aria-label="Feldgeräte filtern"
         >
           {(["all", "new", "different", "same", "only-infralink"] as const).map((status) => (
-            <Chip key={status} active={filter === status} onClick={() => setFilter(status)}>
+            <Chip
+              key={status}
+              active={filter === status}
+              onClick={() => {
+                setFilter(status);
+                devicePage.reset();
+              }}
+            >
               {status === "all" ? "Alle" : STATUS_LABEL[status]} (
               {status === "all"
                 ? report.devices.length
@@ -622,6 +667,7 @@ function B5Report({ report, merge }: { readonly report: Report; readonly merge: 
             </Chip>
           ))}
         </div>
+        {devicePage.navigation}
         <TableScroll label="Feldgeräte">
           <table className="il-table app-table app-b5-devices">
             <thead>
@@ -634,7 +680,7 @@ function B5Report({ report, merge }: { readonly report: Report; readonly merge: 
               </tr>
             </thead>
             <tbody>
-              {devices.slice(0, LIST_LIMIT).map((entry, index) => (
+              {devicePage.items.map((entry, index) => (
                 // Die Datei kann einen Namen doppelt enthalten (PR-01).
                 <tr key={`${entry.name}-${index}`}>
                   <th scope="row" className="il-mono">
@@ -683,44 +729,7 @@ function B5Report({ report, merge }: { readonly report: Report; readonly merge: 
             </tbody>
           </table>
         </TableScroll>
-        {devices.length > LIST_LIMIT ? (
-          <p className="il-field-hint">
-            {devices.length - LIST_LIMIT} weitere; die Zusammenfassung zählt alle.
-          </p>
-        ) : null}
       </details>
-
-      {report.issues.length === 0 ? null : (
-        <details>
-          <summary>
-            Befunde ({errors} Fehler, {warnings} Hinweise)
-          </summary>
-          <TableScroll label="Befunde">
-            <table className="il-table app-table">
-              <thead>
-                <tr>
-                  <th scope="col">Blatt</th>
-                  <th scope="col">Zeile</th>
-                  <th scope="col">Art</th>
-                  <th scope="col">Meldung</th>
-                </tr>
-              </thead>
-              <tbody>
-                {report.issues.slice(0, LIST_LIMIT).map((issue, index) => (
-                  <tr key={`${issue.sheet}-${issue.row}-${index}`}>
-                    <td>{issue.sheet}</td>
-                    <td className="il-mono">{issue.row}</td>
-                    <td>
-                      <Tag>{issue.severity === "error" ? "Fehler" : "Hinweis"}</Tag>
-                    </td>
-                    <td>{issue.message}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </TableScroll>
-        </details>
-      )}
 
       {report.applied === null || report.applied.skipped.length === 0 ? null : (
         <details open>

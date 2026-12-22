@@ -269,3 +269,70 @@ test("FA-210 #232 – eine Raumnummer einzeln bestätigen, allgemeine Dateiwahl 
     (await screen.findByRole<HTMLInputElement>("checkbox", { name: /2111 R10.*1-166/ })).checked,
   ).toBe(false);
 });
+
+function lastPage(name: string, pages: number) {
+  const navigation = within(screen.getByRole("navigation", { name }));
+  const next = navigation.getByRole<HTMLButtonElement>("button", { name: "Weiter" });
+  for (let i = 1; i < pages; i++) {
+    expect(next.disabled).toBe(false);
+    fireEvent.click(next);
+  }
+  expect(next.disabled).toBe(true);
+}
+
+test("T-02 NFA-102 #245 · Alle Geräte und Befunde bis zum letzten Eintrag, Kopfhinweis am Anfang", async () => {
+  const base = controllerPreview(1);
+  const devices = Array.from({ length: 355 }, (_, i) => ({
+    name: "Gerät " + (i + 1),
+    gaDevice: "BAA",
+    status: i === 0 ? "different" : "same",
+    template: "AaaVtlNN",
+    note: null,
+    version: 1,
+    lockedBy: null,
+    differences:
+      i === 0
+        ? [
+            {
+              key: "A|textFix",
+              field: "textFix",
+              selectable: true,
+              file: "Zuluft",
+              infralink: "Abluft",
+            },
+          ]
+        : [],
+  }));
+  const issues = [
+    ...Array.from({ length: 301 }, (_, i) => ({
+      row: i + 20,
+      sheet: "BAA",
+      message: "Befund " + (i + 1),
+      severity: "warning",
+    })),
+    { row: 7, sheet: "BBA", severity: "warning", message: "C7 am Bus prüfen" },
+  ];
+  vi.stubGlobal("fetch", async () => Response.json({ ...base, devices, issues }));
+  const { input, check } = mountImport();
+  fireEvent.change(input, { target: { files: [new File(["test"], "test.xlsx")] } });
+  fireEvent.click(check);
+  const header = await screen.findByText("C7 am Bus prüfen");
+  expect(header.closest("details")?.open).toBe(true);
+  const first = screen.getByText("Gerät 1");
+  expect(header.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(screen.getByText("1 Feld"));
+  fireEvent.click(screen.getByRole("radio", { name: "Datei «Zuluft»" }));
+  lastPage("B5-Feldgeräte", 8);
+  expect(screen.getByText("Gerät 355")).toBeTruthy();
+  expect(screen.queryByText("Gerät 1")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /^abweichend/ }));
+  expect(screen.getByText("Gerät 1")).toBeTruthy();
+  fireEvent.click(screen.getByText("1 Feld"));
+  expect(screen.getByRole<HTMLInputElement>("radio", { name: "Datei «Zuluft»" }).checked).toBe(
+    true,
+  );
+  fireEvent.click(screen.getByRole("button", { name: /^Alle \(355\)/ }));
+  expect(screen.getByText("1–50 von 355")).toBeTruthy();
+  lastPage("B5-Befunde", 16);
+  expect(screen.getByText("Befund 301")).toBeTruthy();
+});
