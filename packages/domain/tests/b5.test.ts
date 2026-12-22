@@ -601,7 +601,9 @@ test("T-02 #243 · Beschrifteten Kopf der Mastervorlage C16–C18 lesen", () => 
   ] as const) {
     const mixed = rows.map((row) => [...row]);
     const repeated = mixed.find((row, i) => i >= 18 && row[columnIndex("N")] === label);
-    if (!repeated) throw Error("Folgeblock fehlt");
+    if (!repeated) {
+      throw Error("Folgeblock fehlt");
+    }
     repeated[columnIndex("Q")] = value;
     expect(readB5ControllerSheet("BAA", mixed).blockers).toContainEqual(
       expect.stringContaining(value),

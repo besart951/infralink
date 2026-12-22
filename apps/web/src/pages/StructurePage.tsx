@@ -429,7 +429,6 @@ function NewCabinetDialog({ tenantId, groups, onClose }: NewCabinetProps) {
       const shared = {
         name: name.trim(),
         roomNumber: roomNumber.trim() === "" ? null : roomNumber.trim(),
-        ...(kind === "no-schema" ? {} : { plantRoomNumber: plantRoomNumber.trim() || null }),
         iwsCodeId: selectedIws ?? null,
       };
       return unwrap(
@@ -437,8 +436,15 @@ function NewCabinetDialog({ tenantId, groups, onClose }: NewCabinetProps) {
           params: { path: { id: groupId }, header: tenantHeader(tenantId) },
           body:
             kind === "standard"
-              ? { kind: "standard", firstPlant: suggestion.data?.plantCode, ...shared }
-              : { kind, ...shared },
+              ? {
+                  kind,
+                  firstPlant: suggestion.data?.plantCode,
+                  plantRoomNumber: plantRoomNumber.trim() || null,
+                  ...shared,
+                }
+              : kind === "media"
+                ? { kind, plantRoomNumber: plantRoomNumber.trim() || null, ...shared }
+                : { kind, ...shared },
         }),
       );
     },

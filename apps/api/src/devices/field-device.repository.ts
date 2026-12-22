@@ -45,7 +45,8 @@ function forEditing(device: FieldDeviceRow): FieldDeviceRow {
 function roomAudit(row: Pick<FieldDeviceRow, "roomNumber" | "unverifiedRoomNumber">) {
   return {
     roomNumber: row.unverifiedRoomNumber ?? row.roomNumber,
-    roomNumberConfirmed: row.unverifiedRoomNumber == null,
+    roomNumberConfirmed:
+      row.unverifiedRoomNumber === null || row.unverifiedRoomNumber === undefined,
   };
 }
 export type BacnetObjectRow = typeof bacnetObjects.$inferSelect;

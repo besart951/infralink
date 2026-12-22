@@ -26,7 +26,9 @@ export function validatePlantNumber(
   plantCodeRanges: ReadonlyArray<PlantCodeRange>,
 ): Result<string, PlantNumberError> {
   const number = validatePlantDigits(buildingGroup, code);
-  if (!number.ok || code === MEDIA_PLANT_CODE) return number;
+  if (!number.ok || code === MEDIA_PLANT_CODE) {
+    return number;
+  }
   const inRange = plantCodeRanges.some((range) => code >= range.from && code <= range.to);
   return inRange ? number : err({ code: "PR-08", reason: "plant-type-range", plantCode: code });
 }
