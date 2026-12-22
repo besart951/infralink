@@ -20,6 +20,7 @@ import { ConflictCell } from "./controller/ConflictCell.tsx";
 import { LoadError } from "../feedback/LoadError.tsx";
 import { TableScroll } from "../shell/TableScroll.tsx";
 import { chosenIws, IwsDirectory, IwsSelection } from "./IwsCodes.tsx";
+import { PlantLocationField } from "./PlantLocationField.tsx";
 import { PlantDatabaseImport } from "./PlantDatabaseImport.tsx";
 
 const CABINET_KINDS = ["standard", "media", "no-schema"] as const;
@@ -400,6 +401,7 @@ function NewCabinetDialog({ tenantId, groups, onClose }: NewCabinetProps) {
   const [plantType, setPlantType] = useState("");
   const [name, setName] = useState("");
   const [roomNumber, setRoomNumber] = useState("");
+  const [plantRoomNumber, setPlantRoomNumber] = useState("");
   const [iwsCodeId, setIwsCodeId] = useState<string | null>();
   const [error, setError] = useState<string>();
   const group = groups.find((entry) => entry.id === groupId);
@@ -427,6 +429,7 @@ function NewCabinetDialog({ tenantId, groups, onClose }: NewCabinetProps) {
       const shared = {
         name: name.trim(),
         roomNumber: roomNumber.trim() === "" ? null : roomNumber.trim(),
+        ...(kind === "no-schema" ? {} : { plantRoomNumber: plantRoomNumber.trim() || null }),
         iwsCodeId: selectedIws ?? null,
       };
       return unwrap(
@@ -556,6 +559,13 @@ function NewCabinetDialog({ tenantId, groups, onClose }: NewCabinetProps) {
               value={roomNumber}
               onChange={(event) => setRoomNumber(event.target.value)}
             />
+            {kind !== "no-schema" ? (
+              <PlantLocationField
+                cabinetLocation={roomNumber}
+                value={plantRoomNumber}
+                onChange={setPlantRoomNumber}
+              />
+            ) : null}
             <Field
               label="IWS-Code"
               hint={

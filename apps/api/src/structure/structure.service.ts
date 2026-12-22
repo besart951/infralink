@@ -815,6 +815,7 @@ export class StructureService {
       readonly plantType?: number;
       readonly name: string;
       readonly plantName?: string;
+      readonly plantRoomNumber?: string | null;
       readonly roomNumber: string | null;
       readonly iwsCodeId: string | null;
       readonly projectId?: string;
@@ -908,7 +909,7 @@ export class StructureService {
           controlCabinetId: created.value.id,
           code: firstPlant,
           name: input.plantName ?? input.name,
-          roomNumber: input.roomNumber,
+          roomNumber: input.plantRoomNumber ?? null,
           remark: null,
           numberStatus: "provisional",
         });

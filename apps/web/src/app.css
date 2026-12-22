@@ -373,7 +373,7 @@ body {
     overflow-wrap: anywhere;
   }
   .app-plant-table td:nth-child(4)::before {
-    content: "Anlagenraum ";
+    content: "Anlagenstandort ";
     color: var(--ink-muted);
   }
 }

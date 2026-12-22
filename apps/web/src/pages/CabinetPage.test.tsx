@@ -137,7 +137,7 @@ test("FA-554, FA-708 #233–235: Ein vorübergehender Abruffehler erhält den Di
 
 test("FA-202, FA-203 #240: Anlagenstandort nur bewusst aus dem Schrank übernehmen", async () => {
   renderCabinet(true, true);
-  fireEvent.click(await screen.findByRole("button", { name: "Anlage anlegen" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Anlegen einer Anlage" }));
   const dialog = within(screen.getByRole("dialog"));
   fireEvent.click(dialog.getByRole("button", { name: /Nummer selbst eingeben/ }));
   fireEvent.change(dialog.getByRole("textbox", { name: /Anlagecode/ }), {
@@ -145,7 +145,7 @@ test("FA-202, FA-203 #240: Anlagenstandort nur bewusst aus dem Schrank übernehm
   });
   const place = dialog.getByRole<HTMLInputElement>("textbox", { name: "Anlagenstandort" });
   expect(place.value).toBe("");
-  fireEvent.click(dialog.getByRole("button", { name: "Schrankstandort 1-125 übernehmen" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Übernehmen (Schrankstandort 1-125)" }));
   expect(place.value).toBe("1-125");
   expect(document.activeElement).toBe(place);
   fireEvent.change(place, { target: { value: "0-221B" } });

@@ -189,7 +189,7 @@ Drei Regeln der MTE prägen das Modell. Ein SPS-Controller existiert nur in eine
 | --- | --- | --- |
 | Gebäudesektor und IWS | Räumliche Einordnung der Gebäudegruppe und Code des Schaltschranks. Der Name verwendet den aufgefüllten Code. | B15 → B015 |
 | Schrankstandort | R_Nr_S der Anlagedatenbank, physischer Standort des Schaltschranks | 1-125 |
-| Anlagenstandort | R_Nr_AN derselben Zeile, z. B. Standort eines Monoblocks. Bei manueller Anlage kann der Schrankstandort ausdrücklich übernommen werden. | 228 1721 steht in 0-221B |
+| Anlagenstandort | R_Nr_AN derselben Zeile, z. B. Standort eines Monoblocks. Auch bei der ersten Anlage eines Standard- oder Medienschranks bleibt der Standort zunächst leer. Bei manueller Anlage kann der Schrankstandort ausdrücklich übernommen werden. | 228 1721 steht in 0-221B |
 | SPS-Einbauort | Device Location in C7, eigenständige B-PAT-Angabe. Die Referenz kombiniert den IWS-Code mit der Ortsangabe. | B15 1-125 |
 | Raum- oder Zonenkürzel | Laufender Anlageteil pro Anlage gemäss B4. R01 und Z01 bezeichnen weder ein bestimmtes Geschoss noch eine physische Nummer. | 2111/R03 |
 | Raum-Nr. am Feldgerät | Geprüfte Standortangabe für den Datenpunkt am Feldgerät. Ein abweichender Montageort ist möglich. | 1-146 |

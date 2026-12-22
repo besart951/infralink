@@ -7,7 +7,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import type { FormEvent } from "react";
-import { useId, useState } from "react";
+import { useState } from "react";
 import { api, tenantHeader, unwrap } from "../api/client.ts";
 import { problemOf } from "../api/problem.ts";
 import {
@@ -38,6 +38,7 @@ import { ControllerDialog } from "./controller/ControllerDialog.tsx";
 import { ControllerPlants } from "./controller/ControllerPlants.tsx";
 import { MstpDialog } from "./controller/MstpDialog.tsx";
 import { PlantDetailsDialog } from "./PlantDetailsDialog.tsx";
+import { PlantLocationField } from "./PlantLocationField.tsx";
 import { PlantRooms } from "./PlantRooms.tsx";
 
 const route = getRouteApi("/m/$tenantId/schraenke/$cabinetId");
@@ -270,8 +271,8 @@ export function CabinetPage() {
       <div className="app-section-head">
         <h2 className="il-panel-label">Anlagen ({detail.plants.length})</h2>
         {detail.canEdit ? (
-          <Button icon="plus" onClick={() => setPlantOpen(true)}>
-            Anlage anlegen
+          <Button icon="plus" aria-label="Anlegen einer Anlage" onClick={() => setPlantOpen(true)}>
+            Anlegen
           </Button>
         ) : null}
       </div>
@@ -692,7 +693,6 @@ function PlantDialog({ tenantId, detail, onClose }: DialogProps) {
   const [plantType, setPlantType] = useState("");
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
-  const roomId = useId();
   const [roomNumber, setRoomNumber] = useState("");
   const [adopt, setAdopt] = useState("");
   const [error, setError] = useState<string>();
@@ -847,27 +847,11 @@ function PlantDialog({ tenantId, detail, onClose }: DialogProps) {
               hint={structureNameWarning(name)}
               onChange={(event) => setName(event.target.value)}
             />
-            <Field
-              id={roomId}
-              label="Anlagenstandort"
-              hint="Raum-Nr. der Anlage, z. B. 0-221B. Bei unbekanntem Standort leer lassen."
+            <PlantLocationField
+              cabinetLocation={detail.roomNumber}
               value={roomNumber}
-              onChange={(event) => setRoomNumber(event.target.value)}
+              onChange={setRoomNumber}
             />
-            {detail.roomNumber && !roomNumber.trim() ? (
-              <div>
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() => {
-                    setRoomNumber(detail.roomNumber ?? "");
-                    document.getElementById(roomId)?.focus();
-                  }}
-                >
-                  Schrankstandort {detail.roomNumber} übernehmen
-                </Button>
-              </div>
-            ) : null}
           </>
         ) : null}
       </form>

@@ -137,7 +137,7 @@ function httpError(error: StructureError): never {
       throw apiError(
         409,
         "PLANT_DATABASE_LEADING",
-        "Bezeichnung und Anlagenraum werden in der Anlagedatenbank gepflegt. Sie können eine lokale Notiz speichern.",
+        "Bezeichnung und Anlagenstandort werden in der Anlagedatenbank gepflegt. Sie können eine lokale Notiz speichern.",
       );
     case "VERSION_CONFLICT":
       throw apiError(409, "VERSION_CONFLICT", "Der Datensatz wurde inzwischen geändert.");

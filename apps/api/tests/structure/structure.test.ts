@@ -198,7 +198,7 @@ describe("Gebäudegruppen und IWS-Codes (FA-201)", () => {
 });
 
 describe("Schaltschränke und Anlagen (FA-203, FA-204, PR-08)", () => {
-  test("228 1111 00 entsteht provisorisch mit erster Anlage 1111", async () => {
+  test("FA-203 #240: 228 1111 00 entsteht mit erster Anlage 1111 ohne impliziten Standort", async () => {
     const created = await call(owner, "post", `/building-groups/${ids.group}/cabinets`, {
       kind: "standard",
       firstPlant: 1111,
@@ -214,7 +214,8 @@ describe("Schaltschränke und Anlagen (FA-203, FA-204, PR-08)", () => {
       (await call(owner, "get", `/cabinets/${ids.cabinet}`)).body,
     );
     const first = detail.plants.find((plant) => plant.code === 1111);
-    expect(first).toMatchObject({ number: "228 1111", roomNumber: "1-125" });
+    expect(detail.roomNumber).toBe("1-125");
+    expect(first).toMatchObject({ number: "228 1111", roomNumber: null });
     ids.plant1111 = first?.id ?? "";
   });
 
@@ -259,6 +260,8 @@ describe("Schaltschränke und Anlagen (FA-203, FA-204, PR-08)", () => {
     for (const name of ["UV Mieter A", "UV Mieter B"]) {
       const created = await call(owner, "post", `/building-groups/${ids.group}/cabinets`, {
         kind: "media",
+        roomNumber: "UG01",
+        plantRoomNumber: numbers.length === 0 ? "1-125" : "UG01",
         name,
         iwsCodeId: ids.iws,
       });
@@ -268,7 +271,10 @@ describe("Schaltschränke und Anlagen (FA-203, FA-204, PR-08)", () => {
       const detail = cabinetDetailSchema.parse(
         (await call(owner, "get", `/cabinets/${cabinet.id}`)).body,
       );
-      expect(detail.plants.map((plant) => plant.number)).toEqual(["228 6500"]);
+      expect(detail.roomNumber).toBe("UG01");
+      expect(detail.plants).toMatchObject([
+        { number: "228 6500", roomNumber: numbers.length === 1 ? "1-125" : "UG01" },
+      ]);
       const other = await call(owner, "post", `/cabinets/${cabinet.id}/plants`, {
         code: 6511,
         name: "UV Zusatz",

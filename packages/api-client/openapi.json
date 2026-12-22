@@ -1934,6 +1934,11 @@
                         "minLength": 1,
                         "maxLength": 40
                       },
+                      "plantRoomNumber": {
+                        "nullable": true,
+                        "type": "string",
+                        "maxLength": 500
+                      },
                       "roomNumber": {
                         "nullable": true,
                         "type": "string",
@@ -1976,6 +1981,11 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 40
+                      },
+                      "plantRoomNumber": {
+                        "nullable": true,
+                        "type": "string",
+                        "maxLength": 500
                       },
                       "roomNumber": {
                         "nullable": true,
