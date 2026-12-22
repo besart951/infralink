@@ -40,6 +40,10 @@ import {
   isLocked,
 } from "@infralink/domain";
 import { Injectable } from "@nestjs/common";
+import { FieldDeviceRepository } from "../devices/field-device.repository.ts";
+import { LockRepository } from "../realtime/lock.repository.ts";
+import { recordChange, withCollapsedEvents } from "../db/change-log.ts";
+import { cabinetVisibility } from "../db/visibility.ts";
 import { DatabaseClient } from "../db/database.client.ts";
 import type { TenantTx } from "../db/database.ts";
 import type { WriteError } from "../db/guarded.ts";
@@ -93,7 +97,19 @@ export type StructureError =
   | { readonly code: "SPECIAL_NUMBER"; readonly reason: "media-plant" | "no-schema" }
   | { readonly code: "PLANT_ELSEWHERE"; readonly cabinet: string }
   /** In Prüfung, freigegeben oder abgenommen: für alle gesperrt (Pflichtenheft 2.4). */
+  | { readonly code: "LOCKED"; readonly name: string }
   | { readonly code: "CONTROLLER_LOCKED" };
+
+type RoomDevice = {
+  readonly id: string;
+  readonly version: number;
+  readonly gaDevice: string;
+  readonly tag: string;
+  readonly roomNumber: string | null;
+  readonly textIndividual: string | null;
+  readonly canEdit: boolean;
+  readonly lockedBy: string | null;
+};
 
 const FORBIDDEN = { code: "FORBIDDEN" } as const;
 const NOTHING_RENAMED: RenameOutcome = { renamed: 0, skipped: [] };
@@ -192,8 +208,8 @@ type CabinetAccess = {
   readonly assignments: ReadonlyArray<CabinetAssignment>;
 };
 
-/** FA-204: Schrank und Anlage schützen die Namen der jeweils betroffenen SPS. */
-function canRenameObjects(
+/** FA-204, FA-210 · Strukturänderungen prüfen alle betroffenen SPS. */
+function canEditControllerStructure(
   context: TenantContext,
   assignments: ReadonlyArray<CabinetAssignment>,
   states: ReadonlyArray<{ readonly status: ControllerStatus }>,
@@ -296,6 +312,8 @@ export class StructureService {
     private readonly cabinets: CabinetRepository,
     private readonly plants: PlantRepository,
     private readonly rooms: RoomRepository,
+    private readonly devices: FieldDeviceRepository,
+    private readonly locks: LockRepository,
     private readonly controllers: ControllerRepository,
     private readonly mstp: MstpRepository,
     private readonly projects: ProjectRepository,
@@ -1061,7 +1079,7 @@ export class StructureService {
           [id],
           "update",
         );
-        const allowed = canRenameObjects(context, assignments, statuses);
+        const allowed = canEditControllerStructure(context, assignments, statuses);
         if (!allowed.ok) {
           return allowed;
         }
@@ -1226,7 +1244,7 @@ export class StructureService {
       if (!access.ok) {
         return access;
       }
-      const allowed = canRenameObjects(context, access.value.assignments, affected);
+      const allowed = canEditControllerStructure(context, access.value.assignments, affected);
       if (!allowed.ok) {
         return allowed;
       }
@@ -1349,17 +1367,22 @@ export class StructureService {
     tx: TenantTx,
     context: TenantContext,
     plantId: string,
-  ): Promise<Result<{ readonly plant: PlantRow; readonly cabinet: CabinetRow }, StructureError>> {
+  ): Promise<Result<CabinetAccess & { readonly plant: PlantRow }, StructureError>> {
     const plant = await this.plants.find(tx, plantId);
     if (plant === undefined) {
       return err(NOT_FOUND);
     }
-    const editable = await this.editable(
+    const access = await this.access(
       tx,
       context,
       await this.cabinets.find(tx, plant.controlCabinetId, context.tenantId),
     );
-    return editable.ok ? ok({ plant, cabinet: editable.value }) : editable;
+    if (!access.ok) {
+      return access;
+    }
+    return canEditStructure(context.member, access.value.assignments)
+      ? ok({ plant, ...access.value })
+      : err(FORBIDDEN);
   }
 
   async updatePlant(
@@ -1521,11 +1544,62 @@ export class StructureService {
     });
   }
 
+  async roomDevices(
+    context: TenantContext,
+    roomId: string,
+  ): Promise<Result<ReadonlyArray<RoomDevice>, StructureError>> {
+    return this.write(context, async (tx) => {
+      const room = await this.rooms.find(tx, roomId);
+      if (!room) {
+        return err(NOT_FOUND);
+      }
+      const access = await this.plantContext(tx, context, room.plantId);
+      if (!access.ok) {
+        return access;
+      }
+      const devices = await this.devices.inRoom(
+        tx,
+        context.tenantId,
+        room.plantId,
+        formatRoomCode(room.kind, room.index),
+      );
+      const locks = await this.locks.holdersOf(
+        tx,
+        devices.map((device) => device.id),
+      );
+      return ok(
+        devices.map((device) => {
+          const ga = formatGaDevice(
+            device.controllerLetter,
+            device.bus ?? undefined,
+            device.deviceType ?? undefined,
+          );
+          const lock = locks.get(device.id);
+          const locked = lock !== undefined && lock.userId !== context.userId;
+          return {
+            id: device.id,
+            version: device.version,
+            gaDevice: ga.ok ? ga.value : "",
+            tag: device.systemPart + device.apparatus + String(device.position).padStart(2, "0"),
+            roomNumber: device.roomNumber,
+            textIndividual: device.textIndividual,
+            lockedBy: locked ? lock.name : null,
+            canEdit:
+              !locked &&
+              controllerPermissions(context.member, access.value.assignments, device.status)
+                .canEditStructure,
+          };
+        }),
+      );
+    });
+  }
+
   async updateRoom(
     context: TenantContext,
     roomId: string,
     version: number,
     values: { readonly roomNumber: string; readonly name: string },
+    selected: ReadonlyArray<{ readonly id: string; readonly version: number }>,
   ): Promise<Result<RoomRow, StructureError>> {
     return this.write(context, async (tx) => {
       const room = await this.rooms.find(tx, roomId);
@@ -1536,8 +1610,67 @@ export class StructureService {
       if (!found.ok) {
         return found;
       }
-      const updated = await this.rooms.update(tx, actorOf(context), room, version, values);
-      return updated.ok ? updated : err(fromWrite(updated.error));
+      const actor = actorOf(context);
+      if (selected.length === 0) {
+        return this.rooms.update(tx, actor, room, version, values);
+      }
+      // Gleiche Sperrreihenfolge wie beim Umbenennen. Erst SPS, dann Feldgeräte und Fremdsperren prüfen.
+      const { cabinet, assignments } = found.value;
+      const states = await this.controllers.statesForCabinets(
+        tx,
+        context.tenantId,
+        [cabinet.id],
+        "update",
+      );
+      const versions = new Map(selected.map((entry) => [entry.id, entry.version]));
+      const ids = [...versions.keys()];
+      const rows = await this.devices.inRoom(
+        tx,
+        context.tenantId,
+        room.plantId,
+        formatRoomCode(room.kind, room.index),
+        ids,
+      );
+      if (rows.length !== selected.length) {
+        return err(NOT_FOUND);
+      }
+      const affected = new Set(rows.map((row) => row.controllerId));
+      const targets = states.filter((row) => affected.has(row.id));
+      if (targets.length !== affected.size) {
+        return err(NOT_FOUND);
+      }
+      const allowed = canEditControllerStructure(context, assignments, targets);
+      if (!allowed.ok) {
+        return allowed;
+      }
+      if (rows.some((row) => row.version !== versions.get(row.id))) {
+        return err({ code: "VERSION_CONFLICT" });
+      }
+      const lock = await this.locks.heldByOther(tx, ids, context.userId);
+      if (lock) {
+        return err({ code: "LOCKED", name: lock.name });
+      }
+      // Die Einzeländerungen bleiben im Audit. Ein Ereignis aktualisiert Struktur, Geräte und Prüfungen.
+      return withCollapsedEvents(tx, [], async () => {
+        const updated = await this.rooms.update(tx, actor, room, version, values);
+        if (!updated.ok) {
+          return updated;
+        }
+        await this.devices.setRoomNumber(tx, actor, cabinet.id, rows, values.roomNumber);
+        await recordChange(tx, {
+          ...actor,
+          visibility: cabinetVisibility(cabinet.id),
+          entity: "field_device",
+          operation: "bulk-update",
+          scope: { roomId, plantId: room.plantId, controlCabinetId: cabinet.id },
+          oldValues: { roomNumber: room.roomNumber },
+          newValues: {
+            roomNumber: values.roomNumber,
+            devices: rows.filter((row) => row.roomNumber !== values.roomNumber).length,
+          },
+        });
+        return updated;
+      });
     });
   }
 

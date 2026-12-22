@@ -245,7 +245,7 @@ Priorität: **M** = Muss (MVP), **S** = Soll (nach MVP), **K** = Kann. Jede Anfo
 | FA-207 | Kopfdaten pro Controller beim Anlegen und später pflegen. In Phase 5 darf der zugewiesene Unternehmer mit Bearbeitungsrecht die B-PAT-Felder der SPS in Ausführung ändern. | M | `010.014.147.110` wird als `10.14.147.110` gespeichert. VLAN ist optional. Neue und geänderte VLAN-IDs sind ganze Dezimalzahlen von 1 bis 4094. Unveränderte ältere Werte bleiben erhalten (Entscheid 21.12.2026, #218, #226). |
 | FA-208 | Einem Controller mehrere Anlagen zuordnen | M | Controller AAA steuert 1111, 1116, 1811, 3611–3614, 4211, 5712. Nur Anlagen seines eigenen Schaltschranks (geklärt 2026-12-08) |
 | FA-209 | MS/TP-Geräte unter einem Controller anlegen | M | MS/TP-Gerät erhält 2. Buchstaben, z. B. ABA, und eine eigene Objektliste |
-| FA-210 | Räume und Zonen pro Anlage verwalten | M | Neuer Raum «1-146 Ruheraum» erhält das nächste freie Kürzel R03 |
+| FA-210 | Räume und Zonen pro Anlage verwalten | M | Neuer Raum «1-146 Ruheraum» erhält das nächste freie Kürzel R03. Bei einer Korrektur zeigt die Vorschau die bisherige und die neue Raumnummer pro Gerät über alle SPS- und MS/TP-Blätter dieser Anlage. Nur ausdrücklich ausgewählte Geräte ändern sich gemeinsam mit dem Raum. Fremdsperren, fehlende Rechte oder veraltete Versionen verhindern die gesamte Übernahme. Individuelle Texte und Objektnamen bleiben erhalten (#233, 22.12.2026). |
 
 ### 4.3 Projekte
 

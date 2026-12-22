@@ -1,5 +1,6 @@
 import type { LiveEvent } from "@infralink/domain";
 import { describe, expect, test } from "vite-plus/test";
+import { roomDevicesQuery } from "../api/structure-queries.ts";
 import { invalidationsFor, isDeviceQuery } from "./invalidation.ts";
 
 const T = "t1";
@@ -62,6 +63,8 @@ describe("Live-Ereignisse aktualisieren den Cache (FA-707)", () => {
     expect(
       isDeviceQuery(T, ["tenant", T, "structure", "controller", "c1", "devices", "list"]),
     ).toBe(true);
+    expect(isDeviceQuery(T, roomDevicesQuery(T, "r").queryKey)).toBe(true);
+    expect(isDeviceQuery("t2", roomDevicesQuery(T, "r").queryKey)).toBe(false);
     expect(isDeviceQuery(T, ["tenant", T, "structure", "groups", "alle"])).toBe(false);
     expect(isDeviceQuery("t2", ["tenant", T, "structure", "controller", "c1", "devices"])).toBe(
       false,

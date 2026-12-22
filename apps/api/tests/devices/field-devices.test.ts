@@ -1,4 +1,8 @@
-import { cabinetDetailSchema, mstpSchema } from "../../src/structure/structure.schemas.ts";
+import {
+  cabinetDetailSchema,
+  mstpSchema,
+  roomSchema,
+} from "../../src/structure/structure.schemas.ts";
 import { randomUUID } from "node:crypto";
 import type TestAgent from "supertest/lib/agent.js";
 import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
@@ -35,6 +39,7 @@ let owner: TestAgent;
 let planner: TestAgent;
 let contractor: TestAgent;
 const ids = {
+  owner: "",
   controllerB: "",
   plant2111: "",
   project: "",
@@ -137,7 +142,7 @@ function saveBody(
 
 beforeAll(async () => {
   h = await startHarness();
-  await h.member("owner", "mte@fzag.example");
+  ids.owner = await h.member("owner", "mte@fzag.example");
   const plannerId = await h.member("planner", "planer@planer.example");
   const contractorId = await h.member("contractor", "unternehmer@bau.example");
   owner = await h.signIn("mte@fzag.example");
@@ -860,6 +865,88 @@ describe("MS/TP unter der SPS (FA-209, FA-552)", () => {
       ).toEqual({ total: 0, rows: [] });
     });
   });
+});
+
+const pick = (id: string, version = 1) => ({ id, version });
+
+test("FA-210 #233 – nur ausgewählte Geräte ändern, Sperre und Konflikt rollen die ganze Auswahl zurück", async () => {
+  const room = roomSchema.parse(
+    (
+      await h.call(planner, "post", `/plants/${ids.plant2111}/rooms`, {
+        kind: "R",
+        roomNumber: "1-146",
+        name: "Ruheraum",
+      })
+    ).body,
+  );
+  const path = `/rooms/${room.id}`;
+  const create = async (position: number, textIndividual: string) => {
+    const input = body({ systemPart: room.code, position, textIndividual });
+    const device = await h.call(
+      planner,
+      "post",
+      `/controllers/${ids.controllerB}/field-devices`,
+      input,
+    );
+    return createdDeviceSchema.parse(device.body).id;
+  };
+  const first = await create(87, "Decke 1-146");
+  const second = await create(88, "Zuluft 1-146");
+  const original = await detail(first);
+  const preview = await h.call(planner, "get", path + "/devices");
+  expect(preview.status).toBe(200);
+  expect(preview.body).toMatchObject([
+    {
+      id: first,
+      roomNumber: "1-146",
+      textIndividual: "Decke 1-146",
+      gaDevice: "BAA",
+      canEdit: true,
+    },
+    { id: second, roomNumber: "1-146", textIndividual: "Zuluft 1-146", gaDevice: "BAA" },
+  ]);
+  const change = { version: room.version, roomNumber: "1-148", name: "Ruheraum" };
+  const save = (devices: Array<ReturnType<typeof pick>>, agent = planner) =>
+    h.call(agent, "patch", path, { ...change, devices });
+  expect((await save([pick(first)], contractor)).status).toBe(403);
+  expect((await save([pick(first), pick(first)])).status).toBe(400);
+  expect((await save([pick(first), pick(second, 2)])).status).toBe(409);
+  const foreign = await h.call(
+    planner,
+    "post",
+    `/controllers/${ids.controllerB}/field-devices`,
+    body({ systemPart: "R02", position: 89 }),
+  );
+  expect((await save([pick(createdDeviceSchema.parse(foreign.body).id)])).status).toBe(404);
+  const admin = h.database.admin;
+  await admin.query(
+    `insert into field_device_lock(tenant_id,field_device_id,user_id,connection_id,expires_at)
+    values($1,$2,$3,'room-test',now()+interval '2 minutes')`,
+    [h.tenant, second, ids.owner],
+  );
+  expect((await save([pick(first), pick(second)])).status).toBe(423);
+  expect((await detail(first)).device.version).toBe(1);
+  const response = await save([pick(first)]);
+  expect(response.status).toBe(200);
+  expect(response.body).toMatchObject({ numberConfirmed: true, roomNumber: "1-148", version: 2 });
+  const after = await detail(first);
+  expect(after.device).toMatchObject({
+    roomNumber: "1-148",
+    version: 2,
+    textIndividual: "Decke 1-146",
+  });
+  expect(after.objects).toEqual(original.objects);
+  expect((await detail(second)).device).toMatchObject({ roomNumber: "1-146", version: 1 });
+  const events = await admin.query(
+    "select entity,operation from domain_event where scope->>'roomId'=$1",
+    [room.id],
+  );
+  expect(events.rows).toEqual([{ entity: "field_device", operation: "bulk-update" }]);
+  expect((await save([pick(first, 2)])).status).toBe(409);
+  await admin.query(
+    "delete from field_device_lock where tenant_id=$1 and field_device_id=$2 and connection_id='room-test'",
+    [h.tenant, second],
+  );
 });
 
 describe("Rechte nach Status (Pflichtenheft 2.3, T-07)", () => {

@@ -89,3 +89,26 @@ export function countLabel(counts: {
 }): string {
   return `${counts.fieldDevices} FG · ${counts.objects} Obj`;
 }
+
+export const plantRoomsQuery = (tenantId: string, plantId: string) =>
+  queryOptions({
+    queryKey: [...structureKey(tenantId), "rooms", plantId],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/plants/{id}/rooms", {
+          params: { path: { id: plantId }, header: tenantHeader(tenantId) },
+        }),
+      ),
+  });
+
+export const roomDevicesQuery = (tenantId: string, roomId: string) =>
+  queryOptions({
+    queryKey: [...structureKey(tenantId), "room", roomId, "devices"],
+    enabled: roomId !== "",
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/rooms/{id}/devices", {
+          params: { path: { id: roomId }, header: tenantHeader(tenantId) },
+        }),
+      ),
+  });

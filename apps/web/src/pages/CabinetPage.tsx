@@ -30,6 +30,7 @@ import { TableScroll } from "../shell/TableScroll.tsx";
 import { ControllerDialog } from "./controller/ControllerDialog.tsx";
 import { ControllerPlants } from "./controller/ControllerPlants.tsx";
 import { MstpDialog } from "./controller/MstpDialog.tsx";
+import { PlantRooms } from "./PlantRooms.tsx";
 
 const route = getRouteApi("/m/$tenantId/schraenke/$cabinetId");
 
@@ -57,6 +58,7 @@ export function CabinetPage() {
   const notify = useNotify();
   const [editOpen, setEditOpen] = useState(false);
   const [plantOpen, setPlantOpen] = useState(false);
+  const [roomsFor, setRoomsFor] = useState<string>();
   const [controllerOpen, setControllerOpen] = useState<string>();
   const [bus, setBus] = useState<{ controllerId: string; deviceId?: string }>();
   const [renumber, setRenumber] = useState<RenumberTarget>();
@@ -109,6 +111,7 @@ export function CabinetPage() {
     );
   }
   const current = detail.controllers.find((row) => row.id === controllerOpen);
+  const roomPlant = detail.plants.find((plant) => plant.id === roomsFor);
   const owner = member !== undefined && canEditMasterData(member);
   const busParent = detail.controllers.find((row) => row.id === bus?.controllerId);
   const busDevice = busParent?.mstpDevices.find((row) => row.id === bus?.deviceId);
@@ -256,14 +259,12 @@ export function CabinetPage() {
                 <th scope="col">Anlage</th>
                 <th scope="col">Controller</th>
                 <th scope="col">Bezeichnung</th>
-                <th scope="col">Raum</th>
+                <th scope="col">Anlagenraum</th>
                 <th scope="col">Nummer</th>
                 <th scope="col">Inhalt</th>
-                {detail.canEdit ? (
-                  <th scope="col">
-                    <span className="il-visually-hidden">Aktionen</span>
-                  </th>
-                ) : null}
+                <th scope="col">
+                  <span className="il-visually-hidden">Aktionen</span>
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -296,33 +297,38 @@ export function CabinetPage() {
                     <Tag>{STATUS_LABEL[plant.numberStatus]}</Tag>
                   </td>
                   <td>{countLabel(plant.counts)}</td>
-                  {detail.canEdit ? (
-                    <td>
-                      <div className="app-actions">
-                        {owner || plant.numberStatus === "provisional" ? (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            aria-label={`Nummer der Anlage ${plant.number} ändern`}
-                            onClick={() => setRenumber({ kind: "plant", plant })}
-                          >
-                            Nummer ändern
-                          </Button>
-                        ) : null}
-                        {owner && plant.numberStatus === "provisional" ? (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            aria-label={`Anlage ${plant.number} bestätigen`}
-                            disabled={confirmPlant.isPending}
-                            onClick={() => confirmPlant.mutate(plant)}
-                          >
-                            Bestätigen
-                          </Button>
-                        ) : null}
-                      </div>
-                    </td>
-                  ) : null}
+                  <td>
+                    <div className="app-actions">
+                      <Button
+                        size="sm"
+                        aria-label={`Räume und Zonen der Anlage ${plant.number}`}
+                        onClick={() => setRoomsFor(plant.id)}
+                      >
+                        Räume und Zonen
+                      </Button>
+                      {detail.canEdit && (owner || plant.numberStatus === "provisional") ? (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-label={`Nummer der Anlage ${plant.number} ändern`}
+                          onClick={() => setRenumber({ kind: "plant", plant })}
+                        >
+                          Nummer ändern
+                        </Button>
+                      ) : null}
+                      {detail.canEdit && owner && plant.numberStatus === "provisional" ? (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-label={`Anlage ${plant.number} bestätigen`}
+                          disabled={confirmPlant.isPending}
+                          onClick={() => confirmPlant.mutate(plant)}
+                        >
+                          Bestätigen
+                        </Button>
+                      ) : null}
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -446,6 +452,14 @@ export function CabinetPage() {
 
       {editOpen ? (
         <EditCabinetDialog tenantId={tenantId} detail={detail} onClose={() => setEditOpen(false)} />
+      ) : null}
+      {roomPlant ? (
+        <PlantRooms
+          tenantId={tenantId}
+          plant={roomPlant}
+          canEdit={detail.canEdit}
+          onClose={() => setRoomsFor(undefined)}
+        />
       ) : null}
       {plantOpen ? (
         <PlantDialog tenantId={tenantId} detail={detail} onClose={() => setPlantOpen(false)} />

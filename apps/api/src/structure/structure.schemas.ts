@@ -218,10 +218,28 @@ export const createRoomBody = z.strictObject({
   name: singleLine(120),
 });
 export type CreateRoomBody = z.infer<typeof createRoomBody>;
+export const roomDeviceSchema = z.object({
+  id: z.uuid(),
+  version,
+  gaDevice: z.string(),
+  tag: z.string(),
+  roomNumber: z.string().nullable(),
+  textIndividual: z.string().nullable(),
+  canEdit: z.boolean(),
+  lockedBy: z.string().nullable(),
+});
 export const updateRoomBody = z.strictObject({
   roomNumber: singleLine(40),
-  name: singleLine(120),
+  // Beim Bestätigen einer B5-Nummer darf der noch unbekannte Raumname leer bleiben.
+  name: z.union([singleLine(120), z.literal("")]),
   version,
+  devices: z
+    .array(z.strictObject({ id: z.uuid(), version }))
+    .refine(
+      (rows) => new Set(rows.map((row) => row.id)).size === rows.length,
+      "Jedes Feldgerät nur einmal auswählen",
+    )
+    .default([]),
 });
 export type UpdateRoomBody = z.infer<typeof updateRoomBody>;
 

@@ -56,6 +56,7 @@ import {
   renumberedPlantSchema,
   renumberPlantBody,
   roomSchema,
+  roomDeviceSchema,
   savedControllerSchema,
   setIwsCodesBody,
   setPlantsBody,
@@ -215,6 +216,12 @@ function httpError(error: StructureError): never {
       );
     case "PROJECT_CLOSED":
       throw apiError(409, "PROJECT_CLOSED", "Das Projekt ist abgeschlossen.");
+    case "LOCKED":
+      throw apiError(
+        423,
+        "LOCKED",
+        `Ein ausgewähltes Feldgerät wird von ${error.name || "einer anderen Person"} bearbeitet. Bitte Auswahl prüfen.`,
+      );
     case "CONTROLLER_LOCKED":
       throw apiError(
         403,
@@ -585,6 +592,15 @@ export class StructureController {
     return toRoom(unwrap(await this.structure.createRoom(context, id, body)));
   }
 
+  @Get("rooms/:id/devices")
+  @ZodResponse(200, z.array(roomDeviceSchema))
+  async roomDevices(
+    @CurrentTenant() context: TenantContext,
+    @Param("id", ParseUUIDPipe) id: string,
+  ): Promise<ReadonlyArray<Dto<typeof roomDeviceSchema>>> {
+    return unwrap(await this.structure.roomDevices(context, id));
+  }
+
   @Patch("rooms/:id")
   @ZodResponse(200, roomSchema)
   async updateRoom(
@@ -592,8 +608,8 @@ export class StructureController {
     @Param("id", ParseUUIDPipe) id: string,
     @Body({ schema: updateRoomBody }) body: UpdateRoomBody,
   ): Promise<Dto<typeof roomSchema>> {
-    const { version, ...values } = body;
-    return toRoom(unwrap(await this.structure.updateRoom(context, id, version, values)));
+    const { version, devices, ...values } = body;
+    return toRoom(unwrap(await this.structure.updateRoom(context, id, version, values, devices)));
   }
 
   /** Controller mit automatischem Buchstaben und vorgeschlagener Device Instance (FA-205 bis FA-207). */
