@@ -970,10 +970,36 @@ export function readB5ControllerSheet(
   if (firstPlant === 0) {
     block(master ? 18 : 17, `Anlageart/Laufnummer in ${master ? "C18" : "Q17"} fehlt`);
   }
+  const sameIws = (value: string) => {
+    const given = parseB5Iws(value);
+    const expected = parseB5Iws(iws);
+    return (
+      given !== undefined && given.letter === expected?.letter && given.number === expected.number
+    );
+  };
+  if (master) {
+    // Manche Mischblätter tragen zusätzlich den Kopf der fertigen Liste.
+    for (const [line, label, matches] of [
+      [15, "IWS Code:", sameIws(cell(at(15), "Q"))],
+      [16, "Gebäudegruppe:", numberOrUndefined(cell(at(16), "Q")) === buildingGroup],
+      [17, "Anlageart/Laufnummer:", numberOrUndefined(cell(at(17), "Q")) === firstPlant],
+    ] as const) {
+      if (cell(at(line), "N") === label && !matches) {
+        block(line, `Widersprüchliche Kopfwerte in Q${line} und C${line + 1} (PR-02).`);
+      }
+    }
+  }
   const plantNames = new Map<number, string>();
   const firstName = optional(master ? cell(at(18), "D") : cell(at(17), "R"));
-  const bpat = (line: number) => {
+  const bpat = (line: number, label: string) => {
     const value = head(line);
+    if (value === "" && /^[A-Z]AA$/.test(head(2))) {
+      issue(
+        line,
+        "warning",
+        `${label} fehlt in C${line}. Bestehende Angaben bleiben erhalten. Für Phase 5 ergänzen (PR-17).`,
+      );
+    }
     if (isBpatPlaceholder(value)) {
       issue(
         line,
@@ -1013,13 +1039,7 @@ export function readB5ControllerSheet(
     const label = cell(header, "N");
     const value = cell(header, "Q");
     if (label === "IWS Code:") {
-      const currentIws = parseB5Iws(value);
-      const expected = parseB5Iws(iws);
-      if (
-        !currentIws ||
-        currentIws.letter !== expected?.letter ||
-        currentIws.number !== expected.number
-      ) {
+      if (!sameIws(value)) {
         block(line, `IWS-Code «${value}» weicht vom Blattkopf «${iws}» ab (PR-02).`);
       }
       continue;
@@ -1192,11 +1212,11 @@ export function readB5ControllerSheet(
       cabinetNumber: head(3),
       deviceName: head(4),
       deviceInstance: instance,
-      description: bpat(6),
-      location: bpat(7),
-      ipAddress: bpat(8),
-      subnetMask: bpat(9),
-      gateway: bpat(10),
+      description: bpat(6, "Beschreibung"),
+      location: bpat(7, "SPS-Einbauort"),
+      ipAddress: bpat(8, "IP-Adresse"),
+      subnetMask: bpat(9, "Subnetzmaske"),
+      gateway: bpat(10, "Gateway"),
       vlan,
       iws,
       iwsRow: master ? 16 : 15,

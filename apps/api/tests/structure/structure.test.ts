@@ -1394,6 +1394,17 @@ test("PR-01 FA-205 #244 · Gerätevorschlag und Zuordnung schützen gleich numme
       (await call(owner, "post", "/cabinets/" + id + "/controllers", { deviceInstance })).body,
     ).controller;
   expect((await add(a.id, 2_401_258)).letter).toBe("A");
+  // Ein ungültiges Legacy-Schema fällt in TS und im SQL-Trigger gleichermassen auf FZAG zurück.
+  await setScheme({ separator: 1, segments: ["plant"] });
+  try {
+    const prior = cabinetDetailSchema.parse((await call(owner, "get", "/cabinets/" + b.id)).body);
+    expect(prior.controllerSuggestion).toMatchObject({
+      letter: "B",
+      deviceName: "D021_258_6500_BAA",
+    });
+  } finally {
+    await setScheme(FZAG_NAMING_SCHEME);
+  }
   const proposal = cabinetDetailSchema.parse(
     (await call(owner, "get", "/cabinets/" + b.id)).body,
   ).controllerSuggestion;

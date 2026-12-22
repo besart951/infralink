@@ -369,6 +369,22 @@ describe("B5-Import (6.2, T-02, ADR 0007)", () => {
     );
   });
 
+  test("PR-17 #243 · Leeres C6, C7 und fehlende Netzwerkfelder der SPS vor der Übernahme anzeigen", async () => {
+    const source = {
+      ...controller,
+      description: " ",
+      location: "",
+      ipAddress: "",
+      subnetMask: "",
+      gateway: "",
+    };
+    const report = await previewOf(await workbook([source]));
+    expect(report.blockers).toEqual([]);
+    expect(
+      report.issues.filter((issue) => issue.message.includes("PR-17")).map((issue) => issue.row),
+    ).toEqual([6, 7, 8, 9, 10]);
+  });
+
   test("PR-08 #243 · Anlagen mit Null oder ausserhalb des veröffentlichten Bereichs nicht neu erzeugen", async () => {
     for (const code of [2190, 9999]) {
       const input = await workbook([

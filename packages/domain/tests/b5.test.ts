@@ -649,3 +649,29 @@ test("PR-17 #243 · Hinweiswerte aus der Mastervorlage nicht als Kopfdaten impor
     6, 7, 8, 9, 10,
   ]);
 });
+
+test("T-02 PR-02 #243 · Bei parallelen Kopfblöcken C16–C18 auch gegen Q15–Q17 prüfen", () => {
+  const original = asText(b5ControllerRows(controller));
+  for (const [column, alternate] of [
+    [15, "B016"],
+    [16, "229"],
+    [17, "1112"],
+  ] as const) {
+    const rows = original.map((row) => [...row]);
+    for (const [line, label, value] of [
+      [16, "IWS Code:", "B15"],
+      [17, "Gebäudegruppe:", "228"],
+      [18, "Anlageart/Laufnummer:", "1111"],
+    ] as const) {
+      const row = rows[line - 1] ?? [];
+      row[1] = label;
+      row[2] = value;
+    }
+    expect(readB5ControllerSheet("BAA", rows).blockers).toEqual([]);
+    const other = rows[column - 1] ?? [];
+    other[columnIndex("Q")] = alternate;
+    expect(readB5ControllerSheet("BAA", rows).blockers).toContainEqual(
+      expect.stringContaining("Q" + column),
+    );
+  }
+});

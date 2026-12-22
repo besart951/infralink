@@ -15,7 +15,8 @@ BEGIN
     parts := ARRAY(SELECT jsonb_array_elements_text(scheme -> 'segments'));
   END IF;
   -- Derselbe Rückfall wie in ObjectNameRepository für ungültige Einstellungen.
-  IF coalesce(scheme ->> 'separator','') = '' OR coalesce(cardinality(parts),0) = 0
+  IF jsonb_typeof(scheme -> 'separator') IS DISTINCT FROM 'string'
+    OR scheme ->> 'separator' = '' OR coalesce(cardinality(parts),0) = 0
     OR NOT parts <@ ARRAY['iws','buildingGroup','plant','gaDevice','deviceTag','object'] THEN
     parts := ARRAY['iws','buildingGroup','plant','gaDevice'];
   END IF;
