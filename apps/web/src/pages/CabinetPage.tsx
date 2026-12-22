@@ -103,7 +103,10 @@ export function CabinetPage() {
     onError: (error) => notify(message(error), "bad"),
   });
 
-  if (cabinet.isError) {
+  // FA-554. Ein vorübergehender Refetch-Fehler darf offene Dialoge nicht aushängen.
+  // Bei Rechteentzug oder gelöschtem Ziel keine zwischengespeicherten Daten anzeigen.
+  const status = problemOf(cabinet.error)?.status;
+  if (cabinet.isError && (!cabinet.data || status === 401 || status === 403 || status === 404)) {
     return (
       <section className="app-view">
         <title>Schaltschrank · InfraLink</title>
@@ -228,6 +231,9 @@ export function CabinetPage() {
           </div>
         }
       />
+      {cabinet.isError ? (
+        <LoadError error={cabinet.error} onRetry={() => void cabinet.refetch()} />
+      ) : null}
       <Breadcrumb
         items={[
           { label: String(detail.buildingGroup.number).padStart(3, "0"), kind: "code" },

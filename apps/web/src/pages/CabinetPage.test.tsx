@@ -6,8 +6,8 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vite-plus/test";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeAll, expect, test, vi } from "vite-plus/test";
 import { Toaster } from "../feedback/toaster.tsx";
 import { CabinetPage } from "./CabinetPage.tsx";
 
@@ -16,7 +16,17 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderCabinet(canOpenObjectLists: boolean) {
+beforeAll(() => {
+  HTMLDialogElement.prototype.showModal ??= function () {
+    this.setAttribute("open", "");
+  };
+  HTMLDialogElement.prototype.close ??= function () {
+    this.removeAttribute("open");
+  };
+});
+
+function renderCabinet(canOpenObjectLists: boolean, canEdit = false) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const counts = { fieldDevices: 0, objects: 0 };
   const cabinet = {
     id: "c",
@@ -41,7 +51,7 @@ function renderCabinet(canOpenObjectLists: boolean) {
         description: "Zuluft West",
         ipAddress: "",
         plantIds: [],
-        canEditStructure: false,
+        canEditStructure: canEdit,
         counts,
         mstpDevices: [{ id: "m", gaDevice: "BBA", name: "Raumregler", counts }],
       },
@@ -62,12 +72,13 @@ function renderCabinet(canOpenObjectLists: boolean) {
     history: createMemoryHistory({ initialEntries: ["/m/t/schraenke/c"] }),
   });
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <Toaster>
         <RouterProvider router={router} />
       </Toaster>
     </QueryClientProvider>,
   );
+  return client;
 }
 test("FA-302: Bei Zugang nur über abgeschlossene Projekte bleiben Stammdaten sichtbar und Objektlisten geschlossen", async () => {
   renderCabinet(false);
@@ -97,4 +108,24 @@ test("FA-201, FA-207, FA-209: Sektor, SPS-Beschreibung, technische Kennung und B
   ).toContain("/BBA");
   expect(table.getByRole("button", { name: "Kopfdaten BAA" })).toBeTruthy();
   expect(table.queryByRole("button", { name: /umbenennen|verschieben|löschen/i })).toBeNull();
+});
+
+test("FA-554, FA-708 #233–235: Ein vorübergehender Abruffehler erhält den Dialog, bei Rechteentzug verschwinden die Daten", async () => {
+  const client = renderCabinet(true, true);
+  fireEvent.click(await screen.findByRole("button", { name: "MS/TP-Gerät bei BAA anlegen" }));
+  const field = screen.getByRole("textbox", { name: /Bezeichnung/ });
+  fireEvent.change(field, { target: { value: "West" } });
+  for (const status of [503, 403]) {
+    vi.stubGlobal("fetch", async () =>
+      Response.json({ code: "UNAVAILABLE", message: "Fehler" }, { status }),
+    );
+    await client.invalidateQueries({ predicate: (q) => q.queryKey.includes("cabinet") });
+    await screen.findByText("Konnte nicht geladen werden");
+    if (status === 503) {
+      expect(screen.getByDisplayValue("West")).toBeTruthy();
+    } else {
+      await waitFor(() => expect(screen.queryByDisplayValue("West")).toBeNull());
+      expect(screen.queryByText("BBA")).toBeNull();
+    }
+  }
 });

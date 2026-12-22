@@ -370,6 +370,36 @@ describe("B5-Import (6.2, T-02, ADR 0007)", () => {
     }
   });
 
+  test("FA-210 #232: Abweichende Kürzel einer Doublette sperren beide Raumvorschläge unabhängig von der Zeilenfolge", async () => {
+    for (const [first, second] of [
+      ["R03", "R14"],
+      ["R14", "R03"],
+    ] as const) {
+      const other = {
+        ...valve,
+        name: valve.name.replace("R03", "R14"),
+        systemPart: "R14",
+        objects: valve.objects.map((object) => ({
+          ...object,
+          objectName: object.objectName.replace("R03", "R14"),
+        })),
+      };
+      const devices = [
+        valve,
+        other,
+        { ...heater, systemPart: first },
+        { ...heater, systemPart: second, objects: [] },
+      ];
+      const body = await workbook([
+        { ...controller, plants: [{ code: 2111, name: "Raumregulierung", devices }] },
+      ]);
+      expect((await previewOf(body)).roomProposals).toMatchObject([
+        { key: "2111 R03", number: null },
+        { key: "2111 R14", number: null },
+      ]);
+    }
+  });
+
   test("FA-207, PR-10: keine Anlage mit ungültiger VLAN-ID, doppelter Angabe oder unterbrochener Maske", async () => {
     for (const [body, field] of [
       [await optionalHeader(["VLAN", "4095"]), "VLAN"],

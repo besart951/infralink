@@ -41,7 +41,7 @@ import {
   formatRoomCode,
   hwPointsText,
   isRoomOrZone,
-  suggestRoomNumber,
+  b5RoomProposals,
   nextProjectVariant,
   ok,
   parseB5Iws,
@@ -172,12 +172,7 @@ export type B5ImportReport = {
   readonly catalogVersion: { readonly id: string; readonly label: string };
   readonly cabinet: string;
   readonly structure: ReadonlyArray<StructureItem>;
-  readonly roomProposals: ReadonlyArray<{
-    readonly key: string;
-    readonly number: string | null;
-    readonly devices: number;
-    readonly texts: ReadonlyArray<string>;
-  }>;
+  readonly roomProposals: ReturnType<typeof b5RoomProposals>;
   readonly controllers: ReadonlyArray<{
     readonly gaDevice: string;
     readonly exists: boolean;
@@ -915,29 +910,6 @@ export class B5ImportService {
       });
     }
     // FA-210 · Das Kürzel gilt je Anlage, auch über mehrere SPS- und Busblätter hinweg.
-    const roomTexts = new Map<
-      string,
-      { devices: number; texts: Set<string>; ambiguous: boolean }
-    >();
-    for (const { device } of plan.devices) {
-      if (isRoomOrZone(device.systemPart)) {
-        const key = `${device.plant} ${device.systemPart}`;
-        const group = roomTexts.get(key) ?? {
-          devices: 0,
-          texts: new Set<string>(),
-          ambiguous: false,
-        };
-        group.devices += 1;
-        group.texts.add(device.textIndividual);
-        for (const header of device.additionalHeaders ?? []) {
-          group.texts.add(header.textIndividual);
-          if (header.systemPart !== device.systemPart) {
-            group.ambiguous = true;
-          }
-        }
-        roomTexts.set(key, group);
-      }
-    }
     const knownRooms = new Set<string>();
     for (const plant of existing.plants) {
       if (!plantCodes.has(plant.code)) {
@@ -948,17 +920,11 @@ export class B5ImportService {
       }
     }
     const roomProposals: Array<B5ImportReport["roomProposals"][number]> = [];
-    for (const [key, group] of [...roomTexts].toSorted(([a], [b]) => a.localeCompare(b))) {
-      const texts = [...group.texts].filter(Boolean).toSorted();
-      const exists = knownRooms.has(key);
-      structure.push({ kind: "room", label: key, exists });
+    for (const proposal of b5RoomProposals(plan.devices.map(({ device }) => device))) {
+      const exists = knownRooms.has(proposal.key);
+      structure.push({ kind: "room", label: proposal.key, exists });
       if (!exists) {
-        roomProposals.push({
-          key,
-          number: group.ambiguous ? null : suggestRoomNumber(texts),
-          devices: group.devices,
-          texts,
-        });
+        roomProposals.push(proposal);
       }
     }
 

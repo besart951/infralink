@@ -1144,7 +1144,14 @@ body {
 }
 
 .app-field-conflict[data-dirty="true"] .il-input {
+  border-color: var(--warn);
   box-shadow: inset var(--space-1) 0 var(--warn);
+}
+
+@media (forced-colors: active) {
+  .app-field-conflict[data-dirty="true"] .il-input {
+    border-inline-start: var(--space-1) double Highlight;
+  }
 }
 
 .app-field-conflict {
