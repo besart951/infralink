@@ -121,8 +121,13 @@ function toReport(report: ImportReport): ImportReportDto {
 
 function markedCount(plan: ImportPlan): number {
   return (
-    plan.cabinets.filter((entry) => entry.cabinet.issue !== undefined).length +
-    plan.plants.filter((entry) => entry.plant.issue !== undefined).length
+    plan.cabinets.filter(
+      (entry) => entry.action !== "unchanged" && entry.cabinet.issue !== undefined,
+    ).length +
+    plan.plants.filter(
+      (entry) =>
+        (entry.action === "create" || entry.action === "update") && entry.plant.issue !== undefined,
+    ).length
   );
 }
 

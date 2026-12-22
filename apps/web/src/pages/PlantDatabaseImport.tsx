@@ -8,7 +8,7 @@ import { Button, Field, MetaBar, Tag } from "../design-system/index.ts";
 import { useNotify } from "../feedback/toaster.tsx";
 import { TableScroll } from "../shell/TableScroll.tsx";
 
-/** Lange Listen im Bericht kürzen; die Zusammenfassung zählt immer alles. */
+/** Die Zusammenfassung zählt alle Zeilen, die Tabellen zeigen jeweils eine Seite. */
 const LIST_LIMIT = 200;
 
 const ACTION_LABEL = {
@@ -121,9 +121,34 @@ export function PlantDatabaseImport({ tenantId }: { readonly tenantId: string })
         </div>
         {run.isPending ? <progress aria-label="Datei wird verarbeitet" /> : null}
       </form>
-      {report === undefined ? null : <ImportReport report={report} />}
+      {report === undefined ? null : (
+        <ImportReport key={report.applied ? "applied" : "preview"} report={report} />
+      )}
     </>
   );
+}
+
+/** FA-601. Jeder Berichtsteil bleibt unabhängig bis zur letzten Excel-Zeile erreichbar. */
+function useReportPage<T>(rows: ReadonlyArray<T>, label: string) {
+  const [index, setIndex] = useState(0);
+  const pages = Math.ceil(rows.length / LIST_LIMIT);
+  const page = Math.min(index, Math.max(pages - 1, 0));
+  const start = page * LIST_LIMIT;
+  const navigation =
+    pages <= 1 ? null : (
+      <nav className="app-pager" aria-label={label}>
+        <Button size="sm" disabled={page === 0} onClick={() => setIndex(page - 1)}>
+          Zurück
+        </Button>
+        <span role="status">
+          {start + 1}–{Math.min(start + LIST_LIMIT, rows.length)} von {rows.length}
+        </span>
+        <Button size="sm" disabled={page + 1 >= pages} onClick={() => setIndex(page + 1)}>
+          Weiter
+        </Button>
+      </nav>
+    );
+  return { items: rows.slice(start, start + LIST_LIMIT), navigation };
 }
 
 function ImportReport({ report }: { readonly report: Report }) {
@@ -131,8 +156,12 @@ function ImportReport({ report }: { readonly report: Report }) {
   const changes = [
     ...report.cabinets.map((entry) => ({ ...entry, kind: "Schaltschrank" })),
     ...report.plants.map((entry) => ({ ...entry, kind: "Anlage" })),
-  ];
+  ].filter((entry) => entry.action === "create" || entry.action === "update");
   const marked = changes.filter((entry) => entry.issue !== null);
+  const errorPage = useReportPage(report.errors, "Fehler");
+  const markedPage = useReportPage(marked, "Markierte Änderungen");
+  const changePage = useReportPage(changes, "Neu und geändert");
+  const missingPage = useReportPage(report.missing, "Fehlen im Import");
   return (
     <section className="app-report" aria-labelledby="report-title">
       <h3 id="report-title" className="app-section-title">
@@ -151,7 +180,7 @@ function ImportReport({ report }: { readonly report: Report }) {
             value: `${summary.plants.create} neu · ${summary.plants.update} geändert`,
           },
           {
-            label: "Markiert",
+            label: "Markierte Änderungen",
             value: String(summary.marked),
             tone: summary.marked > 0 ? "accent" : undefined,
           },
@@ -164,6 +193,14 @@ function ImportReport({ report }: { readonly report: Report }) {
           },
         ]}
       />
+      {summary.plants.conflict > 0 ? (
+        <p className="app-note">
+          Anlagen mit Zuordnungskonflikt · {summary.plants.conflict}{" "}
+          {summary.plants.conflict === 1 ? "Zeile" : "Zeilen"} ausgeschlossen. Die Excel-Zeilen
+          stehen unter «Fehler».
+        </p>
+      ) : null}
+      {errorPage.navigation}
       {report.errors.length === 0 ? null : (
         <TableScroll label="Fehler">
           <table className="il-table app-table">
@@ -177,7 +214,7 @@ function ImportReport({ report }: { readonly report: Report }) {
               </tr>
             </thead>
             <tbody>
-              {report.errors.slice(0, LIST_LIMIT).map((entry) => (
+              {errorPage.items.map((entry) => (
                 <tr key={`${entry.row}-${entry.message}`}>
                   <td className="il-mono">{entry.row}</td>
                   <td>{entry.message}</td>
@@ -187,10 +224,11 @@ function ImportReport({ report }: { readonly report: Report }) {
           </table>
         </TableScroll>
       )}
+      {markedPage.navigation}
       {marked.length === 0 ? null : (
-        <TableScroll label="Markiert übernommen">
+        <TableScroll label="Markierte Änderungen">
           <table className="il-table app-table">
-            <caption className="il-panel-label app-caption">Markiert übernommen</caption>
+            <caption className="il-panel-label app-caption">Markierte Änderungen</caption>
             <thead>
               <tr>
                 <th scope="col">Zeile</th>
@@ -200,8 +238,8 @@ function ImportReport({ report }: { readonly report: Report }) {
               </tr>
             </thead>
             <tbody>
-              {marked.slice(0, LIST_LIMIT).map((entry) => (
-                <tr key={`${entry.kind}-${entry.number}`}>
+              {markedPage.items.map((entry) => (
+                <tr key={`${entry.kind}-${entry.number}-${entry.row}`}>
                   <td className="il-mono">{entry.row}</td>
                   <td className="il-mono">{entry.number}</td>
                   <td>{entry.name}</td>
@@ -212,17 +250,16 @@ function ImportReport({ report }: { readonly report: Report }) {
           </table>
         </TableScroll>
       )}
+      {changePage.navigation}
       {changes.length === 0 ? (
         <p>Keine Änderungen gegenüber dem Bestand.</p>
       ) : (
         <TableScroll label="Neu und geändert">
           <table className="il-table app-table">
-            <caption className="il-panel-label app-caption">
-              Neu und geändert
-              {changes.length > LIST_LIMIT ? ` (erste ${LIST_LIMIT} von ${changes.length})` : ""}
-            </caption>
+            <caption className="il-panel-label app-caption">Neu und geändert</caption>
             <thead>
               <tr>
+                <th scope="col">Zeile</th>
                 <th scope="col">Art</th>
                 <th scope="col">Nummer</th>
                 <th scope="col">Bezeichnung</th>
@@ -230,8 +267,9 @@ function ImportReport({ report }: { readonly report: Report }) {
               </tr>
             </thead>
             <tbody>
-              {changes.slice(0, LIST_LIMIT).map((entry) => (
-                <tr key={`${entry.kind}-${entry.number}`}>
+              {changePage.items.map((entry) => (
+                <tr key={`${entry.kind}-${entry.number}-${entry.row}`}>
+                  <td className="il-mono">{entry.row}</td>
                   <td>{entry.kind}</td>
                   <td className="il-mono">{entry.number}</td>
                   <td>{entry.name}</td>
@@ -245,13 +283,11 @@ function ImportReport({ report }: { readonly report: Report }) {
           </table>
         </TableScroll>
       )}
+      {missingPage.navigation}
       {report.missing.length === 0 ? null : (
         <p className="app-note">
           In InfraLink, aber nicht in der Datei (bleiben bestehen):{" "}
-          {report.missing
-            .slice(0, LIST_LIMIT)
-            .map((entry) => entry.label)
-            .join(", ")}
+          {missingPage.items.map((entry) => entry.label).join(", ")}
         </p>
       )}
     </section>

@@ -344,6 +344,26 @@ describe("Import der Anlagedatenbank (FA-202, Pflichtenheft 6.1)", () => {
     );
   });
 
+  test("FA-202 #237: Markierte Konflikte zählen nicht als übernommene Markierung", async () => {
+    const file = await workbook(
+      ["1111", "1116", "1721"].map((code) =>
+        row({
+          IWS: "B15",
+          Schaltschrank_Nr: "228 " + code + " 00",
+          Schaltschrankbezeichnung: "Test",
+          Anlage_Nr: "228 2100",
+          Anlagebezeichnung: "Test",
+        }),
+      ),
+    );
+    const report = importReportSchema.parse(
+      (await upload(owner, "/imports/plant-database/preview", file)).body,
+    );
+    expect(report.summary.plants).toMatchObject({ create: 1, conflict: 2 });
+    expect(report.summary.marked).toBe(1);
+    expect(report.errors.map((error) => error.row)).toEqual([4, 5]);
+  });
+
   test("T-01, FA-202: Wiederholung und Schrankkonflikt erhalten die 21 Anlagen", async () => {
     const path = "/imports/plant-database";
     const cabinet = HEADER.indexOf("Schaltschrank_Nr");
