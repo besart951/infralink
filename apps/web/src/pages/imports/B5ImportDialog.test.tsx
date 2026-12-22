@@ -336,3 +336,19 @@ test("T-02 NFA-102 #245 · Alle Geräte und Befunde bis zum letzten Eintrag, Kop
   lastPage("B5-Befunde", 16);
   expect(screen.getByText("Befund 301")).toBeTruthy();
 });
+
+test("T-02 #245 · Sperrgründe seitenweise anzeigen und nur die Zusammenfassung ankündigen", async () => {
+  const blockers = Array.from({ length: 303 }, (_, i) => "Sperrgrund " + (i + 1));
+  vi.stubGlobal("fetch", async () => Response.json({ ...controllerPreview(1), blockers }));
+  const { input, check } = mountImport();
+  fireEvent.change(input, { target: { files: [new File(["test"], "test.xlsx")] } });
+  fireEvent.click(check);
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toContain("303");
+  expect(alert.textContent).not.toContain("Sperrgrund 1");
+  expect(screen.getByText("Sperrgrund 1")).toBeTruthy();
+  expect(screen.queryByText("Sperrgrund 303")).toBeNull();
+  lastPage("B5-Sperrgründe", 31);
+  expect(screen.getByText("Sperrgrund 303")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Übernehmen" })).toBeNull();
+});

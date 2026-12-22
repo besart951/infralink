@@ -466,7 +466,9 @@ function B5Report({ report, merge }: { readonly report: Report; readonly merge: 
   );
   const errors = count(report.issues, (issue) => issue.severity === "error");
   const warnings = report.issues.length - errors;
-  const blocked = report.blockers.length > 0;
+  const blockers = [...new Set(report.blockers)];
+  const blockerPage = useTablePage(blockers, "B5-Sperrgründe", 10);
+  const blocked = blockers.length > 0;
   const findings = [
     ...(blocked ? ["Übernahme blockiert"] : []),
     ...(!blocked || errors > 0 ? [`${errors} Fehler`] : []),
@@ -514,16 +516,20 @@ function B5Report({ report, merge }: { readonly report: Report; readonly merge: 
           },
         ]}
       />
-      {report.blockers.length === 0 ? null : (
-        <div className="il-field-error" role="alert">
-          <p>Übernahme nicht möglich:</p>
+      {blocked ? (
+        <div className="il-field-error">
+          <p role="alert">
+            Übernahme nicht möglich. {blockers.length}{" "}
+            {blockers.length === 1 ? "Sperrgrund" : "Sperrgründe"}
+          </p>
+          {blockerPage.navigation}
           <ul>
-            {report.blockers.map((blocker) => (
+            {blockerPage.items.map((blocker) => (
               <li key={blocker}>{blocker}</li>
             ))}
           </ul>
         </div>
-      )}
+      ) : null}
       {report.applied === null ? null : (
         <p role="status">
           {report.applied.devices} Feldgeräte, {report.applied.objects} Objekte,{" "}
