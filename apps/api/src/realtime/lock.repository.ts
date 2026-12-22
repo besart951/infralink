@@ -2,6 +2,7 @@ import type { LockHolder } from "@infralink/domain";
 import { LOCK_TTL_MS } from "@infralink/domain";
 import { Injectable } from "@nestjs/common";
 import { and, eq, gt, inArray, lte, ne, sql } from "drizzle-orm";
+import { memberName } from "./member-name.ts";
 import type { TenantTx } from "../db/database.ts";
 import { fieldDeviceLocks, tenantMembers } from "../db/schema/index.ts";
 
@@ -129,7 +130,7 @@ export class LockRepository {
         fieldDeviceId: fieldDeviceLocks.fieldDeviceId,
         userId: fieldDeviceLocks.userId,
         // Ein Konto kann je Mandant einen anderen Anzeigenamen haben.
-        name: sql<string>`coalesce(nullif(${tenantMembers.displayName}, ''), 'Andere Person')`,
+        name: memberName,
         expiresAt: fieldDeviceLocks.expiresAt,
       })
       .from(fieldDeviceLocks)

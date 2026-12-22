@@ -1,9 +1,10 @@
 import type { PresenceEntry } from "@infralink/domain";
 import { Injectable } from "@nestjs/common";
 import { and, eq, gt, inArray, isNotNull, lte, sql } from "drizzle-orm";
+import { memberName } from "./member-name.ts";
 import type { TenantTx } from "../db/database.ts";
 import {
-  authUsers,
+  tenantMembers,
   controlCabinets,
   fieldDevices,
   presence,
@@ -127,12 +128,18 @@ export class RealtimeRepository {
     const rows = await tx
       .selectDistinctOn([presence.userId, presence.fieldDeviceId], {
         userId: presence.userId,
-        name: authUsers.name,
+        name: memberName,
         controllerId: presence.controllerId,
         fieldDeviceId: presence.fieldDeviceId,
       })
       .from(presence)
-      .innerJoin(authUsers, eq(authUsers.id, presence.userId))
+      .innerJoin(
+        tenantMembers,
+        and(
+          eq(tenantMembers.tenantId, presence.tenantId),
+          eq(tenantMembers.userId, presence.userId),
+        ),
+      )
       .where(
         and(
           eq(presence.controllerId, controllerId),
