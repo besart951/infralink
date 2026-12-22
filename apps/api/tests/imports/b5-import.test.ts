@@ -369,6 +369,22 @@ describe("B5-Import (6.2, T-02, ADR 0007)", () => {
     );
   });
 
+  test("PR-08 #243 · Anlagen mit Null oder ausserhalb des veröffentlichten Bereichs nicht neu erzeugen", async () => {
+    for (const code of [2190, 9999]) {
+      const input = await workbook([
+        {
+          ...controller,
+          plants: [
+            { code, name: "Fehlerhafter Block", devices: [secondValve("BAA", "R03", 4, code)] },
+          ],
+        },
+      ]);
+      const result = await previewOf(input);
+      expect(result.blockers).toContainEqual(expect.stringContaining(`228 ${code}`));
+      expect((await applyAs(owner, input)).body).toMatchObject({ code: "BLOCKED" });
+    }
+  });
+
   test("FA-209 #243 · MS/TP-Kennung samt Gerätetyp prüfen und abweichendes C7 offenlegen", async () => {
     const [sps, bus] = secondCabinet([]);
     if (!sps || !bus) {
