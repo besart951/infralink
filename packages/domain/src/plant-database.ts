@@ -2,6 +2,7 @@ import { formatCabinetNumber, MEDIA_PLANT_CODE, parseCabinetNumber } from "./for
 import type { IwsCode } from "./model.ts";
 import type { Result } from "./result.ts";
 import { err, ok } from "./result.ts";
+import { assertNever } from "./values.ts";
 import type { NumberStatus } from "./values.ts";
 
 /**
@@ -357,7 +358,16 @@ export type PlantPlan = {
 export function isPlantDatabaseChange(
   action: PlantPlan["action"] | CabinetPlan["action"],
 ): boolean {
-  return action === "create" || action === "update";
+  switch (action) {
+    case "create":
+    case "update":
+      return true;
+    case "unchanged":
+    case "conflict":
+      return false;
+    default:
+      return assertNever(action);
+  }
 }
 
 export type ImportPlan = {

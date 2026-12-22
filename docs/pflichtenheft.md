@@ -352,6 +352,8 @@ Jeder Import zeigt vor der Übernahme einen Prüfbericht mit neuen, geänderten 
 
 Die Anlagedatenbank bleibt für die importierten Stammdaten führend. Der lokale Pilot prüft die Übergabe und eine Wiederholung ohne Produktivumstellung (Entscheid vom 20.12.2026, #145).
 
+Der Prüfbericht gilt für die geprüfte Datei und den angezeigten Änderungsstand im Mandanten (FA-202, #234). Wechselt die Datei, ändert sich der Umfang der Übernahme oder wurde ein zu ändernder Datensatz inzwischen bearbeitet, wird nichts geschrieben. Vor der Übernahme ist eine neue Prüfung erforderlich.
+
 Quelle ist das Blatt «Anlagen aktiv» (aktuell 4'259 Schaltschränke, 7'263 Anlagen), geliefert als Excel-Datei (.xlsx) (geklärt am 8.12.2026).
 
 | Spalte | Ziel |

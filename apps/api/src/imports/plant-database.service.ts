@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { ImportError, ImportPlan, Result } from "@infralink/domain";
 import {
   canEditMasterData,
@@ -14,7 +15,7 @@ import { inTenantResult } from "../db/tenant-transactions.ts";
 import { ObjectNameRepository } from "../structure/object-names.repository.ts";
 import type { TenantContext } from "../tenancy/tenant-context.ts";
 import { PlantDatabaseImportRepository } from "./plant-database.repository.ts";
-import type { AppliedImport } from "./plant-database.repository.ts";
+import type { AppliedImport, ImportSnapshot } from "./plant-database.repository.ts";
 import { readWorkbookSheet } from "./workbook.ts";
 
 /** Blatt der Anlagedatenbank (Pflichtenheft 6.1). */
@@ -30,10 +31,36 @@ export type ImportFailure =
 
 export type ImportReport = {
   readonly plan: ImportPlan;
+  readonly checksum: string;
   /** Lesefehler und Konflikte mit Zeilennummer. */
   readonly errors: ReadonlyArray<ImportError>;
   readonly applied: AppliedImport | undefined;
 };
+
+/** FA-202. Identische Excel-Bytes allein reichen nicht, wenn sich seit der Vorschau
+ * Zuordnungen, betroffene Versionen oder der Umfang des Imports geändert haben.
+ * Fehlende Einträge kommen aus nicht sortierten Datenbankabfragen. */
+function previewChecksum(
+  tenantId: string,
+  file: Buffer,
+  plan: ImportPlan,
+  existing: ImportSnapshot,
+): string {
+  const cabinets = new Map(existing.cabinets.map((row) => [row.id, row.version]));
+  const plants = new Map(existing.plants.map((row) => [row.id, row.version]));
+  const input = {
+    tenantId,
+    ...plan,
+    missing: plan.missing.toSorted((a, b) => a.id.localeCompare(b.id)),
+    cabinetVersions: plan.cabinets.flatMap((row) =>
+      row.action === "update" ? [cabinets.get(row.id)] : [],
+    ),
+    plantVersions: plan.plants.flatMap((row) =>
+      row.action === "update" && row.id ? [plants.get(row.id)] : [],
+    ),
+  };
+  return createHash("sha256").update(file).update(JSON.stringify(input)).digest("hex");
+}
 
 /**
  * Import der Anlagedatenbank mit Prüfbericht vor der Übernahme (FA-202, Pflichtenheft 6). Vorschau und Übernahme
@@ -50,7 +77,7 @@ export class PlantDatabaseService {
   async run(
     context: TenantContext,
     file: Buffer,
-    apply: boolean,
+    expectedChecksum: string | undefined,
   ): Promise<Result<ImportReport, ImportFailure>> {
     if (!canEditMasterData(context.member)) {
       return err({ code: "FORBIDDEN" });
@@ -73,8 +100,12 @@ export class PlantDatabaseService {
         const errors = [...grouped.errors, ...plan.errors].sort(
           (left, right) => left.row - right.row,
         );
-        if (!apply) {
-          return ok({ plan, errors, applied: undefined });
+        const checksum = previewChecksum(context.tenantId, file, plan, existing);
+        if (expectedChecksum === undefined) {
+          return ok({ plan, checksum, errors, applied: undefined });
+        }
+        if (expectedChecksum !== checksum) {
+          return err({ code: "VERSION_CONFLICT" });
         }
         const actor = { tenantId: context.tenantId, actorId: context.userId };
         // Unerwartete Datenbankregeln (z. B. eine Doppelung) brechen nur den Import ab, mit Meldung statt 500.
@@ -111,7 +142,7 @@ export class PlantDatabaseService {
             }
           }
         }
-        return ok({ plan, errors, applied });
+        return ok({ plan, checksum, errors, applied });
       },
     );
   }

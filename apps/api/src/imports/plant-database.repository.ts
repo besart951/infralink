@@ -1,5 +1,5 @@
 import type { ExistingStructure, ImportPlan, IwsCode } from "@infralink/domain";
-import { cabinetLabel } from "@infralink/domain";
+import { cabinetLabel, isPlantDatabaseChange } from "@infralink/domain";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { recordChange } from "../db/change-log.ts";
 import type { TenantTx } from "../db/database.ts";
@@ -21,7 +21,7 @@ export type AppliedImport = {
   readonly plantsUpdated: number;
 };
 
-type ImportSnapshot = Omit<ExistingStructure, "cabinets" | "plants"> & {
+export type ImportSnapshot = Omit<ExistingStructure, "cabinets" | "plants"> & {
   readonly cabinets: ReadonlyArray<typeof controlCabinets.$inferSelect>;
   readonly plants: ReadonlyArray<typeof plants.$inferSelect>;
 };
@@ -74,9 +74,7 @@ export class PlantDatabaseImportRepository {
     existing: ImportSnapshot,
   ): Promise<boolean> {
     const parents = new Set(
-      plan.plants.flatMap((row) =>
-        row.action === "create" || row.action === "update" ? [row.cabinet] : [],
-      ),
+      plan.plants.flatMap((row) => (isPlantDatabaseChange(row.action) ? [row.cabinet] : [])),
     );
     const cabinetIds = plan.cabinets.flatMap((row) =>
       row.action === "update" ||

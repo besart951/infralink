@@ -30,9 +30,7 @@ const CHANGE_LABEL: ReadonlyMap<string, string> = new Map([
   ["fromPlantDatabase", "Stammdaten aus Anlagedatenbank übernehmen"],
 ]);
 
-type Mode = "preview" | "apply";
-
-async function send(tenantId: string, file: File, mode: Mode) {
+async function send(tenantId: string, file: File, checksum?: string) {
   const form = new FormData();
   form.append("file", file);
   // Multipart: der Client sendet das FormData unverändert, der Browser setzt die Grenze im Content-Type.
@@ -42,9 +40,12 @@ async function send(tenantId: string, file: File, mode: Mode) {
     bodySerializer: () => form,
   };
   return unwrap(
-    mode === "preview"
+    checksum === undefined
       ? await api.POST("/imports/plant-database/preview", options)
-      : await api.POST("/imports/plant-database", options),
+      : await api.POST("/imports/plant-database", {
+          ...options,
+          params: { ...options.params, query: { checksum } },
+        }),
   );
 }
 
@@ -62,8 +63,13 @@ export function PlantDatabaseImport({ tenantId }: { readonly tenantId: string })
   const [error, setError] = useState<string>();
 
   const run = useMutation({
-    mutationFn: async ({ selected, mode }: { readonly selected: File; readonly mode: Mode }) =>
-      send(tenantId, selected, mode),
+    mutationFn: async ({
+      selected,
+      checksum,
+    }: {
+      readonly selected: File;
+      readonly checksum?: string;
+    }) => send(tenantId, selected, checksum),
     onSuccess: async (result) => {
       setReport(result);
       setError(undefined);
@@ -75,14 +81,18 @@ export function PlantDatabaseImport({ tenantId }: { readonly tenantId: string })
         );
       }
     },
-    onError: (failure) =>
-      setError(problemOf(failure)?.message ?? "Keine Verbindung. Bitte erneut versuchen."),
+    onError: (failure) => {
+      setReport(undefined);
+      setError(problemOf(failure)?.message ?? "Keine Verbindung. Bitte erneut versuchen.");
+    },
   });
 
   function preview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (file !== undefined) {
-      run.mutate({ selected: file, mode: "preview" });
+      setReport(undefined);
+      setError(undefined);
+      run.mutate({ selected: file });
     }
   }
 
@@ -94,33 +104,35 @@ export function PlantDatabaseImport({ tenantId }: { readonly tenantId: string })
         </h2>
       </div>
       <form className="app-form app-import" aria-labelledby="import-title" onSubmit={preview}>
-        <Field
-          label="Datei"
-          type="file"
-          accept=".xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-          hint="Excel-Datei mit dem Blatt «Anlagen aktiv». Zuerst erscheint der Prüfbericht; übernommen wird erst danach."
-          error={error}
-          onChange={(event) => {
-            const input = event.target;
-            setFile("files" in input ? (input.files?.[0] ?? undefined) : undefined);
-            setReport(undefined);
-            setError(undefined);
-          }}
-        />
-        <div className="app-actions">
-          <Button type="submit" disabled={file === undefined || run.isPending}>
-            Prüfen
-          </Button>
-          {report !== undefined && !report.applied && file !== undefined ? (
-            <Button
-              variant="primary"
-              disabled={run.isPending}
-              onClick={() => run.mutate({ selected: file, mode: "apply" })}
-            >
-              Übernehmen
+        <fieldset className="app-fieldset app-form" disabled={run.isPending}>
+          <Field
+            label="Datei"
+            type="file"
+            accept=".xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            hint="Excel-Datei mit dem Blatt «Anlagen aktiv». Zuerst erscheint der Prüfbericht; übernommen wird erst danach."
+            error={error}
+            onChange={(event) => {
+              const input = event.target;
+              setFile("files" in input ? (input.files?.[0] ?? undefined) : undefined);
+              setReport(undefined);
+              setError(undefined);
+            }}
+          />
+          <div className="app-actions">
+            <Button type="submit" disabled={file === undefined || run.isPending}>
+              Prüfen
             </Button>
-          ) : null}
-        </div>
+            {report !== undefined && !report.applied && file !== undefined ? (
+              <Button
+                variant="primary"
+                disabled={run.isPending}
+                onClick={() => run.mutate({ selected: file, checksum: report.checksum })}
+              >
+                Übernehmen
+              </Button>
+            ) : null}
+          </div>
+        </fieldset>
         {run.isPending ? <progress aria-label="Datei wird verarbeitet" /> : null}
       </form>
       {report === undefined ? null : (

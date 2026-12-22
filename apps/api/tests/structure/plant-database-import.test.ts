@@ -110,10 +110,16 @@ function referenceRows(name: (code: number) => string): ReadonlyArray<Cells> {
 }
 
 async function upload(agent: TestAgent, path: string, file: Buffer): Promise<request.Response> {
-  return agent
-    .post(path)
-    .set("X-Tenant-Id", database.tenantA)
-    .attach("file", file, "anlagedatenbank.xlsx");
+  const post = agent.post(path);
+  if (path === "/imports/plant-database") {
+    const preview = await agent
+      .post(path + "/preview")
+      .set("X-Tenant-Id", database.tenantA)
+      .attach("file", file, "anlagedatenbank.xlsx");
+    const { checksum } = importReportSchema.parse(preview.body);
+    post.query({ checksum });
+  }
+  return post.set("X-Tenant-Id", database.tenantA).attach("file", file, "anlagedatenbank.xlsx");
 }
 
 async function member(type: "owner" | "planner", email: string): Promise<void> {
@@ -487,6 +493,42 @@ describe("Import der Anlagedatenbank (FA-202, Pflichtenheft 6.1)", () => {
     expect(outdated.body).toMatchObject({ code: "VERSION_CONFLICT" });
   });
 
+  test("FA-202 #234: Der gewählte Prüfbericht bindet Excel-Datei und geplante Änderungen bis zur Übernahme", async () => {
+    const path = "/imports/plant-database";
+    const base = await workbook(referenceRows((code) => "Anlage " + code));
+    expect((await upload(owner, path, base)).status).toBe(200);
+    const file = await workbook(referenceRows((code) => "Prüfstand " + code));
+    const preview = importReportSchema.parse((await upload(owner, path + "/preview", file)).body);
+    const before = (await referencePlants()).find((row) => row.code === 2111);
+    if (!before) {
+      throw Error("2111 fehlt");
+    }
+    const apply = (buffer: Buffer) =>
+      owner
+        .post(path)
+        .query({ checksum: preview.checksum })
+        .set("X-Tenant-Id", database.tenantA)
+        .attach("file", buffer, "anlagen.xlsx");
+    const noPreview = await owner
+      .post(path)
+      .set("X-Tenant-Id", database.tenantA)
+      .attach("file", file, "anlagen.xlsx");
+    expect(noPreview.status).toBe(400);
+    expect((await apply(base)).status).toBe(409);
+    const db = database.admin;
+    try {
+      await db.query("update plant set code=2113,version=version+1 where id=$1", [before.id]);
+      expect((await apply(file)).body).toMatchObject({ code: "VERSION_CONFLICT" });
+      const after = await referencePlants();
+      expect(after.find((entry) => entry.code === 2111)).toBeUndefined();
+      expect(after.some((entry) => entry.name.startsWith("Prüfstand"))).toBe(false);
+    } finally {
+      await db.query("update plant set code=2111,version=version+1 where id=$1 and code=2113", [
+        before.id,
+      ]);
+    }
+  });
+
   test("FA-202, FA-204 #234: Parallele Nummernkorrektur bricht die ganze Stammdatenübernahme ab", async () => {
     const base = referenceRows((code) => `Anlage ${code}`);
     const path = "/imports/plant-database";
@@ -499,10 +541,14 @@ describe("Import der Anlagedatenbank (FA-202, Pflichtenheft 6.1)", () => {
     const lock = await db.connect();
     try {
       const file = await workbook(referenceRows((code) => `Neue Bezeichnung ${code}`));
+      const { checksum } = importReportSchema.parse(
+        (await upload(owner, path + "/preview", file)).body,
+      );
       await lock.query("begin");
       await lock.query("update plant set code=2113,version=version+1 where id=$1", [orig.id]);
       const request = owner
         .post(path)
+        .query({ checksum })
         .set("X-Tenant-Id", database.tenantA)
         .attach("file", file, "quelle.xlsx");
       const response = await waitForConcurrentWrite(lock, request);

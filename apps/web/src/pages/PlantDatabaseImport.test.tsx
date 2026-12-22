@@ -22,7 +22,9 @@ test("FA-202, FA-601 #237: doppelte Nummern erscheinen nur in Fehlern, die letzt
     row: entry.row,
     message: "Konflikt in Zeile " + entry.row,
   }));
+  const checksum = "a".repeat(64);
   const report = {
+    checksum,
     applied: false,
     summary: {
       buildingGroups: 0,
@@ -48,7 +50,18 @@ test("FA-202, FA-601 #237: doppelte Nummern erscheinen nur in Fehlern, die letzt
     missing: [],
     errors,
   };
-  vi.stubGlobal("fetch", async () => Response.json(report));
+  const sent: Array<string | null> = [];
+  vi.stubGlobal("fetch", async (request: Request) => {
+    const url = new URL(request.url);
+    if (url.pathname.endsWith("/preview")) {
+      return Response.json(report);
+    }
+    sent.push(url.searchParams.get("checksum"));
+    return Response.json(
+      { code: "VERSION_CONFLICT", message: "Bitte erneut prüfen." },
+      { status: 409 },
+    );
+  });
   render(
     <QueryClientProvider client={new QueryClient()}>
       <Toaster>
@@ -71,4 +84,9 @@ test("FA-202, FA-601 #237: doppelte Nummern erscheinen nur in Fehlern, die letzt
   expect(screen.queryAllByText("Doppelte Zuordnung")).toHaveLength(0);
   expect(screen.getByText("Gültige Anlage")).toBeTruthy();
   expect(screen.queryByRole("region", { name: "Markiert übernommen" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Übernehmen" }));
+  await screen.findByText("Bitte erneut prüfen.");
+  expect(sent).toEqual([checksum]);
+  expect(screen.queryByRole("button", { name: "Übernehmen" })).toBeNull();
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Prüfen" }).disabled).toBe(false);
 });

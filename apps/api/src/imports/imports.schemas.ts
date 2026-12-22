@@ -11,6 +11,7 @@ const entry = z.object({
 
 /** Prüfbericht des Imports: neu, geändert, markiert, fehlend, fehlerhaft (Pflichtenheft 6). */
 export const importReportSchema = z.object({
+  checksum: z.string().regex(/^[0-9a-f]{64}$/),
   applied: z.boolean(),
   summary: z.object({
     buildingGroups: z.int(),

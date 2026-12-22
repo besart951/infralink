@@ -6,12 +6,13 @@ import {
   MaxFileSizeValidator,
   ParseFilePipe,
   Post,
+  Query,
   UploadedFile,
   UseGuards,
   UseInterceptors,
 } from "@nestjs/common";
 import { FileInterceptor } from "@nestjs/platform-express";
-import { ApiBody, ApiConsumes, ApiCookieAuth, ApiTags } from "@nestjs/swagger";
+import { ApiBody, ApiQuery, ApiConsumes, ApiCookieAuth, ApiTags } from "@nestjs/swagger";
 import { apiError } from "../http/api-error.ts";
 import { TenantHeader, ZodResponse } from "../http/openapi.ts";
 import type { TenantContext } from "../tenancy/tenant-context.ts";
@@ -55,7 +56,7 @@ function httpError(error: ImportFailure): never {
       throw apiError(
         409,
         "VERSION_CONFLICT",
-        "Die Zuordnung oder die Stammdaten haben sich geändert. Bitte die Datei erneut prüfen. Es wurde nichts übernommen.",
+        "Die Datei oder der geprüfte Stand hat sich geändert. Bitte die Datei erneut prüfen. Es wurde nichts übernommen.",
       );
     case "IMPORT_CONFLICT":
       throw apiError(
@@ -83,6 +84,7 @@ function changed<T extends Planned>(entries: ReadonlyArray<T>): ReadonlyArray<T>
 function toReport(report: ImportReport): ImportReportDto {
   const { plan } = report;
   return {
+    checksum: report.checksum,
     applied: report.applied !== undefined,
     summary: {
       buildingGroups: plan.newGroups.length,
@@ -161,12 +163,13 @@ export class ImportsController {
     @CurrentTenant() context: TenantContext,
     @UploadedFile(upload) file: UploadedWorkbook,
   ): Promise<ImportReportDto> {
-    const result = await this.plantDatabase.run(context, file.buffer, false);
+    const result = await this.plantDatabase.run(context, file.buffer, undefined);
     return result.ok ? toReport(result.value) : httpError(result.error);
   }
 
   /** Übernahme: Neues ergänzen, Bezeichnungen übernehmen, provisorische Nummern bestätigen (FA-202). */
   @Post()
+  @ApiQuery({ name: "checksum", required: true })
   @HttpCode(200)
   @ApiConsumes("multipart/form-data")
   @ApiBody(fileBody)
@@ -174,9 +177,13 @@ export class ImportsController {
   @ZodResponse(200, importReportSchema)
   async apply(
     @CurrentTenant() context: TenantContext,
+    @Query("checksum") checksum: string,
     @UploadedFile(upload) file: UploadedWorkbook,
   ): Promise<ImportReportDto> {
-    const result = await this.plantDatabase.run(context, file.buffer, true);
+    if (typeof checksum !== "string" || !/^[0-9a-f]{64}$/.test(checksum)) {
+      throw apiError(400, "CHECKSUM", "Die Prüfsumme aus der Vorschau fehlt.");
+    }
+    const result = await this.plantDatabase.run(context, file.buffer, checksum);
     return result.ok ? toReport(result.value) : httpError(result.error);
   }
 }
