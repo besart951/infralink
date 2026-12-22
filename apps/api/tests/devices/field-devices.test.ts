@@ -3,6 +3,7 @@ import {
   mstpSchema,
   roomSchema,
 } from "../../src/structure/structure.schemas.ts";
+import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import type TestAgent from "supertest/lib/agent.js";
 import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
@@ -963,6 +964,146 @@ test("FA-210 #233 – nur ausgewählte Geräte ändern, Sperre und Konflikt roll
     "delete from field_device_lock where tenant_id=$1 and field_device_id=$2 and connection_id='room-test'",
     [h.tenant, second],
   );
+});
+
+test("FA-210 #241: Migration markiert nur nachgewiesene Altwerte des B5-Imports", async () => {
+  const room = roomSchema.parse(
+    (
+      await h.call(planner, "post", `/plants/${ids.plant2111}/rooms`, {
+        kind: "R",
+        roomNumber: "Zuluft 1-146",
+        name: "Zuluft 1-146",
+      })
+    ).body,
+  );
+  const devices: Array<string> = [];
+  for (const position of [71, 72, 73]) {
+    const created = await h.call(
+      planner,
+      "post",
+      `/controllers/${ids.controllerB}/field-devices`,
+      body({ systemPart: room.code, position }),
+    );
+    devices.push(createdDeviceSchema.parse(created.body).id);
+  }
+  const migration = await readFile(
+    new URL("../../drizzle/0026_field_device_room_confirmation.sql", import.meta.url),
+    "utf8",
+  );
+  const client = await h.database.admin.connect();
+  try {
+    await client.query("begin");
+    await client.query("update room set created_at=now() where id=$1", [room.id]);
+    await client.query(
+      "update field_device set created_at=now(),version=case when position=72 then 2 else 1 end where id=any($1::uuid[])",
+      [devices],
+    );
+    await client.query(
+      `insert into audit_log (tenant_id,entity,operation,entity_id,new_values)
+      values ($1,'b5_import','bulk-update',null,jsonb_build_object('scope',jsonb_build_object('controlCabinetId',$2::text))),
+        ($1,'room','create',$3,'{"name":"Zuluft 1-146","roomNumber":"Zuluft 1-146"}'),
+        ($1,'field_device','create',$4,'{}'),($1,'field_device','create',$5,'{}')`,
+      [h.tenant, ids.cabinet, room.id, devices[0], devices[1]],
+    );
+    const [, update] = migration.split("--> statement-breakpoint");
+    if (!update) {
+      throw new Error("Datenabgleich in 0026 fehlt");
+    }
+    await client.query(update);
+    const rows = await client.query(
+      "select position, room_number, room_number_confirmed from field_device where id=any($1::uuid[]) order by position",
+      [devices],
+    );
+    expect(rows.rows).toEqual([
+      { position: 71, room_number: "Zuluft 1-146", room_number_confirmed: false },
+      { position: 72, room_number: "Zuluft 1-146", room_number_confirmed: true },
+      { position: 73, room_number: "Zuluft 1-146", room_number_confirmed: true },
+    ]);
+  } finally {
+    await client.query("rollback");
+    client.release();
+  }
+});
+
+test("FA-210, PR-16 #241: Nur ausgewählte B5-Altwerte werden zu bestätigten Gerätenummern", async () => {
+  const room = roomSchema.parse(
+    (
+      await h.call(planner, "post", `/plants/${ids.plant2111}/rooms`, {
+        kind: "R",
+        roomNumber: "1-146",
+        name: "Ruheraum",
+      })
+    ).body,
+  );
+  const path = `/controllers/${ids.controllerB}/field-devices`;
+  const create = async (position: number) =>
+    createdDeviceSchema.parse(
+      (
+        await h.call(
+          planner,
+          "post",
+          path,
+          body({ systemPart: room.code, position, textIndividual: "Decke 1-146" }),
+        )
+      ).body,
+    ).id;
+  const first = await create(84);
+  const other = await create(85);
+  const admin = h.database.admin;
+  await admin.query("update field_device set room_number_confirmed = false where id in ($1, $2)", [
+    first,
+    other,
+  ]);
+  const before = await detail(first);
+  expect(before.device.roomNumber).toBeNull();
+  expect(before.findings).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        rule: "PR-16",
+        target: expect.objectContaining({ field: "roomNumber" }),
+      }),
+    ]),
+  );
+  const devices: unknown = (await h.call(planner, "get", path)).body;
+  expect(devices).toMatchObject({
+    devices: expect.arrayContaining([expect.objectContaining({ id: first, roomNumber: null })]),
+  });
+  const url = `/rooms/${room.id}`;
+  expect((await h.call(planner, "get", url + "/devices")).body).toMatchObject([
+    { id: first, roomNumber: null, unverifiedRoomNumber: "1-146" },
+    { id: other, roomNumber: null, unverifiedRoomNumber: "1-146" },
+  ]);
+  const save = await h.call(planner, "patch", url, {
+    roomNumber: "1-146",
+    name: room.name,
+    version: room.version,
+    devices: [pick(first)],
+  });
+  expect(save.status).toBe(200);
+  const confirmed = await detail(first);
+  expect(confirmed.device).toMatchObject({
+    version: 2,
+    roomNumber: "1-146",
+    textIndividual: "Decke 1-146",
+  });
+  expect(confirmed.findings.some((item) => item.rule === "PR-16")).toBe(false);
+  expect(confirmed.objects).toEqual(before.objects);
+  const pending = await detail(other);
+  expect(pending.device).toMatchObject({ version: 1, roomNumber: null });
+  const update = (current: Detail, changes: JsonBody) =>
+    h.call(planner, "put", `/field-devices/${other}`, saveBody(current, changes));
+  expect((await update(pending, { textIndividual: "Zuluft 1-146" })).status).toBe(200);
+  const changed = await detail(other);
+  expect(changed.device.roomNumber).toBeNull();
+  expect(
+    (
+      await admin.query("select room_number,room_number_confirmed from field_device where id=$1", [
+        other,
+      ])
+    ).rows,
+  ).toEqual([{ room_number: "1-146", room_number_confirmed: false }]);
+  expect((await update(changed, { roomNumber: "1-146" })).status).toBe(200);
+  expect((await detail(other)).device.roomNumber).toBe("1-146");
 });
 
 describe("Rechte nach Status (Pflichtenheft 2.3, T-07)", () => {

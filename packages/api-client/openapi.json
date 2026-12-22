@@ -4427,6 +4427,10 @@
                         "nullable": true,
                         "type": "string"
                       },
+                      "unverifiedRoomNumber": {
+                        "nullable": true,
+                        "type": "string"
+                      },
                       "textIndividual": {
                         "nullable": true,
                         "type": "string"
@@ -4445,6 +4449,7 @@
                       "gaDevice",
                       "tag",
                       "roomNumber",
+                      "unverifiedRoomNumber",
                       "textIndividual",
                       "canEdit",
                       "lockedBy"

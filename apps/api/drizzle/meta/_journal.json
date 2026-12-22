@@ -183,6 +183,13 @@
       "when": 1797965918729,
       "tag": "0025_plant_database_origin",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797976697749,
+      "tag": "0026_field_device_room_confirmation",
+      "breakpoints": true
     }
   ]
 }

@@ -397,7 +397,11 @@ function RoomForm({
                               ) : null}
                             </td>
                             <td>{row.textIndividual || "–"}</td>
-                            <td className="il-mono">{row.roomNumber || "–"}</td>
+                            <td className="il-mono">
+                              {row.unverifiedRoomNumber
+                                ? row.unverifiedRoomNumber + " · ungeprüft"
+                                : row.roomNumber || "–"}
+                            </td>
                             <td className="il-mono">
                               {checked ? <strong>{selection?.number}</strong> : "Unverändert"}
                             </td>

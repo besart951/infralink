@@ -217,3 +217,25 @@ test("FA-210, FA-708 #233: Eine live geänderte Zielnummer verlangt eine neue Ge
     ]),
   );
 });
+
+test("FA-210 #241 · Ein ungeprüfter B5-Altwert bleibt bei gleichem Vorschlag wählbar", async () => {
+  const { client, bodies } = openRooms();
+  fireEvent.click(await screen.findByRole("button", { name: "R03 prüfen" }));
+  await screen.findByRole("button", { name: "1-146 übernehmen" });
+  client.setQueriesData({ predicate: (q) => q.queryKey.includes("r") }, () => [
+    { ...first, roomNumber: null, unverifiedRoomNumber: "1-146" },
+    { ...first, id: "other", roomNumber: "1-146", tag: "R03Vtl15", unverifiedRoomNumber: null },
+  ]);
+  expect(await screen.findByText("1-146 · ungeprüft")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "1-146 übernehmen" }));
+  expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "BAA R03Vtl15" }).disabled).toBe(
+    true,
+  );
+  fireEvent.click(screen.getByRole("checkbox", { name: "BAA R03Vtl14" }));
+  fireEvent.click(screen.getByRole("button", { name: "Alle speichern" }));
+  await waitFor(() =>
+    expect(bodies).toEqual([
+      { version: 1, name: "", roomNumber: "1-146", devices: [{ id: "first", version: 3 }] },
+    ]),
+  );
+});

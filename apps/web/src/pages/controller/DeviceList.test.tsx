@@ -36,6 +36,7 @@ function setup(
   summaryVersion = detail.device.version,
   saving = false,
   target?: ComponentProps<typeof DeviceList>["target"],
+  roomNumber: string | null = detail.device.roomNumber,
 ) {
   const db = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
   const controllerId = detail.device.controllerId;
@@ -62,6 +63,7 @@ function setup(
         devices={[
           {
             ...detail.device,
+            roomNumber,
             version,
             latestTemplateVersion: null,
             templateLabel: "Ventil",
@@ -549,4 +551,9 @@ test("FA-554 #136: Keine Teilübernahme bei fehlenden Rechten auf der zweiten Ze
   await screen.findByText("Keine Berechtigung");
   expect(screen.getByRole("button", { name: /Übernehmen \(/ }).hasAttribute("disabled")).toBe(true);
   expect(input().getAttribute("value")).toBe("Stellsignal");
+});
+
+test("PR-16 #241 · Gerätetext ersetzt in der Liste keine offene Nummer", () => {
+  setup(undefined, undefined, false, undefined, null);
+  expect(screen.getByText(/Raum-Nr. offen/)).toBeTruthy();
 });

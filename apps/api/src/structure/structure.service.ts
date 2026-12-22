@@ -109,6 +109,7 @@ type RoomDevice = {
   readonly gaDevice: string;
   readonly tag: string;
   readonly roomNumber: string | null;
+  readonly unverifiedRoomNumber: string | null;
   readonly textIndividual: string | null;
   readonly canEdit: boolean;
   readonly lockedBy: string | null;
@@ -1596,6 +1597,7 @@ export class StructureService {
             gaDevice: ga.ok ? ga.value : "",
             tag: device.systemPart + device.apparatus + String(device.position).padStart(2, "0"),
             roomNumber: device.roomNumber,
+            unverifiedRoomNumber: device.unverifiedRoomNumber,
             textIndividual: device.textIndividual,
             lockedBy: locked ? lock.name : null,
             canEdit:

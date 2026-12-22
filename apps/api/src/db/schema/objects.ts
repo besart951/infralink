@@ -46,6 +46,8 @@ export const fieldDevices = pgTable(
     apparatus: varchar("apparatus", { length: 3 }).notNull(),
     position: smallint("position").notNull(),
     roomNumber: text("room_number"),
+    /** Nur der nachgewiesene B5-Altbestand ist ungeprüft. Eine leere Nummer bleibt unabhängig davon offen. */
+    roomNumberConfirmed: boolean("room_number_confirmed").notNull().default(true),
     textIndividual: text("text_individual"),
     bmk: text("bmk"),
     /** Bezeichnung von Anlageteil und Apparat aus einer importierten B5-Datei, wo sie von B3 abweicht (6.2). */
