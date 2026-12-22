@@ -498,6 +498,7 @@ export function CabinetPage() {
           tenantId={tenantId}
           controllerId={busParent.id}
           letter={busParent.letter}
+          usedLetters={busParent.mstpDevices.map((entry) => entry.letter)}
           device={busDevice}
           onClose={() => setBus(undefined)}
         />

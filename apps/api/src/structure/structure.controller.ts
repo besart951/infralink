@@ -182,6 +182,12 @@ function httpError(error: StructureError): never {
       throw apiError(422, error.code, "VLAN-ID als ganze Zahl von 1 bis 4094 eingeben.");
     case "PR-10":
       throw apiError(422, "PR-10", networkFieldMessage(error.field));
+    case "MSTP_PREVIEW_CHANGED":
+      throw apiError(
+        409,
+        "MSTP_PREVIEW_CHANGED",
+        "Die GA-Kennung ist nicht mehr aktuell. Bitte den neuen Vorschlag prüfen.",
+      );
     case "NO_FREE_NUMBER":
       throw apiError(409, "NO_FREE_NUMBER", `Keine freie Nummer mehr (${error.scope}).`);
     case "IWS_REQUIRED":
@@ -659,7 +665,9 @@ export class StructureController {
     @Param("id", ParseUUIDPipe) id: string,
     @Body({ schema: createMstpBody }) body: CreateMstpBody,
   ): Promise<Dto<typeof mstpSchema>> {
-    return mstpSchema.parse(unwrap(await this.structure.createMstp(context, id, body.name)));
+    return mstpSchema.parse(
+      unwrap(await this.structure.createMstp(context, id, body.name, body.expectedGaDevice)),
+    );
   }
 
   @Patch("mstp-devices/:id")

@@ -302,7 +302,13 @@ export const updateControllerBody = z.strictObject({
 export type UpdateControllerBody = z.infer<typeof updateControllerBody>;
 export const setPlantsBody = z.strictObject({ version, plantIds: z.array(z.uuid()).max(99) });
 export type SetPlantsBody = z.infer<typeof setPlantsBody>;
-export const createMstpBody = z.strictObject({ name: singleLine(120) });
+export const createMstpBody = z.strictObject({
+  name: singleLine(120),
+  expectedGaDevice: z
+    .string()
+    .regex(/^[A-Z][B-Z]A$/)
+    .optional(),
+});
 export type CreateMstpBody = z.infer<typeof createMstpBody>;
 export const renameMstpBody = z.strictObject({ name: singleLine(120), version });
 export type RenameMstpBody = z.infer<typeof renameMstpBody>;

@@ -1,4 +1,5 @@
 import type { PlantCodeRange } from "./model.ts";
+import { formatGaDevice } from "./naming.ts";
 import type { Result } from "./result.ts";
 import { err, ok } from "./result.ts";
 import type { RoomKind } from "./values.ts";
@@ -100,6 +101,22 @@ export function suggestControllerLetter(
   });
   const next = nextAfterHighest(indices, 0, LETTERS.length - 1, "Controller im Schaltschrank");
   return next.ok ? ok(LETTERS.charAt(next.value)) : next;
+}
+
+/**
+ * FA-209. Die SPS belegt A. Auch importierte Geräte anderer Art belegen
+ * ihren zweiten Buchstaben. Neue Geräte verwenden immer die Geräteart A.
+ */
+export function suggestMstpDevice(
+  controller: string,
+  usedLetters: Iterable<string>,
+): { readonly letter: string; readonly gaDevice: string } | null {
+  const next = suggestControllerLetter(["A", ...usedLetters]);
+  if (!next.ok) {
+    return null;
+  }
+  const ga = formatGaDevice(controller, next.value, "A");
+  return ga.ok ? { letter: next.value, gaDevice: ga.value } : null;
 }
 
 /** Index eines Controller-Buchstabens: A = 0, B = 1 … */

@@ -29,6 +29,7 @@ import {
   normalizeNetwork,
   ok,
   suggestControllerLetter,
+  suggestMstpDevice,
   suggestDeviceInstance,
   suggestMediaCabinetSuffix,
   suggestPlantCode,
@@ -81,6 +82,7 @@ export type StructureError =
   | { readonly code: "FA-304"; readonly project: string }
   | { readonly code: "PR-08"; readonly reason: "format" | "zero-digit" | "plant-type-range" }
   | { readonly code: "INVALID_VLAN" }
+  | { readonly code: "MSTP_PREVIEW_CHANGED" }
   | { readonly code: "PR-09"; readonly reason: "instance-taken" | "out-of-range" }
   | {
       readonly code: "PR-10";
@@ -1893,6 +1895,7 @@ export class StructureService {
     context: TenantContext,
     controllerId: string,
     name: string,
+    expectedGaDevice: string | undefined,
   ): Promise<Result<MstpView, StructureError>> {
     return this.write(context, async (tx) => {
       const found = await this.controllerContext(tx, context, controllerId, "canEditStructure");
@@ -1900,14 +1903,22 @@ export class StructureService {
         return found;
       }
       const existing = await this.mstp.listByControllers(tx, [controllerId], context.tenantId);
-      // Der 2. Buchstabe A steht für den Controller selbst; MS/TP-Geräte beginnen bei B.
-      const letter = suggestControllerLetter(["A", ...existing.map((row) => row.letter)]);
-      if (!letter.ok) {
-        return err(numberingError(letter.error));
+      // Die SPS bleibt bis zum Einfügen gesperrt. Zwei Vorschauen auf BBA
+      // können so nicht unbemerkt zu BBA und BCA werden (FA-209).
+      const next = suggestMstpDevice(
+        found.value.controller.letter,
+        existing.map((row) => row.letter),
+      );
+      if (!next) {
+        return err({ code: "NO_FREE_NUMBER", scope: "MS/TP-Geräte dieser SPS" });
+      }
+      if (expectedGaDevice !== undefined && expectedGaDevice !== next.gaDevice) {
+        return err({ code: "MSTP_PREVIEW_CHANGED" });
       }
       const created = await this.mstp.create(tx, actorOf(context), {
         controllerId,
-        letter: letter.value,
+        letter: next.letter,
+        deviceTypeLetter: "A",
         name,
       });
       return created.ok
