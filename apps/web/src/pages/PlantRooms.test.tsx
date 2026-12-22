@@ -131,3 +131,89 @@ test("FA-210 #233: Räume und Zonen haben eigene Folgen, lesende Konten keine Ak
   await screen.findByText("R03");
   expect(screen.queryByRole("button", { name: /anlegen|prüfen|bearbeiten/i })).toBeNull();
 });
+
+test("FA-554, FA-708 #233: Abbruch bestätigen und einen Konflikt lösen, ohne die Bezeichnung zu verlieren", async () => {
+  const { client, bodies } = openRooms();
+  fireEvent.click(await screen.findByRole("button", { name: "R03 prüfen" }));
+  fireEvent.click(await screen.findByRole("button", { name: "1-146 übernehmen" }));
+  fireEvent.change(screen.getByRole("textbox", { name: /Bezeichnung/ }), {
+    target: { value: "West" },
+  });
+  fireEvent.click(screen.getByRole("checkbox", { name: /BAA R03Vtl14/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Abbrechen" }));
+  fireEvent.click(screen.getByRole("button", { name: "Weiter bearbeiten" }));
+  expect(screen.getByDisplayValue("West")).toBeTruthy();
+  client.setQueriesData({ predicate: (q) => q.queryKey.includes("p") }, () => [
+    { ...room, version: 2, name: "", roomNumber: "1-148", numberConfirmed: true },
+  ]);
+  await screen.findByRole("group", { name: /Konflikt Raum-Nr/ });
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Alle speichern" }).disabled).toBe(
+    true,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Neuen übernehmen" }));
+  expect(screen.getByDisplayValue("1-148")).toBeTruthy();
+  expect(screen.queryAllByRole("checkbox", { checked: true })).toHaveLength(0);
+  fireEvent.click(screen.getByRole("button", { name: "Alle speichern" }));
+  await waitFor(() =>
+    expect(bodies).toEqual([{ version: 2, name: "West", roomNumber: "1-148", devices: [] }]),
+  );
+});
+
+test("FA-210, NFA-102 #233: Die Vorschau ist seitenweise bedienbar, die Auswahl gilt über alle Seiten", async () => {
+  const { client, bodies } = openRooms();
+  fireEvent.click(await screen.findByRole("button", { name: "R03 prüfen" }));
+  fireEvent.click(await screen.findByRole("button", { name: "1-146 übernehmen" }));
+  const list = Array.from({ length: 51 }, (_, index) => ({
+    ...first,
+    id: String(index),
+    tag: "R03Vtl" + index,
+  }));
+  client.setQueriesData({ predicate: (q) => q.queryKey.includes("r") }, () => list);
+  fireEvent.click(await screen.findByRole("button", { name: "Weiter" }));
+  fireEvent.click(screen.getByRole("button", { name: "Alle auswählen" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: /BAA R03Vtl50/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Alle speichern" }));
+  await waitFor(() =>
+    expect(bodies).toEqual([
+      {
+        version: 1,
+        name: "",
+        roomNumber: "1-146",
+        devices: list.slice(0, 50).map(({ id, version }) => ({ id, version })),
+      },
+    ]),
+  );
+});
+
+test("FA-210, FA-708 #233: Eine live geänderte Zielnummer verlangt eine neue Geräteauswahl", async () => {
+  const { client, bodies } = openRooms();
+  await screen.findByRole("button", { name: "R03 prüfen" });
+  const confirmed = {
+    ...room,
+    version: 2,
+    numberConfirmed: true,
+    roomNumber: "1-146",
+    name: "West",
+  };
+  client.setQueriesData({ predicate: (q) => q.queryKey.includes("p") }, () => [confirmed]);
+  fireEvent.click(await screen.findByRole("button", { name: "R03 bearbeiten" }));
+  fireEvent.click(await screen.findByRole("checkbox", { name: /BAA R03Vtl14/ }));
+  client.setQueriesData({ predicate: (q) => q.queryKey.includes("p") }, () => [
+    { ...confirmed, version: 3, roomNumber: "1-150" },
+  ]);
+  await screen.findByText(/Auswahl erneut prüfen/);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Alle speichern" }).disabled).toBe(
+    true,
+  );
+  expect(screen.getByRole<HTMLInputElement>("checkbox", { name: /BBA R03Vtl14/ }).disabled).toBe(
+    true,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Auswahl aufheben" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: /BBA R03Vtl14/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Alle speichern" }));
+  await waitFor(() =>
+    expect(bodies).toEqual([
+      { version: 3, name: "West", roomNumber: "1-150", devices: [{ id: "second", version: 3 }] },
+    ]),
+  );
+});

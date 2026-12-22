@@ -1,4 +1,9 @@
-import { controllerGaDevice, canEditMasterData, lowerThanFirstPlant } from "@infralink/domain";
+import {
+  controllerGaDevice,
+  canEditMasterData,
+  lowerThanFirstPlant,
+  structureNameWarning,
+} from "@infralink/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import type { FormEvent } from "react";
@@ -22,6 +27,8 @@ import {
   PanelHeader,
   Tag,
 } from "../design-system/index.ts";
+import { UnsavedChangesGuard } from "../drafts/UnsavedChangesGuard.tsx";
+import type { FormState } from "../drafts/DraftFormDialog.tsx";
 import { ExportButton } from "../exports/ExportButton.tsx";
 import { useNotify } from "../feedback/toaster.tsx";
 import { LoadError } from "../feedback/LoadError.tsx";
@@ -59,6 +66,7 @@ export function CabinetPage() {
   const notify = useNotify();
   const [editOpen, setEditOpen] = useState(false);
   const [plantOpen, setPlantOpen] = useState(false);
+  const [formState, setFormState] = useState<FormState>();
   const [plantIdOpen, setPlantIdOpen] = useState<string>();
   const [roomsFor, setRoomsFor] = useState<string>();
   const [controllerOpen, setControllerOpen] = useState<string>();
@@ -156,6 +164,15 @@ export function CabinetPage() {
   return (
     <section className="app-view app-cabinet" aria-labelledby="cabinet-title">
       <title>{"Schaltschrank " + detail.number + " · InfraLink"}</title>
+      <UnsavedChangesGuard
+        dirty={formState?.dirty === true || formState?.saving === true}
+        formSaving={formState?.saving === true}
+        onDiscard={() => {
+          setRoomsFor(undefined);
+          setPlantIdOpen(undefined);
+          setBus(undefined);
+        }}
+      />
       <PanelHeader
         title={
           <span id="cabinet-title">
@@ -468,6 +485,7 @@ export function CabinetPage() {
       ) : null}
       {dataPlant ? (
         <PlantDetailsDialog
+          onStateChange={setFormState}
           tenantId={tenantId}
           plant={dataPlant}
           canEdit={detail.canEdit}
@@ -476,6 +494,7 @@ export function CabinetPage() {
       ) : null}
       {roomPlant ? (
         <PlantRooms
+          onStateChange={setFormState}
           tenantId={tenantId}
           plant={roomPlant}
           canEdit={detail.canEdit}
@@ -495,6 +514,7 @@ export function CabinetPage() {
       )}
       {busParent?.canEditStructure && (!bus?.deviceId || busDevice) ? (
         <MstpDialog
+          onStateChange={setFormState}
           tenantId={tenantId}
           controllerId={busParent.id}
           letter={busParent.letter}
@@ -600,6 +620,7 @@ function EditCabinetDialog({ tenantId, detail, onClose }: DialogProps) {
           required
           maxLength={40}
           value={name}
+          hint={structureNameWarning(name)}
           onChange={(event) => setName(event.target.value)}
         />
         <Field
@@ -804,6 +825,7 @@ function PlantDialog({ tenantId, detail, onClose }: DialogProps) {
               required
               maxLength={40}
               value={name}
+              hint={structureNameWarning(name)}
               onChange={(event) => setName(event.target.value)}
             />
             <Field

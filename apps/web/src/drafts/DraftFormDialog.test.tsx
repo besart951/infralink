@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, expect, test, vi } from "vite-plus/test";
-import { DeviceFormDialog } from "./DeviceFormDialog.tsx";
+import { DraftFormDialog } from "./DraftFormDialog.tsx";
 
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal ??= function () {
@@ -17,7 +17,7 @@ function setup() {
   const close = vi.fn();
   const report = vi.fn();
   const form = (dirty: boolean, saving = false) => (
-    <DeviceFormDialog
+    <DraftFormDialog
       title="Feldgerät anlegen"
       onStateChange={report}
       onClose={close}
@@ -26,7 +26,7 @@ function setup() {
       submit={<button type="submit">Anlegen</button>}
     >
       <input aria-label="Text individuell" defaultValue="Test" />
-    </DeviceFormDialog>
+    </DraftFormDialog>
   );
   const view = render(form(false));
   return { close, report, view, form, user: userEvent.setup() };

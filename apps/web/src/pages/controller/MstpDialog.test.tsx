@@ -130,3 +130,16 @@ test("FA-209 #235: Keine freien Busbuchstaben, importierte Arten behalten ihre K
   render(view(client, close, { ...device, gaDevice: "ABB" }, usedLetters));
   expect(screen.getByRole("dialog", { name: /ABB umbenennen/ })).toBeTruthy();
 });
+
+test("FA-209, FA-554 #235: Escape erhält die Eingabe bis zum ausdrücklichen Verwerfen", () => {
+  const close = vi.fn();
+  render(view(new QueryClient(), close));
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "Regler" } });
+  fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
+  fireEvent.click(screen.getByRole("button", { name: "Weiter bearbeiten" }));
+  expect(screen.getByDisplayValue("Regler")).toBeTruthy();
+  expect(close).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Abbrechen" }));
+  fireEvent.click(screen.getByRole("button", { name: "Eingaben verwerfen" }));
+  expect(close).toHaveBeenCalledOnce();
+});

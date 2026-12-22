@@ -1143,7 +1143,12 @@ body {
   background: var(--bad-soft);
 }
 
+.app-field-conflict[data-dirty="true"] .il-input {
+  box-shadow: inset var(--space-1) 0 var(--warn);
+}
+
 .app-field-conflict {
+  min-inline-size: 0;
   display: grid;
   gap: var(--space-1);
 }

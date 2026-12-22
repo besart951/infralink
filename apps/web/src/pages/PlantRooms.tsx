@@ -8,6 +8,11 @@ import { problemOf } from "../api/problem.ts";
 import { reviewsKey } from "../api/review-queries.ts";
 import { plantRoomsQuery, roomDevicesQuery, structureKey } from "../api/structure-queries.ts";
 import { Button, Dialog, Field, Tag } from "../design-system/index.ts";
+import type { FormState } from "../drafts/DraftFormDialog.tsx";
+import { DraftFormDialog } from "../drafts/DraftFormDialog.tsx";
+import { useListDraft } from "../drafts/use-list-draft.ts";
+import { StructureDraftField } from "./StructureDraftField.tsx";
+import { useTablePage } from "../shell/use-table-page.tsx";
 import { LoadError } from "../feedback/LoadError.tsx";
 import { useNotify } from "../feedback/toaster.tsx";
 import { TableScroll } from "../shell/TableScroll.tsx";
@@ -20,14 +25,16 @@ type Props = {
   readonly tenantId: string;
   readonly plant: { readonly id: string; readonly number: string };
   readonly canEdit: boolean;
+  readonly onStateChange?: ((state: FormState) => void) | undefined;
   readonly onClose: () => void;
 };
 type Target = { kind: RoomKind; code: string; room?: Room };
 
 const kinds = { R: "Raum", Z: "Zone" } as const;
 
-export function PlantRooms({ tenantId, plant, canEdit, onClose }: Props) {
+export function PlantRooms({ tenantId, plant, canEdit, onStateChange, onClose }: Props) {
   const rooms = useQuery(plantRoomsQuery(tenantId, plant.id));
+  const roomPage = useTablePage(rooms.data ?? [], "Raum- und Zonenliste");
   const [target, setTarget] = useState<Target>();
   if (canEdit && target) {
     const current = rooms.data?.find((row) => row.id === target.room?.id);
@@ -36,7 +43,8 @@ export function PlantRooms({ tenantId, plant, canEdit, onClose }: Props) {
         tenantId={tenantId}
         plant={plant}
         target={target}
-        stale={target.room?.version !== current?.version}
+        current={current}
+        onStateChange={onStateChange}
         onBack={() => setTarget(undefined)}
       />
     );
@@ -77,44 +85,47 @@ export function PlantRooms({ tenantId, plant, canEdit, onClose }: Props) {
           {rooms.data.length === 0 ? (
             <p>Für diese Anlage sind noch keine Räume oder Zonen erfasst.</p>
           ) : (
-            <TableScroll label="Räume und Zonen">
-              <table className="il-table app-table">
-                <thead>
-                  <tr>
-                    <th scope="col">Kürzel</th>
-                    <th scope="col">Raum-Nr.</th>
-                    <th scope="col">Bezeichnung</th>
-                    {canEdit ? (
-                      <th scope="col">
-                        <span className="il-visually-hidden">Aktion</span>
-                      </th>
-                    ) : null}
-                  </tr>
-                </thead>
-                <tbody>
-                  {rooms.data.map((room) => (
-                    <tr key={room.id}>
-                      <td className="il-mono">{room.code}</td>
-                      <td>{room.numberConfirmed ? room.roomNumber : <Tag>Offen</Tag>}</td>
-                      <td>{room.numberConfirmed && room.name ? room.name : "–"}</td>
+            <>
+              {roomPage.navigation}
+              <TableScroll label="Räume und Zonen">
+                <table className="il-table app-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Kürzel</th>
+                      <th scope="col">Raum-Nr.</th>
+                      <th scope="col">Bezeichnung</th>
                       {canEdit ? (
-                        <td>
-                          <Button
-                            size="sm"
-                            aria-label={
-                              room.code + (room.numberConfirmed ? " bearbeiten" : " prüfen")
-                            }
-                            onClick={() => setTarget({ code: room.code, kind: room.kind, room })}
-                          >
-                            {room.numberConfirmed ? "Bearbeiten" : "Prüfen"}
-                          </Button>
-                        </td>
+                        <th scope="col">
+                          <span className="il-visually-hidden">Aktion</span>
+                        </th>
                       ) : null}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </TableScroll>
+                  </thead>
+                  <tbody>
+                    {roomPage.items.map((room) => (
+                      <tr key={room.id}>
+                        <td className="il-mono">{room.code}</td>
+                        <td>{room.numberConfirmed ? room.roomNumber : <Tag>Offen</Tag>}</td>
+                        <td>{room.numberConfirmed && room.name ? room.name : "–"}</td>
+                        {canEdit ? (
+                          <td>
+                            <Button
+                              size="sm"
+                              aria-label={
+                                room.code + (room.numberConfirmed ? " bearbeiten" : " prüfen")
+                              }
+                              onClick={() => setTarget({ code: room.code, kind: room.kind, room })}
+                            >
+                              {room.numberConfirmed ? "Bearbeiten" : "Prüfen"}
+                            </Button>
+                          </td>
+                        ) : null}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </TableScroll>
+            </>
           )}
         </div>
       )}
@@ -122,30 +133,71 @@ export function PlantRooms({ tenantId, plant, canEdit, onClose }: Props) {
   );
 }
 
-type EditProps = Pick<Props, "tenantId" | "plant"> & {
+type EditProps = Pick<Props, "tenantId" | "plant" | "onStateChange"> & {
   readonly target: Target;
-  readonly stale: boolean;
+  readonly current: Room | undefined;
   readonly onBack: () => void;
 };
 
-function RoomForm({ tenantId, plant, target: { kind, code, room }, stale, onBack }: EditProps) {
+function RoomForm({
+  tenantId,
+  plant,
+  target: { kind, code, room: initial },
+  current,
+  onStateChange,
+  onBack,
+}: EditProps) {
+  const room = current ?? initial;
+  const missing = !!initial && !current;
   const form = useId();
   const client = useQueryClient();
   const notify = useNotify();
   const devices = useQuery(roomDevicesQuery(tenantId, room?.id ?? ""));
   const rows = devices.data ?? [];
-  const [name, setName] = useState(room?.numberConfirmed ? room.name : "");
-  const [input, setInput] = useState(room?.numberConfirmed ? room.roomNumber : "");
+  const devicePage = useTablePage(rows, "Vorschau der Raumnummern");
+  const id = room?.id ?? code;
+  const row = {
+    id,
+    version: room?.version ?? 0,
+    name: room?.numberConfirmed ? room.name : "",
+    roomNumber: room?.numberConfirmed ? room.roomNumber : "",
+  };
+  const draft = useListDraft<"roomNumber" | "name">();
+  const name = draft.value(id, row, "name");
+  const input = draft.value(id, row, "roomNumber");
   const number = input.trim();
-  const [selected, setSelected] = useState<ReadonlyArray<Pick<Device, "id" | "version">>>([]);
+  const conflict = draft.isConflict(id, row, "name") || draft.isConflict(id, row, "roomNumber");
+  const [selection, setSelection] = useState<{
+    readonly number: string;
+    readonly versions: ReadonlyMap<string, number>;
+  }>();
+  const selected = selection?.versions ?? new Map<string, number>();
+  function setInput(value: string) {
+    draft.set(id, row, "roomNumber", value);
+    setSelection(undefined);
+  }
+  function toggle(device: Device) {
+    const versions = new Map(selected);
+    if (versions.has(device.id)) {
+      versions.delete(device.id);
+    } else {
+      versions.set(device.id, device.version);
+    }
+    setSelection(versions.size ? { number: selection?.number ?? number, versions } : undefined);
+  }
   const suggestion =
     room && !room.numberConfirmed
       ? suggestRoomNumber(rows.map((row) => row.textIndividual ?? ""))
       : null;
-  const eligible = rows.filter((row) => row.canEdit && number !== "" && row.roomNumber !== number);
-  const invalid = selected.some(
-    (entry) => !eligible.some((row) => row.id === entry.id && row.version === entry.version),
+  const eligible = new Map(
+    rows
+      .filter((device) => device.canEdit && number !== "" && device.roomNumber !== number)
+      .map((device) => [device.id, device.version]),
   );
+  const invalid =
+    !!selection &&
+    (selection.number !== number ||
+      Array.from(selected).some(([key, version]) => eligible.get(key) !== version));
   const save = useMutation({
     mutationFn: async () => {
       const header = tenantHeader(tenantId);
@@ -157,7 +209,7 @@ function RoomForm({ tenantId, plant, target: { kind, code, room }, stale, onBack
               body: {
                 ...data,
                 version: room.version,
-                devices: selected.map(({ id, version }) => ({ id, version })),
+                devices: Array.from(selected, ([id, version]) => ({ id, version })),
               },
             }),
           )
@@ -175,7 +227,7 @@ function RoomForm({ tenantId, plant, target: { kind, code, room }, stale, onBack
       ]);
       notify(
         room
-          ? `${saved.code} gespeichert · ${selected.length} Feldgeräte geändert`
+          ? `${saved.code} gespeichert · ${selected.size} Feldgeräte geändert`
           : `${saved.code} angelegt`,
         "ok",
       );
@@ -187,35 +239,34 @@ function RoomForm({ tenantId, plant, target: { kind, code, room }, stale, onBack
     room?.numberConfirmed &&
     room.roomNumber === number &&
     room.name === name.trim() &&
-    selected.length === 0;
+    selected.size === 0;
   const disabled =
     save.isPending ||
-    stale ||
+    missing ||
+    conflict ||
     invalid ||
     unchanged ||
     !number ||
     (!room && !name.trim()) ||
     (room !== undefined && !devices.isSuccess);
+  const fieldProps = { row, draft, onResolved: save.reset, saving: save.isPending };
   return (
-    <Dialog
-      open
+    <DraftFormDialog
+      dirty={draft.dirtyCount > 0 || selected.size > 0}
+      onStateChange={onStateChange}
+      saving={save.isPending}
       wide={!!room}
       title={`${kinds[kind]} ${code} · ${plant.number}`}
       onClose={onBack}
-      footer={
-        <>
-          <Button onClick={onBack} disabled={save.isPending}>
-            Abbrechen
-          </Button>
-          <Button variant="primary" type="submit" form={form} disabled={disabled}>
-            {room ? "Alle speichern" : "Anlegen"}
-          </Button>
-        </>
+      submit={
+        <Button variant="primary" type="submit" form={form} disabled={disabled}>
+          {room ? "Alle speichern" : "Anlegen"}
+        </Button>
       }
     >
       <form
         id={form}
-        className="app-form"
+
         onSubmit={(event) => {
           event.preventDefault();
           if (!disabled) {
@@ -223,150 +274,156 @@ function RoomForm({ tenantId, plant, target: { kind, code, room }, stale, onBack
           }
         }}
       >
-        <div className="app-form app-form-grid">
-          <Field
-            label="Raum-Nr."
-            required
-            mono
-            value={input}
-            maxLength={40}
-            onChange={(event) => {
-              setInput(event.target.value);
-              setSelected([]);
-            }}
-          />
-          <Field
-            label="Bezeichnung"
-            required={!room}
-            value={name}
-            maxLength={120}
-            onChange={(event) => setName(event.target.value)}
-          />
-        </div>
-        {room && !room.numberConfirmed ? (
-          <div className="app-preview">
-            {room.roomNumber ? <p>Ungeprüfter B5-Altwert «{room.roomNumber}»</p> : null}
-            {suggestion ? (
-              <div className="app-actions app-room-actions">
-                Vorschlag aus Gerätetexten
-                <Button
-                  size="sm"
-                  disabled={number === suggestion}
-                  onClick={() => {
-                    setInput(suggestion);
-                    setSelected([]);
-                  }}
-                >
-                  {suggestion} übernehmen
-                </Button>
-              </div>
-            ) : devices.isSuccess ? (
-              <p>
-                Keine eindeutige Nummer in den Gerätetexten. Bitte die Raum-Nr. prüfen und
-                eintragen.
-              </p>
-            ) : null}
+        <fieldset className="app-form app-fieldset" disabled={save.isPending}>
+          <div className="app-form app-form-grid">
+            <StructureDraftField
+              {...fieldProps}
+              field="roomNumber"
+              label="Raum-Nr."
+              onTakeTheirs={() => setSelection(undefined)}
+            >
+              <Field
+                label="Raum-Nr."
+                required
+                mono
+                value={input}
+                maxLength={40}
+                onChange={(event) => setInput(event.target.value)}
+              />
+            </StructureDraftField>
+            <StructureDraftField {...fieldProps} field="name" label="Bezeichnung">
+              <Field
+                label="Bezeichnung"
+                required={!room}
+                value={name}
+                maxLength={120}
+                onChange={(event) => draft.set(id, row, "name", event.target.value)}
+              />
+            </StructureDraftField>
           </div>
-        ) : null}
-        {room ? (
-          devices.isError ? (
-            <LoadError error={devices.error} onRetry={() => void devices.refetch()} />
-          ) : devices.isPending ? (
-            <p role="status">Vorschau wird geladen …</p>
-          ) : rows.length === 0 ? (
-            <p>Diesem Kürzel sind noch keine Feldgeräte zugeordnet.</p>
-          ) : (
-            <>
-              <div className="app-section-head app-room-actions">
-                <h2 className="il-panel-label" aria-live="polite">
-                  Feldgeräte · {selected.length} von {rows.length} ausgewählt
-                </h2>
-                <Button
-                  size="sm"
-                  disabled={eligible.length === 0 && selected.length === 0}
-                  onClick={() =>
-                    setSelected(invalid || selected.length === eligible.length ? [] : eligible)
-                  }
-                >
-                  {invalid || (selected.length > 0 && selected.length === eligible.length)
-                    ? "Auswahl aufheben"
-                    : "Alle auswählen"}
-                </Button>
-              </div>
-              <p className="app-note">
-                Nur ausgewählte Geräte erhalten die Raum-Nr. Gerätetexte und Objektnamen bleiben
-                erhalten.
-              </p>
-              <TableScroll label="Vorschau der Raumnummern">
-                <table className="il-table app-table app-room-preview">
-                  <thead>
-                    <tr>
-                      <th scope="col">Feldgerät</th>
-                      <th scope="col">Individueller Text</th>
-                      <th scope="col">Bisher</th>
-                      <th scope="col">Nach Speichern</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((row) => {
-                      const checked = selected.some((entry) => entry.id === row.id);
-                      const label = row.gaDevice + " " + row.tag;
-                      return (
-                        <tr key={row.id}>
-                          <td>
-                            <label className="il-mono">
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                disabled={!checked && !eligible.includes(row)}
-                                onChange={() =>
-                                  setSelected(
-                                    checked
-                                      ? selected.filter((entry) => entry.id !== row.id)
-                                      : [...selected, row],
-                                  )
-                                }
-                              />{" "}
-                              {label}
-                            </label>
-                            {row.textIndividual ? (
-                              <span className="app-room-text il-field-hint">
-                                {row.textIndividual}
-                              </span>
-                            ) : null}
-                            {!row.canEdit ? (
-                              <span className="il-field-hint app-row-issue">
-                                {row.lockedBy
-                                  ? `Wird bearbeitet von ${row.lockedBy}`
-                                  : "Nur lesbar"}
-                              </span>
-                            ) : null}
-                          </td>
-                          <td>{row.textIndividual || "–"}</td>
-                          <td className="il-mono">{row.roomNumber || "–"}</td>
-                          <td className="il-mono">
-                            {checked ? <strong>{number}</strong> : "Unverändert"}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </TableScroll>
-            </>
-          )
-        ) : null}
+          {room && !room.numberConfirmed ? (
+            <div className="app-preview">
+              {room.roomNumber ? <p>Ungeprüfter B5-Altwert «{room.roomNumber}»</p> : null}
+              {suggestion ? (
+                <div className="app-actions app-room-actions">
+                  Vorschlag aus Gerätetexten
+                  <Button
+                    size="sm"
+                    disabled={number === suggestion}
+                    onClick={() => setInput(suggestion)}
+                  >
+                    {suggestion} übernehmen
+                  </Button>
+                </div>
+              ) : devices.isSuccess ? (
+                <p>
+                  Keine eindeutige Nummer in den Gerätetexten. Bitte die Raum-Nr. prüfen und
+                  eintragen.
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+          {room ? (
+            devices.isError ? (
+              <LoadError error={devices.error} onRetry={() => void devices.refetch()} />
+            ) : devices.isPending ? (
+              <p role="status">Vorschau wird geladen …</p>
+            ) : rows.length === 0 ? (
+              <p>Diesem Kürzel sind noch keine Feldgeräte zugeordnet.</p>
+            ) : (
+              <>
+                <div className="app-section-head app-room-actions">
+                  <h2 className="il-panel-label" aria-live="polite">
+                    Feldgeräte · {selected.size} von {rows.length} ausgewählt
+                  </h2>
+                  <Button
+                    size="sm"
+                    disabled={eligible.size === 0 && selected.size === 0}
+                    onClick={() =>
+                      setSelection(
+                        invalid || selected.size === eligible.size
+                          ? undefined
+                          : { number, versions: eligible },
+                      )
+                    }
+                  >
+                    {invalid || (selected.size > 0 && selected.size === eligible.size)
+                      ? "Auswahl aufheben"
+                      : "Alle auswählen"}
+                  </Button>
+                </div>
+                <p className="app-note">
+                  Nur ausgewählte Geräte erhalten die Raum-Nr. Gerätetexte und Objektnamen bleiben
+                  erhalten.
+                </p>
+                {devicePage.navigation}
+                <TableScroll label="Vorschau der Raumnummern">
+                  <table className="il-table app-table app-room-preview">
+                    <thead>
+                      <tr>
+                        <th scope="col">Feldgerät</th>
+                        <th scope="col">Individueller Text</th>
+                        <th scope="col">Bisher</th>
+                        <th scope="col">Nach Speichern</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {devicePage.items.map((row) => {
+                        const checked = selected.has(row.id);
+                        const label = row.gaDevice + " " + row.tag;
+                        return (
+                          <tr key={row.id}>
+                            <td>
+                              <label className="il-mono">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  disabled={!checked && (invalid || !eligible.has(row.id))}
+                                  onChange={() => toggle(row)}
+                                />{" "}
+                                {label}
+                              </label>
+                              {row.textIndividual ? (
+                                <span className="app-room-text il-field-hint">
+                                  {row.textIndividual}
+                                </span>
+                              ) : null}
+                              {!row.canEdit ? (
+                                <span className="il-field-hint app-row-issue">
+                                  {row.lockedBy
+                                    ? `Wird bearbeitet von ${row.lockedBy}`
+                                    : "Nur lesbar"}
+                                </span>
+                              ) : null}
+                            </td>
+                            <td>{row.textIndividual || "–"}</td>
+                            <td className="il-mono">{row.roomNumber || "–"}</td>
+                            <td className="il-mono">
+                              {checked ? <strong>{selection?.number}</strong> : "Unverändert"}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </TableScroll>
+              </>
+            )
+          ) : null}
+        </fieldset>
         <p className="il-field-error app-form-alert" role="alert">
-          {stale
-            ? "Der Raum wurde inzwischen geändert. Bitte abbrechen und erneut öffnen."
-            : invalid
-              ? "Die Geräte haben sich geändert. Bitte die Auswahl erneut prüfen."
-              : save.isError
-                ? (problemOf(save.error)?.message ??
-                  "Speichern fehlgeschlagen. Bitte erneut versuchen.")
-                : ""}
+          {missing
+            ? "Der Raum ist nicht mehr verfügbar."
+            : conflict && !save.isPending
+              ? "Der Raum wurde inzwischen geändert. Bitte die markierten Werte vergleichen."
+              : invalid
+                ? "Die Geräte oder die Raum-Nr. haben sich geändert. Bitte die Auswahl erneut prüfen."
+                : save.isError
+                  ? (problemOf(save.error)?.message ??
+                    "Speichern fehlgeschlagen. Bitte erneut versuchen.")
+                  : ""}
         </p>
       </form>
-    </Dialog>
+    </DraftFormDialog>
   );
 }

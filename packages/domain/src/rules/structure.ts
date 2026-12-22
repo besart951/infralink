@@ -7,6 +7,11 @@ import type { Finding, FindingTarget } from "./finding.ts";
 /** Höchstlänge der Bezeichnung von Schaltschrank und Anlage (PR-04). */
 export const STRUCTURE_NAME_MAX_LENGTH = 40;
 
+/** PR-05 ist eine Warnung, die das Speichern nicht verhindert. */
+export function structureNameWarning(name: string): string {
+  return /[.,]/.test(name) ? "Die Bezeichnung enthält Punkt oder Komma." : "";
+}
+
 function checkName(name: string, target: FindingTarget): ReadonlyArray<Finding> {
   const findings: Array<Finding> = [];
   if (name.length > STRUCTURE_NAME_MAX_LENGTH || /[\r\n]/.test(name)) {
@@ -18,11 +23,12 @@ function checkName(name: string, target: FindingTarget): ReadonlyArray<Finding> 
       target: { ...target, field: "name" },
     });
   }
-  if (/[.,]/.test(name)) {
+  const warning = structureNameWarning(name);
+  if (warning) {
     findings.push({
       rule: "PR-05",
       severity: "warning",
-      message: "Die Bezeichnung enthält Punkt oder Komma.",
+      message: warning,
       hint: "Wenn möglich ohne Punkt und Komma schreiben.",
       target: { ...target, field: "name" },
     });

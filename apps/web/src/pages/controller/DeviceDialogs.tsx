@@ -2,8 +2,8 @@ import { useDeviceLock } from "../../realtime/use-device-lock.ts";
 import type { BacnetObjectType, Result, LockHolder } from "@infralink/domain";
 import { BACNET_OBJECT_TYPES, objectAddress } from "@infralink/domain";
 import { useMutation } from "@tanstack/react-query";
-import type { FormState } from "./DeviceFormDialog.tsx";
-import { DeviceFormDialog } from "./DeviceFormDialog.tsx";
+import type { FormState } from "../../drafts/DraftFormDialog.tsx";
+import { DraftFormDialog } from "../../drafts/DraftFormDialog.tsx";
 import type { FormEvent } from "react";
 import { useState } from "react";
 import type { DeviceDetailDto, DeviceSummaryDto } from "../../api/device-queries.ts";
@@ -133,7 +133,7 @@ export function SpecificationDialog({
     }
   }
   return (
-    <DeviceFormDialog
+    <DraftFormDialog
       onStateChange={onStateChange}
       dirty={dirty}
       saving={save.isPending}
@@ -178,7 +178,7 @@ export function SpecificationDialog({
           ),
         )}
       </form>
-    </DeviceFormDialog>
+    </DraftFormDialog>
   );
 }
 
@@ -387,7 +387,7 @@ export function CustomObjectDialog({
     save.mutate({ type, address: number, textFix: textFix.trim() });
   }
   return (
-    <DeviceFormDialog
+    <DraftFormDialog
       onStateChange={onStateChange}
       dirty={dirty}
       saving={save.isPending}
@@ -446,6 +446,6 @@ export function CustomObjectDialog({
           onChange={(event) => setTextFix(event.target.value)}
         />
       </form>
-    </DeviceFormDialog>
+    </DraftFormDialog>
   );
 }
