@@ -548,3 +548,20 @@ describe("Abgleich vorhandener Feldgeräte (6.2, ADR 0007)", () => {
     });
   });
 });
+
+test("PR-01 #244 · Gleicher Zielname in zwei Controllerblättern trotz unterschiedlicher GA-Kennung", () => {
+  const source = controllerWith([valve(14, true)]);
+  const other = {
+    ...source,
+    sheet: "Projekt Controller CAA",
+    gaDevice: "CAA",
+    deviceName: "B015_228_1111_CAA",
+  };
+  // Ein Mandantenschema ohne GA-Baustein macht die Kollision sichtbar.
+  const plan = planB5Import([source, other], {
+    ...catalog,
+    scheme: { separator: "_", segments: ["iws", "buildingGroup", "plant", "deviceTag", "object"] },
+  });
+  expect(plan.devices.map((entry) => entry.nameCollision)).toEqual([true, true]);
+  expect(plan.issues.some((entry) => entry.message.includes("PR-01"))).toBe(true);
+});

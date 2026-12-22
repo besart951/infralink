@@ -86,7 +86,10 @@ test("FA-206, PR-09: belegte Instanz erklären und nur eine freie Dezimalzahl se
   if (!args) {
     throw new Error("Anlage fehlt");
   }
-  expect(await new Request(...args).json()).toMatchObject({ deviceInstance: 1_510_228 });
+  expect(await new Request(...args).json()).toMatchObject({
+    deviceInstance: 1_510_228,
+    expected: { letter: "A", deviceName: "B015_228_3611_AAA" },
+  });
 });
 
 test("FA-207: VLAN-Fehler am Feld korrigieren, gültige Grenze speichern", async () => {

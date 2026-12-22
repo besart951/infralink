@@ -390,7 +390,16 @@ export function CabinetPage() {
         </p>
       )}
       {detail.controllers.length === 0 ? (
-        <EmptyState title="Keine Controller" text="Der erste Controller erhält den Buchstaben A." />
+        <EmptyState
+          title="Keine Controller"
+          text={
+            detail.controllerSuggestion
+              ? "Nächste freie Kennung " +
+                controllerGaDevice(detail.controllerSuggestion.letter) +
+                "."
+              : "Diesem Schaltschrank ist noch kein Controller zugeordnet."
+          }
+        />
       ) : (
         <TableScroll label="SPS-Controller">
           <table className="il-table app-table app-sps-table">

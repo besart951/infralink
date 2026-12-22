@@ -115,8 +115,10 @@ const CONSTRAINT_MESSAGES: ReadonlyMap<string, string> = new Map(
     field_device_controller_plant_fk:
       "Die Anlage hat noch Feldgeräte dieses Controllers und lässt sich nicht entfernen.",
     project_dates_ck: "Das Enddatum liegt vor dem Start (FA-301).",
+    sps_controller_device_name_uq:
+      "Dieser Device Name ist im Mandanten schon vergeben. IWS-Zuordnung und GA-Kennung prüfen (PR-01).",
     bacnet_object_name_uq:
-      "Ein umbenannter Object Name ist im Controller schon vergeben; nichts wurde geändert (PR-01).",
+      "Ein Object Name ist im Mandanten schon vergeben. Die Änderung wurde zurückgesetzt (PR-01).",
   }),
 );
 
@@ -140,6 +142,16 @@ function httpError(error: StructureError): never {
     case "VERSION_CONFLICT":
       throw apiError(409, "VERSION_CONFLICT", "Der Datensatz wurde inzwischen geändert.");
     case "DUPLICATE":
+      if (
+        error.constraint === "sps_controller_device_name_uq" ||
+        error.constraint === "bacnet_object_name_uq"
+      ) {
+        throw apiError(
+          409,
+          "PR-01",
+          constraintMessage(error.constraint, "Der Name ist bereits vergeben (PR-01)."),
+        );
+      }
       throw apiError(
         409,
         error.constraint.endsWith("instance_uq") || error.constraint.endsWith("cabinet_number_uq")

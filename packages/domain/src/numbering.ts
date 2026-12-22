@@ -94,12 +94,19 @@ export function suggestMediaCabinetSuffix(
 /** Nächster Controller-Buchstabe, fortlaufend pro Schaltschrank. Bei A und B folgt C (FA-205). */
 export function suggestControllerLetter(
   existingLetters: Iterable<string>,
+  occupiedDeviceLetters: ReadonlySet<string> = new Set(),
 ): Result<string, NumberingError> {
   const indices = [...existingLetters].flatMap((letter) => {
     const index = LETTERS.indexOf(letter);
     return index >= 0 ? [index] : [];
   });
-  const next = nextAfterHighest(indices, 0, LETTERS.length - 1, "Controller im Schaltschrank");
+  const next = nextAfterHighest(
+    indices,
+    0,
+    LETTERS.length - 1,
+    "Controller im Schaltschrank",
+    (index) => !occupiedDeviceLetters.has(LETTERS.charAt(index)),
+  );
   return next.ok ? ok(LETTERS.charAt(next.value)) : next;
 }
 

@@ -4702,6 +4702,24 @@
                     "type": "string",
                     "maxLength": 20
                   },
+                  "expected": {
+                    "type": "object",
+                    "properties": {
+                      "letter": {
+                        "type": "string",
+                        "pattern": "^[A-Z]$"
+                      },
+                      "deviceName": {
+                        "nullable": true,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "letter",
+                      "deviceName"
+                    ],
+                    "additionalProperties": false
+                  },
                   "deviceInstance": {
                     "type": "integer",
                     "minimum": -9007199254740991,

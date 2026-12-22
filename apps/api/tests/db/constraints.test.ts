@@ -65,7 +65,7 @@ describe("Invarianten als Datenbank-Constraints (AGENTS.md)", () => {
     await expect(insertObject(ids, "MI", 2, "-1")).rejects.toThrow(/bacnet_object_hw_ck/);
   });
 
-  test("Object Name eindeutig pro Controller (PR-01)", async () => {
+  test("Object Name auch im selben Controller eindeutig (PR-01)", async () => {
     await insertObject(ids, "AV", 1);
     await expect(
       database.admin.query(
@@ -118,5 +118,63 @@ describe("Veröffentlichte Katalogversionen sind unveränderlich (FA-403)", () =
     await expect(
       q.query("update catalog_version set label = 'X' where id = $1", [versionId]),
     ).rejects.toThrow(/unveränderlich/);
+  });
+});
+
+test("PR-01 #244 · Gleichzeitige Object Names über zwei SPS serialisieren, Mandanten trennen", async () => {
+  const db = database.admin;
+  const first = await seedStructure(db, database.tenantA, { groupNumber: 236 });
+  const second = await seedStructure(db, database.tenantA, { groupNumber: 237 });
+  const other = await seedStructure(db, database.tenantB, { groupNumber: 236 });
+  const insert = async (tenant: string, structure: typeof first) => {
+    const device = await seedFieldDevice(db, tenant, structure);
+    return db.query(
+      "insert into bacnet_object(tenant_id,field_device_id,controller_id,type,address,object_name,description) values ($1,$2,$3,'AO',1,'B015_236_3614_AAA_VrlPue01_AO01','Test')",
+      [tenant, device, structure.controllerId],
+    );
+  };
+  const results = await Promise.allSettled([
+    insert(database.tenantA, first),
+    insert(database.tenantA, second),
+  ]);
+  expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+  expect(results.find((result) => result.status === "rejected")?.reason).toMatchObject({
+    code: "23505",
+    constraint: "bacnet_object_name_uq",
+  });
+  expect((await insert(database.tenantB, other)).rowCount).toBe(1);
+});
+
+test("PR-01 #244 · Parallele SPS in verschiedenen Medienschränken können denselben Device Name nur einmal belegen", async () => {
+  const db = database.admin;
+  const tenant = database.tenantA;
+  const { buildingGroupId } = await seedStructure(db, tenant, { groupNumber: 238 });
+  const iws = (
+    await db.query<{ id: string }>(
+      "insert into iws_code (tenant_id, letter,number) values ($1,'B',15) returning id",
+      [tenant],
+    )
+  ).rows[0]?.id;
+  await db.query(
+    "insert into building_group_iws_code(tenant_id,building_group_id,iws_code_id)values($1,$2,$3)",
+    [tenant, buildingGroupId, iws],
+  );
+  const cabinets = await db.query<{ id: string }>(
+    `insert into control_cabinet(tenant_id,building_group_id,first_plant,suffix,iws_code_id,name)
+  select $1,$2,6500,n,$3,'Medienschrank' from generate_series(1,2) as n returning id`,
+    [tenant, buildingGroupId, iws],
+  );
+  const insert = (id: string, instance: number) =>
+    db.query(
+      "insert into sps_controller(tenant_id,control_cabinet_id,letter,device_instance)values($1,$2,'A',$3)",
+      [tenant, id, instance],
+    );
+  const results = await Promise.allSettled(
+    cabinets.rows.map(({ id }, i) => insert(id, 1_701_238 + i)),
+  );
+  expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+  expect(results.find((result) => result.status === "rejected")?.reason).toMatchObject({
+    code: "23505",
+    constraint: "sps_controller_device_name_uq",
   });
 });

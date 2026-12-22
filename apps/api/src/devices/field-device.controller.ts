@@ -97,9 +97,11 @@ function httpError(error: FieldDeviceError): never {
       throw apiError(
         409,
         "DUPLICATE",
-        error.constraint === "bacnet_object_name_uq" || error.constraint === "field_device_name_uq"
-          ? "Diesen Namen gibt es im Controller schon (PR-01). Eine andere Position wählen."
-          : "Diesen Eintrag gibt es bereits.",
+        error.constraint === "bacnet_object_name_uq"
+          ? "Dieser Object Name ist im Mandanten schon vergeben (PR-01). Zuordnung und Position prüfen."
+          : error.constraint === "field_device_name_uq"
+            ? "Diesen Namen gibt es im Controller schon (PR-01). Eine andere Position wählen."
+            : "Diesen Eintrag gibt es bereits.",
       );
     case "INVALID_REFERENCE":
       throw apiError(

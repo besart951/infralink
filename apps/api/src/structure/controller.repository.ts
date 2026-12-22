@@ -8,7 +8,12 @@ import type { TenantTx } from "../db/database.ts";
 import type { WriteError } from "../db/guarded.ts";
 import { guarded } from "../db/guarded.ts";
 import type { AuditValues } from "../db/schema/audit-values.ts";
-import { controllerPlants, mstpDevices, spsControllers } from "../db/schema/index.ts";
+import {
+  controlCabinets,
+  controllerPlants,
+  mstpDevices,
+  spsControllers,
+} from "../db/schema/index.ts";
 import type { Actor } from "./actor.ts";
 
 export type ControllerRow = typeof spsControllers.$inferSelect;
@@ -109,6 +114,38 @@ export class ControllerRepository {
       .where(and(eq(spsControllers.tenantId, tenantId), eq(spsControllers.id, id)));
     const [row] = await (mode === "share" ? query.for("share") : query.for("update"));
     return row;
+  }
+
+  /** PR-01 · Der Schrankzusatz gehört nicht zum Device Name. Nur die belegten Buchstaben
+   * für diesen Namensstamm zurückgeben, keine Angaben zu anderen Projekten. */
+  async occupiedDeviceLetters(
+    tx: TenantTx,
+    tenantId: string,
+    cabinet: {
+      readonly id?: string | undefined;
+      readonly buildingGroupId: string;
+      readonly iwsCodeId: string | null;
+      readonly firstPlant: number;
+    },
+  ): Promise<ReadonlySet<string>> {
+    if (cabinet.iwsCodeId === null || cabinet.firstPlant === 0) {
+      return new Set();
+    }
+    const rows = await tx
+      .select({ letter: spsControllers.letter })
+      .from(controlCabinets)
+      .innerJoin(spsControllers, eq(spsControllers.controlCabinetId, controlCabinets.id))
+      .where(
+        and(
+          eq(controlCabinets.tenantId, tenantId),
+          eq(spsControllers.tenantId, tenantId),
+          eq(controlCabinets.buildingGroupId, cabinet.buildingGroupId),
+          eq(controlCabinets.iwsCodeId, cabinet.iwsCodeId),
+          eq(controlCabinets.firstPlant, cabinet.firstPlant),
+          cabinet.id === undefined ? undefined : ne(controlCabinets.id, cabinet.id),
+        ),
+      );
+    return new Set(rows.map((row) => row.letter));
   }
 
   /** PR-11: Nur die Belegung der geprüften IP melden. Fremde Projekt- und Schrankdaten bleiben privat. */

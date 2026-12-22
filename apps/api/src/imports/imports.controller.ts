@@ -59,6 +59,16 @@ function httpError(error: ImportFailure): never {
         "Die Datei oder der geprüfte Stand hat sich geändert. Bitte die Datei erneut prüfen. Es wurde nichts übernommen.",
       );
     case "IMPORT_CONFLICT":
+      if (
+        error.constraint === "sps_controller_device_name_uq" ||
+        error.constraint === "bacnet_object_name_uq"
+      ) {
+        throw apiError(
+          409,
+          "PR-01",
+          "Ein BACnet-Name ist im Mandanten schon vergeben. Die Datei wurde nicht übernommen (PR-01).",
+        );
+      }
       throw apiError(
         409,
         "IMPORT_CONFLICT",

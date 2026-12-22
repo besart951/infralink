@@ -292,10 +292,6 @@ function variantKey(pattern: string, objects: ReadonlyArray<TemplateObject>): st
   return `${pattern}|${objects.map(templateObjectKey).toSorted().join("\n")}`;
 }
 
-function targetKey(gaDevice: string, target: string) {
-  return gaDevice.charAt(0) + "|" + target;
-}
-
 type Names = {
   readonly iws: IwsCode;
   readonly buildingGroup: number;
@@ -776,22 +772,21 @@ export function planB5Import(
       });
     }
   }
-  // PR-01 gilt je Controller, auch über dessen MS/TP-Geräte hinweg.
+  // PR-01 · KBOB 5.3.3 gilt über alle Controller und MS/TP-Blätter hinweg.
   const targets = new Set<string>();
   const collisions = new Set<string>();
   for (const device of devices) {
     for (const { target } of device.objectNames) {
-      const key = targetKey(device.gaDevice, target);
-      if (targets.has(key)) {
-        collisions.add(key);
+      if (targets.has(target)) {
+        collisions.add(target);
       }
-      targets.add(key);
+      targets.add(target);
     }
   }
   const plannedDevices = devices.map((device) => {
     let nameCollision = false;
     for (const { source, target, row } of device.objectNames) {
-      if (collisions.has(targetKey(device.gaDevice, target))) {
+      if (collisions.has(target)) {
         nameCollision = true;
         issue(
           device.sheet,

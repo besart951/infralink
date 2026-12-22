@@ -1283,3 +1283,69 @@ test("FA-209 #235: paralleles Anlegen unter BAA übernimmt nur die bestätigte V
   );
   expect((await detail())?.mstpDevices.map((row) => row.gaDevice)).toEqual(["BBA", "BCA"]);
 });
+
+test("PR-01 FA-205 #244 · Gerätevorschlag und Zuordnung schützen gleich nummerierte Medienschränke", async () => {
+  const createIws = async (number: number) =>
+    iwsCodeSchema.parse((await call(owner, "post", "/iws-codes", { letter: "D", number })).body).id;
+  const first = await createIws(21);
+  const second = await createIws(22);
+  const group = buildingGroupSchema.parse(
+    (
+      await call(owner, "post", "/building-groups", {
+        number: 258,
+        name: "Nord",
+        iwsCodeIds: [first, second],
+      })
+    ).body,
+  );
+  const media = async (iwsCodeId: string) =>
+    cabinetSchema.parse(
+      (
+        await call(owner, "post", "/building-groups/" + group.id + "/cabinets", {
+          kind: "media",
+          name: "UV",
+          iwsCodeId,
+        })
+      ).body,
+    );
+  const a = await media(first);
+  const b = await media(first);
+  const c = await media(second);
+  const add = async (id: string, deviceInstance: number) =>
+    savedControllerSchema.parse(
+      (await call(owner, "post", "/cabinets/" + id + "/controllers", { deviceInstance })).body,
+    ).controller;
+  expect((await add(a.id, 2_401_258)).letter).toBe("A");
+  const proposal = cabinetDetailSchema.parse(
+    (await call(owner, "get", "/cabinets/" + b.id)).body,
+  ).controllerSuggestion;
+  expect(proposal).toMatchObject({ letter: "B", deviceName: "D021_258_6500_BAA" });
+  for (const expected of [
+    { letter: "A", deviceName: "D021_258_6500_AAA" },
+    { letter: "B", deviceName: "D022_258_6500_BAA" },
+  ]) {
+    const stale = await call(owner, "post", "/cabinets/" + b.id + "/controllers", {
+      deviceInstance: 2_402_258,
+      expected,
+    });
+    expect(stale.status).toBe(409);
+    expect(stale.body).toMatchObject({ code: "VERSION_CONFLICT" });
+  }
+  expect((await add(b.id, 2_402_258)).letter).toBe("B");
+  expect((await add(c.id, 2_403_258)).letter).toBe("A");
+  const attempt = await call(owner, "patch", "/cabinets/" + c.id, {
+    name: c.name,
+    iwsCodeId: first,
+    roomNumber: null,
+    remark: null,
+    version: c.version,
+  });
+  expect(attempt.status).toBe(409);
+  expect(attempt.body).toMatchObject({
+    code: "PR-01",
+    message: expect.stringContaining("Device Name"),
+  });
+  const unchanged = cabinetDetailSchema.parse((await call(owner, "get", "/cabinets/" + c.id)).body);
+  expect(unchanged.controllers[0]?.deviceName).toBe("D022_258_6500_AAA");
+  expect(unchanged.version).toBe(c.version);
+});

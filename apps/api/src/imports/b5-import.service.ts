@@ -239,6 +239,7 @@ type Analysis = {
   readonly number: CabinetNumber;
   readonly catalogVersionId: string;
   readonly plan: B5ImportPlan;
+  readonly nameCollisions: ReadonlySet<B5PlannedDevice>;
   readonly existing: Existing;
   readonly report: Omit<B5ImportReport, "applied">;
 };
@@ -406,6 +407,9 @@ function failed(reason: string): Result<never, B5ImportFailure> {
 }
 
 function deviceFailure(error: FieldDeviceError): string {
+  if (error.code === "DUPLICATE" && error.constraint === "bacnet_object_name_uq") {
+    return COLLISION;
+  }
   return error.code;
 }
 
@@ -797,6 +801,37 @@ export class B5ImportService {
         matches.set(entry, candidate);
       }
     }
+    // PR-01 · Nur zum selbst zugeordneten Gerät darf derselbe Zielname schon gehören.
+    const owners = await this.reads.objectOwners(
+      tx,
+      context.tenantId,
+      plan.devices.flatMap((entry) => entry.objectNames.map((object) => object.target)),
+    );
+    const nameCollisions = new Set(plan.devices.filter((entry) => entry.nameCollision));
+    for (const entry of plan.devices) {
+      const own = matches.get(entry);
+      for (const { target, row } of entry.objectNames) {
+        const owner = owners.get(target);
+        if (owner !== undefined && owner !== own?.id) {
+          nameCollisions.add(entry);
+          issues.push({
+            sheet: entry.sheet,
+            row,
+            severity: "error",
+            message: `Zielname ${target} ist im Mandanten schon vergeben. Feldgerät wird übersprungen (PR-01).`,
+          });
+        }
+      }
+    }
+    const usedLetters =
+      group && iwsRow
+        ? await this.controllers.occupiedDeviceLetters(tx, context.tenantId, {
+            id: cabinet?.id,
+            buildingGroupId: group.id,
+            iwsCodeId: iwsRow.id,
+            firstPlant: number.firstPlant,
+          })
+        : new Set<string>();
     const { values: vlans, blockers: vlanBlockers } = b5ControllerVlans(
       controllers,
       new Map(existing.controllers.map((row) => [row.letter, row.vlan])),
@@ -867,6 +902,11 @@ export class B5ImportService {
       }
       structure.push({ kind: "controller", label: controller.gaDevice, exists: own !== undefined });
       if (own === undefined) {
+        if (usedLetters.has(letter)) {
+          blockers.push(
+            `${controller.sheet}: Device Name der SPS ${parent} ist im Mandanten schon vergeben. IWS-Zuordnung und GA-Kennung prüfen (PR-01).`,
+          );
+        }
         const instance = controller.deviceInstance;
         if (instance === undefined) {
           blockers.push(
@@ -1000,7 +1040,7 @@ export class B5ImportService {
             ],
       );
       if (own === undefined) {
-        const note = entry.nameCollision ? COLLISION : undefined;
+        const note = nameCollisions.has(entry) ? COLLISION : undefined;
         return {
           name: entry.device.name,
           gaDevice: entry.gaDevice,
@@ -1076,7 +1116,7 @@ export class B5ImportService {
               ? "Anlagecode fehlt. Zuordnung über die Objektnamen, kein Abgleich."
               : "Quellname weicht ab. Zuordnung über die Zielnamen, kein Abgleich."
             : (ambiguity(entry.device) ??
-              (entry.nameCollision
+              (nameCollisions.has(entry)
                 ? COLLISION
                 : differences.some((item) => item.field === "objectName")
                   ? "Objektname weicht vom Zielnamen ab"
@@ -1149,6 +1189,7 @@ export class B5ImportService {
       number,
       catalogVersionId,
       plan,
+      nameCollisions,
       existing,
       report,
     });
@@ -1385,6 +1426,12 @@ export class B5ImportService {
         vlan: analysis.vlans.get(letter) ?? null,
       });
       if (!created.ok) {
+        if (
+          created.error.code === "DUPLICATE" &&
+          created.error.constraint === "sps_controller_device_name_uq"
+        ) {
+          return failed("Device Name inzwischen vergeben. Datei erneut prüfen (PR-01).");
+        }
         return failed(`Controller ${controller.gaDevice}: ${created.error.code}`);
       }
       controllerRows.set(letter, created.value);
@@ -1437,7 +1484,7 @@ export class B5ImportService {
         });
         return false;
       }
-      if (entry.nameCollision) {
+      if (analysis.nameCollisions.has(entry)) {
         skipped.push({ gaDevice: entry.gaDevice, name: entry.device.name, reason: COLLISION });
         return false;
       }

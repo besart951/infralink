@@ -286,6 +286,9 @@ export const savedControllerSchema = z.object({
 });
 export const createControllerBody = z.strictObject({
   ...headerFields,
+  expected: z
+    .strictObject({ letter: z.string().regex(/^[A-Z]$/), deviceName: z.string().nullable() })
+    .optional(),
   description: headerFields.description.default(""),
   location: headerFields.location.default(""),
   ipAddress: headerFields.ipAddress.default(""),

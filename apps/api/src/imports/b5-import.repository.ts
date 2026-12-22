@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { TenantTx } from "../db/database.ts";
 import { b5References, bacnetObjects, fieldDevices, spsControllers } from "../db/schema/index.ts";
 
@@ -33,6 +33,27 @@ export class B5ImportRepository {
         target: [b5References.tenantId, b5References.controllerId, b5References.gaDevice],
       });
   }
+  /** PR-01 · Ein Vergleich der Zielnamen für den ganzen Mandanten. IDs bleiben intern. */
+  async objectOwners(
+    tx: TenantTx,
+    tenantId: string,
+    targets: ReadonlyArray<string>,
+  ): Promise<ReadonlyMap<string, string>> {
+    if (targets.length === 0) {
+      return new Map();
+    }
+    const rows = await tx
+      .select({ name: bacnetObjects.objectName, id: bacnetObjects.fieldDeviceId })
+      .from(bacnetObjects)
+      .where(
+        and(
+          eq(bacnetObjects.tenantId, tenantId),
+          sql`${bacnetObjects.objectName} = any(${sql.param(targets)}::text[])`,
+        ),
+      );
+    return new Map(rows.map((row) => [row.name, row.id]));
+  }
+
   /** Feldgeräte aller Controller eines Schaltschranks, mit Objekten. */
   async devicesOfCabinet(
     tx: TenantTx,

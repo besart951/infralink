@@ -229,6 +229,8 @@ Das Schema ist eine Mandanteneinstellung. Für die FZAG gilt der Nummerierungska
 
 Trennzeichen ist der Unterstrich: `B015_228_2111_BAA_R03Vtl14_AO01`. Der Device Name eines Controllers verwendet die erste Anlage des Schaltschranks: `B015_228_1111_BAA`.
 
+PR-01 (#244) gilt nach [KBOB 5.3.3](https://www.kbob.admin.ch/dam/de/sd-web/znxVmQA1JG7b/20211130_KBOB-Empfehlung_BACnet_2021_V2.0_Publikation_DE.pdf#page=24) über die SPS-Grenze hinweg. Der in InfraLink prüfbare Bereich entspricht dem der Device Instance (Mandant). Die Prüfung gegen Fremdsysteme im realen BACnet-Netz bleibt Teil der Inbetriebnahme. Die Zusätze .01, .02 usw. von Medienschränken stehen nur in der Schranknummer. Bei gleichem IWS-Code, Gebäude und erster Anlage überspringt der Vorschlag bereits belegte Device Names. Hat sich der angezeigte Vorschlag zwischen Öffnen und Speichern geändert, ist die neue Kennung zuerst zu bestätigen (FA-205, FA-708). Eine Korrektur oder ein Import darf keine Doppelbelegung erzeugen. Bestehende Kennungen werden nie automatisch umnummeriert. Historische Quellnamen der B5-Referenzausgabe bleiben getrennt vom Arbeitsstand.
+
 Die Description setzt sich zusammen aus Text Anlageteil + Apparat, Text-Individuell und Text-Fix, z. B. «Raum Ventil Decke 1-146 Stellwert». Text-Individuell steht in der Regel am Feldgerät und gilt für alle seine Objekte; pro Objekt darf er überschrieben werden.
 
 ## 4 Funktionale Anforderungen
@@ -336,7 +338,7 @@ Das System prüft bei jedem Speichern und zeigt Fehler direkt am betroffenen Fel
 
 | ID | Regel | Wirkung | Quelle |
 | --- | --- | --- | --- |
-| PR-01 | BACnet Object Name ist eindeutig pro SPS-Controller | Blockiert Speichern | Excel «Doublettenkontrolle» |
+| PR-01 | BACnet Object Names einschliesslich Device Names sind im BACnet-Netz eindeutig. InfraLink prüft den Arbeitsstand über alle Controller und Projekte eines Mandanten. | Blockiert Speichern | Excel «Doublettenkontrolle», KBOB 5.3.3 |
 | PR-02 | Object Name entspricht dem Namensschema des Mandanten (Kapitel 3.4), kein Teil leer | Blockiert Speichern | Fehler `B015_228__AAA_…` im Referenzprojekt |
 | PR-03 | Description höchstens 250 Zeichen, keine Zeilenumbrüche | Blockiert Speichern | RE-Entscheid, Nummerierungskatalog 3.1 |
 | PR-04 | Bezeichnung von Schaltschrank und Anlage höchstens 40 Zeichen, keine Zeilenumbrüche | Blockiert Speichern | Nummerierungskatalog 3.1 |

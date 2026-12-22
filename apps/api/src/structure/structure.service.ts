@@ -961,7 +961,12 @@ export class StructureService {
         await this.mstp.listByControllers(tx, controllerIds, context.tenantId),
       ];
       const canEdit = canEditStructure(context.member, assignments);
-      const letter = suggestControllerLetter(controllerRows.map((row) => row.letter));
+      const letter = suggestControllerLetter(
+        controllerRows.map((row) => row.letter),
+        canEdit
+          ? await this.controllers.occupiedDeviceLetters(tx, context.tenantId, cabinet)
+          : undefined,
+      );
       // FA-205, FA-206. Nur den Vorschlag auf Kollision prüfen. Die Daten der
       // belegenden SPS können einem anderen Projekt gehören.
       let controllerSuggestion: CabinetDetail["controllerSuggestion"] = null;
@@ -1732,7 +1737,10 @@ export class StructureService {
   async createController(
     context: TenantContext,
     cabinetId: string,
-    input: ControllerInput & { readonly plantIds: ReadonlyArray<string> },
+    input: ControllerInput & {
+      readonly plantIds: ReadonlyArray<string>;
+      readonly expected?: { readonly letter: string; readonly deviceName: string | null };
+    },
   ): Promise<Result<ControllerSaved, StructureError>> {
     return this.write(context, async (tx) => {
       const editable = await this.editable(
@@ -1743,15 +1751,41 @@ export class StructureService {
       if (!editable.ok) {
         return editable;
       }
-      const cabinet = editable.value;
+      // FA-205/708 · Den angezeigten Vorschlag bis zum Anlegen schützen. Wie bei der
+      // globalen Korrektur zuerst den IWS-Code, danach den Schrank sperren.
+      const previous = editable.value;
+      const iws =
+        previous.iwsCodeId === null
+          ? undefined
+          : await this.iwsCodes.forAssignment(tx, context.tenantId, previous.iwsCodeId);
+      const cabinet = await this.cabinets.find(tx, cabinetId, context.tenantId, "update");
+      if (!cabinet || previous.iwsCodeId !== cabinet.iwsCodeId) {
+        return err({ code: "VERSION_CONFLICT" });
+      }
       const header = normalizeHeader(input);
       if (!header.ok) {
         return header;
       }
       const existing = await this.controllers.listByCabinet(tx, cabinet.id, context.tenantId);
-      const letter = suggestControllerLetter(existing.map((row) => row.letter));
+      const letter = suggestControllerLetter(
+        existing.map((row) => row.letter),
+        await this.controllers.occupiedDeviceLetters(tx, context.tenantId, cabinet),
+      );
       if (!letter.ok) {
         return err(numberingError(letter.error));
+      }
+      if (input.expected !== undefined) {
+        const group = await this.groupIws.find(tx, cabinet.buildingGroupId);
+        const deviceName =
+          group && iws
+            ? this.deviceName(iws, group.number, cabinet.firstPlant, letter.value)
+            : undefined;
+        if (
+          input.expected.letter !== letter.value ||
+          input.expected.deviceName !== (deviceName ?? null)
+        ) {
+          return err({ code: "VERSION_CONFLICT" });
+        }
       }
       const instance = await this.instanceFor(tx, cabinet, letter.value, input.deviceInstance);
       if (!instance.ok) {

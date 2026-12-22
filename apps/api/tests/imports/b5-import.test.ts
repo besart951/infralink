@@ -2024,3 +2024,66 @@ test("PR-17 #243 · Vorlagenhinweise bleiben beim Abgleich auch mit Dateivorrang
   await applyChoices(owner, body, report, { default: "file", fields: {} });
   expect(await controllerDescriptionsAndLocations()).toEqual(before);
 });
+
+const mediaWorkbook = (suffix: string, deviceInstance: number) =>
+  workbook([
+    {
+      ...controller,
+      gaDevice: "AAA",
+      deviceName: "B015_228_6500_AAA",
+      cabinetNumber: "228_6500." + suffix,
+      firstPlant: 6500,
+      deviceInstance,
+      plants: [],
+    },
+  ]);
+
+test("PR-01 #244 · Beim Import kollidierende SPS eines anderen Medienschranks schon vor der Übernahme sperren", async () => {
+  const source = await mediaWorkbook("01", 2_555_228);
+  const report = await previewOf(source);
+  expect(report.blockers).toEqual([]);
+  await applyChoices(owner, source, report, { default: "infralink", fields: {} });
+  const conflict = await mediaWorkbook("02", 2_556_228);
+  const check = await previewOf(conflict);
+  expect(check.blockers).toContainEqual(expect.stringMatching(/Device Name.*PR-01/));
+  expect(check.blockers.join(" ")).not.toContain("6500.01");
+  expect((await applyAs(owner, conflict)).body).toMatchObject({ code: "BLOCKED" });
+});
+
+test("PR-01 #244 · Einen bereits belegten Object Name ausserhalb des Schranks in der Vorschau erkennen", async () => {
+  const device = secondValve("BAA", "R03", 77, 2111);
+  const file = await workbook([
+    { ...controller, plants: [{ code: 2111, name: "Raumautomation", devices: [device] }] },
+  ]);
+  const target = device.name + "_AO01";
+  const admin = h.database.admin;
+  const prior = (
+    await admin.query<{ id: string; object_name: string }>(
+      "select id,object_name from bacnet_object where tenant_id=$1 and object_name like 'B016_228_2112_%' limit 1",
+      [h.tenant],
+    )
+  ).rows[0];
+  if (!prior) {
+    throw Error("Zweites Projektgerät fehlt");
+  }
+  await admin.query("update bacnet_object set object_name=$1 where id=$2", [target, prior.id]);
+  try {
+    const check = await previewOf(file);
+    expect(check.blockers).toEqual([]);
+    expect(check.devices.find((entry) => entry.name === device.name)?.note).toContain("PR-01");
+    expect(check.issues).toContainEqual(
+      expect.objectContaining({ severity: "error", message: expect.stringContaining("PR-01") }),
+    );
+    expect(JSON.stringify(check)).not.toContain(prior.object_name);
+    expect(JSON.stringify(check)).not.toContain(prior.id);
+    expect(await applyChoices(owner, file, check, { default: "file", fields: {} })).toMatchObject({
+      devices: 0,
+      skipped: [{ name: device.name, reason: expect.stringContaining("PR-01") }],
+    });
+  } finally {
+    await admin.query("update bacnet_object set object_name=$1 where id=$2", [
+      prior.object_name,
+      prior.id,
+    ]);
+  }
+});

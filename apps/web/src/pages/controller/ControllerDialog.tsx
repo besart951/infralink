@@ -132,6 +132,9 @@ export function ControllerDialog({ tenantId, target, onClose }: Props) {
             params: { path: { id: target.cabinet.id }, header },
             body: {
               ...body,
+              expected: opened
+                ? { letter: opened.letter, deviceName: opened.deviceName }
+                : undefined,
               deviceInstance: instanceText === "" ? undefined : Number(instanceText),
               plantIds: [...plantIds],
             },
@@ -169,7 +172,11 @@ export function ControllerDialog({ tenantId, target, onClose }: Props) {
         setFieldErrors({ deviceInstance: problem.message });
         focusField("deviceInstance");
       }
-      if (problem?.code === "PR-09" || problem?.code === "VERSION_CONFLICT") {
+      if (
+        problem?.code === "PR-09" ||
+        problem?.code === "PR-01" ||
+        problem?.code === "VERSION_CONFLICT"
+      ) {
         void client.invalidateQueries({ queryKey: structureKey(tenantId) });
       }
       setError(problem?.message ?? "Keine Verbindung. Bitte erneut versuchen.");
@@ -275,7 +282,14 @@ export function ControllerDialog({ tenantId, target, onClose }: Props) {
               : (error ?? "")}
         </p>
         {stale && !unavailable && cabinet ? (
-          <Button onClick={() => setOpened(suggestion)}>Neuen Vorschlag bestätigen</Button>
+          <Button
+            onClick={() => {
+              setOpened(suggestion);
+              setError(undefined);
+            }}
+          >
+            Neuen Vorschlag bestätigen
+          </Button>
         ) : null}
         {conflicts.map(([key, label]) => (
           <div className="app-field-conflict" key={key}>

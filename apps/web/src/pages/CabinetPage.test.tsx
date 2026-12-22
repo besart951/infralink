@@ -1,3 +1,4 @@
+import type { paths } from "@infralink/api-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -150,4 +151,28 @@ test("FA-202, FA-203 #240: Anlagenstandort nur bewusst aus dem Schrank übernehm
   fireEvent.change(place, { target: { value: "0-221B" } });
   expect(place.value).toBe("0-221B");
   expect(dialog.queryByRole("button", { name: /Schrankstandort/ })).toBeNull();
+});
+
+test("FA-205 PR-01 #244 · Leerer Medienschrank nennt den tatsächlich freien Buchstaben", async () => {
+  const client = renderCabinet(true, true);
+  await screen.findByRole("button", { name: "Kopfdaten BAA" });
+  type Detail = paths["/cabinets/{id}"]["get"]["responses"][200]["content"]["application/json"];
+  client.setQueriesData<Detail>(
+    { predicate: (q) => q.queryKey.includes("cabinet") },
+    (before) =>
+      before && {
+        ...before,
+        controllers: [],
+        number: "228 6500.02",
+        firstPlant: 6500,
+        controllerSuggestion: {
+          letter: "B",
+          deviceName: "B015_228_6500_BAA",
+          deviceInstance: 1_501_228,
+          instanceTaken: true,
+        },
+      },
+  );
+  expect(await screen.findByText(/Nächste freie Kennung.*BAA/)).toBeTruthy();
+  expect(screen.queryByText(/erhält den Buchstaben A/)).toBeNull();
 });
