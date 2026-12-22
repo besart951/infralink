@@ -32,6 +32,7 @@ const first = {
   version: 3,
   gaDevice: "BAA",
   tag: "R03Vtl14",
+  mountingLocation: "G1 Küche 1-144",
   roomNumber: "1-142",
   textIndividual: "Decke 1-146",
   canEdit: true,
@@ -238,4 +239,14 @@ test("FA-210 #241 · Ein ungeprüfter B5-Altwert bleibt bei gleichem Vorschlag w
       { version: 1, name: "", roomNumber: "1-146", devices: [{ id: "first", version: 3 }] },
     ]),
   );
+});
+
+test("FA-210 #242 · Montageort neben Gerätetext prüfen, ohne ihn als Nummer vorzuschlagen", async () => {
+  openRooms();
+  fireEvent.click(await screen.findByRole("button", { name: "R03 prüfen" }));
+  await screen.findByRole("button", { name: "1-146 übernehmen" });
+  expect(screen.getByText(/R03 ist das Kürzel/)).toBeTruthy();
+  expect(screen.getAllByText(/G1 Küche 1-144/).length).toBeGreaterThan(0);
+  expect(screen.getByRole("columnheader", { name: /Montageort/ })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "1-144 übernehmen" })).toBeNull();
 });

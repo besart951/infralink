@@ -62,3 +62,16 @@ describe("stufenweise Auswahl (FA-501, FA-404)", () => {
     expect(selectableSystemParts(combinations, 9911)).toEqual([]);
   });
 });
+
+test("PR-06 #242 · Ungültige Raumcodes auch bei fehlerhaften Katalogzeilen ausschliessen", () => {
+  for (const systemPart of ["R00", "Z00", "RNN", "ZNN"]) {
+    const source: ReadonlyArray<B4Combination> = [
+      ...combinations,
+      { plantCodeRange: roomAutomation, systemPart, apparatus: "Vtl", status: "active" },
+    ];
+    expect(isRoomOrZone(systemPart)).toBe(false);
+    expect(findB4Combination(source, 2111, systemPart, "Vtl").ok).toBe(false);
+    expect(selectableSystemParts(source, 2111)).not.toContain(systemPart);
+    expect(selectableApparatus(source, 2111, systemPart)).toEqual([]);
+  }
+});

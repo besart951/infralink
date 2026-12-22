@@ -313,11 +313,21 @@ body {
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.app-room-text {
+.app-room-text,
+.app-room-result {
   display: none;
 }
-@container (width < 34rem) {
-  .app-room-preview :is(th, td):nth-child(2) {
+@container (width < 30rem) {
+  .app-room-preview :is(th, td):nth-child(n + 4) {
+    display: none;
+  }
+  .app-room-result {
+    display: block;
+    margin-block-start: var(--space-1);
+  }
+}
+@container (width < 42rem) {
+  .app-room-preview :is(th, td):is(:nth-child(2), :nth-child(3)) {
     display: none;
   }
   .app-room-preview :is(th, td) {

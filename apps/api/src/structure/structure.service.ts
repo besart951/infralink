@@ -110,6 +110,7 @@ type RoomDevice = {
   readonly tag: string;
   readonly roomNumber: string | null;
   readonly unverifiedRoomNumber: string | null;
+  readonly mountingLocation: string | null;
   readonly textIndividual: string | null;
   readonly canEdit: boolean;
   readonly lockedBy: string | null;
@@ -1598,6 +1599,7 @@ export class StructureService {
             tag: device.systemPart + device.apparatus + String(device.position).padStart(2, "0"),
             roomNumber: device.roomNumber,
             unverifiedRoomNumber: device.unverifiedRoomNumber,
+            mountingLocation: device.mountingLocation,
             textIndividual: device.textIndividual,
             lockedBy: locked ? lock.name : null,
             canEdit:

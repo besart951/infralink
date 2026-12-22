@@ -50,3 +50,18 @@ test("FA-210 #232: Widersprüchliche Köpfe betreffen alle genannten Räume ders
     expect(b5RoomProposals(rows.toReversed())).toEqual(expected);
   }
 });
+
+test("FA-210 #242 · Geschoss, Kürzel und Montageort sind keine Raumvorschläge", () => {
+  for (const text of ["UG01", "G01", "R01", "Z03", "Raum01", "G0 Zone 3", "8-Dach"]) {
+    expect(suggestRoomNumber([text])).toBeNull();
+  }
+  expect(suggestRoomNumber(["Decke 01-125"])).toBe("01-125");
+  expect(suggestRoomNumber(["01-125", "1-125"])).toBeNull();
+  const device = {
+    plant: 2111,
+    ...line("Z03", "G0 Zone 3"),
+    specification: { mountingLocation: "G1 Küche 1-144" },
+  };
+  expect(b5RoomProposals([device])).toMatchObject([{ key: "2111 Z03", number: null }]);
+  expect(b5RoomProposals([{ ...device, systemPart: "R00" }])).toEqual([]);
+});

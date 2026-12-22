@@ -4431,6 +4431,10 @@
                         "nullable": true,
                         "type": "string"
                       },
+                      "mountingLocation": {
+                        "nullable": true,
+                        "type": "string"
+                      },
                       "textIndividual": {
                         "nullable": true,
                         "type": "string"
@@ -4450,6 +4454,7 @@
                       "tag",
                       "roomNumber",
                       "unverifiedRoomNumber",
+                      "mountingLocation",
                       "textIndividual",
                       "canEdit",
                       "lockedBy"

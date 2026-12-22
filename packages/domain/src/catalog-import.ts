@@ -1,3 +1,4 @@
+import { isInvalidRoomCode } from "./b4.ts";
 import type { ObjectDataTemplate, PlantCodeRange, TemplateObject } from "./model.ts";
 import type { Result } from "./result.ts";
 import { err, ok } from "./result.ts";
@@ -402,6 +403,14 @@ function readDesignations(
       if (code === "") {
         continue;
       }
+      if (codeLetters === "B" && isInvalidRoomCode(code)) {
+        issues.push({
+          sheet,
+          row: header + offset + 2,
+          message: `Kürzel «${code}» ausserhalb von R01–R99 oder Z01–Z99 (PR-06)`,
+        });
+        continue;
+      }
       if (!/^[A-Za-z0-9]{1,3}$/.test(code)) {
         issues.push({
           sheet,
@@ -479,6 +488,14 @@ export function readB4Hierarchy(
         sheet,
         row: index + 1,
         message: `Kombination ${systemPart}${apparatus} ohne Anlageart-Bereich`,
+      });
+      continue;
+    }
+    if (isInvalidRoomCode(systemPart)) {
+      issues.push({
+        sheet,
+        row: index + 1,
+        message: `Kürzel «${systemPart}» ausserhalb von R01–R99 oder Z01–Z99 (PR-06)`,
       });
       continue;
     }

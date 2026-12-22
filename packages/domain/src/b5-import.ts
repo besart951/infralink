@@ -1,4 +1,4 @@
-import { canonicalSystemPart, findB4Combination } from "./b4.ts";
+import { canonicalSystemPart, findB4Combination, isInvalidRoomCode } from "./b4.ts";
 import type { B5Issue, B5Object, B5ReadController, B5ReadDevice, B5ReadObject } from "./b5.ts";
 import { b2ReferenceLookup, NO_STATE_TEXT, plantOfName } from "./b5.ts";
 import type { CatalogTemplate, StateTextEntry } from "./catalog-import.ts";
@@ -161,6 +161,7 @@ export type B5ImportPlan = {
   readonly devices: ReadonlyArray<B5PlannedDevice>;
   readonly variants: ReadonlyArray<B5PlannedVariant>;
   readonly issues: ReadonlyArray<B5Issue>;
+  readonly blockers: ReadonlyArray<string>;
 };
 
 const IWS = /^([A-Z])0*(\d{1,3})$/;
@@ -522,6 +523,7 @@ export function planB5Import(
   const devices: Array<Omit<B5PlannedDevice, "nameCollision">> = [];
   const variants = new Map<string, B5PlannedVariant & { devices: Array<string> }>();
   const issues: Array<B5Issue> = [];
+  const blockers: Array<string> = [];
   const b4 = { unknownRows: 0, unknownDevices: 0, missingPlant: 0 };
   const issue = (sheet: string, row: number, severity: B5Issue["severity"], message: string) =>
     issues.push({ sheet, row, severity, message });
@@ -537,6 +539,16 @@ export function planB5Import(
       gaDevice: controller.gaDevice,
     };
     for (const device of controller.devices) {
+      const headers = [device, ...(device.additionalHeaders ?? [])];
+      const invalid = headers.filter((header) => isInvalidRoomCode(header.systemPart));
+      if (invalid.length > 0) {
+        for (const header of invalid) {
+          const message = `Ungültiges Kürzel «${header.systemPart}». Raum oder Zone von R01–R99 bzw. Z01–Z99 angeben (PR-02).`;
+          issue(controller.sheet, header.row, "error", message);
+          blockers.push(`${controller.sheet} Zeile ${header.row} ${message}`);
+        }
+        continue;
+      }
       for (const object of device.objects) {
         const original = object.stateTextReference;
         const target = reference(object.stateText, original);
@@ -568,7 +580,7 @@ export function planB5Import(
       }
       // PR-06 prüft jede Quellzeile, auch wenn der Import die Objekte unter einem Namen bündelt.
       const unknownBefore = b4.unknownRows;
-      for (const header of [device, ...(device.additionalHeaders ?? [])]) {
+      for (const header of headers) {
         const known =
           header === device
             ? b4Known
@@ -767,7 +779,7 @@ export function planB5Import(
     }
     return { ...device, nameCollision };
   });
-  return { b4, devices: plannedDevices, variants: [...variants.values()], issues };
+  return { b4, devices: plannedDevices, variants: [...variants.values()], issues, blockers };
 }
 
 // ── Abgleich vorhandener Feldgeräte (Pflichtenheft 6.2, ADR 0007, zweiter Schritt) ─────────────

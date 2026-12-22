@@ -226,6 +226,7 @@ export const roomDeviceSchema = z.object({
   tag: z.string(),
   roomNumber: z.string().nullable(),
   unverifiedRoomNumber: z.string().nullable(),
+  mountingLocation: z.string().nullable(),
   textIndividual: z.string().nullable(),
   canEdit: z.boolean(),
   lockedBy: z.string().nullable(),

@@ -342,6 +342,21 @@ describe("B5-Import (6.2, T-02, ADR 0007)", () => {
     expect(report.applied).toBeNull();
   });
 
+  test("FA-210, PR-02 #242 · Ungültiges Kürzel vor dem Anlegen sperren", async () => {
+    for (const systemPart of ["R00", "Z00", "RNN", "ZNN"]) {
+      const devices = [{ ...valve, systemPart }];
+      const body = await workbook([
+        { ...controller, plants: [{ code: 2111, name: "Raumregulierung", devices }] },
+      ]);
+      const report = await previewOf(body);
+      expect(report.blockers).toContainEqual(
+        expect.stringMatching(new RegExp(systemPart + ".*01.*99")),
+      );
+      expect(report.roomProposals).toEqual([]);
+      expect((await applyAs(owner, body)).body).toMatchObject({ code: "BLOCKED" });
+    }
+  });
+
   test("FA-210 #232 – eindeutigen Vorschlag zeigen und falsche Bestätigung verwerfen", async () => {
     const body = await file();
     expect(await previewOf(body)).toMatchObject({

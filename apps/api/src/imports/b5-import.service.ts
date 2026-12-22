@@ -672,6 +672,7 @@ export class B5ImportService {
       targetIws && { iws: targetIws, buildingGroup: number.buildingGroup },
     );
 
+    blockers.push(...plan.blockers);
     if (cabinet && !iwsRow && plan.devices.length) {
       blockers.push(
         "Dem Schaltschrank fehlt der IWS-Code für die Zielnamen. Bitte zuerst am Schaltschrank zuordnen (PR-02).",

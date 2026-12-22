@@ -1,3 +1,4 @@
+import { isInvalidRoomCode } from "./b4.ts";
 import type { IwsCode } from "./model.ts";
 import type { Result } from "./result.ts";
 import { err, ok } from "./result.ts";
@@ -133,6 +134,7 @@ function formatSegment(
       const { systemPart = "", apparatus = "", position } = parts;
       const tag = `${systemPart}${apparatus}${position === undefined ? "" : pad(position, 2)}`;
       return CODE3.test(systemPart) &&
+        !isInvalidRoomCode(systemPart) &&
         CODE3.test(apparatus) &&
         position !== undefined &&
         inRange(position, 1, 99)
@@ -241,7 +243,12 @@ export function parseObjectName(
         break;
       case "deviceTag": {
         const match = DEVICE_TAG.exec(value);
-        if (match?.[1] === undefined || match[2] === undefined || match[3] === undefined) {
+        if (
+          match?.[1] === undefined ||
+          isInvalidRoomCode(match[1]) ||
+          match[2] === undefined ||
+          match[3] === undefined
+        ) {
           return nameError(segment, value);
         }
         parts.systemPart = match[1];

@@ -870,7 +870,7 @@ describe("MS/TP unter der SPS (FA-209, FA-552)", () => {
 
 const pick = (id: string, version = 1) => ({ id, version });
 
-test("FA-210 #233 – nur ausgewählte Geräte ändern, Sperre und Konflikt rollen die ganze Auswahl zurück", async () => {
+test("FA-210 #233 #242 – nur ausgewählte Geräte ändern, Sperre und Konflikt rollen die ganze Auswahl zurück", async () => {
   const room = roomSchema.parse(
     (
       await h.call(planner, "post", `/plants/${ids.plant2111}/rooms`, {
@@ -893,6 +893,11 @@ test("FA-210 #233 – nur ausgewählte Geräte ändern, Sperre und Konflikt roll
   };
   const first = await create(87, "Decke 1-146");
   const second = await create(88, "Zuluft 1-146");
+  // FA-210 #242 · Der Montageort in Spalte BB ist unabhängig von Spalte R.
+  await h.database.admin.query("update field_device set specification=$1 where id=$2", [
+    { mountingLocation: "G1 Küche 1-144" },
+    first,
+  ]);
   const original = await detail(first);
   const preview = await h.call(planner, "get", path + "/devices");
   expect(preview.status).toBe(200);
@@ -901,6 +906,7 @@ test("FA-210 #233 – nur ausgewählte Geräte ändern, Sperre und Konflikt roll
       id: first,
       roomNumber: "1-146",
       textIndividual: "Decke 1-146",
+      mountingLocation: "G1 Küche 1-144",
       gaDevice: "BAA",
       canEdit: true,
     },
@@ -946,6 +952,7 @@ test("FA-210 #233 – nur ausgewählte Geräte ändern, Sperre und Konflikt roll
     roomNumber: "1-148",
     version: 2,
     textIndividual: "Decke 1-146",
+    specification: { mountingLocation: "G1 Küche 1-144" },
   });
   expect(after.objects).toEqual(original.objects);
   expect((await detail(second)).device).toMatchObject({ roomNumber: "1-146", version: 1 });

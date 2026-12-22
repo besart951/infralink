@@ -328,6 +328,7 @@ export class FieldDeviceRepository {
         unverifiedRoomNumber: sql<
           string | null
         >`case when not ${fieldDevices.roomNumberConfirmed} then ${fieldDevices.roomNumber} end`,
+        mountingLocation: sql<string | null>`${fieldDevices.specification} ->> 'mountingLocation'`,
         textIndividual: fieldDevices.textIndividual,
         controllerLetter: spsControllers.letter,
         status: spsControllers.status,
