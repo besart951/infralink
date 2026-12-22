@@ -1016,15 +1016,30 @@ test("FA-210 #241: Migration markiert nur nachgewiesene Altwerte des B5-Imports"
     if (!update) {
       throw new Error("Datenabgleich in 0026 fehlt");
     }
-    await client.query(update);
+    expect((await client.query(update)).rowCount).toBe(1);
+    expect((await client.query(update)).rowCount).toBe(0);
+    const migrated = await client.query(
+      "select old_values, new_values from audit_log where entity_id=$1 and operation='update'",
+      [devices[0]],
+    );
+    expect(migrated.rows).toMatchObject([
+      {
+        old_values: { roomNumber: "Zuluft 1-146", roomNumberConfirmed: true },
+        new_values: { roomNumber: "Zuluft 1-146", roomNumberConfirmed: false },
+      },
+    ]);
+    const events = await client.query(
+      "select visibility, visibility_id from domain_event where entity='field_device' and operation='bulk-update' and tx_id=pg_current_xact_id()",
+    );
+    expect(events.rows).toEqual([{ visibility: "cabinet", visibility_id: ids.cabinet }]);
     const rows = await client.query(
-      "select position, room_number, room_number_confirmed from field_device where id=any($1::uuid[]) order by position",
+      "select position, version, room_number, room_number_confirmed from field_device where id=any($1::uuid[]) order by position",
       [devices],
     );
     expect(rows.rows).toEqual([
-      { position: 71, room_number: "Zuluft 1-146", room_number_confirmed: false },
-      { position: 72, room_number: "Zuluft 1-146", room_number_confirmed: true },
-      { position: 73, room_number: "Zuluft 1-146", room_number_confirmed: true },
+      { position: 71, version: 2, room_number: "Zuluft 1-146", room_number_confirmed: false },
+      { position: 72, version: 2, room_number: "Zuluft 1-146", room_number_confirmed: true },
+      { position: 73, version: 1, room_number: "Zuluft 1-146", room_number_confirmed: true },
     ]);
   } finally {
     await client.query("rollback");
@@ -1057,10 +1072,19 @@ test("FA-210, PR-16 #241: Nur ausgewählte B5-Altwerte werden zu bestätigten Ge
   const first = await create(84);
   const other = await create(85);
   const admin = h.database.admin;
-  await admin.query("update field_device set room_number_confirmed = false where id in ($1, $2)", [
-    first,
-    other,
-  ]);
+  const oldDraft = await detail(other);
+  await admin.query(
+    "update field_device set room_number_confirmed = false, version=version+1 where id in ($1, $2)",
+    [first, other],
+  );
+  // FA-708: Ein vor 0026 offener Entwurf darf seinen Altwert nicht still bestätigen.
+  const stale = await h.call(
+    planner,
+    "put",
+    `/field-devices/${other}`,
+    saveBody(oldDraft, { textIndividual: "Entwurf vor Migration" }),
+  );
+  expect(stale.status).toBe(409);
   const before = await detail(first);
   expect(before.device.roomNumber).toBeNull();
   expect(before.findings).toEqual(
@@ -1084,19 +1108,19 @@ test("FA-210, PR-16 #241: Nur ausgewählte B5-Altwerte werden zu bestätigten Ge
     roomNumber: "1-146",
     name: room.name,
     version: room.version,
-    devices: [pick(first)],
+    devices: [pick(first, 2)],
   });
   expect(save.status).toBe(200);
   const confirmed = await detail(first);
   expect(confirmed.device).toMatchObject({
-    version: 2,
+    version: 3,
     roomNumber: "1-146",
     textIndividual: "Decke 1-146",
   });
   expect(confirmed.findings.some((item) => item.rule === "PR-16")).toBe(false);
   expect(confirmed.objects).toEqual(before.objects);
   const pending = await detail(other);
-  expect(pending.device).toMatchObject({ version: 1, roomNumber: null });
+  expect(pending.device).toMatchObject({ version: 2, roomNumber: null });
   const update = (current: Detail, changes: JsonBody) =>
     h.call(planner, "put", `/field-devices/${other}`, saveBody(current, changes));
   expect((await update(pending, { textIndividual: "Zuluft 1-146" })).status).toBe(200);
@@ -1111,6 +1135,18 @@ test("FA-210, PR-16 #241: Nur ausgewählte B5-Altwerte werden zu bestätigten Ge
   ).toEqual([{ room_number: "1-146", room_number_confirmed: false }]);
   expect((await update(changed, { roomNumber: "1-146" })).status).toBe(200);
   expect((await detail(other)).device.roomNumber).toBe("1-146");
+  // FA-704: Bestätigung bei gleichbleibendem Text ist im Verlauf erkennbar.
+  const audit = await admin.query(
+    "select entity_id,old_values,new_values from audit_log where entity='field_device' and operation='update' and entity_id in ($1,$2) order by id",
+    [first, other],
+  );
+  const unverified = { roomNumber: "1-146", roomNumberConfirmed: false };
+  const accepted = { roomNumber: "1-146", roomNumberConfirmed: true };
+  expect(audit.rows).toMatchObject([
+    { entity_id: first, old_values: unverified, new_values: accepted },
+    { entity_id: other, old_values: unverified, new_values: unverified },
+    { entity_id: other, old_values: unverified, new_values: accepted },
+  ]);
 });
 
 describe("Rechte nach Status (Pflichtenheft 2.3, T-07)", () => {

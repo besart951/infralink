@@ -29,12 +29,24 @@ import type { ControllerRow } from "../structure/controller.repository.ts";
 import type { Actor } from "../structure/actor.ts";
 
 type ControllerRef = Pick<ControllerRow, "id" | "tenantId">;
-export type FieldDeviceRow = typeof fieldDevices.$inferSelect;
+export type FieldDeviceRow = typeof fieldDevices.$inferSelect & {
+  readonly unverifiedRoomNumber?: string | null;
+};
 
 /** FA-210 #241: Der Rohwert ist nur in der Vorschau sichtbar. PR-16, Duplikate und
  * normale Änderungen erhalten bis zur Bestätigung eine offene Nummer. */
 function forEditing(device: FieldDeviceRow): FieldDeviceRow {
-  return device.roomNumberConfirmed ? device : { ...device, roomNumber: null };
+  return device.roomNumberConfirmed
+    ? device
+    : { ...device, unverifiedRoomNumber: device.roomNumber, roomNumber: null };
+}
+
+/** FA-704: Auch wenn nur der Prüfstatus wechselt, bleibt der gespeicherte Text nachvollziehbar. */
+function roomAudit(row: Pick<FieldDeviceRow, "roomNumber" | "unverifiedRoomNumber">) {
+  return {
+    roomNumber: row.unverifiedRoomNumber ?? row.roomNumber,
+    roomNumberConfirmed: row.unverifiedRoomNumber == null,
+  };
 }
 export type BacnetObjectRow = typeof bacnetObjects.$inferSelect;
 
@@ -368,7 +380,9 @@ export class FieldDeviceRepository {
   async setRoomNumber(
     tx: TenantTx,
     actor: Actor,
-    selected: ReadonlyArray<Pick<FieldDeviceRow, "id" | "roomNumber" | "controllerId">>,
+    selected: ReadonlyArray<
+      Pick<FieldDeviceRow, "id" | "roomNumber" | "unverifiedRoomNumber" | "controllerId">
+    >,
     number: string,
   ) {
     const changes = selected.filter((row) => row.roomNumber !== number);
@@ -400,8 +414,8 @@ export class FieldDeviceRepository {
       changes.map((row) => ({
         entityId: row.id,
         operation: "update",
-        oldValues: { controllerId: row.controllerId, roomNumber: row.roomNumber },
-        newValues: { controllerId: row.controllerId, roomNumber: number },
+        oldValues: { controllerId: row.controllerId, ...roomAudit(row) },
+        newValues: { controllerId: row.controllerId, ...roomAudit({ roomNumber: number }) },
       })),
     );
   }
@@ -706,7 +720,7 @@ export class FieldDeviceRepository {
       oldValues: {
         position: before.position,
         textIndividual: before.textIndividual,
-        roomNumber: before.roomNumber,
+        ...roomAudit(before),
         templateVersion: before.templateVersion,
         // Entfernte Objekte bleiben mit Namen nachvollziehbar (FA-513).
         removedObjectNames: removedNames.join(", "),
@@ -714,7 +728,7 @@ export class FieldDeviceRepository {
       newValues: {
         position: device.position,
         textIndividual: device.textIndividual,
-        roomNumber: device.roomNumber,
+        ...roomAudit(device),
         templateVersion: device.templateVersion,
         objects: objects.length,
         added,
