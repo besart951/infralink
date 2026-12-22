@@ -96,7 +96,7 @@ export const controlCabinets = pgTable(
       .$type<NumberStatus>()
       .notNull()
       .default("provisional"),
-    /** Bemerkungen aus der Anlagedatenbank (Kapitel 6.1). */
+    /** Lokale Notiz in InfraLink (Kapitel 6.1). */
     remark: text("remark"),
     /** Bemerkung aus der Anlagedatenbank; der Import ändert nur diese, nie `remark` (Pflichtenheft 6.1). */
     importRemark: text("import_remark"),
@@ -145,13 +145,15 @@ export const plants = pgTable(
     buildingGroupId: uuid("building_group_id").notNull(),
     controlCabinetId: uuid("control_cabinet_id").notNull(),
     code: smallint("code").notNull(),
+    /** FA-202 · Die Herkunft bleibt unabhängig von der Bestätigung der Nummer (FA-204). */
+    fromPlantDatabase: boolean("from_plant_database").notNull().default(false),
     name: varchar("name", { length: 40 }).notNull(),
     roomNumber: text("room_number"),
     numberStatus: varchar("number_status", { length: 16 })
       .$type<NumberStatus>()
       .notNull()
       .default("provisional"),
-    /** Bemerkungen aus der Anlagedatenbank (Kapitel 6.1). */
+    /** Lokale Notiz in InfraLink (Kapitel 6.1). */
     remark: text("remark"),
     /** Bemerkung aus der Anlagedatenbank; der Import ändert nur diese, nie `remark` (Pflichtenheft 6.1). */
     importRemark: text("import_remark"),

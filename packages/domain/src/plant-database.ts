@@ -323,6 +323,7 @@ export type ExistingStructure = {
     readonly id: string;
     readonly buildingGroupId: string;
     readonly controlCabinetId: string;
+    readonly fromPlantDatabase: boolean;
     readonly code: number;
     readonly name: string;
     readonly roomNumber: string | null;
@@ -511,6 +512,7 @@ export function planPlantDatabaseImport(
         same(existingPlant.importRemark, plant.remark) ? undefined : "remark",
         same(existingPlant.importIssue, plant.issue) ? undefined : "importIssue",
         existingPlant.numberStatus === "confirmed" ? undefined : "numberStatus",
+        existingPlant.fromPlantDatabase ? undefined : "fromPlantDatabase",
       ].filter((change): change is string => change !== undefined);
       plants.push({
         ...base,

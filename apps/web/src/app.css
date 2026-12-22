@@ -825,6 +825,32 @@ body {
   gap: var(--space-3);
 }
 
+.il-btn.app-plant-link {
+  padding-inline: 0;
+  font-family: var(--font-mono);
+  text-underline-offset: 0.2em;
+}
+.app-plant-data {
+  margin: 0;
+  display: grid;
+  gap: var(--space-3);
+}
+.app-plant-data:empty {
+  display: none;
+}
+.app-plant-data dt {
+  color: var(--ink-muted);
+}
+.app-plant-data dd {
+  margin: var(--space-1) 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.app-form textarea.il-input {
+  resize: vertical;
+}
+
+.il-btn.app-plant-link,
 .il-btn.app-object-link {
   color: var(--accent-ink);
   text-decoration: underline;

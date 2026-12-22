@@ -197,6 +197,7 @@ export class PlantDatabaseImportRepository {
           buildingGroupId,
           controlCabinetId,
           code: entry.code,
+          fromPlantDatabase: true,
           name: entry.plant.name,
           roomNumber: entry.plant.roomNumber ?? null,
           importRemark: entry.plant.remark ?? null,
@@ -216,6 +217,7 @@ export class PlantDatabaseImportRepository {
       await tx
         .update(plants)
         .set({
+          fromPlantDatabase: true,
           name: entry.plant.name,
           roomNumber: entry.plant.roomNumber ?? null,
           importRemark: entry.plant.remark ?? null,

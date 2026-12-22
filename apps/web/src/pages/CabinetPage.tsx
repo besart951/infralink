@@ -30,6 +30,7 @@ import { TableScroll } from "../shell/TableScroll.tsx";
 import { ControllerDialog } from "./controller/ControllerDialog.tsx";
 import { ControllerPlants } from "./controller/ControllerPlants.tsx";
 import { MstpDialog } from "./controller/MstpDialog.tsx";
+import { PlantDetailsDialog } from "./PlantDetailsDialog.tsx";
 import { PlantRooms } from "./PlantRooms.tsx";
 
 const route = getRouteApi("/m/$tenantId/schraenke/$cabinetId");
@@ -58,6 +59,7 @@ export function CabinetPage() {
   const notify = useNotify();
   const [editOpen, setEditOpen] = useState(false);
   const [plantOpen, setPlantOpen] = useState(false);
+  const [plantIdOpen, setPlantIdOpen] = useState<string>();
   const [roomsFor, setRoomsFor] = useState<string>();
   const [controllerOpen, setControllerOpen] = useState<string>();
   const [bus, setBus] = useState<{ controllerId: string; deviceId?: string }>();
@@ -111,6 +113,7 @@ export function CabinetPage() {
     );
   }
   const current = detail.controllers.find((row) => row.id === controllerOpen);
+  const dataPlant = detail.plants.find((plant) => plant.id === plantIdOpen);
   const roomPlant = detail.plants.find((plant) => plant.id === roomsFor);
   const owner = member !== undefined && canEditMasterData(member);
   const busParent = detail.controllers.find((row) => row.id === bus?.controllerId);
@@ -270,7 +273,17 @@ export function CabinetPage() {
             <tbody>
               {detail.plants.map((plant) => (
                 <tr key={plant.id}>
-                  <td className="il-mono">{plant.number}</td>
+                  <td className="il-mono">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="app-plant-link"
+                      aria-label={`Anlage ${plant.number} · Stammdaten und Notiz`}
+                      onClick={() => setPlantIdOpen(plant.id)}
+                    >
+                      {plant.number}
+                    </Button>
+                  </td>
                   <td>
                     {detail.controllers.some((c) => c.plantIds.includes(plant.id)) ? (
                       <div className="app-actions">
@@ -452,6 +465,14 @@ export function CabinetPage() {
 
       {editOpen ? (
         <EditCabinetDialog tenantId={tenantId} detail={detail} onClose={() => setEditOpen(false)} />
+      ) : null}
+      {dataPlant ? (
+        <PlantDetailsDialog
+          tenantId={tenantId}
+          plant={dataPlant}
+          canEdit={detail.canEdit}
+          onClose={() => setPlantIdOpen(undefined)}
+        />
       ) : null}
       {roomPlant ? (
         <PlantRooms

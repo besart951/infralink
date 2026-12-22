@@ -95,6 +95,7 @@ export type StructureError =
   | { readonly code: "IWS_HAS_OBJECTS" }
   | { readonly code: "MEDIA_CABINET" }
   | { readonly code: "SPECIAL_NUMBER"; readonly reason: "media-plant" | "no-schema" }
+  | { readonly code: "PLANT_DATABASE_LEADING" }
   | { readonly code: "PLANT_ELSEWHERE"; readonly cabinet: string }
   /** In Prüfung, freigegeben oder abgenommen: für alle gesperrt (Pflichtenheft 2.4). */
   | { readonly code: "LOCKED"; readonly name: string }
@@ -1390,8 +1391,8 @@ export class StructureService {
     plantId: string,
     version: number,
     values: {
-      readonly name: string;
-      readonly roomNumber: string | null;
+      readonly name?: string;
+      readonly roomNumber?: string | null;
       readonly remark: string | null;
     },
   ): Promise<Result<PlantRow, StructureError>> {
@@ -1400,12 +1401,23 @@ export class StructureService {
       if (!found.ok) {
         return found;
       }
+      const { plant } = found.value;
+      if (plant.version !== version) {
+        return err({ code: "VERSION_CONFLICT" });
+      }
+      if (
+        plant.fromPlantDatabase &&
+        ((values.name !== undefined && values.name !== plant.name) ||
+          (values.roomNumber !== undefined && values.roomNumber !== plant.roomNumber))
+      ) {
+        return err({ code: "PLANT_DATABASE_LEADING" });
+      }
       const updated = await this.plants.update(
         tx,
         actorOf(context),
-        found.value.plant,
+        plant,
         version,
-        values,
+        plant.fromPlantDatabase ? { remark: values.remark } : values,
       );
       return updated.ok ? updated : err(fromWrite(updated.error));
     });

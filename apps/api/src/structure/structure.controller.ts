@@ -131,6 +131,12 @@ function httpError(error: StructureError): never {
       throw apiError(403, "FORBIDDEN", "Dafür fehlen Ihnen die Rechte.");
     case "NOT_FOUND":
       throw apiError(404, "NOT_FOUND", "Nicht gefunden.");
+    case "PLANT_DATABASE_LEADING":
+      throw apiError(
+        409,
+        "PLANT_DATABASE_LEADING",
+        "Bezeichnung und Anlagenraum werden in der Anlagedatenbank gepflegt. Sie können eine lokale Notiz speichern.",
+      );
     case "VERSION_CONFLICT":
       throw apiError(409, "VERSION_CONFLICT", "Der Datensatz wurde inzwischen geändert.");
     case "DUPLICATE":

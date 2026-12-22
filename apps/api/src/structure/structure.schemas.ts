@@ -155,6 +155,7 @@ export type ConfirmBody = z.infer<typeof confirmBody>;
 
 export const plantSchema = z.object({
   id: z.uuid(),
+  fromPlantDatabase: z.boolean(),
   controlCabinetId: z.uuid(),
   code: z.int(),
   name: z.string(),
@@ -181,8 +182,8 @@ export const createPlantBody = z
   });
 export type CreatePlantBody = z.infer<typeof createPlantBody>;
 export const updatePlantBody = z.strictObject({
-  name: singleLine(40),
-  roomNumber: optionalText,
+  name: singleLine(40).optional(),
+  roomNumber: optionalText.optional(),
   remark: optionalText,
   version,
 });

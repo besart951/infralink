@@ -25,6 +25,7 @@ const CHANGE_LABEL: ReadonlyMap<string, string> = new Map([
   ["remark", "Bemerkung"],
   ["importIssue", "Markierung"],
   ["numberStatus", "bestätigt"],
+  ["fromPlantDatabase", "Stammdaten aus Anlagedatenbank übernehmen"],
 ]);
 
 type Mode = "preview" | "apply";
