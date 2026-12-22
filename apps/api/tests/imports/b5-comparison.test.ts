@@ -7,7 +7,7 @@ import { catalogImportReportSchema } from "../../src/catalog/catalog.schemas.ts"
 import { writeWorkbook } from "../../src/exports/workbook.ts";
 import { fromSwissWallClock } from "../../src/imports/workbook.ts";
 import { developmentNameChoices } from "../../src/imports/development-b5-choices.ts";
-import { b5ImportReportSchema } from "../../src/imports/imports.schemas.ts";
+import { b5ImportReportSchema, importReportSchema } from "../../src/imports/imports.schemas.ts";
 import { insertId } from "../db/database.fixture.ts";
 import { auditEdeExports } from "../exports/ede-audit.ts";
 import { exportCabinet } from "../support/export-job.ts";
@@ -433,7 +433,12 @@ async function roundTrip(h: Harness, master: Buffer, original: Buffer) {
   };
   const plants = process.env.T03_PLANTS;
   if (plants) {
-    const result = await h.upload(owner, "/imports/plant-database", await readFile(plants));
+    const path = "/imports/plant-database";
+    const file = await readFile(plants);
+    const { checksum } = importReportSchema.parse(
+      (await h.upload(owner, path + "/preview", file)).body,
+    );
+    const result = await h.upload(owner, path + "?checksum=" + checksum, file);
     expect(result.status).toBe(200);
   }
   const beforeB5 = await plantCodes();

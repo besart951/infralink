@@ -13,12 +13,18 @@ import { err, objectAuditChanges, ok, snapshotObject } from "@infralink/domain";
 import type { SQL } from "drizzle-orm";
 import { and, asc, count, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import type { ObjectAudit } from "../db/change-log.ts";
-import { recordChange, recordObjectAudit } from "../db/change-log.ts";
+import { recordAuditBatch, recordChange, recordObjectAudit } from "../db/change-log.ts";
 import { changeStamp } from "../db/change-stamp.ts";
 import type { TenantTx } from "../db/database.ts";
 import type { WriteError } from "../db/guarded.ts";
 import { guarded } from "../db/guarded.ts";
-import { bacnetObjects, fieldDevices, plants } from "../db/schema/index.ts";
+import {
+  bacnetObjects,
+  fieldDevices,
+  plants,
+  mstpDevices,
+  spsControllers,
+} from "../db/schema/index.ts";
 import type { ControllerRow } from "../structure/controller.repository.ts";
 import type { Actor } from "../structure/actor.ts";
 
@@ -292,6 +298,99 @@ export class FieldDeviceRepository {
         asc(fieldDevices.position),
       )
       .then((rows) => rows.map((row) => ({ ...row.device, plantCode: row.plantCode })));
+  }
+
+  /** FA-210 · Über alle SPS und Busblätter der Anlage. Beim Schreiben die gewählten Zeilen sperren. */
+  async inRoom(
+    tx: TenantTx,
+    tenantId: string,
+    plantId: string,
+    code: string,
+    selected?: ReadonlyArray<string>,
+  ) {
+    const query = tx
+      .select({
+        id: fieldDevices.id,
+        version: fieldDevices.version,
+        controllerId: fieldDevices.controllerId,
+        systemPart: fieldDevices.systemPart,
+        apparatus: fieldDevices.apparatus,
+        position: fieldDevices.position,
+        roomNumber: fieldDevices.roomNumber,
+        textIndividual: fieldDevices.textIndividual,
+        controllerLetter: spsControllers.letter,
+        status: spsControllers.status,
+        bus: mstpDevices.letter,
+        deviceType: mstpDevices.deviceTypeLetter,
+      })
+      .from(fieldDevices)
+      .innerJoin(
+        spsControllers,
+        and(
+          eq(fieldDevices.controllerId, spsControllers.id),
+          eq(spsControllers.tenantId, tenantId),
+        ),
+      )
+      .leftJoin(
+        mstpDevices,
+        and(eq(fieldDevices.mstpDeviceId, mstpDevices.id), eq(mstpDevices.tenantId, tenantId)),
+      )
+      .where(
+        and(
+          eq(fieldDevices.tenantId, tenantId),
+          eq(fieldDevices.plantId, plantId),
+          eq(fieldDevices.systemPart, code),
+          selected ? inArray(fieldDevices.id, [...selected]) : undefined,
+        ),
+      )
+      .orderBy(
+        asc(spsControllers.letter),
+        asc(fieldDevices.apparatus),
+        asc(fieldDevices.position),
+        asc(fieldDevices.id),
+      );
+    return selected ? query.for("update", { of: fieldDevices }) : query;
+  }
+
+  /** Nur auf den gesperrten Zeilen der Auswahl. Objekte und Text-Individuell bleiben unverändert. */
+  async setRoomNumber(
+    tx: TenantTx,
+    actor: Actor,
+    selected: ReadonlyArray<Pick<FieldDeviceRow, "id" | "roomNumber" | "controllerId">>,
+    number: string,
+  ) {
+    const changes = selected.filter((row) => row.roomNumber !== number);
+    if (changes.length === 0) {
+      return;
+    }
+    await tx
+      .update(fieldDevices)
+      .set({
+        roomNumber: number,
+        version: sql`${fieldDevices.version} + 1`,
+        updatedAt: sql`now()`,
+        ...changeStamp(actor.actorId),
+      })
+      .where(
+        and(
+          eq(fieldDevices.tenantId, actor.tenantId),
+          inArray(
+            fieldDevices.id,
+            changes.map((row) => row.id),
+          ),
+        ),
+      );
+    await recordAuditBatch(
+      tx,
+      actor,
+      "field_device",
+      changes.map((row) => ({
+        entityId: row.id,
+        operation: "update",
+        oldValues: { controllerId: row.controllerId, roomNumber: row.roomNumber },
+        newValues: { controllerId: row.controllerId, roomNumber: number },
+      })),
+    );
   }
 
   async find(tx: TenantTx, id: string): Promise<FieldDeviceRow | undefined> {
@@ -589,6 +688,7 @@ export class FieldDeviceRepository {
       oldValues: {
         position: before.position,
         textIndividual: before.textIndividual,
+        roomNumber: before.roomNumber,
         templateVersion: before.templateVersion,
         // Entfernte Objekte bleiben mit Namen nachvollziehbar (FA-513).
         removedObjectNames: removedNames.join(", "),
@@ -596,6 +696,7 @@ export class FieldDeviceRepository {
       newValues: {
         position: device.position,
         textIndividual: device.textIndividual,
+        roomNumber: device.roomNumber,
         templateVersion: device.templateVersion,
         objects: objects.length,
         added,

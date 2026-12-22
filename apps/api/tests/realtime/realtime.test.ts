@@ -123,7 +123,11 @@ async function detail(agent: TestAgent, id: string) {
 
 beforeAll(async () => {
   h = await startHarness();
-  await h.member("owner", "mte@fzag.example");
+  const ownerId = await h.member("owner", "mte@fzag.example");
+  await h.database.admin.query(
+    "update tenant_member set display_name=$1 where tenant_id=$2 and user_id=$3",
+    ["Anja MTE", h.tenant, ownerId],
+  );
   const plannerId = await h.member("planner", "planer@planer.example");
   await h.member("planner", "fremd@planer.example");
   const readerId = await h.member("planner", "leser@planer.example");
@@ -313,12 +317,12 @@ describe("Sperre pro Feldgerät (T-13, FA-706)", () => {
     b.send({ type: "lock", fieldDeviceId: ids.device });
     expect(await b.waitFor(isLockResult)).toMatchObject({
       ok: false,
-      holder: { name: "mte@fzag.example" },
+      holder: { name: "Anja MTE" },
     });
     const list = deviceListSchema.parse(
       (await h.call(planner, "get", `/controllers/${ids.controller}/field-devices`)).body,
     );
-    expect(list.devices[0]?.lockedBy).toMatchObject({ name: "mte@fzag.example" });
+    expect(list.devices[0]?.lockedBy).toMatchObject({ name: "Anja MTE" });
     const current = await detail(planner, ids.device);
     const body = {
       version: current.device.version,
@@ -377,7 +381,7 @@ describe("Sperre nur für Bearbeitende (Review M8)", () => {
 });
 
 describe("Präsenz (Pflichtenheft 7.4)", () => {
-  test("wer am selben Controller arbeitet, erscheint ohne Neuladen", async () => {
+  test("FA-101, FA-706 #238: Präsenz am Controller verwendet denselben Mandantennamen wie die Sperre", async () => {
     const a = await connect("mte@fzag.example");
     const b = await connect("planer@planer.example");
     const c = await connect("fremd@planer.example");
@@ -386,7 +390,7 @@ describe("Präsenz (Pflichtenheft 7.4)", () => {
     b.send({ type: "view", controllerId: ids.controller, fieldDeviceId: null });
     const presence = await b.waitFor(presenceWith(2));
     expect(presence.entries.map((entry) => entry.name).toSorted()).toEqual([
-      "mte@fzag.example",
+      "Anja MTE",
       "planer@planer.example",
     ]);
     c.send({ type: "view", controllerId: ids.controller, fieldDeviceId: null });

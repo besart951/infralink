@@ -21,6 +21,18 @@ function changes(entries: ReadonlyArray<[string, ReadonlyArray<[DraftField, stri
 }
 
 describe("Speicherstand aus dem Entwurf (FA-554)", () => {
+  test("PR-16 #231 – Raumnummer separat ändern und leeren, Text und Objekte bewahren", () => {
+    const original = saveBodyOf(detail, detail.device.version, new Map());
+    const edit = (number: string) =>
+      saveBodyOf(
+        detail,
+        original.version,
+        changes([[deviceKey(DEVICE), [["roomNumber", number]]]]),
+      );
+    expect(edit(" 1-148 ")).toEqual({ ...original, roomNumber: "1-148" });
+    expect(edit("  ")).toEqual({ ...original, roomNumber: null });
+  });
+
   test("FA-708: fehlende Objekte und geleerte Platzhalter bleiben im Entwurf erkennbar", () => {
     const key = placeholderKey(DEVICE, "AO01", "remark");
     expect(changedPlaceholders(DEVICE, [key, placeholderKey("anderes", "AO01", "remark")])).toEqual(

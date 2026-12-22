@@ -282,13 +282,28 @@ export async function recordObjectAudit(
   actor: { readonly tenantId: string; readonly actorId: string | undefined },
   entries: ReadonlyArray<ObjectAudit>,
 ): Promise<void> {
+  return recordAuditBatch(
+    tx,
+    actor,
+    "bacnet_object",
+    entries.map(({ objectId, ...values }) => ({ entityId: objectId, ...values })),
+  );
+}
+
+/** FA-704. Eine Historienzeile pro Datensatz, blockweise zur zugehörigen Massenänderung. */
+export async function recordAuditBatch(
+  tx: TenantTx,
+  actor: { readonly tenantId: string; readonly actorId: string | undefined },
+  entity: "bacnet_object" | "field_device",
+  entries: ReadonlyArray<Omit<ObjectAudit, "objectId"> & { readonly entityId: string }>,
+): Promise<void> {
   for (let start = 0; start < entries.length; start += 500) {
     await tx.insert(auditLog).values(
       entries.slice(start, start + 500).map((entry) => ({
         tenantId: actor.tenantId,
         actorId: actor.actorId,
-        entity: "bacnet_object",
-        entityId: entry.objectId,
+        entity,
+        entityId: entry.entityId,
         operation: entry.operation,
         oldValues: entry.oldValues,
         newValues: entry.newValues,

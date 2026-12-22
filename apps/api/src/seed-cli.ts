@@ -202,7 +202,13 @@ try {
 
   // 4. Anlagedatenbank (optional): Gebäudegruppen, Schaltschränke, Anlagen, Räume.
   if (values.plants !== undefined) {
-    const plants = await upload(importReportSchema, "/imports/plant-database", values.plants);
+    const path = "/imports/plant-database";
+    const report = await upload(importReportSchema, path + "/preview", values.plants);
+    const plants = await upload(
+      importReportSchema,
+      path + "?checksum=" + report.checksum,
+      values.plants,
+    );
     say(
       `Anlagedatenbank übernommen: ${plants.summary.cabinets.create} Schaltschränke, ` +
         `${plants.summary.plants.create} Anlagen neu.`,

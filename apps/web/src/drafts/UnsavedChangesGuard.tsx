@@ -8,11 +8,13 @@ import { Button, Dialog } from "../design-system/index.ts";
  */
 export function UnsavedChangesGuard({
   dirty,
+  formSaving = false,
   allowSamePathNavigation = false,
   onDiscard,
   controllerDraft,
 }: {
   readonly dirty: boolean;
+  readonly formSaving?: boolean;
   /** Nur für Ansichten, deren Entwurf bei identischem Pfad bestehen bleibt. */
   readonly allowSamePathNavigation?: boolean;
   readonly onDiscard: () => void;
@@ -37,7 +39,7 @@ export function UnsavedChangesGuard({
     controllerDraft?.onDismiss();
     blocker.reset?.();
   };
-  const saving = controllerDraft?.saving === true;
+  const saving = formSaving || controllerDraft?.saving === true;
   return (
     <Dialog
       open={open}

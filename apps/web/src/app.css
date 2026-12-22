@@ -302,6 +302,87 @@ body {
   gap: var(--space-2);
 }
 
+.app-table-scroll:has(> :is(.app-plant-table, .app-room-preview)) {
+  container-type: inline-size;
+}
+.app-plant-table .app-actions {
+  flex-wrap: wrap;
+}
+.app-plant-table .il-td-name,
+.app-room-preview td {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.app-room-text {
+  display: none;
+}
+@container (width < 34rem) {
+  .app-room-preview :is(th, td):nth-child(2) {
+    display: none;
+  }
+  .app-room-preview :is(th, td) {
+    padding-inline: var(--space-1);
+  }
+  .app-room-preview th {
+    white-space: normal;
+  }
+  .app-room-text {
+    display: block;
+    margin-block-start: var(--space-1);
+  }
+}
+@container (width < 42rem) {
+  .app-plant-table thead {
+    position: absolute;
+    clip-path: inset(50%);
+    inline-size: var(--space-1);
+    overflow: hidden;
+  }
+  .app-plant-table,
+  .app-plant-table tbody {
+    display: block;
+  }
+  .app-plant-table tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    border-block-end: 1px solid var(--line);
+    padding: var(--space-2);
+  }
+  .app-plant-table td,
+  .app-plant-table td:first-child {
+    border: 0;
+    padding: var(--space-1) var(--space-2);
+  }
+  .app-plant-table td:nth-child(3),
+  .app-plant-table td:last-child {
+    grid-column: 1/-1;
+  }
+  .app-plant-table td:nth-child(4) {
+    grid-column: 1/-1;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .app-plant-table td:nth-child(4)::before {
+    content: "Anlagenraum ";
+    color: var(--ink-muted);
+  }
+}
+.app-room-actions {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.app-room-preview label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  white-space: nowrap;
+}
+.app-room-preview input {
+  accent-color: var(--accent);
+}
+
 .app-sps-table .app-actions {
   align-items: center;
 }
@@ -744,6 +825,32 @@ body {
   gap: var(--space-3);
 }
 
+.il-btn.app-plant-link {
+  padding-inline: 0;
+  font-family: var(--font-mono);
+  text-underline-offset: 0.2em;
+}
+.app-plant-data {
+  margin: 0;
+  display: grid;
+  gap: var(--space-3);
+}
+.app-plant-data:empty {
+  display: none;
+}
+.app-plant-data dt {
+  color: var(--ink-muted);
+}
+.app-plant-data dd {
+  margin: var(--space-1) 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.app-form textarea.il-input {
+  resize: vertical;
+}
+
+.il-btn.app-plant-link,
 .il-btn.app-object-link {
   color: var(--accent-ink);
   text-decoration: underline;
@@ -1036,7 +1143,19 @@ body {
   background: var(--bad-soft);
 }
 
+.app-field-conflict[data-dirty="true"] .il-input {
+  border-color: var(--warn);
+  box-shadow: inset var(--space-1) 0 var(--warn);
+}
+
+@media (forced-colors: active) {
+  .app-field-conflict[data-dirty="true"] .il-input {
+    border-inline-start: var(--space-1) double Highlight;
+  }
+}
+
 .app-field-conflict {
+  min-inline-size: 0;
   display: grid;
   gap: var(--space-1);
 }
@@ -1345,6 +1464,13 @@ body {
   border-radius: var(--radius-md);
 }
 
+.app-room-proposals {
+  min-inline-size: 0;
+}
+.app-room-proposals > details > .app-table-scroll {
+  max-block-size: 40vh;
+  margin-block-start: var(--space-2);
+}
 .app-merge-options,
 .app-choice {
   display: flex;

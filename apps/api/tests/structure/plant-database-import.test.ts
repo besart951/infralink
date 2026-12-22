@@ -1,4 +1,5 @@
 import "reflect-metadata";
+import { waitForConcurrentWrite } from "../support/concurrent-write.ts";
 import { REFERENCE_PLANTS } from "../support/reference-plants.ts";
 import type { INestApplication } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
@@ -9,6 +10,8 @@ import writeXlsxFile from "write-excel-file/node";
 import { AppModule } from "../../src/app.module.ts";
 import { readSettings } from "../../src/config/app-settings.ts";
 import { configureApp, configureCors } from "../../src/http/configure-app.ts";
+import type { UpdatePlantBody } from "../../src/structure/structure.schemas.ts";
+import { plantSchema } from "../../src/structure/structure.schemas.ts";
 import { importReportSchema } from "../../src/imports/imports.schemas.ts";
 import type { Mail, Mailer } from "../../src/mail/mailer.ts";
 import type { TestDatabase } from "../db/database.fixture.ts";
@@ -107,10 +110,16 @@ function referenceRows(name: (code: number) => string): ReadonlyArray<Cells> {
 }
 
 async function upload(agent: TestAgent, path: string, file: Buffer): Promise<request.Response> {
-  return agent
-    .post(path)
-    .set("X-Tenant-Id", database.tenantA)
-    .attach("file", file, "anlagedatenbank.xlsx");
+  const post = agent.post(path);
+  if (path === "/imports/plant-database") {
+    const preview = await agent
+      .post(path + "/preview")
+      .set("X-Tenant-Id", database.tenantA)
+      .attach("file", file, "anlagedatenbank.xlsx");
+    const { checksum } = importReportSchema.parse(preview.body);
+    post.query({ checksum });
+  }
+  return post.set("X-Tenant-Id", database.tenantA).attach("file", file, "anlagedatenbank.xlsx");
 }
 
 async function member(type: "owner" | "planner", email: string): Promise<void> {
@@ -342,6 +351,26 @@ describe("Import der Anlagedatenbank (FA-202, Pflichtenheft 6.1)", () => {
     );
   });
 
+  test("FA-202 #237: Markierte Konflikte zählen nicht als übernommene Markierung", async () => {
+    const file = await workbook(
+      ["1111", "1111", "1116", "1116", "1721"].map((code) =>
+        row({
+          IWS: "B15",
+          Schaltschrank_Nr: "228 " + code + " 00",
+          Schaltschrankbezeichnung: "Test",
+          Anlage_Nr: "228 2100",
+          Anlagebezeichnung: "Test",
+        }),
+      ),
+    );
+    const report = importReportSchema.parse(
+      (await upload(owner, "/imports/plant-database/preview", file)).body,
+    );
+    expect(report.summary.plants).toMatchObject({ create: 1, conflict: 3 });
+    expect(report.summary.marked).toBe(1);
+    expect(report.errors.map((error) => error.row)).toEqual([5, 6, 7]);
+  });
+
   test("T-01, FA-202: Wiederholung und Schrankkonflikt erhalten die 21 Anlagen", async () => {
     const path = "/imports/plant-database";
     const cabinet = HEADER.indexOf("Schaltschrank_Nr");
@@ -391,5 +420,217 @@ describe("Import der Anlagedatenbank (FA-202, Pflichtenheft 6.1)", () => {
       ]);
       expect(await referencePlants()).toEqual(initial);
     }
+  });
+
+  test("FA-202 #234: Anlagedatenbank schützt Name und Raum, lokale Notiz bleibt beim Folgeimport", async () => {
+    const rows = referenceRows((code) => `Anlage ${code}`);
+    const endpoint = "/imports/plant-database";
+    expect((await upload(owner, endpoint, await workbook(rows))).status).toBe(200);
+    const saved = (await referencePlants()).find((plant) => plant.code === 2111);
+    if (!saved) {
+      throw Error("Referenzanlage fehlt");
+    }
+    const path = "/plants/" + saved.id;
+    const data = {
+      name: saved.name,
+      roomNumber: saved.room_number,
+      remark: "Vor Ort prüfen",
+      version: saved.version,
+    };
+    const send = (body: UpdatePlantBody) =>
+      owner.patch(path).set("X-Tenant-Id", database.tenantA).send(body);
+    for (const patch of [{ name: "Lokal geändert" }, { roomNumber: "9-999" }]) {
+      const rejected = await send({ ...data, ...patch });
+      expect(rejected.status).toBe(409);
+      expect(rejected.body).toMatchObject({ code: "PLANT_DATABASE_LEADING" });
+    }
+    // FA-302: Ein Planer ohne Zuordnung erfährt auch nicht, dass es den Schrank gibt.
+    expect((await planner.patch(path).set("X-Tenant-Id", database.tenantA).send(data)).status).toBe(
+      404,
+    );
+    const changed = await send({ remark: data.remark, version: saved.version });
+    expect(changed.status).toBe(200);
+    expect(changed.body).toMatchObject({
+      fromPlantDatabase: true,
+      name: saved.name,
+      remark: data.remark,
+      roomNumber: "1-125",
+      version: saved.version + 1,
+    });
+    expect((await send(data)).status).toBe(409);
+    const follow = rows.map((cells) =>
+      String(cells[HEADER.indexOf("Anlage_Nr")]).replace(" ", "") === "2282111"
+        ? row({
+            IWS: "B15",
+            Schaltschrank_Nr: "228 1111 00",
+            Schaltschrankbezeichnung: "Klimazentrale",
+            R_Nr_S: "1-125",
+            Anlage_Nr: "228 2111",
+            Anlagebezeichnung: "Raumregelung",
+            R_Nr_AN: "1-147",
+            Bemerkung_AN: "Hinweis aus Excel",
+          })
+        : cells,
+    );
+    expect((await upload(owner, endpoint, await workbook(follow))).status).toBe(200);
+    const detail = await owner
+      .get("/cabinets/" + saved.control_cabinet_id)
+      .set("X-Tenant-Id", database.tenantA);
+    expect(detail.body).toMatchObject({
+      plants: expect.arrayContaining([
+        expect.objectContaining({
+          id: saved.id,
+          name: "Raumregelung",
+          roomNumber: "1-147",
+          fromPlantDatabase: true,
+          remark: data.remark,
+          importRemark: "Hinweis aus Excel",
+          version: saved.version + 2,
+        }),
+      ]),
+    });
+    const outdated = await send({ ...data, version: saved.version + 1 });
+    expect(outdated.body).toMatchObject({ code: "VERSION_CONFLICT" });
+  });
+
+  test("FA-202 #234: Der gewählte Prüfbericht bindet Excel-Datei und geplante Änderungen bis zur Übernahme", async () => {
+    const path = "/imports/plant-database";
+    const base = await workbook(referenceRows((code) => "Anlage " + code));
+    expect((await upload(owner, path, base)).status).toBe(200);
+    const file = await workbook(referenceRows((code) => "Prüfstand " + code));
+    const preview = importReportSchema.parse((await upload(owner, path + "/preview", file)).body);
+    const before = (await referencePlants()).find((row) => row.code === 2111);
+    if (!before) {
+      throw Error("2111 fehlt");
+    }
+    const apply = (buffer: Buffer) =>
+      owner
+        .post(path)
+        .query({ checksum: preview.checksum })
+        .set("X-Tenant-Id", database.tenantA)
+        .attach("file", buffer, "anlagen.xlsx");
+    const noPreview = await owner
+      .post(path)
+      .set("X-Tenant-Id", database.tenantA)
+      .attach("file", file, "anlagen.xlsx");
+    expect(noPreview.status).toBe(400);
+    expect((await apply(base)).status).toBe(409);
+    const db = database.admin;
+    try {
+      await db.query("update plant set code=2113,version=version+1 where id=$1", [before.id]);
+      expect((await apply(file)).body).toMatchObject({ code: "VERSION_CONFLICT" });
+      const after = await referencePlants();
+      expect(after.find((entry) => entry.code === 2111)).toBeUndefined();
+      expect(after.some((entry) => entry.name.startsWith("Prüfstand"))).toBe(false);
+    } finally {
+      await db.query("update plant set code=2111,version=version+1 where id=$1 and code=2113", [
+        before.id,
+      ]);
+    }
+  });
+
+  test("FA-202, FA-204 #234: Parallele Nummernkorrektur bricht die ganze Stammdatenübernahme ab", async () => {
+    const base = referenceRows((code) => `Anlage ${code}`);
+    const path = "/imports/plant-database";
+    expect((await upload(owner, path, await workbook(base))).status).toBe(200);
+    const orig = (await referencePlants()).find((row) => row.code === 2111);
+    if (!orig) {
+      throw Error("2111 fehlt");
+    }
+    const db = database.admin;
+    const lock = await db.connect();
+    try {
+      const file = await workbook(referenceRows((code) => `Neue Bezeichnung ${code}`));
+      const { checksum } = importReportSchema.parse(
+        (await upload(owner, path + "/preview", file)).body,
+      );
+      await lock.query("begin");
+      await lock.query("update plant set code=2113,version=version+1 where id=$1", [orig.id]);
+      const request = owner
+        .post(path)
+        .query({ checksum })
+        .set("X-Tenant-Id", database.tenantA)
+        .attach("file", file, "quelle.xlsx");
+      const response = await waitForConcurrentWrite(lock, request);
+      expect(response.status).toBe(409);
+      expect(response.body).toMatchObject({ code: "VERSION_CONFLICT" });
+      const after = await referencePlants();
+      expect(after.find((row) => row.id === orig.id)).toMatchObject({
+        code: 2113,
+        name: orig.name,
+        version: orig.version + 1,
+      });
+      expect(after.some((row) => row.name.startsWith("Neue Bezeichnung"))).toBe(false);
+    } finally {
+      await lock.query("rollback");
+      lock.release();
+      await db.query("update plant set code=2111,version=version+1 where id=$1 and code=2113", [
+        orig.id,
+      ]);
+    }
+  });
+
+  test("FA-202, FA-204 #234: Auch bei gleichem Namen und bestätigter Nummer wechselt die Herkunft erst mit Übernahme", async () => {
+    await upload(
+      owner,
+      "/imports/plant-database",
+      await workbook(referenceRows((code) => `Anlage ${code}`)),
+    );
+    const first = (await referencePlants())[0];
+    if (!first) {
+      throw Error("Schaltschrank fehlt");
+    }
+    const path = "/cabinets/" + first.control_cabinet_id + "/plants";
+    const tenant = database.tenantA;
+    const created = await owner
+      .post(path)
+      .set("X-Tenant-Id", tenant)
+      .send({ code: 2112, name: "Eigene Anlage", roomNumber: "1-111" });
+    expect(created.status).toBe(201);
+    const plant = plantSchema.parse(created.body);
+    expect(plant).toMatchObject({ fromPlantDatabase: false, numberStatus: "provisional" });
+    const update = "/plants/" + plant.id;
+    const data = { name: "Raumregelung West", roomNumber: "1-125", remark: "Lokal" };
+    const saved = await owner
+      .patch(update)
+      .set("X-Tenant-Id", tenant)
+      .send({ ...data, version: plant.version });
+    expect(saved.body).toMatchObject({ ...data, version: 2 });
+    const confirmed = await owner
+      .post(update + "/confirm")
+      .set("X-Tenant-Id", tenant)
+      .send({ version: 2 });
+    expect(confirmed.body).toMatchObject({
+      fromPlantDatabase: false,
+      numberStatus: "confirmed",
+      version: 3,
+    });
+    const file = await workbook([
+      ...referenceRows((code) => `Anlage ${code}`),
+      row({
+        IWS: "B15",
+        Schaltschrank_Nr: "228 1111 00",
+        Schaltschrankbezeichnung: "Klimazentrale",
+        R_Nr_S: "1-125",
+        Anlage_Nr: "228 2112",
+        Anlagebezeichnung: data.name,
+        R_Nr_AN: data.roomNumber,
+      }),
+    ]);
+    for (const endpoint of ["/imports/plant-database/preview", "/imports/plant-database"]) {
+      const report = importReportSchema.parse((await upload(owner, endpoint, file)).body);
+      expect(report.plants.find((row) => row.number === "228 2112")?.changes).toEqual([
+        "fromPlantDatabase",
+      ]);
+    }
+    const next = await owner
+      .patch(update)
+      .set("X-Tenant-Id", tenant)
+      .send({ ...data, roomNumber: "9-999", version: 4 });
+    expect(next.body).toMatchObject({ code: "PLANT_DATABASE_LEADING" });
+    const repeat = importReportSchema.parse(
+      (await upload(owner, "/imports/plant-database/preview", file)).body,
+    );
+    expect(repeat.plants.find((row) => row.number === "228 2112")).toBeUndefined();
   });
 });

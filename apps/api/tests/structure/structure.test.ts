@@ -1244,3 +1244,42 @@ describe("Nummern von Schrank und erster Anlage (FA-204, geklärt am 8.12.2026)"
     expect(codes).toEqual([7112, 7113, 7114]);
   });
 });
+
+test("FA-209 #235: paralleles Anlegen unter BAA übernimmt nur die bestätigte Vorschau", async () => {
+  const detail = async () =>
+    cabinetDetailSchema
+      .parse((await call(owner, "get", "/cabinets/" + ids.cabinet)).body)
+      .controllers.find((c) => c.letter === "B");
+  const before = await detail();
+  if (!before) {
+    throw Error("BAA fehlt");
+  }
+  const path = "/controllers/" + before.id + "/mstp-devices";
+  expect((await call(owner, "post", path, { name: "Bus", expectedGaDevice: "BBB" })).status).toBe(
+    400,
+  );
+  expect((await call(owner, "post", path, { name: "Bus", expectedGaDevice: "ABA" })).status).toBe(
+    409,
+  );
+  const writes = await Promise.all(
+    ["Nord", "West"].map((name) => call(owner, "post", path, { name, expectedGaDevice: "BBA" })),
+  );
+  expect(writes.map((result) => result.status).sort((a, b) => a - b)).toEqual([201, 409]);
+  expect(writes.find((r) => r.status === 409)?.body).toMatchObject({
+    code: "MSTP_PREVIEW_CHANGED",
+  });
+  const [bus] = (await detail())?.mstpDevices ?? [];
+  if (!bus) {
+    throw Error("BBA fehlt");
+  }
+  expect(bus.gaDevice).toBe("BBA");
+  const renamed = await call(owner, "patch", "/mstp-devices/" + bus.id, {
+    version: bus.version,
+    name: "Raumregler",
+  });
+  expect(renamed.body).toMatchObject({ gaDevice: "BBA", name: "Raumregler" });
+  expect((await call(owner, "post", path, { name: "Süd", expectedGaDevice: "BCA" })).status).toBe(
+    201,
+  );
+  expect((await detail())?.mstpDevices.map((row) => row.gaDevice)).toEqual(["BBA", "BCA"]);
+});

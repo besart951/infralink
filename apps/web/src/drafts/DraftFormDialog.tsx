@@ -1,12 +1,12 @@
 import type { ReactNode } from "react";
 import { useId, useLayoutEffect, useState } from "react";
-import { Button, Dialog, DraftStatus } from "../../design-system/index.ts";
+import { Button, Dialog, DraftStatus } from "../design-system/index.ts";
 
 export type FormState = { readonly dirty: boolean; readonly saving: boolean } | undefined;
 
-/** FA-554: Das Formular bleibt unter der Rückfrage montiert. Der Controller schützt den
- * gemeinsamen Seitenwechsel, damit ein Abbruch auch den Listenentwurf erhält. */
-export function DeviceFormDialog({
+/** FA-554: Das Formular bleibt unter der Rückfrage montiert. Die Seite schützt den
+ * gemeinsamen Seitenwechsel über den gemeldeten Entwurfsstand. */
+export function DraftFormDialog({
   title,
   wide = false,
   dirty,
@@ -20,7 +20,7 @@ export function DeviceFormDialog({
   readonly wide?: boolean;
   readonly dirty: boolean;
   readonly saving: boolean;
-  readonly onStateChange: (state: FormState) => void;
+  readonly onStateChange?: ((state: FormState) => void) | undefined;
   readonly onClose: () => void;
   readonly submit: ReactNode;
   readonly children: ReactNode;
@@ -28,8 +28,8 @@ export function DeviceFormDialog({
   const [confirm, setConfirm] = useState(false);
   const explanation = useId();
   useLayoutEffect(() => {
-    onStateChange({ dirty, saving });
-    return () => onStateChange(undefined);
+    onStateChange?.({ dirty, saving });
+    return () => onStateChange?.(undefined);
   }, [onStateChange, dirty, saving]);
 
   function requestClose() {
@@ -81,10 +81,7 @@ export function DeviceFormDialog({
           </>
         }
       >
-        <p id={explanation}>
-          Die Eingaben in diesem Dialog gehen verloren. Änderungen in der Objektliste bleiben
-          erhalten.
-        </p>
+        <p id={explanation}>Nur die Eingaben in diesem Dialog gehen verloren.</p>
       </Dialog>
     </>
   );

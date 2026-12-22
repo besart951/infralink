@@ -1,4 +1,5 @@
 import type { PlantCodeRange } from "./model.ts";
+import { formatGaDevice } from "./naming.ts";
 import type { Result } from "./result.ts";
 import { err, ok } from "./result.ts";
 import type { RoomKind } from "./values.ts";
@@ -102,6 +103,22 @@ export function suggestControllerLetter(
   return next.ok ? ok(LETTERS.charAt(next.value)) : next;
 }
 
+/**
+ * FA-209. Die SPS belegt A. Auch importierte Geräte anderer Art belegen
+ * ihren zweiten Buchstaben. Neue Geräte verwenden immer die Geräteart A.
+ */
+export function suggestMstpDevice(
+  controller: string,
+  usedLetters: Iterable<string>,
+): { readonly letter: string; readonly gaDevice: string } | null {
+  const next = suggestControllerLetter(["A", ...usedLetters]);
+  if (!next.ok) {
+    return null;
+  }
+  const ga = formatGaDevice(controller, next.value, "A");
+  return ga.ok ? { letter: next.value, gaDevice: ga.value } : null;
+}
+
 /** Index eines Controller-Buchstabens: A = 0, B = 1 … */
 export function controllerIndex(letter: string): number {
   return LETTERS.indexOf(letter);
@@ -182,4 +199,22 @@ export function suggestInstanceNumber(
   existingForTypeAndController: Iterable<number>,
 ): Result<number, NumberingError> {
   return nextAfterHighest(existingForTypeAndController, 1, 4_194_302, "Instanznummer");
+}
+
+/** FA-210 · Nur in Spalte R erkennbare Nummern im Format der Referenz vorschlagen.
+ * Eine Bestätigung durch den Planer bleibt auch bei nur einem Treffer erforderlich. */
+export function suggestRoomNumber(texts: ReadonlyArray<string>): string | null {
+  let candidate: string | null = null;
+  for (const text of texts) {
+    for (const match of text.matchAll(/(?:^|[\s(/,;])(\d{1,2}-\d{3}[A-Za-z]?)(?=$|[\s)/,;])/gu)) {
+      const number = match[1];
+      if (number !== undefined) {
+        if (candidate !== null && candidate !== number) {
+          return null;
+        }
+        candidate = number;
+      }
+    }
+  }
+  return candidate;
 }

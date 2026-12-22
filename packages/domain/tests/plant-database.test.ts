@@ -253,6 +253,7 @@ describe("Abgleich planen (Pflichtenheft 6.1)", () => {
       plants: [
         {
           id: "p",
+          fromPlantDatabase: true,
           buildingGroupId: "g",
           controlCabinetId: "c",
           code: 1111,
@@ -326,6 +327,7 @@ describe("Abgleich planen (Pflichtenheft 6.1)", () => {
       plants: [
         {
           id: "p2",
+          fromPlantDatabase: false,
           buildingGroupId: "g",
           controlCabinetId: "x",
           code: 2111,

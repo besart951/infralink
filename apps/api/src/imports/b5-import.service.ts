@@ -41,6 +41,7 @@ import {
   formatRoomCode,
   hwPointsText,
   isRoomOrZone,
+  b5RoomProposals,
   nextProjectVariant,
   ok,
   parseB5Iws,
@@ -124,6 +125,7 @@ type HeaderDifference = FieldDifference & {
 export type B5Choices = {
   readonly default: "file" | "infralink";
   readonly fields: Readonly<Record<string, "file" | "infralink">>;
+  readonly confirmedRooms?: Readonly<Record<string, string>> | undefined;
   readonly versions: {
     readonly devices: Readonly<Record<string, number>>;
     readonly controllers: Readonly<Record<string, number>>;
@@ -170,6 +172,7 @@ export type B5ImportReport = {
   readonly catalogVersion: { readonly id: string; readonly label: string };
   readonly cabinet: string;
   readonly structure: ReadonlyArray<StructureItem>;
+  readonly roomProposals: ReturnType<typeof b5RoomProposals>;
   readonly controllers: ReadonlyArray<{
     readonly gaDevice: string;
     readonly exists: boolean;
@@ -906,21 +909,23 @@ export class B5ImportService {
         differences: [...differences, ...vlanDiff],
       });
     }
-    const roomKeys = new Set<string>();
-    for (const entry of plan.devices) {
-      if (isRoomOrZone(entry.device.systemPart)) {
-        roomKeys.add(`${entry.device.plant} ${entry.device.systemPart}`);
+    // FA-210 · Das Kürzel gilt je Anlage, auch über mehrere SPS- und Busblätter hinweg.
+    const knownRooms = new Set<string>();
+    for (const plant of existing.plants) {
+      if (!plantCodes.has(plant.code)) {
+        continue;
+      }
+      for (const room of await this.rooms.listByPlant(tx, plant.id)) {
+        knownRooms.add(`${plant.code} ${formatRoomCode(room.kind, room.index)}`);
       }
     }
-    for (const key of [...roomKeys].toSorted()) {
-      const [code, room] = key.split(" ");
-      const plant = existing.plants.find((entry) => String(entry.code) === code);
-      const present =
-        plant !== undefined &&
-        (await this.rooms.listByPlant(tx, plant.id)).some(
-          (entry) => formatRoomCode(entry.kind, entry.index) === room,
-        );
-      structure.push({ kind: "room", label: key, exists: present });
+    const roomProposals: Array<B5ImportReport["roomProposals"][number]> = [];
+    for (const proposal of b5RoomProposals(plan.devices.map(({ device }) => device))) {
+      const exists = knownRooms.has(proposal.key);
+      structure.push({ kind: "room", label: proposal.key, exists });
+      if (!exists) {
+        roomProposals.push(proposal);
+      }
     }
 
     // Feldgeräte: neu, gleich, abweichend, nur in InfraLink.
@@ -1092,6 +1097,7 @@ export class B5ImportService {
       catalogVersion: { id: version.id, label: version.label },
       cabinet: cabinetLabel,
       structure,
+      roomProposals,
       controllers: controllerReports,
       devices: deviceReports,
       variants: plan.variants.map((variant) => ({
@@ -1181,6 +1187,14 @@ export class B5ImportService {
   > {
     const actor = actorOf(context);
     const { controllers, number, plan, existing, project, sheetCodes } = analysis;
+    const proposals = new Map(analysis.report.roomProposals.map((item) => [item.key, item.number]));
+    for (const [key, selected] of Object.entries(choices.confirmedRooms ?? {})) {
+      if (proposals.get(key) !== selected) {
+        return failed(
+          `Raumnummer für ${key} stimmt nicht mehr mit der Vorschau überein. Datei erneut prüfen.`,
+        );
+      }
+    }
     const skipped: Array<Skipped> = [];
     let structureCount = 0;
     const [first] = controllers;
@@ -1452,7 +1466,7 @@ export class B5ImportService {
         }
       }
     }
-    // Räume und Zonen aus Anlageteil und Text-Individuell.
+    // Nur einzeln bestätigte Nummern für neue Räume. Gerätetexte bleiben am Gerät.
     const roomsByPlant = new Map<string, Set<string>>();
     for (const entry of fresh) {
       const plant = plantsByCode.get(entry.device.plant);
@@ -1469,15 +1483,18 @@ export class B5ImportService {
         roomsByPlant.set(plant.id, present);
       }
       const code = entry.device.systemPart;
+      const key = `${entry.device.plant} ${code}`;
       if (present.has(code)) {
         continue;
       }
+      const confirmed = choices.confirmedRooms?.[key];
       const created = await this.rooms.create(tx, actor, {
         plantId: plant.id,
         kind: code.charAt(0) === "Z" ? "Z" : "R",
         index: Number(code.slice(1)),
-        roomNumber: entry.device.textIndividual,
-        name: entry.device.textIndividual,
+        roomNumber: confirmed ?? "",
+        numberConfirmed: confirmed !== undefined,
+        name: "",
       });
       if (!created.ok) {
         return failed(`Raum ${entry.device.plant} ${code}: ${created.error.code}`);

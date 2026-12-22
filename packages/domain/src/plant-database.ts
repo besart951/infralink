@@ -2,6 +2,7 @@ import { formatCabinetNumber, MEDIA_PLANT_CODE, parseCabinetNumber } from "./for
 import type { IwsCode } from "./model.ts";
 import type { Result } from "./result.ts";
 import { err, ok } from "./result.ts";
+import { assertNever } from "./values.ts";
 import type { NumberStatus } from "./values.ts";
 
 /**
@@ -259,9 +260,8 @@ export function groupPlantDatabase(rows: ReadonlyArray<PlantDatabaseRow>): Group
       });
       continue;
     }
-    if (draft.plants.some((plant) => plant.code === code)) {
-      continue;
-    }
+    // Erst der Bestandsabgleich erkennt, ob wiederholte Zeilen ein gültiges
+    // Ziel haben oder jede einzeln als Zuordnungskonflikt zu melden ist.
     const name = cleanName(row.plantName === "" ? plantLabel(group, code) : row.plantName);
     draft.plants.push({
       row: row.row,
@@ -323,6 +323,7 @@ export type ExistingStructure = {
     readonly id: string;
     readonly buildingGroupId: string;
     readonly controlCabinetId: string;
+    readonly fromPlantDatabase: boolean;
     readonly code: number;
     readonly name: string;
     readonly roomNumber: string | null;
@@ -352,6 +353,22 @@ export type PlantPlan = {
   readonly id: string | undefined;
   readonly changes: ReadonlyArray<string>;
 };
+
+/** FA-601. Zuordnungskonflikte und unveränderte Daten zählen nicht als Änderungen. */
+export function isPlantDatabaseChange(
+  action: PlantPlan["action"] | CabinetPlan["action"],
+): boolean {
+  switch (action) {
+    case "create":
+    case "update":
+      return true;
+    case "unchanged":
+    case "conflict":
+      return false;
+    default:
+      return assertNever(action);
+  }
+}
 
 export type ImportPlan = {
   readonly newGroups: ReadonlyArray<number>;
@@ -467,7 +484,15 @@ export function planPlantDatabaseImport(
     for (const plant of cabinet.plants) {
       const key = plantKey(cabinet.buildingGroup, plant.code, label);
       const firstMention = seenPlants.get(key);
-      if (firstMention !== undefined) {
+      const existingPlant = plantByKey.get(key);
+      // Gültige Wiederholungen desselben Schranks erzeugen genau eine Anlage.
+      if (
+        firstMention === label &&
+        (!existingPlant || existingPlant.controlCabinetId === current?.id)
+      ) {
+        continue;
+      }
+      if (firstMention !== undefined && firstMention !== label) {
         errors.push({
           row: plant.row,
           message: `Anlage ${plantLabel(cabinet.buildingGroup, plant.code)} steht schon unter Schaltschrank ${firstMention} (Zeile wird nicht übernommen)`,
@@ -484,7 +509,6 @@ export function planPlantDatabaseImport(
         continue;
       }
       seenPlants.set(key, label);
-      const existingPlant = plantByKey.get(key);
       const base = {
         buildingGroup: cabinet.buildingGroup,
         code: plant.code,
@@ -511,6 +535,7 @@ export function planPlantDatabaseImport(
         same(existingPlant.importRemark, plant.remark) ? undefined : "remark",
         same(existingPlant.importIssue, plant.issue) ? undefined : "importIssue",
         existingPlant.numberStatus === "confirmed" ? undefined : "numberStatus",
+        existingPlant.fromPlantDatabase ? undefined : "fromPlantDatabase",
       ].filter((change): change is string => change !== undefined);
       plants.push({
         ...base,

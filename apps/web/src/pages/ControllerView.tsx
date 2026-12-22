@@ -35,7 +35,7 @@ import { useListDraft } from "../drafts/use-list-draft.ts";
 import { LoadError } from "../feedback/LoadError.tsx";
 import { useNotify } from "../feedback/toaster.tsx";
 import { expectOk } from "./catalog/shared.ts";
-import type { FormState } from "./controller/DeviceFormDialog.tsx";
+import type { FormState } from "../drafts/DraftFormDialog.tsx";
 import { ControllerDialog } from "./controller/ControllerDialog.tsx";
 import { CreateDeviceDialog } from "./controller/CreateDeviceDialog.tsx";
 import type { DraftField } from "./controller/device-draft.ts";

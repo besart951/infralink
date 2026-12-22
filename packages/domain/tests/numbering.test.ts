@@ -2,6 +2,7 @@ import { describe, expect, test } from "vite-plus/test";
 import {
   formatRoomCode,
   suggestControllerLetter,
+  suggestMstpDevice,
   suggestDeviceInstance,
   suggestInstanceNumber,
   suggestMediaCabinetSuffix,
@@ -131,5 +132,17 @@ describe("Räume, Medienschränke, Instanznummern", () => {
       ok: false,
       error: { code: "NO_FREE_NUMBER", scope: "Position" },
     });
+  });
+});
+
+describe("FA-209 #235: MS/TP-Kennung unter BAA", () => {
+  test("der zweite Buchstabe beginnt mit B, die Geräteart bleibt A", () => {
+    expect(suggestMstpDevice("B", [])).toEqual({ letter: "B", gaDevice: "BBA" });
+    expect(suggestMstpDevice("B", ["B", "B"])).toEqual({ letter: "C", gaDevice: "BCA" });
+    expect(suggestMstpDevice("B", ["B", "Z"])).toEqual({ letter: "C", gaDevice: "BCA" });
+  });
+  test("kein erfundener Vorschlag bei vollem Bereich oder ungültiger SPS", () => {
+    expect(suggestMstpDevice("A", "BCDEFGHIJKLMNOPQRSTUVWXYZ")).toBeNull();
+    expect(suggestMstpDevice("AB", [])).toBeNull();
   });
 });

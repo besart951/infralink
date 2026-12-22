@@ -1,17 +1,18 @@
 import type { ImportPlan } from "@infralink/domain";
-import { cabinetLabel } from "@infralink/domain";
+import { cabinetLabel, isPlantDatabaseChange } from "@infralink/domain";
 import {
   Controller,
   HttpCode,
   MaxFileSizeValidator,
   ParseFilePipe,
   Post,
+  Query,
   UploadedFile,
   UseGuards,
   UseInterceptors,
 } from "@nestjs/common";
 import { FileInterceptor } from "@nestjs/platform-express";
-import { ApiBody, ApiConsumes, ApiCookieAuth, ApiTags } from "@nestjs/swagger";
+import { ApiBody, ApiQuery, ApiConsumes, ApiCookieAuth, ApiTags } from "@nestjs/swagger";
 import { apiError } from "../http/api-error.ts";
 import { TenantHeader, ZodResponse } from "../http/openapi.ts";
 import type { TenantContext } from "../tenancy/tenant-context.ts";
@@ -51,6 +52,12 @@ function httpError(error: ImportFailure): never {
       );
     case "SHEET_MISSING":
       throw apiError(422, "SHEET_MISSING", `Das Blatt «${error.sheet}» fehlt in der Datei.`);
+    case "VERSION_CONFLICT":
+      throw apiError(
+        409,
+        "VERSION_CONFLICT",
+        "Die Datei oder der geprüfte Stand hat sich geändert. Bitte die Datei erneut prüfen. Es wurde nichts übernommen.",
+      );
     case "IMPORT_CONFLICT":
       throw apiError(
         409,
@@ -77,6 +84,7 @@ function changed<T extends Planned>(entries: ReadonlyArray<T>): ReadonlyArray<T>
 function toReport(report: ImportReport): ImportReportDto {
   const { plan } = report;
   return {
+    checksum: report.checksum,
     applied: report.applied !== undefined,
     summary: {
       buildingGroups: plan.newGroups.length,
@@ -121,8 +129,12 @@ function toReport(report: ImportReport): ImportReportDto {
 
 function markedCount(plan: ImportPlan): number {
   return (
-    plan.cabinets.filter((entry) => entry.cabinet.issue !== undefined).length +
-    plan.plants.filter((entry) => entry.plant.issue !== undefined).length
+    plan.cabinets.filter(
+      (entry) => isPlantDatabaseChange(entry.action) && entry.cabinet.issue !== undefined,
+    ).length +
+    plan.plants.filter(
+      (entry) => isPlantDatabaseChange(entry.action) && entry.plant.issue !== undefined,
+    ).length
   );
 }
 
@@ -151,12 +163,13 @@ export class ImportsController {
     @CurrentTenant() context: TenantContext,
     @UploadedFile(upload) file: UploadedWorkbook,
   ): Promise<ImportReportDto> {
-    const result = await this.plantDatabase.run(context, file.buffer, false);
+    const result = await this.plantDatabase.run(context, file.buffer, undefined);
     return result.ok ? toReport(result.value) : httpError(result.error);
   }
 
   /** Übernahme: Neues ergänzen, Bezeichnungen übernehmen, provisorische Nummern bestätigen (FA-202). */
   @Post()
+  @ApiQuery({ name: "checksum", required: true })
   @HttpCode(200)
   @ApiConsumes("multipart/form-data")
   @ApiBody(fileBody)
@@ -164,9 +177,13 @@ export class ImportsController {
   @ZodResponse(200, importReportSchema)
   async apply(
     @CurrentTenant() context: TenantContext,
+    @Query("checksum") checksum: string,
     @UploadedFile(upload) file: UploadedWorkbook,
   ): Promise<ImportReportDto> {
-    const result = await this.plantDatabase.run(context, file.buffer, true);
+    if (typeof checksum !== "string" || !/^[0-9a-f]{64}$/.test(checksum)) {
+      throw apiError(400, "CHECKSUM", "Die Prüfsumme aus der Vorschau fehlt.");
+    }
+    const result = await this.plantDatabase.run(context, file.buffer, checksum);
     return result.ok ? toReport(result.value) : httpError(result.error);
   }
 }

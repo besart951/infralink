@@ -201,6 +201,7 @@ export class RoomRepository {
       readonly plantId: string;
       readonly kind: RoomKind;
       readonly index: number;
+      readonly numberConfirmed?: boolean;
       readonly roomNumber: string;
       readonly name: string;
     },
@@ -226,7 +227,13 @@ export class RoomRepository {
       operation: "create",
       version: row.version,
       oldValues: undefined,
-      newValues: { kind: row.kind, index: row.index, roomNumber: row.roomNumber, name: row.name },
+      newValues: {
+        kind: row.kind,
+        index: row.index,
+        roomNumber: row.roomNumber,
+        name: row.name,
+        numberConfirmed: row.numberConfirmed,
+      },
     });
     return ok(row);
   }
@@ -243,7 +250,12 @@ export class RoomRepository {
     }
     const [row] = await tx
       .update(rooms)
-      .set({ ...values, version: sql`${rooms.version} + 1`, updatedAt: sql`now()` })
+      .set({
+        ...values,
+        numberConfirmed: true,
+        version: sql`${rooms.version} + 1`,
+        updatedAt: sql`now()`,
+      })
       .where(and(eq(rooms.id, before.id), eq(rooms.version, expectedVersion)))
       .returning();
     if (row === undefined) {
@@ -256,8 +268,16 @@ export class RoomRepository {
       entityId: row.id,
       operation: "update",
       version: row.version,
-      oldValues: { roomNumber: before.roomNumber, name: before.name },
-      newValues: { roomNumber: row.roomNumber, name: row.name },
+      oldValues: {
+        roomNumber: before.roomNumber,
+        name: before.name,
+        numberConfirmed: before.numberConfirmed,
+      },
+      newValues: {
+        roomNumber: row.roomNumber,
+        name: row.name,
+        numberConfirmed: row.numberConfirmed,
+      },
     });
     return ok(row);
   }

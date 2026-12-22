@@ -694,8 +694,8 @@ export class FieldDeviceService {
           ? []
           : (await this.rooms.listByPlant(tx, plant.id)).map((room) => ({
               code: formatRoomCode(room.kind, room.index),
-              roomNumber: room.roomNumber,
-              name: room.name,
+              roomNumber: room.numberConfirmed ? room.roomNumber : "",
+              name: room.numberConfirmed ? room.name : "",
             }));
       const systemPart = selection.systemPart;
       const project = await this.projects.openProjectOf(tx, scope.value.cabinet.id);
@@ -838,7 +838,7 @@ export class FieldDeviceService {
         return err({ code: "ROOM_MISSING", room: input.systemPart });
       }
       // Die Raum-Nr. gehört zum Feldgerät; ohne Angabe die des Raums (FA-210).
-      roomNumber = roomNumber ?? room.roomNumber;
+      roomNumber = roomNumber ?? (room.numberConfirmed ? room.roomNumber : null);
     }
     const b4 = await this.b4State(
       tx,

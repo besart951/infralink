@@ -155,6 +155,7 @@ export type ConfirmBody = z.infer<typeof confirmBody>;
 
 export const plantSchema = z.object({
   id: z.uuid(),
+  fromPlantDatabase: z.boolean(),
   controlCabinetId: z.uuid(),
   code: z.int(),
   name: z.string(),
@@ -181,8 +182,8 @@ export const createPlantBody = z
   });
 export type CreatePlantBody = z.infer<typeof createPlantBody>;
 export const updatePlantBody = z.strictObject({
-  name: singleLine(40),
-  roomNumber: optionalText,
+  name: singleLine(40).optional(),
+  roomNumber: optionalText.optional(),
   remark: optionalText,
   version,
 });
@@ -207,6 +208,7 @@ export const roomSchema = z.object({
   kind: z.enum(ROOM_KINDS),
   index: z.int(),
   code: z.string(),
+  numberConfirmed: z.boolean(),
   roomNumber: z.string(),
   name: z.string(),
   version: z.int(),
@@ -217,10 +219,28 @@ export const createRoomBody = z.strictObject({
   name: singleLine(120),
 });
 export type CreateRoomBody = z.infer<typeof createRoomBody>;
+export const roomDeviceSchema = z.object({
+  id: z.uuid(),
+  version,
+  gaDevice: z.string(),
+  tag: z.string(),
+  roomNumber: z.string().nullable(),
+  textIndividual: z.string().nullable(),
+  canEdit: z.boolean(),
+  lockedBy: z.string().nullable(),
+});
 export const updateRoomBody = z.strictObject({
   roomNumber: singleLine(40),
-  name: singleLine(120),
+  // Beim Bestätigen einer B5-Nummer darf der noch unbekannte Raumname leer bleiben.
+  name: z.union([singleLine(120), z.literal("")]),
   version,
+  devices: z
+    .array(z.strictObject({ id: z.uuid(), version }))
+    .refine(
+      (rows) => new Set(rows.map((row) => row.id)).size === rows.length,
+      "Jedes Feldgerät nur einmal auswählen",
+    )
+    .default([]),
 });
 export type UpdateRoomBody = z.infer<typeof updateRoomBody>;
 
@@ -282,7 +302,13 @@ export const updateControllerBody = z.strictObject({
 export type UpdateControllerBody = z.infer<typeof updateControllerBody>;
 export const setPlantsBody = z.strictObject({ version, plantIds: z.array(z.uuid()).max(99) });
 export type SetPlantsBody = z.infer<typeof setPlantsBody>;
-export const createMstpBody = z.strictObject({ name: singleLine(120) });
+export const createMstpBody = z.strictObject({
+  name: singleLine(120),
+  expectedGaDevice: z
+    .string()
+    .regex(/^[A-Z][B-Z]A$/)
+    .optional(),
+});
 export type CreateMstpBody = z.infer<typeof createMstpBody>;
 export const renameMstpBody = z.strictObject({ name: singleLine(120), version });
 export type RenameMstpBody = z.infer<typeof renameMstpBody>;

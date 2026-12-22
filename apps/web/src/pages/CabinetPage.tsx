@@ -1,4 +1,9 @@
-import { controllerGaDevice, canEditMasterData, lowerThanFirstPlant } from "@infralink/domain";
+import {
+  controllerGaDevice,
+  canEditMasterData,
+  lowerThanFirstPlant,
+  structureNameWarning,
+} from "@infralink/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import type { FormEvent } from "react";
@@ -22,6 +27,8 @@ import {
   PanelHeader,
   Tag,
 } from "../design-system/index.ts";
+import { UnsavedChangesGuard } from "../drafts/UnsavedChangesGuard.tsx";
+import type { FormState } from "../drafts/DraftFormDialog.tsx";
 import { ExportButton } from "../exports/ExportButton.tsx";
 import { useNotify } from "../feedback/toaster.tsx";
 import { LoadError } from "../feedback/LoadError.tsx";
@@ -30,6 +37,8 @@ import { TableScroll } from "../shell/TableScroll.tsx";
 import { ControllerDialog } from "./controller/ControllerDialog.tsx";
 import { ControllerPlants } from "./controller/ControllerPlants.tsx";
 import { MstpDialog } from "./controller/MstpDialog.tsx";
+import { PlantDetailsDialog } from "./PlantDetailsDialog.tsx";
+import { PlantRooms } from "./PlantRooms.tsx";
 
 const route = getRouteApi("/m/$tenantId/schraenke/$cabinetId");
 
@@ -57,6 +66,9 @@ export function CabinetPage() {
   const notify = useNotify();
   const [editOpen, setEditOpen] = useState(false);
   const [plantOpen, setPlantOpen] = useState(false);
+  const [formState, setFormState] = useState<FormState>();
+  const [plantIdOpen, setPlantIdOpen] = useState<string>();
+  const [roomsFor, setRoomsFor] = useState<string>();
   const [controllerOpen, setControllerOpen] = useState<string>();
   const [bus, setBus] = useState<{ controllerId: string; deviceId?: string }>();
   const [renumber, setRenumber] = useState<RenumberTarget>();
@@ -91,7 +103,10 @@ export function CabinetPage() {
     onError: (error) => notify(message(error), "bad"),
   });
 
-  if (cabinet.isError) {
+  // FA-554. Ein vorübergehender Refetch-Fehler darf offene Dialoge nicht aushängen.
+  // Bei Rechteentzug oder gelöschtem Ziel keine zwischengespeicherten Daten anzeigen.
+  const status = problemOf(cabinet.error)?.status;
+  if (cabinet.isError && (!cabinet.data || status === 401 || status === 403 || status === 404)) {
     return (
       <section className="app-view">
         <title>Schaltschrank · InfraLink</title>
@@ -109,6 +124,8 @@ export function CabinetPage() {
     );
   }
   const current = detail.controllers.find((row) => row.id === controllerOpen);
+  const dataPlant = detail.plants.find((plant) => plant.id === plantIdOpen);
+  const roomPlant = detail.plants.find((plant) => plant.id === roomsFor);
   const owner = member !== undefined && canEditMasterData(member);
   const busParent = detail.controllers.find((row) => row.id === bus?.controllerId);
   const busDevice = busParent?.mstpDevices.find((row) => row.id === bus?.deviceId);
@@ -150,6 +167,15 @@ export function CabinetPage() {
   return (
     <section className="app-view app-cabinet" aria-labelledby="cabinet-title">
       <title>{"Schaltschrank " + detail.number + " · InfraLink"}</title>
+      <UnsavedChangesGuard
+        dirty={formState?.dirty === true || formState?.saving === true}
+        formSaving={formState?.saving === true}
+        onDiscard={() => {
+          setRoomsFor(undefined);
+          setPlantIdOpen(undefined);
+          setBus(undefined);
+        }}
+      />
       <PanelHeader
         title={
           <span id="cabinet-title">
@@ -205,6 +231,9 @@ export function CabinetPage() {
           </div>
         }
       />
+      {cabinet.isError ? (
+        <LoadError error={cabinet.error} onRetry={() => void cabinet.refetch()} />
+      ) : null}
       <Breadcrumb
         items={[
           { label: String(detail.buildingGroup.number).padStart(3, "0"), kind: "code" },
@@ -256,20 +285,28 @@ export function CabinetPage() {
                 <th scope="col">Anlage</th>
                 <th scope="col">Controller</th>
                 <th scope="col">Bezeichnung</th>
-                <th scope="col">Raum</th>
+                <th scope="col">Anlagenraum</th>
                 <th scope="col">Nummer</th>
                 <th scope="col">Inhalt</th>
-                {detail.canEdit ? (
-                  <th scope="col">
-                    <span className="il-visually-hidden">Aktionen</span>
-                  </th>
-                ) : null}
+                <th scope="col">
+                  <span className="il-visually-hidden">Aktionen</span>
+                </th>
               </tr>
             </thead>
             <tbody>
               {detail.plants.map((plant) => (
                 <tr key={plant.id}>
-                  <td className="il-mono">{plant.number}</td>
+                  <td className="il-mono">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="app-plant-link"
+                      aria-label={`Anlage ${plant.number} · Stammdaten und Notiz`}
+                      onClick={() => setPlantIdOpen(plant.id)}
+                    >
+                      {plant.number}
+                    </Button>
+                  </td>
                   <td>
                     {detail.controllers.some((c) => c.plantIds.includes(plant.id)) ? (
                       <div className="app-actions">
@@ -296,33 +333,38 @@ export function CabinetPage() {
                     <Tag>{STATUS_LABEL[plant.numberStatus]}</Tag>
                   </td>
                   <td>{countLabel(plant.counts)}</td>
-                  {detail.canEdit ? (
-                    <td>
-                      <div className="app-actions">
-                        {owner || plant.numberStatus === "provisional" ? (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            aria-label={`Nummer der Anlage ${plant.number} ändern`}
-                            onClick={() => setRenumber({ kind: "plant", plant })}
-                          >
-                            Nummer ändern
-                          </Button>
-                        ) : null}
-                        {owner && plant.numberStatus === "provisional" ? (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            aria-label={`Anlage ${plant.number} bestätigen`}
-                            disabled={confirmPlant.isPending}
-                            onClick={() => confirmPlant.mutate(plant)}
-                          >
-                            Bestätigen
-                          </Button>
-                        ) : null}
-                      </div>
-                    </td>
-                  ) : null}
+                  <td>
+                    <div className="app-actions">
+                      <Button
+                        size="sm"
+                        aria-label={`Räume und Zonen der Anlage ${plant.number}`}
+                        onClick={() => setRoomsFor(plant.id)}
+                      >
+                        Räume und Zonen
+                      </Button>
+                      {detail.canEdit && (owner || plant.numberStatus === "provisional") ? (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-label={`Nummer der Anlage ${plant.number} ändern`}
+                          onClick={() => setRenumber({ kind: "plant", plant })}
+                        >
+                          Nummer ändern
+                        </Button>
+                      ) : null}
+                      {detail.canEdit && owner && plant.numberStatus === "provisional" ? (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-label={`Anlage ${plant.number} bestätigen`}
+                          disabled={confirmPlant.isPending}
+                          onClick={() => confirmPlant.mutate(plant)}
+                        >
+                          Bestätigen
+                        </Button>
+                      ) : null}
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -447,6 +489,24 @@ export function CabinetPage() {
       {editOpen ? (
         <EditCabinetDialog tenantId={tenantId} detail={detail} onClose={() => setEditOpen(false)} />
       ) : null}
+      {dataPlant ? (
+        <PlantDetailsDialog
+          onStateChange={setFormState}
+          tenantId={tenantId}
+          plant={dataPlant}
+          canEdit={detail.canEdit}
+          onClose={() => setPlantIdOpen(undefined)}
+        />
+      ) : null}
+      {roomPlant ? (
+        <PlantRooms
+          onStateChange={setFormState}
+          tenantId={tenantId}
+          plant={roomPlant}
+          canEdit={detail.canEdit}
+          onClose={() => setRoomsFor(undefined)}
+        />
+      ) : null}
       {plantOpen ? (
         <PlantDialog tenantId={tenantId} detail={detail} onClose={() => setPlantOpen(false)} />
       ) : null}
@@ -460,9 +520,11 @@ export function CabinetPage() {
       )}
       {busParent?.canEditStructure && (!bus?.deviceId || busDevice) ? (
         <MstpDialog
+          onStateChange={setFormState}
           tenantId={tenantId}
           controllerId={busParent.id}
           letter={busParent.letter}
+          usedLetters={busParent.mstpDevices.map((entry) => entry.letter)}
           device={busDevice}
           onClose={() => setBus(undefined)}
         />
@@ -564,6 +626,7 @@ function EditCabinetDialog({ tenantId, detail, onClose }: DialogProps) {
           required
           maxLength={40}
           value={name}
+          hint={structureNameWarning(name)}
           onChange={(event) => setName(event.target.value)}
         />
         <Field
@@ -768,6 +831,7 @@ function PlantDialog({ tenantId, detail, onClose }: DialogProps) {
               required
               maxLength={40}
               value={name}
+              hint={structureNameWarning(name)}
               onChange={(event) => setName(event.target.value)}
             />
             <Field

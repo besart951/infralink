@@ -2727,6 +2727,9 @@
                             "format": "uuid",
                             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                           },
+                          "fromPlantDatabase": {
+                            "type": "boolean"
+                          },
                           "controlCabinetId": {
                             "type": "string",
                             "format": "uuid",
@@ -2794,6 +2797,7 @@
                         },
                         "required": [
                           "id",
+                          "fromPlantDatabase",
                           "controlCabinetId",
                           "code",
                           "name",
@@ -3621,6 +3625,9 @@
                       "format": "uuid",
                       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                     },
+                    "fromPlantDatabase": {
+                      "type": "boolean"
+                    },
                     "controlCabinetId": {
                       "type": "string",
                       "format": "uuid",
@@ -3665,6 +3672,7 @@
                   },
                   "required": [
                     "id",
+                    "fromPlantDatabase",
                     "controlCabinetId",
                     "code",
                     "name",
@@ -3743,8 +3751,6 @@
                   }
                 },
                 "required": [
-                  "name",
-                  "roomNumber",
                   "remark",
                   "version"
                 ],
@@ -3765,6 +3771,9 @@
                       "type": "string",
                       "format": "uuid",
                       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "fromPlantDatabase": {
+                      "type": "boolean"
                     },
                     "controlCabinetId": {
                       "type": "string",
@@ -3810,6 +3819,7 @@
                   },
                   "required": [
                     "id",
+                    "fromPlantDatabase",
                     "controlCabinetId",
                     "code",
                     "name",
@@ -3906,6 +3916,9 @@
                           "format": "uuid",
                           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                         },
+                        "fromPlantDatabase": {
+                          "type": "boolean"
+                        },
                         "controlCabinetId": {
                           "type": "string",
                           "format": "uuid",
@@ -3950,6 +3963,7 @@
                       },
                       "required": [
                         "id",
+                        "fromPlantDatabase",
                         "controlCabinetId",
                         "code",
                         "name",
@@ -4056,6 +4070,9 @@
                       "format": "uuid",
                       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                     },
+                    "fromPlantDatabase": {
+                      "type": "boolean"
+                    },
                     "controlCabinetId": {
                       "type": "string",
                       "format": "uuid",
@@ -4100,6 +4117,7 @@
                   },
                   "required": [
                     "id",
+                    "fromPlantDatabase",
                     "controlCabinetId",
                     "code",
                     "name",
@@ -4183,6 +4201,9 @@
                       "code": {
                         "type": "string"
                       },
+                      "numberConfirmed": {
+                        "type": "boolean"
+                      },
                       "roomNumber": {
                         "type": "string"
                       },
@@ -4201,6 +4222,7 @@
                       "kind",
                       "index",
                       "code",
+                      "numberConfirmed",
                       "roomNumber",
                       "name",
                       "version"
@@ -4310,6 +4332,9 @@
                     "code": {
                       "type": "string"
                     },
+                    "numberConfirmed": {
+                      "type": "boolean"
+                    },
                     "roomNumber": {
                       "type": "string"
                     },
@@ -4328,11 +4353,104 @@
                     "kind",
                     "index",
                     "code",
+                    "numberConfirmed",
                     "roomNumber",
                     "name",
                     "version"
                   ],
                   "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Struktur"
+        ]
+      }
+    },
+    "/rooms/{id}/devices": {
+      "get": {
+        "operationId": "StructureController_roomDevices",
+        "parameters": [
+          {
+            "name": "x-tenant-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "version": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "exclusiveMinimum": true,
+                        "maximum": 9007199254740991
+                      },
+                      "gaDevice": {
+                        "type": "string"
+                      },
+                      "tag": {
+                        "type": "string"
+                      },
+                      "roomNumber": {
+                        "nullable": true,
+                        "type": "string"
+                      },
+                      "textIndividual": {
+                        "nullable": true,
+                        "type": "string"
+                      },
+                      "canEdit": {
+                        "type": "boolean"
+                      },
+                      "lockedBy": {
+                        "nullable": true,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "version",
+                      "gaDevice",
+                      "tag",
+                      "roomNumber",
+                      "textIndividual",
+                      "canEdit",
+                      "lockedBy"
+                    ],
+                    "additionalProperties": false
+                  }
                 }
               }
             }
@@ -4383,15 +4501,50 @@
                     "maxLength": 40
                   },
                   "name": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 120
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 120
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          ""
+                        ]
+                      }
+                    ]
                   },
                   "version": {
                     "type": "integer",
                     "minimum": 0,
                     "exclusiveMinimum": true,
                     "maximum": 9007199254740991
+                  },
+                  "devices": {
+                    "default": [],
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "version": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "version"
+                      ],
+                      "additionalProperties": false
+                    }
                   }
                 },
                 "required": [
@@ -4437,6 +4590,9 @@
                     "code": {
                       "type": "string"
                     },
+                    "numberConfirmed": {
+                      "type": "boolean"
+                    },
                     "roomNumber": {
                       "type": "string"
                     },
@@ -4455,6 +4611,7 @@
                     "kind",
                     "index",
                     "code",
+                    "numberConfirmed",
                     "roomNumber",
                     "name",
                     "version"
@@ -4945,6 +5102,10 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 120
+                  },
+                  "expectedGaDevice": {
+                    "type": "string",
+                    "pattern": "^[A-Z][B-Z]A$"
                   }
                 },
                 "required": [
@@ -6024,6 +6185,10 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "checksum": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
                     "applied": {
                       "type": "boolean"
                     },
@@ -6279,6 +6444,7 @@
                     }
                   },
                   "required": [
+                    "checksum",
                     "applied",
                     "summary",
                     "newBuildingGroups",
@@ -6316,6 +6482,14 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "checksum",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -6345,6 +6519,10 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "checksum": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
                     "applied": {
                       "type": "boolean"
                     },
@@ -6600,6 +6778,7 @@
                     }
                   },
                   "required": [
+                    "checksum",
                     "applied",
                     "summary",
                     "newBuildingGroups",
@@ -6724,6 +6903,39 @@
                     "cabinet": {
                       "type": "string"
                     },
+                    "roomProposals": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string"
+                          },
+                          "number": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "devices": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "texts": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "number",
+                          "devices",
+                          "texts"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "structure": {
                       "type": "array",
                       "items": {
@@ -7044,6 +7256,7 @@
                     "checksum",
                     "catalogVersion",
                     "cabinet",
+                    "roomProposals",
                     "structure",
                     "controllers",
                     "devices",
@@ -7115,7 +7328,7 @@
                   },
                   "choices": {
                     "type": "string",
-                    "description": "JSON: { default: file|infralink, fields: { Schlüssel: file|infralink }, versions: { devices, controllers } }"
+                    "description": "JSON: { default: file|infralink, fields: { Schlüssel: file|infralink }, versions: { devices, controllers }, confirmedRooms?: { 'Anlage Kürzel': 'Nummer' } }"
                   }
                 }
               }
@@ -7179,6 +7392,39 @@
                     },
                     "cabinet": {
                       "type": "string"
+                    },
+                    "roomProposals": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string"
+                          },
+                          "number": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "devices": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "texts": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "number",
+                          "devices",
+                          "texts"
+                        ],
+                        "additionalProperties": false
+                      }
                     },
                     "structure": {
                       "type": "array",
@@ -7500,6 +7746,7 @@
                     "checksum",
                     "catalogVersion",
                     "cabinet",
+                    "roomProposals",
                     "structure",
                     "controllers",
                     "devices",

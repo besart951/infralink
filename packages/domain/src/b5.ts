@@ -1,3 +1,5 @@
+import { isRoomOrZone } from "./b4.ts";
+import { suggestRoomNumber } from "./numbering.ts";
 import { isB5Unit } from "./catalog-import.ts";
 import type { CatalogContent } from "./catalog-diff.ts";
 import type { StateTextEntry } from "./catalog-import.ts";
@@ -670,6 +672,66 @@ export type B5ReadDevice = Omit<B5Device, "objects"> & {
   readonly objects: ReadonlyArray<B5ReadObject>;
 };
 
+export type B5RoomProposal = {
+  readonly key: string;
+  readonly number: string | null;
+  readonly devices: number;
+  readonly texts: ReadonlyArray<string>;
+};
+
+/** FA-210. Ein Gerät zählt pro Anlage und Kürzel genau einmal. Bei widersprüchlichen
+ * Köpfen ist keines der betroffenen Kürzel eindeutig, unabhängig von der Reihenfolge.
+ * Ein zusätzlicher Kopf allein legt keinen weiteren Raum an. */
+export function b5RoomProposals(
+  devices: ReadonlyArray<
+    Pick<B5ReadDevice, "plant" | "systemPart" | "textIndividual" | "additionalHeaders">
+  >,
+): ReadonlyArray<B5RoomProposal> {
+  const groups = new Map<
+    string,
+    { devices: number; texts: Set<string>; ambiguous: boolean; assigned: boolean }
+  >();
+  for (const device of devices) {
+    const headers = [device, ...(device.additionalHeaders ?? [])];
+    const ambiguous = headers.some((header) => header.systemPart !== device.systemPart);
+    const seen = new Set<string>();
+    for (const header of headers) {
+      if (!isRoomOrZone(header.systemPart)) {
+        continue;
+      }
+      const key = `${device.plant} ${header.systemPart}`;
+      const group = groups.get(key) ?? {
+        devices: 0,
+        texts: new Set<string>(),
+        ambiguous: false,
+        assigned: false,
+      };
+      if (!seen.has(key)) {
+        group.devices += 1;
+        seen.add(key);
+      }
+      group.ambiguous ||= ambiguous;
+      group.assigned ||= header === device;
+      if (header.textIndividual) {
+        group.texts.add(header.textIndividual);
+      }
+      groups.set(key, group);
+    }
+  }
+  return [...groups]
+    .filter(([, group]) => group.assigned)
+    .toSorted(([a], [b]) => a.localeCompare(b))
+    .map(([key, group]) => {
+      const texts = [...group.texts].toSorted();
+      return {
+        key,
+        texts,
+        number: group.ambiguous ? null : suggestRoomNumber(texts),
+        devices: group.devices,
+      };
+    });
+}
+
 export type B5ReadController = Omit<B5Controller, "plants"> & {
   /** FA-207: ohne Beschriftung fehlt das Feld, mit leerer Zelle ist es ein leerer String. */
   readonly vlan?: string;
@@ -811,6 +873,7 @@ function withObjectDesignation(
 
 type DeviceHeader = {
   readonly row: number;
+  readonly textIndividual: string;
   readonly systemPart: string;
   readonly apparatus: string;
 };
@@ -893,6 +956,7 @@ export function readB5ControllerSheet(
         issue(line, "warning", `Feldgerät ${name} kommt doppelt vor (PR-01)`);
         existing.additionalHeaders.push({
           row: line,
+          textIndividual: cell(data, "R"),
           systemPart: cell(data, "N"),
           apparatus: cell(data, "O"),
         });

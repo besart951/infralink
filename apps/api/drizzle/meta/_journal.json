@@ -169,6 +169,20 @@
       "when": 1797796535775,
       "tag": "0023_b5_reference",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797964491837,
+      "tag": "0024_room_confirmation",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797965918729,
+      "tag": "0025_plant_database_origin",
+      "breakpoints": true
     }
   ]
 }

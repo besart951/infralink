@@ -1,4 +1,6 @@
 import { Module } from "@nestjs/common";
+import { FieldDeviceRepository } from "../devices/field-device.repository.ts";
+import { LockRepository } from "../realtime/lock.repository.ts";
 import { TenancyModule } from "../tenancy/tenancy.module.ts";
 import {
   BuildingGroupIwsRepository,
@@ -27,6 +29,8 @@ import { StructureService } from "./structure.service.ts";
     CatalogRangeRepository,
     ControllerRepository,
     CountsRepository,
+    FieldDeviceRepository,
+    LockRepository,
     IwsCodeRepository,
     MstpRepository,
     ObjectNameRepository,

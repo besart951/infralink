@@ -56,6 +56,7 @@ import {
   renumberedPlantSchema,
   renumberPlantBody,
   roomSchema,
+  roomDeviceSchema,
   savedControllerSchema,
   setIwsCodesBody,
   setPlantsBody,
@@ -130,6 +131,12 @@ function httpError(error: StructureError): never {
       throw apiError(403, "FORBIDDEN", "Dafür fehlen Ihnen die Rechte.");
     case "NOT_FOUND":
       throw apiError(404, "NOT_FOUND", "Nicht gefunden.");
+    case "PLANT_DATABASE_LEADING":
+      throw apiError(
+        409,
+        "PLANT_DATABASE_LEADING",
+        "Bezeichnung und Anlagenraum werden in der Anlagedatenbank gepflegt. Sie können eine lokale Notiz speichern.",
+      );
     case "VERSION_CONFLICT":
       throw apiError(409, "VERSION_CONFLICT", "Der Datensatz wurde inzwischen geändert.");
     case "DUPLICATE":
@@ -175,6 +182,12 @@ function httpError(error: StructureError): never {
       throw apiError(422, error.code, "VLAN-ID als ganze Zahl von 1 bis 4094 eingeben.");
     case "PR-10":
       throw apiError(422, "PR-10", networkFieldMessage(error.field));
+    case "MSTP_PREVIEW_CHANGED":
+      throw apiError(
+        409,
+        "MSTP_PREVIEW_CHANGED",
+        "Die GA-Kennung ist nicht mehr aktuell. Bitte den neuen Vorschlag prüfen.",
+      );
     case "NO_FREE_NUMBER":
       throw apiError(409, "NO_FREE_NUMBER", `Keine freie Nummer mehr (${error.scope}).`);
     case "IWS_REQUIRED":
@@ -215,6 +228,12 @@ function httpError(error: StructureError): never {
       );
     case "PROJECT_CLOSED":
       throw apiError(409, "PROJECT_CLOSED", "Das Projekt ist abgeschlossen.");
+    case "LOCKED":
+      throw apiError(
+        423,
+        "LOCKED",
+        `Ein ausgewähltes Feldgerät wird von ${error.name || "einer anderen Person"} bearbeitet. Bitte Auswahl prüfen.`,
+      );
     case "CONTROLLER_LOCKED":
       throw apiError(
         403,
@@ -585,6 +604,15 @@ export class StructureController {
     return toRoom(unwrap(await this.structure.createRoom(context, id, body)));
   }
 
+  @Get("rooms/:id/devices")
+  @ZodResponse(200, z.array(roomDeviceSchema))
+  async roomDevices(
+    @CurrentTenant() context: TenantContext,
+    @Param("id", ParseUUIDPipe) id: string,
+  ): Promise<ReadonlyArray<Dto<typeof roomDeviceSchema>>> {
+    return unwrap(await this.structure.roomDevices(context, id));
+  }
+
   @Patch("rooms/:id")
   @ZodResponse(200, roomSchema)
   async updateRoom(
@@ -592,8 +620,8 @@ export class StructureController {
     @Param("id", ParseUUIDPipe) id: string,
     @Body({ schema: updateRoomBody }) body: UpdateRoomBody,
   ): Promise<Dto<typeof roomSchema>> {
-    const { version, ...values } = body;
-    return toRoom(unwrap(await this.structure.updateRoom(context, id, version, values)));
+    const { version, devices, ...values } = body;
+    return toRoom(unwrap(await this.structure.updateRoom(context, id, version, values, devices)));
   }
 
   /** Controller mit automatischem Buchstaben und vorgeschlagener Device Instance (FA-205 bis FA-207). */
@@ -637,7 +665,9 @@ export class StructureController {
     @Param("id", ParseUUIDPipe) id: string,
     @Body({ schema: createMstpBody }) body: CreateMstpBody,
   ): Promise<Dto<typeof mstpSchema>> {
-    return mstpSchema.parse(unwrap(await this.structure.createMstp(context, id, body.name)));
+    return mstpSchema.parse(
+      unwrap(await this.structure.createMstp(context, id, body.name, body.expectedGaDevice)),
+    );
   }
 
   @Patch("mstp-devices/:id")

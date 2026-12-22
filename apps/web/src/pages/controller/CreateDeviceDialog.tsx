@@ -3,8 +3,8 @@ import { useMember } from "../../api/use-member.ts";
 import { NewRequest } from "../catalog/B4Requests.tsx";
 import type { paths } from "@infralink/api-client";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { FormState } from "./DeviceFormDialog.tsx";
-import { DeviceFormDialog } from "./DeviceFormDialog.tsx";
+import type { FormState } from "../../drafts/DraftFormDialog.tsx";
+import { DraftFormDialog } from "../../drafts/DraftFormDialog.tsx";
 import type { FormEvent } from "react";
 import { useEffect, useId, useState } from "react";
 import { api, tenantHeader, unwrap } from "../../api/client.ts";
@@ -239,7 +239,7 @@ export function CreateDeviceDialog({
   }
 
   return (
-    <DeviceFormDialog
+    <DraftFormDialog
       onStateChange={onStateChange}
       dirty={
         plantId !== initialPlant ||
@@ -403,7 +403,9 @@ export function CreateDeviceDialog({
                 hint={
                   room === undefined
                     ? undefined
-                    : "Die Raumnummer wird übernommen. Sie können den Text anpassen."
+                    : room.roomNumber === ""
+                      ? "Raumnummer offen. Prüfen Sie die Nummer bei der Anlage oder am Feldgerät."
+                      : "Die Raumnummer wird übernommen. Sie können den Text anpassen."
                 }
                 value={text}
                 onChange={(event) => setTextIndividual(event.target.value)}
@@ -502,6 +504,6 @@ export function CreateDeviceDialog({
           onClose={() => setRequestOpen(false)}
         />
       ) : null}
-    </DeviceFormDialog>
+    </DraftFormDialog>
   );
 }

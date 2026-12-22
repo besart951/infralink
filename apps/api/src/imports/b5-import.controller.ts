@@ -48,7 +48,7 @@ const applyBody = {
       choices: {
         type: "string" as const,
         description:
-          "JSON: { default: file|infralink, fields: { Schlüssel: file|infralink }, versions: { devices, controllers } }",
+          "JSON: { default: file|infralink, fields: { Schlüssel: file|infralink }, versions: { devices, controllers }, confirmedRooms?: { 'Anlage Kürzel': 'Nummer' } }",
       },
     },
   },
@@ -126,6 +126,7 @@ function toReport(report: B5ImportReport): B5ImportReportDto {
   return {
     ...report,
     structure: [...report.structure],
+    roomProposals: report.roomProposals.map((entry) => ({ ...entry, texts: [...entry.texts] })),
     controllers: report.controllers.map((entry) => ({
       ...entry,
       version: entry.version ?? null,
