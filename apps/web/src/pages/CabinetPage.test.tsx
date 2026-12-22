@@ -1,3 +1,4 @@
+import type { paths } from "@infralink/api-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -34,7 +35,9 @@ function renderCabinet(canOpenObjectLists: boolean, canEdit = false) {
     number: "228 1111 00",
     numberStatus: "confirmed",
     counts,
-    canEdit: false,
+    firstPlant: 1111,
+    roomNumber: "1-125",
+    canEdit,
     canOpenObjectLists,
     buildingGroup: { number: 228, name: "Busgate Süd", sector: "Betrieb" },
     iwsCode: { letter: "B", number: 15 },
@@ -49,6 +52,7 @@ function renderCabinet(canOpenObjectLists: boolean, canEdit = false) {
         deviceName: "B015_228_1111_BAA",
         deviceInstance: 1_501_228,
         description: "Zuluft West",
+        location: "B15 1-125",
         ipAddress: "",
         plantIds: [],
         canEditStructure: canEdit,
@@ -98,6 +102,7 @@ test("FA-201, FA-207, FA-209: Sektor, SPS-Beschreibung, technische Kennung und B
   expect(screen.getByText("Betrieb")).toBeTruthy();
   expect(table.getByRole("columnheader", { name: "SPS-Beschreibung" })).toBeTruthy();
   expect(table.getByText("Zuluft West")).toBeTruthy();
+  expect(table.getByText("Einbauort B15 1-125")).toBeTruthy();
   const bus = table.getByRole("row", { name: /MS\/TP-Gerät BBA Raumregler/ });
   expect(within(bus).getByText("MS/TP an BAA")).toBeTruthy();
   expect(within(bus).getByText(/davon 0 FG/)).toBeTruthy();
@@ -128,4 +133,46 @@ test("FA-554, FA-708 #233–235: Ein vorübergehender Abruffehler erhält den Di
       expect(screen.queryByText("BBA")).toBeNull();
     }
   }
+});
+
+test("FA-202, FA-203 #240: Anlagenstandort nur bewusst aus dem Schrank übernehmen", async () => {
+  renderCabinet(true, true);
+  fireEvent.click(await screen.findByRole("button", { name: "Anlegen einer Anlage" }));
+  const dialog = within(screen.getByRole("dialog"));
+  fireEvent.click(dialog.getByRole("button", { name: /Nummer selbst eingeben/ }));
+  fireEvent.change(dialog.getByRole("textbox", { name: /Anlagecode/ }), {
+    target: { value: "1721" },
+  });
+  const place = dialog.getByRole<HTMLInputElement>("textbox", { name: "Anlagenstandort" });
+  expect(place.value).toBe("");
+  fireEvent.click(dialog.getByRole("button", { name: "Übernehmen (Schrankstandort 1-125)" }));
+  expect(place.value).toBe("1-125");
+  expect(document.activeElement).toBe(place);
+  fireEvent.change(place, { target: { value: "0-221B" } });
+  expect(place.value).toBe("0-221B");
+  expect(dialog.queryByRole("button", { name: /Schrankstandort/ })).toBeNull();
+});
+
+test("FA-205 PR-01 #244 · Leerer Medienschrank nennt den tatsächlich freien Buchstaben", async () => {
+  const client = renderCabinet(true, true);
+  await screen.findByRole("button", { name: "Kopfdaten BAA" });
+  type Detail = paths["/cabinets/{id}"]["get"]["responses"][200]["content"]["application/json"];
+  client.setQueriesData<Detail>(
+    { predicate: (q) => q.queryKey.includes("cabinet") },
+    (before) =>
+      before && {
+        ...before,
+        controllers: [],
+        number: "228 6500.02",
+        firstPlant: 6500,
+        controllerSuggestion: {
+          letter: "B",
+          deviceName: "B015_228_6500_BAA",
+          deviceInstance: 1_501_228,
+          instanceTaken: true,
+        },
+      },
+  );
+  expect(await screen.findByText(/Nächste freie Kennung.*BAA/)).toBeTruthy();
+  expect(screen.queryByText(/erhält den Buchstaben A/)).toBeNull();
 });

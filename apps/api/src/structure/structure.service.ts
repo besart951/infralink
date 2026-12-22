@@ -2,7 +2,7 @@ import type {
   CabinetAssignment,
   ControllerStatus,
   IwsCode,
-  NameError,
+  NamingScheme,
   NumberStatus,
   NumberingError,
   PlantCodeRange,
@@ -109,6 +109,8 @@ type RoomDevice = {
   readonly gaDevice: string;
   readonly tag: string;
   readonly roomNumber: string | null;
+  readonly unverifiedRoomNumber: string | null;
+  readonly mountingLocation: string | null;
   readonly textIndividual: string | null;
   readonly canEdit: boolean;
   readonly lockedBy: string | null;
@@ -430,6 +432,7 @@ export class StructureService {
             ? undefined
             : await this.projects.cabinetIdsOfMember(tx, context.userId);
       const rows = await this.cabinets.explorerRows(tx, context.tenantId, ids);
+      const scheme = await this.names.namingScheme(tx, context.tenantId);
       const exact: Array<SearchHit> = [];
       const partial: Array<SearchHit> = [];
       const needle = term.toLowerCase();
@@ -473,15 +476,15 @@ export class StructureService {
           if (!ga.ok) {
             return;
           }
-          const deviceName = iws
-            ? (this.deviceName(
-                iws,
-                row.buildingGroup,
-                row.firstPlant,
-                controller.letter,
-                child ?? undefined,
-              ) ?? null)
-            : null;
+          const deviceName =
+            this.deviceName(
+              scheme,
+              iws ?? undefined,
+              row.buildingGroup,
+              row.firstPlant,
+              controller.letter,
+              child ?? undefined,
+            ) ?? null;
           const description = child?.name ?? controller.description;
           const ipAddress = child ? "" : controller.ipAddress;
           add({ ...common, gaDevice: ga.value, deviceName, description, ipAddress }, [
@@ -813,6 +816,7 @@ export class StructureService {
       readonly plantType?: number;
       readonly name: string;
       readonly plantName?: string;
+      readonly plantRoomNumber?: string | null;
       readonly roomNumber: string | null;
       readonly iwsCodeId: string | null;
       readonly projectId?: string;
@@ -906,7 +910,7 @@ export class StructureService {
           controlCabinetId: created.value.id,
           code: firstPlant,
           name: input.plantName ?? input.name,
-          roomNumber: input.roomNumber,
+          roomNumber: input.plantRoomNumber ?? null,
           remark: null,
           numberStatus: "provisional",
         });
@@ -942,6 +946,7 @@ export class StructureService {
       if (group === undefined) {
         return err(NOT_FOUND);
       }
+      const scheme = await this.names.namingScheme(tx, context.tenantId);
       const iwsCode =
         cabinet.iwsCodeId === null ? undefined : await this.iwsCodes.find(tx, cabinet.iwsCodeId);
       const plantRows = await this.plants.listByCabinet(tx, cabinet.id);
@@ -959,7 +964,12 @@ export class StructureService {
         await this.mstp.listByControllers(tx, controllerIds, context.tenantId),
       ];
       const canEdit = canEditStructure(context.member, assignments);
-      const letter = suggestControllerLetter(controllerRows.map((row) => row.letter));
+      const letter = suggestControllerLetter(
+        controllerRows.map((row) => row.letter),
+        canEdit
+          ? await this.controllers.occupiedDeviceLetters(tx, context.tenantId, cabinet)
+          : undefined,
+      );
       // FA-205, FA-206. Nur den Vorschlag auf Kollision prüfen. Die Daten der
       // belegenden SPS können einem anderen Projekt gehören.
       let controllerSuggestion: CabinetDetail["controllerSuggestion"] = null;
@@ -968,9 +978,9 @@ export class StructureService {
           iwsCode && suggestDeviceInstance(iwsCode.number, letter.value, group.number);
         controllerSuggestion = {
           letter: letter.value,
-          deviceName: iwsCode
-            ? (this.deviceName(iwsCode, group.number, cabinet.firstPlant, letter.value) ?? null)
-            : null,
+          deviceName:
+            this.deviceName(scheme, iwsCode, group.number, cabinet.firstPlant, letter.value) ??
+            null,
           deviceInstance: instance?.ok ? instance.value : null,
           instanceTaken: instance?.ok
             ? await this.controllers.instanceTaken(tx, instance.value, context.tenantId)
@@ -997,10 +1007,13 @@ export class StructureService {
           const byPlant =
             controllerCounts.byController.get(row.id) ??
             new Map<string, Counts & { direct: Counts }>();
-          const deviceName =
-            iwsCode === undefined
-              ? undefined
-              : this.deviceName(iwsCode, group.number, cabinet.firstPlant, row.letter);
+          const deviceName = this.deviceName(
+            scheme,
+            iwsCode,
+            group.number,
+            cabinet.firstPlant,
+            row.letter,
+          );
           return {
             ...row,
             ...controllerPermissions(context.member, assignments, row.status),
@@ -1026,7 +1039,8 @@ export class StructureService {
 
   /** Device Name, z. B. `B015_228_1111_CAA` (FA-205); ohne gültige Bausteine `undefined`. */
   private deviceName(
-    iws: IwsCode,
+    scheme: NamingScheme,
+    iws: IwsCode | undefined,
     group: number,
     firstPlant: number,
     letter: string,
@@ -1036,12 +1050,15 @@ export class StructureService {
     if (!ga.ok) {
       return undefined;
     }
-    const name: Result<string, NameError> = buildDeviceName({
-      iws,
-      buildingGroup: group,
-      plant: firstPlant,
-      gaDevice: ga.value,
-    });
+    const name = buildDeviceName(
+      {
+        iws: iws ?? { letter: "", number: 0 },
+        buildingGroup: group,
+        plant: firstPlant,
+        gaDevice: ga.value,
+      },
+      scheme,
+    );
     return name.ok ? name.value : undefined;
   }
 
@@ -1596,6 +1613,8 @@ export class StructureService {
             gaDevice: ga.ok ? ga.value : "",
             tag: device.systemPart + device.apparatus + String(device.position).padStart(2, "0"),
             roomNumber: device.roomNumber,
+            unverifiedRoomNumber: device.unverifiedRoomNumber,
+            mountingLocation: device.mountingLocation,
             textIndividual: device.textIndividual,
             lockedBy: locked ? lock.name : null,
             canEdit:
@@ -1728,7 +1747,10 @@ export class StructureService {
   async createController(
     context: TenantContext,
     cabinetId: string,
-    input: ControllerInput & { readonly plantIds: ReadonlyArray<string> },
+    input: ControllerInput & {
+      readonly plantIds: ReadonlyArray<string>;
+      readonly expected?: { readonly letter: string; readonly deviceName: string | null };
+    },
   ): Promise<Result<ControllerSaved, StructureError>> {
     return this.write(context, async (tx) => {
       const editable = await this.editable(
@@ -1739,15 +1761,41 @@ export class StructureService {
       if (!editable.ok) {
         return editable;
       }
-      const cabinet = editable.value;
+      // FA-205/708 · Den angezeigten Vorschlag bis zum Anlegen schützen. Wie bei der
+      // globalen Korrektur zuerst den IWS-Code, danach den Schrank sperren.
+      const previous = editable.value;
+      const iws =
+        previous.iwsCodeId === null
+          ? undefined
+          : await this.iwsCodes.forAssignment(tx, context.tenantId, previous.iwsCodeId);
+      const cabinet = await this.cabinets.find(tx, cabinetId, context.tenantId, "update");
+      if (!cabinet || previous.iwsCodeId !== cabinet.iwsCodeId) {
+        return err({ code: "VERSION_CONFLICT" });
+      }
       const header = normalizeHeader(input);
       if (!header.ok) {
         return header;
       }
       const existing = await this.controllers.listByCabinet(tx, cabinet.id, context.tenantId);
-      const letter = suggestControllerLetter(existing.map((row) => row.letter));
+      const letter = suggestControllerLetter(
+        existing.map((row) => row.letter),
+        await this.controllers.occupiedDeviceLetters(tx, context.tenantId, cabinet),
+      );
       if (!letter.ok) {
         return err(numberingError(letter.error));
+      }
+      if (input.expected !== undefined) {
+        const group = await this.groupIws.find(tx, cabinet.buildingGroupId);
+        const scheme = await this.names.namingScheme(tx, context.tenantId);
+        const deviceName = group
+          ? this.deviceName(scheme, iws, group.number, cabinet.firstPlant, letter.value)
+          : undefined;
+        if (
+          input.expected.letter !== letter.value ||
+          input.expected.deviceName !== (deviceName ?? null)
+        ) {
+          return err({ code: "VERSION_CONFLICT" });
+        }
       }
       const instance = await this.instanceFor(tx, cabinet, letter.value, input.deviceInstance);
       if (!instance.ok) {

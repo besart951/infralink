@@ -105,7 +105,7 @@ export function PlantDetailsDialog({ tenantId, plant, canEdit, onStateChange, on
             <Tag>{plant.fromPlantDatabase ? "Anlagedatenbank" : "InfraLink"}</Tag>
             {plant.fromPlantDatabase ? (
               <span className="il-field-hint">
-                Bezeichnung und Anlagenraum werden dort gepflegt.
+                Bezeichnung und Anlagenstandort werden dort gepflegt.
               </span>
             ) : null}
           </div>
@@ -121,9 +121,9 @@ export function PlantDetailsDialog({ tenantId, plant, canEdit, onStateChange, on
                   onChange={(event) => draft.set(id, row, "name", event.target.value)}
                 />
               </StructureDraftField>
-              <StructureDraftField {...fieldProps} field="roomNumber" label="Anlagenraum">
+              <StructureDraftField {...fieldProps} field="roomNumber" label="Anlagenstandort">
                 <Field
-                  label="Anlagenraum"
+                  label="Anlagenstandort"
                   mono
                   value={room}
                   maxLength={500}
@@ -140,7 +140,7 @@ export function PlantDetailsDialog({ tenantId, plant, canEdit, onStateChange, on
                   <dd>{plant.name || "–"}</dd>
                 </div>
                 <div>
-                  <dt>Anlagenraum</dt>
+                  <dt>Anlagenstandort</dt>
                   <dd className="il-mono">{plant.roomNumber ?? "–"}</dd>
                 </div>
               </>
@@ -171,7 +171,7 @@ export function PlantDetailsDialog({ tenantId, plant, canEdit, onStateChange, on
                 bleibt zum Vergleich sichtbar.
               </p>
               {draft.isDirty(id, "name") ? <p>Bezeichnung · {name || "leer"}</p> : null}
-              {draft.isDirty(id, "roomNumber") ? <p>Anlagenraum · {room || "leer"}</p> : null}
+              {draft.isDirty(id, "roomNumber") ? <p>Anlagenstandort · {room || "leer"}</p> : null}
               <Button
                 onClick={() => {
                   draft.takeTheirs(id, "name");

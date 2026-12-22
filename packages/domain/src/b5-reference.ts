@@ -2,6 +2,9 @@ import type { CatalogContent } from "./catalog-diff.ts";
 import { CATALOG_SHEET_NAMES } from "./catalog-import.ts";
 import {
   B5_FIRST_DATA_ROW,
+  B5_BLOCK_LABELS,
+  b5PlantBlock,
+  hasB5MasterHeader,
   B5_LAST_COLUMN,
   TYPE_COLUMNS,
   columnIndex,
@@ -19,7 +22,6 @@ type Position = { readonly name: string; readonly patch?: Patch } | { readonly b
 type Note = readonly [number, string, string, string, string, string?];
 const START = B5_FIRST_DATA_ROW - 1;
 const TYPES = TYPE_COLUMNS.map(([, column]) => column);
-const LABELS = new Set(["IWS Code:", "Gebäudegruppe:", "Anlageart/Laufnummer:"]);
 
 /** ADR 0008. Nur Abweichungen und Herkunft aufbewahren. Keine Excel-Formeln oder frei wählbaren Fachspalten. */
 export type B5Reference = {
@@ -105,24 +107,27 @@ export function captureB5Reference(
   const columns = new Map<number, Array<string>>([
     [1, ["H", "I"]],
     [3, ["D"]],
-    [6, ["C"]],
     [12, ["AU", "AV"]],
     [13, ["AU", "AV"]],
     [14, TYPES],
     [17, ["R"]],
   ]);
+  const master = hasB5MasterHeader(source);
   for (let i = 0; i < START; i++) {
-    const data = source[i],
+    const data = master && i === 16 ? b5PlantBlock(source[17] ?? []) : source[i],
       row = live[i];
     if (!data || !row) {
       continue;
     }
-    const changes = patch(data, row, [
-      ...(columns.get(i + 1) ?? []),
-      ...(i < 11 ? ["AU", "AV"] : []),
-    ]);
-    if (changes) {
-      header.push([i, changes]);
+    const values = [
+      ...entries(data, [...(columns.get(i + 1) ?? []), ...(i < 11 ? ["AU", "AV"] : [])], row),
+    ];
+    // FA-209: Auch ein leeres C4 oder ein von der SPS abweichendes C7 gehört zur Herkunft.
+    if ([4, 6, 7].includes(i + 1) && cell(data, "C") !== String(row[columnIndex("C")] ?? "")) {
+      values.push(["C", cell(data, "C")]);
+    }
+    if (values.length) {
+      header.push([i, { before: JSON.stringify(row), values }]);
     }
   }
   const rows = named(live);
@@ -135,8 +140,9 @@ export function captureB5Reference(
       continue;
     }
     const line = index + 1;
-    if (LABELS.has(cell(data, "N"))) {
-      order.push({ block: entries(data, ["N", "Q", "R", "AU", "AV"]) });
+    const headerRow = b5PlantBlock(data);
+    if (headerRow) {
+      order.push({ block: entries(headerRow, ["N", "Q", "R", "AU", "AV"]) });
       continue;
     }
     const sourceName = cell(data, "B").trim();
@@ -219,7 +225,9 @@ function plantBlocks(rows: ReadonlyArray<B5Row>) {
   return JSON.stringify(
     rows
       .slice(14)
-      .flatMap((row) => (LABELS.has(String(row[columnIndex("N")])) ? [row.slice(13, 18)] : [])),
+      .flatMap((row) =>
+        B5_BLOCK_LABELS.has(String(row[columnIndex("N")])) ? [row.slice(13, 18)] : [],
+      ),
   );
 }
 

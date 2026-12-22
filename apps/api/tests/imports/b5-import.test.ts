@@ -1,3 +1,4 @@
+import { FZAG_NAMING_SCHEME } from "@infralink/domain";
 import { waitForConcurrentWrite } from "../support/concurrent-write.ts";
 import type { B5Controller, B5Device, B5Object } from "@infralink/domain";
 import { b5ControllerRows, b5SheetName, columnIndex } from "@infralink/domain";
@@ -340,6 +341,118 @@ describe("B5-Import (6.2, T-02, ADR 0007)", () => {
     expect(report.blockers).toEqual([]);
     expect(report.objectCount).toBe(5);
     expect(report.applied).toBeNull();
+  });
+
+  test("FA-205, PR-02 #243 · Identität aus C2 bis C4, IWS, Gruppe und erster Anlage für alle Blätter prüfen", async () => {
+    for (const [change, field] of [
+      [{ deviceName: "B015_228_1111_AAA" }, "C4"],
+      [{ deviceName: "B015_228_1110_BAA", cabinetNumber: "228_1110_00", firstPlant: 1110 }, "C3"],
+      [{ deviceName: "B015_228_6500_BAA", cabinetNumber: "228_6500_00", firstPlant: 6500 }, "C3"],
+      [{ buildingGroup: 229 }, "Gebäudegruppe"],
+      [{ firstPlant: 1112 }, "erste Anlage"],
+      [{ iws: "B016" }, "C4"],
+    ] as const) {
+      const body = await workbook([{ ...controller, ...change }]);
+      expect((await previewOf(body)).blockers).toContainEqual(expect.stringContaining(field));
+      expect((await applyAs(owner, body)).body).toMatchObject({ code: "BLOCKED" });
+    }
+    const incomplete = await previewOf(
+      await workbook([{ ...controller, iws: "B15", deviceName: "" }]),
+    );
+    expect(incomplete.blockers).toEqual([]);
+    expect(incomplete.issues).toContainEqual(
+      expect.objectContaining({
+        row: 4,
+        severity: "warning",
+        message: expect.stringContaining("B015_228_1111_BAA"),
+      }),
+    );
+  });
+
+  test("PR-17 #243 · Leeres C6, C7 und fehlende Netzwerkfelder der SPS vor der Übernahme anzeigen", async () => {
+    const source = {
+      ...controller,
+      description: " ",
+      location: "",
+      ipAddress: "",
+      subnetMask: "",
+      gateway: "",
+    };
+    const report = await previewOf(await workbook([source]));
+    expect(report.blockers).toEqual([]);
+    expect(
+      report.issues.filter((issue) => issue.message.includes("PR-17")).map((issue) => issue.row),
+    ).toEqual([6, 7, 8, 9, 10]);
+  });
+
+  test("PR-08 #243 · Anlagen mit Null oder ausserhalb des veröffentlichten Bereichs nicht neu erzeugen", async () => {
+    for (const code of [2190, 9999]) {
+      const input = await workbook([
+        {
+          ...controller,
+          plants: [
+            { code, name: "Fehlerhafter Block", devices: [secondValve("BAA", "R03", 4, code)] },
+          ],
+        },
+      ]);
+      const result = await previewOf(input);
+      expect(result.blockers).toContainEqual(expect.stringContaining(`228 ${code}`));
+      expect((await applyAs(owner, input)).body).toMatchObject({ code: "BLOCKED" });
+    }
+  });
+
+  test("FA-209 #243 · MS/TP-Kennung samt Gerätetyp prüfen und abweichendes C7 offenlegen", async () => {
+    const [sps, bus] = secondCabinet([]);
+    if (!sps || !bus) {
+      throw Error("Blätter fehlen");
+    }
+    for (const [change, field] of [
+      [{ deviceName: "B015_228_1112_ABB" }, "C4"],
+      [{ deviceName: "B016_228_1112_ABA", iws: "B016" }, "IWS"],
+    ] as const) {
+      const report = await previewOf(await workbook([sps, { ...bus, ...change }]));
+      expect(report.blockers).toContainEqual(expect.stringContaining(field));
+    }
+    const report = await previewOf(await workbook([{ ...bus, location: "UG01" }, sps]));
+    expect(report.blockers).toEqual([]);
+    expect(report.issues).toContainEqual(
+      expect.objectContaining({
+        row: 7,
+        severity: "warning",
+        message: expect.stringContaining("UG01"),
+      }),
+    );
+  });
+
+  test("T-02 #243 · Fremde IWS- oder Gruppenzuordnung im nachfolgenden Anlagenblock sperren", async () => {
+    for (const [label, value] of [
+      ["IWS Code:", "B016"],
+      ["Gebäudegruppe:", "229"],
+    ] as const) {
+      const rows = b5ControllerRows(controller).map((row) => [...row]);
+      const next = rows.find((r, i) => i >= 18 && r[columnIndex("N")] === label);
+      if (!next) {
+        throw Error("Anlagenblock fehlt");
+      }
+      next[columnIndex("Q")] = value;
+      const body = await writeWorkbook([{ name: b5SheetName("BAA"), rows, controller: true }]);
+      expect((await previewOf(body)).blockers).toContainEqual(expect.stringContaining(value));
+      expect((await applyAs(owner, body)).body).toMatchObject({ code: "BLOCKED" });
+    }
+  });
+  test("FA-210, PR-02 #242 · Ungültiges Kürzel vor dem Anlegen sperren", async () => {
+    for (const systemPart of ["R00", "Z00", "RNN", "ZNN"]) {
+      const devices = [{ ...valve, systemPart }];
+      const body = await workbook([
+        { ...controller, plants: [{ code: 2111, name: "Raumregulierung", devices }] },
+      ]);
+      const report = await previewOf(body);
+      expect(report.blockers).toContainEqual(
+        expect.stringMatching(new RegExp(systemPart + ".*01.*99")),
+      );
+      expect(report.roomProposals).toEqual([]);
+      expect((await applyAs(owner, body)).body).toMatchObject({ code: "BLOCKED" });
+    }
   });
 
   test("FA-210 #232 – eindeutigen Vorschlag zeigen und falsche Bestätigung verwerfen", async () => {
@@ -1009,6 +1122,7 @@ describe("B5-Import (6.2, T-02, ADR 0007)", () => {
     const unlinked = secondCabinet([]).map((entry) => ({
       ...entry,
       iws: "B016",
+      deviceName: "B016_228_1113_" + entry.gaDevice,
       cabinetNumber: "228_1113_00",
       firstPlant: 1113,
     }));
@@ -1919,4 +2033,184 @@ test("FA-204, PR-02, 6.2: nach einem IWS-Wechsel nur ausdrücklich bestätigte Z
   expect(
     await applyChoices(owner, input, again, { ...choices, fields: { [change.key]: "infralink" } }),
   ).toMatchObject({ devices: 0, updated: 0 });
+});
+
+const controllerDescriptionsAndLocations = async () =>
+  (
+    await h.database.admin.query<{ description: string; location: string }>(
+      "select description, location from sps_controller where letter='B' order by id",
+    )
+  ).rows;
+
+test("PR-17 #243 · Vorlagenhinweise bleiben beim Abgleich auch mit Dateivorrang abgewählt", async () => {
+  const body = await workbook([
+    { ...controller, description: "(B-PAT) / Bez. Anlagendatenbank", location: "(B-PAT)" },
+  ]);
+  const report = await previewOf(body);
+  const changed = report.controllers
+    .find((c) => c.gaDevice === "BAA")
+    ?.differences.filter((d) => d.field === "description" || d.field === "location");
+  expect(changed).toMatchObject([
+    { field: "description", selectable: false },
+    { field: "location", selectable: false },
+  ]);
+  const before = await controllerDescriptionsAndLocations();
+  expect(before.length).toBeGreaterThan(0);
+  await applyChoices(owner, body, report, { default: "file", fields: {} });
+  expect(await controllerDescriptionsAndLocations()).toEqual(before);
+});
+
+const configure = async (value: unknown) =>
+  h.database.admin.query("update tenant set naming_scheme=$1 where id=$2", [
+    JSON.stringify(value),
+    h.tenant,
+  ]);
+
+test("FA-101 PR-01 T-03 #244 · Gleiche Namen und Zählung beim B5-Rundlauf ohne IWS-Segment", async () => {
+  const scheme = {
+    separator: "|",
+    segments: ["buildingGroup", "plant", "gaDevice", "deviceTag", "object"],
+  };
+
+  const name = "269|2111|BAA|R03Vtl14";
+  const device = secondValve("BAA", "R03", 14, 2111);
+  const make = (unit: string) =>
+    workbook([
+      {
+        ...controller,
+        deviceName: "269|1111|BAA",
+        cabinetNumber: "269_1111_00",
+        iws: "B017",
+        buildingGroup: 269,
+        deviceInstance: 1_701_269,
+        plants: [
+          {
+            code: 2111,
+            name: "Raum",
+            devices: [
+              {
+                ...device,
+                name,
+                objects: device.objects.map((o) => ({ ...o, objectName: name + "|AO01", unit })),
+              },
+            ],
+          },
+        ],
+      },
+    ]);
+  const input = await make("V");
+  await configure(scheme);
+  try {
+    const check = await previewOf(input);
+    expect(check.blockers).toEqual([]);
+    expect(check.b4.missingPlant).toBe(0);
+    expect(check.objectCount).toBe(1);
+    expect(
+      await applyChoices(owner, input, check, { default: "infralink", fields: {} }),
+    ).toMatchObject({ devices: 1, objects: 1, skipped: [] });
+    const result = await h.database.admin.query<{ id: string }>(
+      "select s.control_cabinet_id as id from sps_controller s where tenant_id=$1 and device_instance=1701269",
+      [h.tenant],
+    );
+    const file = await exportCabinet(h, owner, result.rows[0]?.id ?? "");
+    const sheets = await readSheetsStartingWith(file, "Projekt Controller");
+    if (!sheets.ok) {
+      throw Error(sheets.error.code);
+    }
+    const rows = sheets.value[0]?.rows ?? [];
+    expect(rows[3]?.[columnIndex("C")]).toBe("269|1111|BAA");
+    expect(rows.map((row) => row[1])).toEqual(expect.arrayContaining([name, name + "|AO01"]));
+    const again = await previewOf(file);
+    expect(again.blockers).toEqual([]);
+    expect(again.objectCount).toBe(1);
+    expect(again.devices).toMatchObject([{ name, status: "same" }]);
+    const edit = await make("%");
+    const checkEdit = await previewOf(edit);
+    const target = name + "|AO01";
+    expect(
+      await applyChoices(owner, edit, checkEdit, {
+        default: "infralink",
+        fields: { [target + "|unit"]: "file" },
+      }),
+    ).toMatchObject({ updated: 1, skipped: [] });
+    expect((await objectRow(target))?.unit).toBe("%");
+  } finally {
+    await configure(FZAG_NAMING_SCHEME);
+  }
+});
+
+const mediaWorkbook = (suffix: string, deviceInstance: number, gaDevice = "AAA") =>
+  workbook([
+    {
+      ...controller,
+      gaDevice,
+      deviceName: "B015_228_6500_" + gaDevice,
+      cabinetNumber: "228_6500." + suffix,
+      firstPlant: 6500,
+      deviceInstance,
+      plants: [{ code: 6500, name: "UV Mieter", devices: [secondValve(gaDevice, "R01", 1, 6500)] }],
+    },
+  ]);
+
+test("PR-01 #244 · Beim Import kollidierende SPS eines anderen Medienschranks schon vor der Übernahme sperren", async () => {
+  const source = await mediaWorkbook("01", 2_555_228);
+  const report = await previewOf(source);
+  expect(report.blockers).toEqual([]);
+  await applyChoices(owner, source, report, { default: "infralink", fields: {} });
+  const conflict = await mediaWorkbook("02", 2_556_228);
+  const check = await previewOf(conflict);
+  expect(check.blockers).toContainEqual(expect.stringMatching(/Device Name.*PR-01/));
+  expect(check.blockers.join(" ")).not.toContain("6500.01");
+  expect((await applyAs(owner, conflict)).body).toMatchObject({ code: "BLOCKED" });
+  const second = await mediaWorkbook("02", 2_556_228, "BAA");
+  const free = await previewOf(second);
+  expect(free.blockers).toEqual([]);
+  const applied = await applyChoices(owner, second, free, { default: "infralink", fields: {} });
+  expect(applied).toMatchObject({ devices: 1, skipped: [] });
+  const plants = await h.database.admin.query(
+    "select c.suffix,count(*)::int as n from plant p join control_cabinet c on c.id=p.control_cabinet_id where p.tenant_id=$1 and p.code=6500 group by c.suffix order by c.suffix",
+    [h.tenant],
+  );
+  expect(plants.rows).toEqual([
+    { suffix: 1, n: 1 },
+    { suffix: 2, n: 1 },
+  ]);
+});
+
+test("PR-01 #244 · Einen bereits belegten Object Name ausserhalb des Schranks in der Vorschau erkennen", async () => {
+  const device = secondValve("BAA", "R03", 77, 2111);
+  const file = await workbook([
+    { ...controller, plants: [{ code: 2111, name: "Raumautomation", devices: [device] }] },
+  ]);
+  const target = device.name + "_AO01";
+  const admin = h.database.admin;
+  const prior = (
+    await admin.query<{ id: string; object_name: string }>(
+      "select id,object_name from bacnet_object where tenant_id=$1 and object_name like 'B016_228_2112_%' limit 1",
+      [h.tenant],
+    )
+  ).rows[0];
+  if (!prior) {
+    throw Error("Zweites Projektgerät fehlt");
+  }
+  await admin.query("update bacnet_object set object_name=$1 where id=$2", [target, prior.id]);
+  try {
+    const check = await previewOf(file);
+    expect(check.blockers).toEqual([]);
+    expect(check.devices.find((entry) => entry.name === device.name)?.note).toContain("PR-01");
+    expect(check.issues).toContainEqual(
+      expect.objectContaining({ severity: "error", message: expect.stringContaining("PR-01") }),
+    );
+    expect(JSON.stringify(check)).not.toContain(prior.object_name);
+    expect(JSON.stringify(check)).not.toContain(prior.id);
+    expect(await applyChoices(owner, file, check, { default: "file", fields: {} })).toMatchObject({
+      devices: 0,
+      skipped: [{ name: device.name, reason: expect.stringContaining("PR-01") }],
+    });
+  } finally {
+    await admin.query("update bacnet_object set object_name=$1 where id=$2", [
+      prior.object_name,
+      prior.id,
+    ]);
+  }
 });

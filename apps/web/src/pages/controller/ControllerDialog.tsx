@@ -4,6 +4,7 @@ import {
   normalizeNetworkField,
   normalizeVlan,
   networkFieldMessage,
+  isBpatPlaceholder,
   isValidDeviceInstance,
 } from "@infralink/domain";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -58,7 +59,7 @@ function headerFields(controller?: Header) {
 const editableFields = [
   ["deviceInstance", "Device Instance"],
   ["description", "Beschreibung"],
-  ["location", "Standort"],
+  ["location", "SPS-Einbauort"],
   ["ipAddress", "IP-Adresse"],
   ["subnetMask", "Subnetzmaske"],
   ["gateway", "Gateway"],
@@ -109,6 +110,7 @@ export function ControllerDialog({ tenantId, target, onClose }: Props) {
       ? "Eine ganze Zahl von 0 bis 4'194'302 eingeben."
       : undefined;
   const unavailable = Boolean(cabinet && (!cabinet.canEdit || !suggestion));
+  const placeholderHint = "Platzhalter aus B5. Für Phase 5 den tatsächlichen Wert eintragen.";
   const hint = controller
     ? undefined
     : proposed === undefined
@@ -130,6 +132,9 @@ export function ControllerDialog({ tenantId, target, onClose }: Props) {
             params: { path: { id: target.cabinet.id }, header },
             body: {
               ...body,
+              expected: opened
+                ? { letter: opened.letter, deviceName: opened.deviceName }
+                : undefined,
               deviceInstance: instanceText === "" ? undefined : Number(instanceText),
               plantIds: [...plantIds],
             },
@@ -167,7 +172,11 @@ export function ControllerDialog({ tenantId, target, onClose }: Props) {
         setFieldErrors({ deviceInstance: problem.message });
         focusField("deviceInstance");
       }
-      if (problem?.code === "PR-09" || problem?.code === "VERSION_CONFLICT") {
+      if (
+        problem?.code === "PR-09" ||
+        problem?.code === "PR-01" ||
+        problem?.code === "VERSION_CONFLICT"
+      ) {
         void client.invalidateQueries({ queryKey: structureKey(tenantId) });
       }
       setError(problem?.message ?? "Keine Verbindung. Bitte erneut versuchen.");
@@ -187,7 +196,7 @@ export function ControllerDialog({ tenantId, target, onClose }: Props) {
             ["Gerätename", controller.deviceName],
             ["Device Instance", controller.deviceInstance],
             ["Beschreibung", controller.description],
-            ["Standort", controller.location],
+            ["SPS-Einbauort", controller.location],
             ["IP-Adresse", controller.ipAddress],
             ["Subnetzmaske", controller.subnetMask],
             ["Gateway", controller.gateway],
@@ -273,7 +282,14 @@ export function ControllerDialog({ tenantId, target, onClose }: Props) {
               : (error ?? "")}
         </p>
         {stale && !unavailable && cabinet ? (
-          <Button onClick={() => setOpened(suggestion)}>Neuen Vorschlag bestätigen</Button>
+          <Button
+            onClick={() => {
+              setOpened(suggestion);
+              setError(undefined);
+            }}
+          >
+            Neuen Vorschlag bestätigen
+          </Button>
         ) : null}
         {conflicts.map(([key, label]) => (
           <div className="app-field-conflict" key={key}>
@@ -309,8 +325,23 @@ export function ControllerDialog({ tenantId, target, onClose }: Props) {
           error={instanceIssue ?? fieldErrors.deviceInstance}
         />
         <div className="app-form-row">
-          <Field label="Beschreibung" maxLength={200} {...bind("description")} />
-          <Field label="Standort" maxLength={200} {...bind("location")} />
+          <Field
+            label="Beschreibung"
+            hint={isBpatPlaceholder(fields.description) ? placeholderHint : undefined}
+            maxLength={200}
+            {...bind("description")}
+          />
+          <Field
+            label="SPS-Einbauort"
+            mono
+            hint={
+              isBpatPlaceholder(fields.location)
+                ? placeholderHint
+                : "Device Location in C7, z. B. B15 1-125 (IWS und Raum)."
+            }
+            maxLength={200}
+            {...bind("location")}
+          />
         </div>
         <div className="app-form-row">
           <Field

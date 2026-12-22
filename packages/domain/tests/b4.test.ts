@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vite-plus/test";
 import type { B4Combination } from "../src/index.ts";
 import {
+  b4RequestPart,
   canonicalSystemPart,
   findB4Combination,
   isRoomOrZone,
@@ -61,4 +62,26 @@ describe("stufenweise Auswahl (FA-501, FA-404)", () => {
   test("ausserhalb jedes Bereichs ist nichts wählbar", () => {
     expect(selectableSystemParts(combinations, 9911)).toEqual([]);
   });
+});
+
+test("PR-06 #242 · Ungültige Raumcodes auch bei fehlerhaften Katalogzeilen ausschliessen", () => {
+  for (const systemPart of ["R00", "Z00", "RNN", "ZNN"]) {
+    const source: ReadonlyArray<B4Combination> = [
+      ...combinations,
+      { plantCodeRange: roomAutomation, systemPart, apparatus: "Vtl", status: "active" },
+    ];
+    expect(isRoomOrZone(systemPart)).toBe(false);
+    expect(findB4Combination(source, 2111, systemPart, "Vtl").ok).toBe(false);
+    expect(selectableSystemParts(source, 2111)).not.toContain(systemPart);
+    expect(selectableApparatus(source, 2111, systemPart)).toEqual([]);
+  }
+});
+
+test("FA-411 PR-06 #242 · B4-Anträge führen gültige Muster auf den Vertreter zurück", () => {
+  for (const kind of ["R", "Z"]) {
+    expect(b4RequestPart(kind + "NN")).toBe(kind + "01");
+    expect(b4RequestPart(kind + "99")).toBe(kind + "01");
+    expect(b4RequestPart(kind + "00")).toBeUndefined();
+  }
+  expect(b4RequestPart("Zul")).toBe("Zul");
 });

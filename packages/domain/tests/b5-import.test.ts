@@ -548,3 +548,36 @@ describe("Abgleich vorhandener Feldgeräte (6.2, ADR 0007)", () => {
     });
   });
 });
+
+test("PR-01 #244 · Gleicher Zielname in zwei Controllerblättern trotz unterschiedlicher GA-Kennung", () => {
+  const source = controllerWith([valve(14, true)]);
+  const other = {
+    ...source,
+    sheet: "Projekt Controller CAA",
+    gaDevice: "CAA",
+    deviceName: "B015_228_1111_CAA",
+  };
+  // Ein Mandantenschema ohne GA-Baustein macht die Kollision sichtbar.
+  const plan = planB5Import([source, other], {
+    ...catalog,
+    scheme: { separator: "_", segments: ["iws", "buildingGroup", "plant", "deviceTag", "object"] },
+  });
+  expect(plan.devices.map((entry) => entry.nameCollision)).toEqual([true, true]);
+  expect(plan.issues.some((entry) => entry.message.includes("PR-01"))).toBe(true);
+});
+
+test("PR-08, PR-09 #243 · Keine neuen Schränke aus widerspruchsfreien, unzulässigen C3-Nummern", () => {
+  for (const firstPlant of [1110, 6500]) {
+    const header = {
+      ...controllerWith([]),
+      firstPlant,
+      cabinetNumber: `228_${firstPlant}_00`,
+      deviceName: `B015_228_${firstPlant}_BAA`,
+    };
+    const blocked = planB5Import([header], catalog);
+    expect(blocked.blockers).toContainEqual(expect.stringMatching(/C3.*PR-0[89]/));
+    const known = planB5Import([header], { ...catalog, confirmedCabinet: true });
+    expect(known.blockers).toEqual([]);
+    expect(known.issues).toContainEqual(expect.objectContaining({ row: 3, severity: "warning" }));
+  }
+});

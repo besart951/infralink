@@ -1,4 +1,5 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { b5ObjectSuffix } from "@infralink/domain";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { TenantTx } from "../db/database.ts";
 import { b5References, bacnetObjects, fieldDevices, spsControllers } from "../db/schema/index.ts";
 
@@ -21,8 +22,6 @@ export type ExistingDevice = {
   readonly objects: ReadonlyArray<ExistingObject>;
 };
 
-const SUFFIX = /_[A-Z]{2}\d{2,3}$/;
-
 /** Herkunft und Bestandsabgleich für den B5-Import. */
 export class B5ImportRepository {
   async saveReference(tx: TenantTx, values: typeof b5References.$inferInsert) {
@@ -33,11 +32,33 @@ export class B5ImportRepository {
         target: [b5References.tenantId, b5References.controllerId, b5References.gaDevice],
       });
   }
+  /** PR-01 · Ein Vergleich der Zielnamen für den ganzen Mandanten. IDs bleiben intern. */
+  async objectOwners(
+    tx: TenantTx,
+    tenantId: string,
+    targets: ReadonlyArray<string>,
+  ): Promise<ReadonlyMap<string, string>> {
+    if (targets.length === 0) {
+      return new Map();
+    }
+    const rows = await tx
+      .select({ name: bacnetObjects.objectName, id: bacnetObjects.fieldDeviceId })
+      .from(bacnetObjects)
+      .where(
+        and(
+          eq(bacnetObjects.tenantId, tenantId),
+          sql`${bacnetObjects.objectName} = any(${sql.param(targets)}::text[])`,
+        ),
+      );
+    return new Map(rows.map((row) => [row.name, row.id]));
+  }
+
   /** Feldgeräte aller Controller eines Schaltschranks, mit Objekten. */
   async devicesOfCabinet(
     tx: TenantTx,
     tenantId: string,
     cabinetId: string,
+    separator: string,
   ): Promise<ReadonlyArray<ExistingDevice>> {
     const devices = await tx
       .select({
@@ -88,7 +109,13 @@ export class B5ImportRepository {
       const first = own[0];
       return first === undefined
         ? []
-        : [{ ...device, name: first.objectName.replace(SUFFIX, ""), objects: own }];
+        : [
+            {
+              ...device,
+              name: first.objectName.slice(0, b5ObjectSuffix(first.objectName, separator)?.start),
+              objects: own,
+            },
+          ];
     });
   }
 }

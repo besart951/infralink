@@ -1,15 +1,21 @@
-import { canonicalSystemPart, findB4Combination } from "./b4.ts";
+import { canonicalSystemPart, findB4Combination, isInvalidRoomCode } from "./b4.ts";
 import type { B5Issue, B5Object, B5ReadController, B5ReadDevice, B5ReadObject } from "./b5.ts";
-import { b2ReferenceLookup, NO_STATE_TEXT, plantOfName } from "./b5.ts";
+import { b2ReferenceLookup, NO_STATE_TEXT, parseB5Iws, plantOfName } from "./b5.ts";
 import type { CatalogTemplate, StateTextEntry } from "./catalog-import.ts";
 import type { CustomObjectValues, DeviceInput, ObjectValues } from "./field-device.ts";
 import { materializeDevice, templateCandidates } from "./field-device.ts";
-import { normalizeVlan } from "./formats.ts";
+import {
+  MEDIA_PLANT_CODE,
+  NO_SCHEMA_CABINET,
+  normalizeVlan,
+  parseCabinetNumber,
+  validatePlantDigits,
+} from "./formats.ts";
 import type { B4Combination, IwsCode, TemplateObject } from "./model.ts";
 import { templateObjectKey } from "./project-template.ts";
 import { objectAddress } from "./template.ts";
 import type { NamingScheme } from "./naming.ts";
-import { formatGaDevice } from "./naming.ts";
+import { buildDeviceName, formatGaDevice } from "./naming.ts";
 import type { Result } from "./result.ts";
 import { err, ok } from "./result.ts";
 import type { HwPointCounts } from "./values.ts";
@@ -85,6 +91,8 @@ export function b5ControllerVlans(
 
 /** Katalog des Projekts und vorhandene Projektvorlagen, gegen die geplant wird. */
 export type B5ImportCatalog = {
+  /** FA-202: Beim Abgleich zählt die bereits bestätigte Schranknummer der Anlagedatenbank. */
+  readonly confirmedCabinet?: boolean;
   readonly scheme?: NamingScheme;
   readonly templates: ReadonlyArray<CatalogTemplate>;
   readonly stateTexts: ReadonlyArray<StateTextEntry>;
@@ -161,9 +169,8 @@ export type B5ImportPlan = {
   readonly devices: ReadonlyArray<B5PlannedDevice>;
   readonly variants: ReadonlyArray<B5PlannedVariant>;
   readonly issues: ReadonlyArray<B5Issue>;
+  readonly blockers: ReadonlyArray<string>;
 };
-
-const IWS = /^([A-Z])0*(\d{1,3})$/;
 
 type Mutable<T> = { -readonly [Key in keyof T]: T[Key] };
 
@@ -175,15 +182,6 @@ export function hwPointsText(points: HwPointCounts): string {
 /** Zwei Werte unterscheiden sich; leer und fehlend gelten als gleich. */
 function differs<T>(file: T | undefined, own: T | undefined): boolean {
   return JSON.stringify(file ?? null) !== JSON.stringify(own ?? null);
-}
-
-/** IWS-Code aus dem B5-Kopf, z. B. «B015» oder «B15». */
-export function parseB5Iws(value: string): IwsCode | undefined {
-  const match = IWS.exec(value.trim());
-  const [, letter, number] = match ?? [];
-  return letter === undefined || number === undefined
-    ? undefined
-    : { letter, number: Number(number) };
 }
 
 /**
@@ -300,10 +298,6 @@ function variantObjects(fit: TemplateFit): ReadonlyArray<TemplateObject> {
  */
 function variantKey(pattern: string, objects: ReadonlyArray<TemplateObject>): string {
   return `${pattern}|${objects.map(templateObjectKey).toSorted().join("\n")}`;
-}
-
-function targetKey(gaDevice: string, target: string) {
-  return gaDevice.charAt(0) + "|" + target;
 }
 
 type Names = {
@@ -522,14 +516,71 @@ export function planB5Import(
   const devices: Array<Omit<B5PlannedDevice, "nameCollision">> = [];
   const variants = new Map<string, B5PlannedVariant & { devices: Array<string> }>();
   const issues: Array<B5Issue> = [];
+  const blockers: Array<string> = [];
   const b4 = { unknownRows: 0, unknownDevices: 0, missingPlant: 0 };
   const issue = (sheet: string, row: number, severity: B5Issue["severity"], message: string) =>
     issues.push({ sheet, row, severity, message });
+  const firstIws = parseB5Iws(controllers[0]?.iws ?? "");
   for (const controller of controllers) {
+    const { sheet, iwsRow = 15 } = controller;
+    const block = (row: number, message: string) => {
+      issue(sheet, row, "error", message);
+      blockers.push(`${sheet} Zeile ${row} ${message}`);
+    };
     const iws = parseB5Iws(controller.iws);
     if (iws === undefined) {
-      issue(controller.sheet, 15, "error", `IWS-Code «${controller.iws}» ist ungültig (PR-02)`);
+      block(iwsRow, `IWS-Code «${controller.iws}» ist ungültig (PR-02).`);
       continue;
+    }
+    if (firstIws && (iws.letter !== firstIws.letter || iws.number !== firstIws.number)) {
+      block(iwsRow, `IWS-Code «${controller.iws}» weicht vom ersten Blatt ab (PR-02).`);
+    }
+    // FA-205/209: Identität gegen den Dateikopf prüfen. Die Zielzuordnung kann inzwischen korrigiert sein.
+    const source = parseCabinetNumber(controller.cabinetNumber);
+    if (source.ok) {
+      const { buildingGroup, firstPlant, suffix } = source.value;
+      const invalidNumber =
+        firstPlant === MEDIA_PLANT_CODE && suffix === 0
+          ? "Medienschränke in C3 brauchen einen Zusatz von .01 bis .99 (PR-09)."
+          : firstPlant !== NO_SCHEMA_CABINET && !validatePlantDigits(buildingGroup, firstPlant).ok
+            ? "Anlagenummer in C3 enthält eine unzulässige Null (PR-08)."
+            : undefined;
+      if (invalidNumber) {
+        if (catalog.confirmedCabinet) {
+          issue(sheet, 3, "warning", invalidNumber + " Bestätigte Schranknummer bleibt erhalten.");
+        } else {
+          block(3, invalidNumber);
+        }
+      }
+      if (controller.buildingGroup !== buildingGroup) {
+        block(iwsRow + 1, `Gebäudegruppe ${controller.buildingGroup} passt nicht zu C3 (PR-02).`);
+      }
+      if (controller.firstPlant !== firstPlant) {
+        block(iwsRow + 2, `Die erste Anlage ${controller.firstPlant} passt nicht zu C3 (PR-02).`);
+      }
+      const expected = buildDeviceName(
+        { iws, buildingGroup, plant: firstPlant, gaDevice: controller.gaDevice },
+        catalog.scheme,
+      );
+      if (!expected.ok) {
+        block(4, "Device Name in C4 lässt sich aus C2, C3 und IWS nicht bilden (PR-02).");
+      } else if (
+        controller.deviceName === "" ||
+        controller.deviceName === "#N/A" ||
+        controller.deviceName === "#NV"
+      ) {
+        issue(
+          sheet,
+          4,
+          "warning",
+          `Device Name in C4 fehlt. Aus C2, C3 und IWS ergibt sich ${expected.value} (PR-02).`,
+        );
+      } else if (controller.deviceName !== expected.value) {
+        block(
+          4,
+          `Device Name «${controller.deviceName}» in C4 widerspricht C2, C3 oder IWS. Erwartet wird ${expected.value} (PR-02).`,
+        );
+      }
     }
     const names: Names = {
       iws: cabinet?.iws ?? iws,
@@ -537,6 +588,15 @@ export function planB5Import(
       gaDevice: controller.gaDevice,
     };
     for (const device of controller.devices) {
+      const headers = [device, ...(device.additionalHeaders ?? [])];
+      const invalid = headers.filter((header) => isInvalidRoomCode(header.systemPart));
+      if (invalid.length > 0) {
+        for (const header of invalid) {
+          const message = `Ungültiges Kürzel «${header.systemPart}». Raum oder Zone von R01–R99 bzw. Z01–Z99 angeben (PR-02).`;
+          block(header.row, message);
+        }
+        continue;
+      }
       for (const object of device.objects) {
         const original = object.stateTextReference;
         const target = reference(object.stateText, original);
@@ -563,12 +623,15 @@ export function planB5Import(
         device.apparatus,
       );
       const b4Known = combination.ok;
-      if (plantOfName(device.name) === undefined) {
+      if (
+        (catalog.scheme?.segments.includes("plant") ?? true) &&
+        plantOfName(device.name, catalog.scheme) === undefined
+      ) {
         b4.missingPlant++;
       }
       // PR-06 prüft jede Quellzeile, auch wenn der Import die Objekte unter einem Namen bündelt.
       const unknownBefore = b4.unknownRows;
-      for (const header of [device, ...(device.additionalHeaders ?? [])]) {
+      for (const header of headers) {
         const known =
           header === device
             ? b4Known
@@ -733,22 +796,21 @@ export function planB5Import(
       });
     }
   }
-  // PR-01 gilt je Controller, auch über dessen MS/TP-Geräte hinweg.
+  // PR-01 · KBOB 5.3.3 gilt über alle Controller und MS/TP-Blätter hinweg.
   const targets = new Set<string>();
   const collisions = new Set<string>();
   for (const device of devices) {
     for (const { target } of device.objectNames) {
-      const key = targetKey(device.gaDevice, target);
-      if (targets.has(key)) {
-        collisions.add(key);
+      if (targets.has(target)) {
+        collisions.add(target);
       }
-      targets.add(key);
+      targets.add(target);
     }
   }
   const plannedDevices = devices.map((device) => {
     let nameCollision = false;
     for (const { source, target, row } of device.objectNames) {
-      if (collisions.has(targetKey(device.gaDevice, target))) {
+      if (collisions.has(target)) {
         nameCollision = true;
         issue(
           device.sheet,
@@ -767,7 +829,7 @@ export function planB5Import(
     }
     return { ...device, nameCollision };
   });
-  return { b4, devices: plannedDevices, variants: [...variants.values()], issues };
+  return { b4, devices: plannedDevices, variants: [...variants.values()], issues, blockers };
 }
 
 // ── Abgleich vorhandener Feldgeräte (Pflichtenheft 6.2, ADR 0007, zweiter Schritt) ─────────────
@@ -847,4 +909,10 @@ export function b5CustomObject(object: B5Object, deviceTextIndividual: string): 
     Object.assign(values, b5FileValue(object, field, deviceTextIndividual));
   }
   return { ...values, designation: object.designation, type: object.type, address: object.address };
+}
+
+/** ADR 0007: Nur das abschliessende |Feld gehört zum Abgleichsschlüssel. */
+export function b5DifferenceRecord(key: string): string {
+  const delimiter = key.lastIndexOf("|");
+  return delimiter < 0 ? key : key.slice(0, delimiter);
 }

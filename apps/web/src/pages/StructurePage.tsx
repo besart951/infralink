@@ -20,6 +20,7 @@ import { ConflictCell } from "./controller/ConflictCell.tsx";
 import { LoadError } from "../feedback/LoadError.tsx";
 import { TableScroll } from "../shell/TableScroll.tsx";
 import { chosenIws, IwsDirectory, IwsSelection } from "./IwsCodes.tsx";
+import { PlantLocationField } from "./PlantLocationField.tsx";
 import { PlantDatabaseImport } from "./PlantDatabaseImport.tsx";
 
 const CABINET_KINDS = ["standard", "media", "no-schema"] as const;
@@ -400,6 +401,7 @@ function NewCabinetDialog({ tenantId, groups, onClose }: NewCabinetProps) {
   const [plantType, setPlantType] = useState("");
   const [name, setName] = useState("");
   const [roomNumber, setRoomNumber] = useState("");
+  const [plantRoomNumber, setPlantRoomNumber] = useState("");
   const [iwsCodeId, setIwsCodeId] = useState<string | null>();
   const [error, setError] = useState<string>();
   const group = groups.find((entry) => entry.id === groupId);
@@ -434,8 +436,15 @@ function NewCabinetDialog({ tenantId, groups, onClose }: NewCabinetProps) {
           params: { path: { id: groupId }, header: tenantHeader(tenantId) },
           body:
             kind === "standard"
-              ? { kind: "standard", firstPlant: suggestion.data?.plantCode, ...shared }
-              : { kind, ...shared },
+              ? {
+                  kind,
+                  firstPlant: suggestion.data?.plantCode,
+                  plantRoomNumber: plantRoomNumber.trim() || null,
+                  ...shared,
+                }
+              : kind === "media"
+                ? { kind, plantRoomNumber: plantRoomNumber.trim() || null, ...shared }
+                : { kind, ...shared },
         }),
       );
     },
@@ -551,10 +560,19 @@ function NewCabinetDialog({ tenantId, groups, onClose }: NewCabinetProps) {
               onChange={(event) => setName(event.target.value)}
             />
             <Field
-              label="Raum-Nr."
+              label="Schrankstandort"
+              mono
+              hint="Raum-Nr. des Schaltschranks, z. B. 1-125 oder 8-Dach."
               value={roomNumber}
               onChange={(event) => setRoomNumber(event.target.value)}
             />
+            {kind !== "no-schema" ? (
+              <PlantLocationField
+                cabinetLocation={roomNumber}
+                value={plantRoomNumber}
+                onChange={setPlantRoomNumber}
+              />
+            ) : null}
             <Field
               label="IWS-Code"
               hint={

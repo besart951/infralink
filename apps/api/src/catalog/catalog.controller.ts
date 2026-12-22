@@ -111,6 +111,12 @@ function httpError(error: CatalogError): never {
         "SHEET_LAYOUT",
         `Das Blatt «${error.sheet}» hat einen unbekannten Aufbau: erwartet ${error.expected}.`,
       );
+    case "PR-06":
+      throw apiError(
+        422,
+        "PR-06",
+        "Für Räume und Zonen ein Kürzel von R01 bis R99 oder Z01 bis Z99 angeben.",
+      );
     case "NO_PLANT_RANGE":
       throw apiError(
         422,

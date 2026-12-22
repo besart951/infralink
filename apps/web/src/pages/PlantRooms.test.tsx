@@ -32,6 +32,7 @@ const first = {
   version: 3,
   gaDevice: "BAA",
   tag: "R03Vtl14",
+  mountingLocation: "G1 Küche 1-144",
   roomNumber: "1-142",
   textIndividual: "Decke 1-146",
   canEdit: true,
@@ -216,4 +217,36 @@ test("FA-210, FA-708 #233: Eine live geänderte Zielnummer verlangt eine neue Ge
       { version: 3, name: "West", roomNumber: "1-150", devices: [{ id: "second", version: 3 }] },
     ]),
   );
+});
+
+test("FA-210 #241 · Ein ungeprüfter B5-Altwert bleibt bei gleichem Vorschlag wählbar", async () => {
+  const { client, bodies } = openRooms();
+  fireEvent.click(await screen.findByRole("button", { name: "R03 prüfen" }));
+  await screen.findByRole("button", { name: "1-146 übernehmen" });
+  client.setQueriesData({ predicate: (q) => q.queryKey.includes("r") }, () => [
+    { ...first, roomNumber: null, unverifiedRoomNumber: "1-146" },
+    { ...first, id: "other", roomNumber: "1-146", tag: "R03Vtl15", unverifiedRoomNumber: null },
+  ]);
+  expect(await screen.findByText("1-146 · ungeprüft")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "1-146 übernehmen" }));
+  expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "BAA R03Vtl15" }).disabled).toBe(
+    true,
+  );
+  fireEvent.click(screen.getByRole("checkbox", { name: "BAA R03Vtl14" }));
+  fireEvent.click(screen.getByRole("button", { name: "Alle speichern" }));
+  await waitFor(() =>
+    expect(bodies).toEqual([
+      { version: 1, name: "", roomNumber: "1-146", devices: [{ id: "first", version: 3 }] },
+    ]),
+  );
+});
+
+test("FA-210 #242 · Montageort neben Gerätetext prüfen, ohne ihn als Nummer vorzuschlagen", async () => {
+  openRooms();
+  fireEvent.click(await screen.findByRole("button", { name: "R03 prüfen" }));
+  await screen.findByRole("button", { name: "1-146 übernehmen" });
+  expect(screen.getByText(/R03 ist das Kürzel/)).toBeTruthy();
+  expect(screen.getAllByText(/G1 Küche 1-144/).length).toBeGreaterThan(0);
+  expect(screen.getByRole("columnheader", { name: /Montageort/ })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "1-144 übernehmen" })).toBeNull();
 });

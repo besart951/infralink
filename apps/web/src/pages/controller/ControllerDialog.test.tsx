@@ -86,7 +86,10 @@ test("FA-206, PR-09: belegte Instanz erklären und nur eine freie Dezimalzahl se
   if (!args) {
     throw new Error("Anlage fehlt");
   }
-  expect(await new Request(...args).json()).toMatchObject({ deviceInstance: 1_510_228 });
+  expect(await new Request(...args).json()).toMatchObject({
+    deviceInstance: 1_510_228,
+    expected: { letter: "A", deviceName: "B015_228_3611_AAA" },
+  });
 });
 
 test("FA-207: VLAN-Fehler am Feld korrigieren, gültige Grenze speichern", async () => {
@@ -165,7 +168,7 @@ test("FA-207: Kopfdaten gemeinsam mit ursprünglicher Version speichern", async 
 test("FA-207, FA-708: Live-Änderung erhält die eigene Eingabe und verhindert Überschreiben", () => {
   const client = new QueryClient();
   const { rerender } = render(view(client));
-  field("Standort", "1-126");
+  field("SPS-Einbauort", "1-126");
   rerender(view(client, { ...header, version: 4, location: "1-127" }));
   expect(screen.getByDisplayValue("1-126")).toBeTruthy();
   expect(screen.getByRole("alert").textContent).toContain("geändert");
@@ -185,7 +188,7 @@ test("FA-207, FA-708: pro Feld entscheiden und zwischenzeitliche Zuordnungen bei
   vi.stubGlobal("fetch", send);
   const client = new QueryClient();
   const { rerender, container } = render(view(client));
-  field("Standort", "1-126");
+  field("SPS-Einbauort", "1-126");
   field("Beschreibung", "Zuluft West");
   field("Gateway", "192.0.2.254");
   const live = {
@@ -198,7 +201,7 @@ test("FA-207, FA-708: pro Feld entscheiden und zwischenzeitliche Zuordnungen bei
   rerender(view(client, live));
   expect(screen.getByDisplayValue("192.0.2.2")).toBeTruthy();
   expect(screen.getAllByRole("group", { name: /Konflikt/ })).toHaveLength(2);
-  const location = screen.getByRole("group", { name: "Konflikt Standort" });
+  const location = screen.getByRole("group", { name: "Konflikt SPS-Einbauort" });
   expect(location.textContent).toContain("1-127");
   await expectAccessible(container);
   fireEvent.click(within(location).getByRole("button", { name: "Meins behalten" }));
@@ -230,4 +233,23 @@ test("PR-09: der Server meldet eine eben vergebene Instanz am fokussierten Feld"
   fireEvent.click(screen.getByRole("button", { name: "Speichern" }));
   await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Instanz belegt"));
   expect(document.activeElement).toBe(screen.getByRole("textbox", { name: /Device Instance/ }));
+});
+
+test("FA-207 #240 · Device Location in C7 bleibt eine frei gepflegte Einbauortangabe", () => {
+  render(view(new QueryClient(), { ...header, location: "B15 01-125" }));
+  const input = screen.getByRole<HTMLInputElement>("textbox", { name: "SPS-Einbauort" });
+  expect(input.value).toBe("B15 01-125");
+  expect(screen.getByText(/Device Location.*C7/)).toBeTruthy();
+  field("SPS-Einbauort", "UG01");
+  expect(input.value).toBe("UG01");
+});
+
+test("FA-207 PR-17 #243 · Vorlagenhinweise am Eingabefeld erklären", () => {
+  render(view(new QueryClient(), header));
+  field("Beschreibung", "(B-PAT) / Bez. Anlagendatenbank");
+  field("SPS-Einbauort", "(B-PAT)");
+  expect(screen.getAllByText(/Platzhalter.*Phase 5/)).toHaveLength(2);
+  field("Beschreibung", "Busgate Süd");
+  field("SPS-Einbauort", "UG01");
+  expect(screen.queryByText(/Platzhalter.*Phase 5/)).toBeNull();
 });

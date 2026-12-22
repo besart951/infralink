@@ -1,5 +1,6 @@
 import type {
   B5GaDevice,
+  NamingScheme,
   B5Issue,
   CustomObjectValues,
   ObjectValues,
@@ -24,11 +25,14 @@ import {
   b5StateLabel,
   b5CustomObject,
   b5FileValue,
+  b5DifferenceRecord,
   cabinetRole,
   canEditMasterData,
   canEditStructure,
   canManageProjects,
   checkPlantInCabinet,
+  MEDIA_PLANT_CODE,
+  validatePlantNumber,
   err,
   isB5MergeField,
   isValidDeviceInstance,
@@ -239,6 +243,7 @@ type Analysis = {
   readonly number: CabinetNumber;
   readonly catalogVersionId: string;
   readonly plan: B5ImportPlan;
+  readonly nameCollisions: ReadonlySet<B5PlannedDevice>;
   readonly existing: Existing;
   readonly report: Omit<B5ImportReport, "applied">;
 };
@@ -406,6 +411,9 @@ function failed(reason: string): Result<never, B5ImportFailure> {
 }
 
 function deviceFailure(error: FieldDeviceError): string {
+  if (error.code === "DUPLICATE" && error.constraint === "bacnet_object_name_uq") {
+    return COLLISION;
+  }
   return error.code;
 }
 
@@ -491,34 +499,38 @@ export class B5ImportService {
     if (apply !== undefined && apply.checksum !== checksum) {
       return err({ code: "CHECKSUM" });
     }
-    const read = controllerSheets.map((sheet) => {
-      const result = readB5ControllerSheet(sheet.name, sheet.rows);
-      const findings = auditB5Counters(sheet.rows).findings;
-      const checks = findings.map<B5Issue>(({ row, message, kind }) => ({
-        sheet: sheet.name,
-        row,
-        message,
-        severity: kind === "hardware" ? "error" : "warning",
-      }));
-      return {
-        controller: result.controller,
-        issues: [...result.issues, ...checks],
-        blockers: [...checks, ...result.issues.filter((entry) => entry.row <= 11)].flatMap(
-          (check) =>
-            check.severity === "error"
-              ? [check.sheet + " Zeile " + check.row + " " + check.message]
-              : [],
-        ),
-      };
-    });
     return inTenantResult(
       this.database.db,
       context.tenantId,
       async (tx): Promise<Result<B5ImportReport, B5ImportFailure>> => {
+        const scheme = await this.names.namingScheme(tx, context.tenantId);
+        const read = controllerSheets.map((sheet) => {
+          const result = readB5ControllerSheet(sheet.name, sheet.rows, scheme);
+          const findings = auditB5Counters(sheet.rows, scheme.separator).findings;
+          const checks = findings.map<B5Issue>(({ row, message, kind }) => ({
+            sheet: sheet.name,
+            row,
+            message,
+            severity: kind === "hardware" ? "error" : "warning",
+          }));
+          return {
+            controller: result.controller,
+            issues: [...result.issues, ...checks],
+            blockers: [
+              ...result.blockers,
+              ...[...checks, ...result.issues.filter((entry) => entry.row <= 11)].flatMap((check) =>
+                check.severity === "error"
+                  ? [check.sheet + " Zeile " + check.row + " " + check.message]
+                  : [],
+              ),
+            ],
+          };
+        });
         const analysis = await this.analyze(
           tx,
           context,
           projectId,
+          scheme,
           read.map((entry) => entry.controller),
           read.flatMap((entry) => entry.issues),
           read.flatMap((entry) => entry.blockers),
@@ -543,6 +555,7 @@ export class B5ImportService {
     tx: TenantTx,
     context: TenantContext,
     projectId: string,
+    scheme: NamingScheme,
     controllers: ReadonlyArray<B5ReadController>,
     readIssues: ReadonlyArray<B5Issue>,
     blockers: Array<string>,
@@ -598,16 +611,20 @@ export class B5ImportService {
       } else {
         sheetCodes.set(ga, parsed.value);
       }
-      if (controller.cabinetNumber !== first.cabinetNumber) {
+      const current = parseCabinetNumber(controller.cabinetNumber);
+      if (
+        controller !== first &&
+        (!current.ok ||
+          current.value.firstPlant !== number.firstPlant ||
+          current.value.suffix !== number.suffix ||
+          current.value.buildingGroup !== number.buildingGroup)
+      ) {
         blockers.push(
           `${controller.sheet}: Schaltschrank-Nr. ${controller.cabinetNumber} weicht von ${first.cabinetNumber} ab; eine Datei gehört zu einem Schaltschrank.`,
         );
       }
     }
     const iws = parseB5Iws(first.iws);
-    if (iws === undefined) {
-      blockers.push(`IWS-Code «${first.iws}» ist ungültig (PR-02).`);
-    }
 
     const catalogVersionId =
       project.catalogVersionId ?? (await this.catalog.latestPublished(tx))?.id;
@@ -656,7 +673,8 @@ export class B5ImportService {
     const plan = planB5Import(
       controllers,
       {
-        scheme: await this.names.namingScheme(tx, context.tenantId),
+        confirmedCabinet: cabinet?.numberStatus === "confirmed",
+        scheme,
         templates: content.templates,
         stateTexts: content.stateTexts,
         combinations: content.combinations,
@@ -672,6 +690,8 @@ export class B5ImportService {
       targetIws && { iws: targetIws, buildingGroup: number.buildingGroup },
     );
 
+    blockers.push(...plan.blockers);
+    const issues = [...readIssues, ...plan.issues];
     if (cabinet && !iwsRow && plan.devices.length) {
       blockers.push(
         "Dem Schaltschrank fehlt der IWS-Code für die Zielnamen. Bitte zuerst am Schaltschrank zuordnen (PR-02).",
@@ -716,7 +736,7 @@ export class B5ImportService {
       devices:
         cabinet === undefined
           ? []
-          : await this.reads.devicesOfCabinet(tx, context.tenantId, cabinet.id),
+          : await this.reads.devicesOfCabinet(tx, context.tenantId, cabinet.id, scheme.separator),
     };
     const cabinetLabel = `${String(number.buildingGroup).padStart(3, "0")} ${number.firstPlant}${
       number.suffix === 0 ? " 00" : `.${String(number.suffix).padStart(2, "0")}`
@@ -744,7 +764,13 @@ export class B5ImportService {
           `Anlage ${String(number.buildingGroup).padStart(3, "0")} ${code} passt nicht in den Schaltschrank (Medienanlage 6500 nur im Medienschrank).`,
         );
       }
-      if (!known && group !== undefined) {
+      if (!known && !validatePlantNumber(number.buildingGroup, code, content.plantCodeRanges).ok) {
+        blockers.push(
+          `Anlage ${number.buildingGroup} ${code} hat keine gültige Nummer im Anlageart-Bereich (PR-08).`,
+        );
+      }
+      // 6500 gehört zu jedem einzelnen Medienschrank und darf gruppenweit mehrfach vorkommen.
+      if (!known && group !== undefined && code !== MEDIA_PLANT_CODE) {
         const elsewhere = await this.plants.findByCode(tx, group.id, code);
         if (elsewhere !== undefined) {
           blockers.push(
@@ -789,6 +815,34 @@ export class B5ImportService {
         matches.set(entry, candidate);
       }
     }
+    // PR-01 · Nur zum selbst zugeordneten Gerät darf derselbe Zielname schon gehören.
+    const owners = await this.reads.objectOwners(
+      tx,
+      context.tenantId,
+      plan.devices.flatMap((entry) => entry.objectNames.map((object) => object.target)),
+    );
+    const nameCollisions = new Set(plan.devices.filter((entry) => entry.nameCollision));
+    for (const entry of plan.devices) {
+      const own = matches.get(entry);
+      for (const { target, row } of entry.objectNames) {
+        const owner = owners.get(target);
+        if (owner !== undefined && owner !== own?.id) {
+          nameCollisions.add(entry);
+          issues.push({
+            sheet: entry.sheet,
+            row,
+            severity: "error",
+            message: `Zielname ${target} ist im Mandanten schon vergeben. Feldgerät wird übersprungen (PR-01).`,
+          });
+        }
+      }
+    }
+    const usedLetters = await this.controllers.occupiedDeviceLetters(tx, context.tenantId, {
+      id: cabinet?.id,
+      buildingGroupId: group?.id ?? null,
+      iwsCodeId: iwsRow?.id ?? null,
+      firstPlant: number.firstPlant,
+    });
     const { values: vlans, blockers: vlanBlockers } = b5ControllerVlans(
       controllers,
       new Map(existing.controllers.map((row) => [row.letter, row.vlan])),
@@ -830,6 +884,16 @@ export class B5ImportService {
       }
       if (bus) {
         structure.push({ kind: "mstp", label: controller.gaDevice, exists: ownMstp !== undefined });
+        const location =
+          controllers.find((entry) => entry.gaDevice === parent)?.location ?? own?.location;
+        if (controller.location !== "" && controller.location !== location) {
+          issues.push({
+            sheet: controller.sheet,
+            row: 7,
+            severity: "warning",
+            message: `C7 des MS/TP-Blatts enthält «${controller.location}». Für den SPS-Einbauort gilt der Kopf von ${parent}. Der Buswert wird nicht übernommen (FA-209).`,
+          });
+        }
         if (!sheetCodes.has(parent)) {
           if (!own) {
             blockers.push(
@@ -849,6 +913,11 @@ export class B5ImportService {
       }
       structure.push({ kind: "controller", label: controller.gaDevice, exists: own !== undefined });
       if (own === undefined) {
+        if (usedLetters.has(letter)) {
+          blockers.push(
+            `${controller.sheet}: Device Name der SPS ${parent} ist im Mandanten schon vergeben. IWS-Zuordnung und GA-Kennung prüfen (PR-01).`,
+          );
+        }
         const instance = controller.deviceInstance;
         if (instance === undefined) {
           blockers.push(
@@ -956,7 +1025,7 @@ export class B5ImportService {
       if (new Set(names).size !== names.length) {
         return "Objektname doppelt in der Datei";
       }
-      return names.some((name) => !name.startsWith(`${device.name}_`))
+      return names.some((name) => !name.startsWith(device.name + scheme.separator))
         ? "Objekt eines anderen Feldgeräts in der Datei"
         : undefined;
     };
@@ -982,7 +1051,7 @@ export class B5ImportService {
             ],
       );
       if (own === undefined) {
-        const note = entry.nameCollision ? COLLISION : undefined;
+        const note = nameCollisions.has(entry) ? COLLISION : undefined;
         return {
           name: entry.device.name,
           gaDevice: entry.gaDevice,
@@ -1054,11 +1123,11 @@ export class B5ImportService {
         differences.length === 0
           ? undefined
           : own.name !== entry.device.name
-            ? entry.device.name.includes("__")
+            ? entry.device.name.includes(scheme.separator.repeat(2))
               ? "Anlagecode fehlt. Zuordnung über die Objektnamen, kein Abgleich."
               : "Quellname weicht ab. Zuordnung über die Zielnamen, kein Abgleich."
             : (ambiguity(entry.device) ??
-              (entry.nameCollision
+              (nameCollisions.has(entry)
                 ? COLLISION
                 : differences.some((item) => item.field === "objectName")
                   ? "Objektname weicht vom Zielnamen ab"
@@ -1114,7 +1183,7 @@ export class B5ImportService {
         deviceCount: variant.devices.length,
         objectCount: variant.objects.length,
       })),
-      issues: [...readIssues, ...plan.issues],
+      issues,
       blockers,
       objectCount: controllers.reduce(
         (sum, controller) =>
@@ -1131,6 +1200,7 @@ export class B5ImportService {
       number,
       catalogVersionId,
       plan,
+      nameCollisions,
       existing,
       report,
     });
@@ -1254,7 +1324,9 @@ export class B5ImportService {
         firstPlant: number.firstPlant,
         suffix: number.suffix,
         numberStatus: "provisional",
-        name: first?.description ?? "",
+        name:
+          controllers.find((entry) => sheetCodes.get(entry.gaDevice)?.bus === undefined)
+            ?.description ?? "",
         roomNumber: null,
         iwsCodeId: iwsRow?.id ?? null,
         remark: null,
@@ -1365,6 +1437,12 @@ export class B5ImportService {
         vlan: analysis.vlans.get(letter) ?? null,
       });
       if (!created.ok) {
+        if (
+          created.error.code === "DUPLICATE" &&
+          created.error.constraint === "sps_controller_device_name_uq"
+        ) {
+          return failed("Device Name inzwischen vergeben. Datei erneut prüfen (PR-01).");
+        }
         return failed(`Controller ${controller.gaDevice}: ${created.error.code}`);
       }
       controllerRows.set(letter, created.value);
@@ -1417,7 +1495,7 @@ export class B5ImportService {
         });
         return false;
       }
-      if (entry.nameCollision) {
+      if (analysis.nameCollisions.has(entry)) {
         skipped.push({ gaDevice: entry.gaDevice, name: entry.device.name, reason: COLLISION });
         return false;
       }
@@ -1762,7 +1840,7 @@ export class B5ImportService {
       const values: Record<string, ObjectValues> = {};
       const added: Array<CustomObjectValues> = [];
       for (const difference of chosen) {
-        const [objectName = ""] = difference.key.split("|");
+        const objectName = b5DifferenceRecord(difference.key);
         const object = fileObjects.get(objectName);
         if (object === undefined) {
           continue;

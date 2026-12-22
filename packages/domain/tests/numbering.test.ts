@@ -146,3 +146,9 @@ describe("FA-209 #235: MS/TP-Kennung unter BAA", () => {
     expect(suggestMstpDevice("AB", [])).toBeNull();
   });
 });
+
+test("FA-205 PR-01 #244 · fortlaufende Buchstaben pro Schrank ohne belegte Device Names", () => {
+  expect(suggestControllerLetter([], new Set(["A", "D"]))).toEqual({ ok: true, value: "B" });
+  expect(suggestControllerLetter(["B"], new Set(["A", "C"]))).toEqual({ ok: true, value: "D" });
+  expect(suggestControllerLetter([], new Set("ABCDEFGHIJKLMNOPQRSTUVWXYZ")).ok).toBe(false);
+});

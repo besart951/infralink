@@ -431,6 +431,30 @@ describe("Verwendung im Projekt (FA-404, FA-405, T-09)", () => {
 });
 
 describe("B4-Antrag (FA-406, FA-407, T-05)", () => {
+  test("PR-06 #242 · Keine neuen B4-Anträge oder Freigaben mit R00/Z00", async () => {
+    for (const systemPart of ["R00", "Z00"]) {
+      const request = { plantCode: 4211, systemPart, apparatus: "Vtl", reason: "Altbestand" };
+      const rejected = await call(planner, "post", "/b4-requests", request);
+      expect(rejected.status).toBe(422);
+      expect(rejected.body).toMatchObject({ code: "PR-06" });
+    }
+    const id = await insertId(
+      database.admin,
+      "insert into b4_request (tenant_id,plant_code,system_part,apparatus,reason) values ($1,4211,'R00','Vtl','Altbestand')",
+      [tenant],
+    );
+    const decision = `/b4-requests/${id}/decision`;
+    const blocked = await call(owner, "post", decision, { version: 1, approve: true });
+    expect(blocked.status).toBe(422);
+    expect(blocked.body).toMatchObject({ code: "PR-06" });
+    const rejected = await call(owner, "post", decision, {
+      version: 1,
+      approve: false,
+      note: "Raumnummer prüfen",
+    });
+    expect(rejected.body).toMatchObject({ status: "rejected" });
+  });
+
   test("Anl + Sol in 4211 fehlt: Antrag, Freigabe erzeugt neue veröffentlichte Version", async () => {
     const before = catalogContentSchema.parse((await call(owner, "get", "/catalog")).body);
     expect(

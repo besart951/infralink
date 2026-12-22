@@ -42,6 +42,8 @@ import {
   err,
   findB4Combination,
   formatCabinetNumber,
+  buildDeviceName,
+  buildFieldDeviceName,
   controllerGaDevice,
   formatGaDevice,
   formatRoomCode,
@@ -2204,7 +2206,7 @@ export class FieldDeviceService {
       scope.iws === undefined
         ? "????"
         : `${scope.iws.letter}${String(scope.iws.number).padStart(3, "0")}`;
-    const separator = scope.scheme.separator;
+
     const cabinetNumber = formatCabinetNumber({
       buildingGroup: scope.buildingGroup,
       firstPlant: scope.cabinet.firstPlant,
@@ -2242,15 +2244,19 @@ export class FieldDeviceService {
                 },
               ];
         });
+      const headerName = buildDeviceName(
+        {
+          iws: scope.iws ?? { letter: "", number: 0 },
+          buildingGroup: scope.buildingGroup,
+          plant: scope.cabinet.firstPlant,
+          gaDevice: ga,
+        },
+        scope.scheme,
+      );
       return {
         gaDevice: ga,
         cabinetNumber,
-        deviceName: [
-          iws,
-          String(scope.buildingGroup).padStart(3, "0"),
-          String(scope.cabinet.firstPlant),
-          ga,
-        ].join(separator),
+        deviceName: headerName.ok ? headerName.value : "",
         deviceInstance: scope.controller.deviceInstance ?? undefined,
         // Der B5-Import liest C6 als Bezeichnung des jeweiligen MS/TP-Geräts.
         description: mstpSheets.get(ga) ?? scope.controller.description ?? "",
@@ -2357,18 +2363,19 @@ function deviceName(
     readonly position: number;
   },
 ): string {
-  const iws =
-    scope.iws === undefined
-      ? "????"
-      : `${scope.iws.letter}${String(scope.iws.number).padStart(3, "0")}`;
-  const parts = [
-    iws,
-    String(scope.buildingGroup).padStart(3, "0"),
-    String(row.plantCode),
-    gaDevice,
-    `${row.systemPart}${row.apparatus}${String(row.position).padStart(2, "0")}`,
-  ];
-  return parts.join(scope.scheme.separator);
+  const name = buildFieldDeviceName(
+    {
+      iws: scope.iws ?? { letter: "", number: 0 },
+      buildingGroup: scope.buildingGroup,
+      plant: row.plantCode,
+      gaDevice,
+      systemPart: row.systemPart,
+      apparatus: row.apparatus,
+      position: row.position,
+    },
+    scope.scheme,
+  );
+  return name.ok ? name.value : "";
 }
 
 function optionalsOf(template: CatalogTemplate): DeviceDetail["optionals"] {

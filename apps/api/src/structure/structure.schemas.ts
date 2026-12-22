@@ -109,6 +109,7 @@ export const createCabinetBody = z.discriminatedUnion("kind", [
       plantType: plantType.optional(),
       name: singleLine(40),
       plantName: singleLine(40).optional(),
+      plantRoomNumber: optionalText.optional(),
       roomNumber: optionalText.default(null),
       iwsCodeId: z.uuid().nullable().default(null),
       projectId: z.uuid().optional(),
@@ -121,6 +122,7 @@ export const createCabinetBody = z.discriminatedUnion("kind", [
     kind: z.literal("media"),
     name: singleLine(40),
     plantName: singleLine(40).optional(),
+    plantRoomNumber: optionalText.optional(),
     roomNumber: optionalText.default(null),
     iwsCodeId: z.uuid().nullable().default(null),
     projectId: z.uuid().optional(),
@@ -225,6 +227,8 @@ export const roomDeviceSchema = z.object({
   gaDevice: z.string(),
   tag: z.string(),
   roomNumber: z.string().nullable(),
+  unverifiedRoomNumber: z.string().nullable(),
+  mountingLocation: z.string().nullable(),
   textIndividual: z.string().nullable(),
   canEdit: z.boolean(),
   lockedBy: z.string().nullable(),
@@ -284,6 +288,9 @@ export const savedControllerSchema = z.object({
 });
 export const createControllerBody = z.strictObject({
   ...headerFields,
+  expected: z
+    .strictObject({ letter: z.string().regex(/^[A-Z]$/), deviceName: z.string().nullable() })
+    .optional(),
   description: headerFields.description.default(""),
   location: headerFields.location.default(""),
   ipAddress: headerFields.ipAddress.default(""),

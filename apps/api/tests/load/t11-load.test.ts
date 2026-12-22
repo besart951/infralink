@@ -237,6 +237,7 @@ describe("Lasttest mit synthetischem Projekt (T-11)", () => {
       const preview = await h.upload(owner, `/projects/${project}/imports/b5/preview`, body);
       expect(preview.status).toBe(200);
       const report = b5ImportReportSchema.parse(preview.body);
+      expect(report.blockers).toEqual([]);
       const applied = await h.upload(
         owner,
         `/projects/${project}/imports/b5?checksum=${report.checksum}`,
@@ -252,12 +253,12 @@ describe("Lasttest mit synthetischem Projekt (T-11)", () => {
         `select k.id, count(o.id) as objects from control_cabinet k
          left join sps_controller c on c.control_cabinet_id = k.id
          left join bacnet_object o on o.controller_id = c.id
-       where k.tenant_id = $1 and k.first_plant = 1190 group by k.id`,
+       where k.tenant_id = $1 and k.first_plant = 1191 group by k.id`,
         [h.tenant],
       );
       const row = cabinet.rows[0];
       if (!row) {
-        throw new Error("B5-Import ohne Schaltschrank 1190");
+        throw new Error("B5-Import ohne Schaltschrank 1191");
       }
       expect(Number(row.objects)).toBe(IMPORT_DEVICES * 2);
       importedCabinet = row.id;
@@ -316,7 +317,7 @@ describe("Lasttest mit synthetischem Projekt (T-11)", () => {
   });
 });
 
-/** Neuer Schaltschrank 228 1190 00: Controller AAA, Anlage 2190, 1'000 Ventile mit je 2 Objekten. */
+/** Neuer Schaltschrank 228 1191 00: Controller AAA, Anlage 2191, 1'000 Ventile mit je 2 Objekten. */
 const IMPORT_DEVICES = 1000;
 const CHANGED = new Date("2023-06-15T08:42:59.000Z");
 
@@ -349,7 +350,7 @@ function importValve(index: number): B5Device {
   const position = (index % 99) + 1;
   const systemPart = `R${String(room).padStart(2, "0")}`;
   const roomNumber = `1-${100 + room}`;
-  const name = `B015_228_2190_AAA_${systemPart}Vtl${String(position).padStart(2, "0")}`;
+  const name = `B015_228_2191_AAA_${systemPart}Vtl${String(position).padStart(2, "0")}`;
   return {
     name,
     systemPart,
@@ -391,8 +392,8 @@ function importValve(index: number): B5Device {
 async function importWorkbook(): Promise<Buffer> {
   const controller: B5Controller = {
     gaDevice: "AAA",
-    cabinetNumber: "228_1190_00",
-    deviceName: "B015_228_1190_AAA",
+    cabinetNumber: "228_1191_00",
+    deviceName: "B015_228_1191_AAA",
     deviceInstance: 1_590_228,
     description: "Schaltschrank Lasttest",
     location: "B15 1-190",
@@ -401,10 +402,10 @@ async function importWorkbook(): Promise<Buffer> {
     gateway: "10.14.147.254",
     iws: "B015",
     buildingGroup: 228,
-    firstPlant: 1190,
+    firstPlant: 1191,
     plants: [
       {
-        code: 2190,
+        code: 2191,
         name: "Raumautomation Lasttest",
         devices: Array.from({ length: IMPORT_DEVICES }, (_, index) => importValve(index)),
       },

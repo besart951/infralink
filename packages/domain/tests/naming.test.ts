@@ -94,6 +94,12 @@ describe("Namen bilden", () => {
     });
   });
 
+  test("FA-101 PR-02 #244 · ohne Zielbaustein entsteht kein leerer Device Name", () => {
+    expect(buildDeviceName(valve, { separator: "-", segments: ["plant", "object"] })).toMatchObject(
+      { ok: false, error: { code: "PR-02", segment: "gaDevice" } },
+    );
+  });
+
   test("ein anderes Mandantenschema mit anderem Trennzeichen", () => {
     const scheme = {
       separator: "-",
@@ -181,4 +187,17 @@ describe("Schema eines anderen Mandanten (FA-101)", () => {
       },
     });
   });
+});
+
+test("PR-02 #242 · Nur konkrete Raum- und Zonenkürzel von 01 bis 99 im Namen", () => {
+  for (const systemPart of ["R00", "Z00", "RNN", "ZNN"]) {
+    expect(buildObjectName({ ...valve, systemPart })).toMatchObject({
+      ok: false,
+      error: { code: "PR-02", segment: "deviceTag" },
+    });
+    expect(parseObjectName("B015_228_2111_BAA_" + systemPart + "Vtl14_AO01").ok).toBe(false);
+  }
+  for (const systemPart of ["R01", "Z99", "Reg", "Zul"]) {
+    expect(buildObjectName({ ...valve, systemPart }).ok).toBe(true);
+  }
 });

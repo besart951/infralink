@@ -9,7 +9,8 @@ import type {
 } from "@infralink/domain";
 import {
   CATALOG_SHEET_NAMES,
-  canonicalSystemPart,
+  b4RequestPart,
+  isInvalidRoomCode,
   canManageCatalog,
   canRequestB4,
   diffCatalog,
@@ -52,6 +53,7 @@ export type CatalogError =
   | { readonly code: "NOT_A_WORKBOOK" }
   | { readonly code: "SHEET_MISSING"; readonly sheet: string }
   | { readonly code: "SHEET_LAYOUT"; readonly sheet: string; readonly expected: string }
+  | { readonly code: "PR-06" }
   | { readonly code: "NO_PLANT_RANGE"; readonly plantCode: number }
   | { readonly code: "COMBINATION_EXISTS" }
   | { readonly code: "DECIDED" }
@@ -481,8 +483,11 @@ export class CatalogService {
     if (!canRequestB4(context.member)) {
       return err(FORBIDDEN);
     }
-    // Räume und Zonen führt B4 als R01/Z01 (canonicalSystemPart).
-    const request = { ...values, systemPart: canonicalSystemPart(values.systemPart) };
+    const systemPart = b4RequestPart(values.systemPart);
+    if (!systemPart) {
+      return err({ code: "PR-06" });
+    }
+    const request = { ...values, systemPart };
     return this.write(context, async (tx) => {
       if (request.fieldDeviceId !== null) {
         const cabinetId = await this.requests.cabinetOfDevice(tx, request.fieldDeviceId);
@@ -548,6 +553,10 @@ export class CatalogService {
           catalogVersionId: null,
         });
         return rejected.ok ? rejected : err(fromWrite(rejected.error));
+      }
+      // FA-407: Alte fehlerhafte Anträge können weiterhin abgelehnt werden.
+      if (isInvalidRoomCode(request.systemPart)) {
+        return err({ code: "PR-06" });
       }
       await this.catalog.lock(tx);
       const latest = await this.catalog.latestPublished(tx);

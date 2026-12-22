@@ -1,3 +1,4 @@
+import { FZAG_NAMING_SCHEME } from "@infralink/domain";
 import "reflect-metadata";
 import { waitForConcurrentWrite } from "../support/concurrent-write.ts";
 import type { INestApplication } from "@nestjs/common";
@@ -198,7 +199,7 @@ describe("Gebäudegruppen und IWS-Codes (FA-201)", () => {
 });
 
 describe("Schaltschränke und Anlagen (FA-203, FA-204, PR-08)", () => {
-  test("228 1111 00 entsteht provisorisch mit erster Anlage 1111", async () => {
+  test("FA-203 #240: 228 1111 00 entsteht mit erster Anlage 1111 ohne impliziten Standort", async () => {
     const created = await call(owner, "post", `/building-groups/${ids.group}/cabinets`, {
       kind: "standard",
       firstPlant: 1111,
@@ -214,7 +215,8 @@ describe("Schaltschränke und Anlagen (FA-203, FA-204, PR-08)", () => {
       (await call(owner, "get", `/cabinets/${ids.cabinet}`)).body,
     );
     const first = detail.plants.find((plant) => plant.code === 1111);
-    expect(first).toMatchObject({ number: "228 1111", roomNumber: "1-125" });
+    expect(detail.roomNumber).toBe("1-125");
+    expect(first).toMatchObject({ number: "228 1111", roomNumber: null });
     ids.plant1111 = first?.id ?? "";
   });
 
@@ -259,6 +261,8 @@ describe("Schaltschränke und Anlagen (FA-203, FA-204, PR-08)", () => {
     for (const name of ["UV Mieter A", "UV Mieter B"]) {
       const created = await call(owner, "post", `/building-groups/${ids.group}/cabinets`, {
         kind: "media",
+        roomNumber: "UG01",
+        plantRoomNumber: numbers.length === 0 ? "1-125" : "UG01",
         name,
         iwsCodeId: ids.iws,
       });
@@ -268,7 +272,10 @@ describe("Schaltschränke und Anlagen (FA-203, FA-204, PR-08)", () => {
       const detail = cabinetDetailSchema.parse(
         (await call(owner, "get", `/cabinets/${cabinet.id}`)).body,
       );
-      expect(detail.plants.map((plant) => plant.number)).toEqual(["228 6500"]);
+      expect(detail.roomNumber).toBe("UG01");
+      expect(detail.plants).toMatchObject([
+        { number: "228 6500", roomNumber: numbers.length === 1 ? "1-125" : "UG01" },
+      ]);
       const other = await call(owner, "post", `/cabinets/${cabinet.id}/plants`, {
         code: 6511,
         name: "UV Zusatz",
@@ -1282,4 +1289,152 @@ test("FA-209 #235: paralleles Anlegen unter BAA übernimmt nur die bestätigte V
     201,
   );
   expect((await detail())?.mstpDevices.map((row) => row.gaDevice)).toEqual(["BBA", "BCA"]);
+});
+
+const setScheme = async (scheme: unknown) =>
+  database.admin.query("update tenant set naming_scheme=$1 where id=$2", [
+    JSON.stringify(scheme),
+    tenant,
+  ]);
+const path = (id: string) => "/cabinets/" + id;
+
+test("FA-101 PR-01 #244 · Schema ohne IWS zählt SPS über IWS-Grenzen und benutzt dasselbe Suchziel", async () => {
+  const iws = async (number: number) =>
+    iwsCodeSchema.parse((await call(owner, "post", "/iws-codes", { letter: "E", number })).body).id;
+  const first = await iws(31),
+    second = await iws(32);
+  const group = buildingGroupSchema.parse(
+    (
+      await call(owner, "post", "/building-groups", {
+        number: 268,
+        name: "West",
+        iwsCodeIds: [first, second],
+      })
+    ).body,
+  );
+  const cabinet = async (iwsCodeId: string) =>
+    cabinetSchema.parse(
+      (
+        await call(owner, "post", `/building-groups/${group.id}/cabinets`, {
+          kind: "media",
+          name: "UV",
+          iwsCodeId,
+        })
+      ).body,
+    );
+  const a = await cabinet(first),
+    b = await cabinet(second);
+
+  const proposal = async (id: string) =>
+    cabinetDetailSchema.parse((await call(owner, "get", path(id))).body).controllerSuggestion;
+  await setScheme({
+    separator: "-",
+    segments: ["buildingGroup", "plant", "gaDevice", "deviceTag", "object"],
+  });
+  try {
+    expect(await proposal(a.id)).toMatchObject({ letter: "A", deviceName: "268-6500-AAA" });
+    expect(
+      (
+        await call(owner, "post", path(a.id) + "/controllers", {
+          deviceInstance: 3_100_268,
+          expected: { letter: "A", deviceName: "268-6500-AAA" },
+        })
+      ).status,
+    ).toBe(201);
+    expect(await proposal(b.id)).toMatchObject({ letter: "B", deviceName: "268-6500-BAA" });
+    const created = await call(owner, "post", path(b.id) + "/controllers", {
+      deviceInstance: 3_200_268,
+      expected: { letter: "B", deviceName: "268-6500-BAA" },
+    });
+    expect(created.status).toBe(201);
+    expect((await call(owner, "get", searchPath("268-6500-BAA"))).body).toMatchObject({
+      total: 1,
+      entries: [{ cabinetId: b.id, deviceName: "268-6500-BAA" }],
+    });
+    await expect(
+      database.admin.query(
+        "update sps_controller set letter='A' where tenant_id=$1 and control_cabinet_id=$2",
+        [tenant, b.id],
+      ),
+    ).rejects.toMatchObject({ code: "23505", constraint: "sps_controller_device_name_uq" });
+  } finally {
+    await setScheme(FZAG_NAMING_SCHEME);
+  }
+});
+
+test("PR-01 FA-205 #244 · Gerätevorschlag und Zuordnung schützen gleich nummerierte Medienschränke", async () => {
+  const createIws = async (number: number) =>
+    iwsCodeSchema.parse((await call(owner, "post", "/iws-codes", { letter: "D", number })).body).id;
+  const first = await createIws(21);
+  const second = await createIws(22);
+  const group = buildingGroupSchema.parse(
+    (
+      await call(owner, "post", "/building-groups", {
+        number: 258,
+        name: "Nord",
+        iwsCodeIds: [first, second],
+      })
+    ).body,
+  );
+  const media = async (iwsCodeId: string) =>
+    cabinetSchema.parse(
+      (
+        await call(owner, "post", "/building-groups/" + group.id + "/cabinets", {
+          kind: "media",
+          name: "UV",
+          iwsCodeId,
+        })
+      ).body,
+    );
+  const a = await media(first);
+  const b = await media(first);
+  const c = await media(second);
+  const add = async (id: string, deviceInstance: number) =>
+    savedControllerSchema.parse(
+      (await call(owner, "post", "/cabinets/" + id + "/controllers", { deviceInstance })).body,
+    ).controller;
+  expect((await add(a.id, 2_401_258)).letter).toBe("A");
+  // Ein ungültiges Legacy-Schema fällt in TS und im SQL-Trigger gleichermassen auf FZAG zurück.
+  await setScheme({ separator: 1, segments: ["plant"] });
+  try {
+    const prior = cabinetDetailSchema.parse((await call(owner, "get", "/cabinets/" + b.id)).body);
+    expect(prior.controllerSuggestion).toMatchObject({
+      letter: "B",
+      deviceName: "D021_258_6500_BAA",
+    });
+  } finally {
+    await setScheme(FZAG_NAMING_SCHEME);
+  }
+  const proposal = cabinetDetailSchema.parse(
+    (await call(owner, "get", "/cabinets/" + b.id)).body,
+  ).controllerSuggestion;
+  expect(proposal).toMatchObject({ letter: "B", deviceName: "D021_258_6500_BAA" });
+  for (const expected of [
+    { letter: "A", deviceName: "D021_258_6500_AAA" },
+    { letter: "B", deviceName: "D022_258_6500_BAA" },
+  ]) {
+    const stale = await call(owner, "post", "/cabinets/" + b.id + "/controllers", {
+      deviceInstance: 2_402_258,
+      expected,
+    });
+    expect(stale.status).toBe(409);
+    expect(stale.body).toMatchObject({ code: "VERSION_CONFLICT" });
+  }
+  expect((await add(b.id, 2_402_258)).letter).toBe("B");
+  expect((await add(c.id, 2_403_258)).letter).toBe("A");
+  const attempt = await call(owner, "patch", "/cabinets/" + c.id, {
+    name: c.name,
+    iwsCodeId: first,
+    roomNumber: null,
+    remark: null,
+    version: c.version,
+  });
+  expect(attempt.status).toBe(409);
+  expect(attempt.body).toMatchObject({
+    code: "PR-01",
+    message: expect.stringContaining("Device Name"),
+  });
+  const unchanged = cabinetDetailSchema.parse((await call(owner, "get", "/cabinets/" + c.id)).body);
+  expect(unchanged.controllers[0]?.deviceName).toBe("D022_258_6500_AAA");
+  expect(unchanged.version).toBe(c.version);
 });

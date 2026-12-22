@@ -1934,6 +1934,11 @@
                         "minLength": 1,
                         "maxLength": 40
                       },
+                      "plantRoomNumber": {
+                        "nullable": true,
+                        "type": "string",
+                        "maxLength": 500
+                      },
                       "roomNumber": {
                         "nullable": true,
                         "type": "string",
@@ -1976,6 +1981,11 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 40
+                      },
+                      "plantRoomNumber": {
+                        "nullable": true,
+                        "type": "string",
+                        "maxLength": 500
                       },
                       "roomNumber": {
                         "nullable": true,
@@ -4427,6 +4437,14 @@
                         "nullable": true,
                         "type": "string"
                       },
+                      "unverifiedRoomNumber": {
+                        "nullable": true,
+                        "type": "string"
+                      },
+                      "mountingLocation": {
+                        "nullable": true,
+                        "type": "string"
+                      },
                       "textIndividual": {
                         "nullable": true,
                         "type": "string"
@@ -4445,6 +4463,8 @@
                       "gaDevice",
                       "tag",
                       "roomNumber",
+                      "unverifiedRoomNumber",
+                      "mountingLocation",
                       "textIndividual",
                       "canEdit",
                       "lockedBy"
@@ -4691,6 +4711,24 @@
                     "nullable": true,
                     "type": "string",
                     "maxLength": 20
+                  },
+                  "expected": {
+                    "type": "object",
+                    "properties": {
+                      "letter": {
+                        "type": "string",
+                        "pattern": "^[A-Z]$"
+                      },
+                      "deviceName": {
+                        "nullable": true,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "letter",
+                      "deviceName"
+                    ],
+                    "additionalProperties": false
                   },
                   "deviceInstance": {
                     "type": "integer",

@@ -46,6 +46,8 @@ export const fieldDevices = pgTable(
     apparatus: varchar("apparatus", { length: 3 }).notNull(),
     position: smallint("position").notNull(),
     roomNumber: text("room_number"),
+    /** Nur der nachgewiesene B5-Altbestand ist ungeprüft. Eine leere Nummer bleibt unabhängig davon offen. */
+    roomNumberConfirmed: boolean("room_number_confirmed").notNull().default(true),
     textIndividual: text("text_individual"),
     bmk: text("bmk"),
     /** Bezeichnung von Anlageteil und Apparat aus einer importierten B5-Datei, wo sie von B3 abweicht (6.2). */
@@ -141,8 +143,8 @@ export const fieldDevices = pgTable(
 
 /**
  * Materialisiertes BACnet-Objekt (AGENTS.md). HW-Punkte als Anzahl pro Typ wie Excel-Spalten AP–AS (PR-20).
- * `controller_id` ist redundant zum Feldgerät und per Fremdschlüssel mit ihm gekoppelt, damit Object Name und
- * Instanznummer pro Controller eindeutig sind.
+ * `controller_id` ist redundant zum Feldgerät und per Fremdschlüssel mit ihm gekoppelt, damit die Instanznummer
+ * pro Controller und Objekttyp eindeutig ist. PR-01 gilt für die Object Names im gesamten Mandanten.
  */
 export const bacnetObjects = pgTable(
   "bacnet_object",
@@ -191,7 +193,8 @@ export const bacnetObjects = pgTable(
   (t) => [
     unique("bacnet_object_tenant_key").on(t.tenantId, t.id),
     unique("bacnet_object_address_uq").on(t.tenantId, t.fieldDeviceId, t.type, t.address),
-    unique("bacnet_object_name_uq").on(t.tenantId, t.controllerId, t.objectName),
+    // PR-01 · KBOB 5.3.3 über alle Controller des Mandanten.
+    unique("bacnet_object_name_uq").on(t.tenantId, t.objectName),
     unique("bacnet_object_instance_uq").on(t.tenantId, t.controllerId, t.type, t.instanceNumber),
     foreignKey({
       name: "bacnet_object_field_device_fk",

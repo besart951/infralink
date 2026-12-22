@@ -358,3 +358,25 @@ describe("Bibliothek (FA-555)", () => {
     ).toEqual(["AaaTemNN"]);
   });
 });
+
+test("PR-06 #242 · Platzhalter RNN normalisieren, R00 in einer B4-Quelldatei melden", () => {
+  const result = parseCatalog({
+    ...SHEETS,
+    hierarchy: [
+      ...SHEETS.hierarchy,
+      row({ B: "5711-5799", C: "RNN", D: "Raum", F: "Vtl", G: "Ventil" }),
+      row({ B: "5711", C: "R00", D: "Raum", F: "Vtl", G: "Ventil" }),
+    ],
+  });
+  expect(result.ok).toBe(true);
+  if (result.ok) {
+    expect(
+      result.value.combinations
+        .filter((e) => e.plantCodeRange.from === 5711)
+        .map((e) => e.systemPart),
+    ).toEqual(["R01"]);
+    expect(result.value.issues).toContainEqual(
+      expect.objectContaining({ message: expect.stringContaining("R00") }),
+    );
+  }
+});

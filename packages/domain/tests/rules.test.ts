@@ -540,3 +540,22 @@ describe("Struktur (PR-04, PR-05, PR-08, PR-09)", () => {
     ).toMatchObject([{ rule: "PR-08", message: "Anlagenummer 2282101 enthält eine 0." }]);
   });
 });
+
+test("PR-17 #243 · Reine B-PAT-Hinweise erfüllen keine Pflichtfelder", () => {
+  const source = input();
+  for (const placeholder of [" (B-PAT) ", "(B-PAT) / Bez. Anlagendatenbank", "???", "#N/A"]) {
+    const findings = checkControllerHeader("BAA", {
+      ...source,
+      header: { ...source.header, description: placeholder, location: placeholder },
+    });
+    expect(findings.filter((x) => x.rule === "PR-17").map((x) => x.target.field)).toEqual([
+      "description",
+      "location",
+    ]);
+  }
+  const valid = checkControllerHeader("BAA", {
+    ...source,
+    header: { ...source.header, description: "B-PAT Verteilung Nord", location: "UG01" },
+  });
+  expect(valid.filter((x) => x.rule === "PR-17")).toEqual([]);
+});

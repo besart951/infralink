@@ -183,6 +183,22 @@ Die BACnet-Objekte werden als eigene Datensätze gespeichert, nicht bei jedem Au
 
 Drei Regeln der MTE prägen das Modell. Ein SPS-Controller existiert nur in einem Schaltschrank, nie ausserhalb. Die Raum-Nr. gehört zum Feldgerät; BACnet-Objekte haben keine eigene Raum-Nr. Ein HW-Datenpunkt gehört zu genau einem BACnet-Objekt. Ein Objekt führt pro Typ (DO, AO, DI, AI) eine Anzahl, wie in den Excel-Spalten AP–AS: die Freigabe BO01 einer Pumpe führt DO 1 und DI 1, die Betriebswahl MI01 Auto/Aus/Ein DI 3. Die Zähler in Zeile 14 sind die Summen. Bei Regeln ist die fertige Excel-Liste führend.
 
+#### Standortangaben in der FZAG-Liste (FA-202, FA-203, FA-207, FA-210, #240)
+
+[Beispiele und Prüfumfang im KBOB-Abgleich](kbob-abgleich.md)
+
+| Angabe | Bedeutung und Quelle | Beispiel |
+| --- | --- | --- |
+| Gebäudesektor und IWS | Räumliche Einordnung der Gebäudegruppe und Code des Schaltschranks. Der Name verwendet den aufgefüllten Code. | B15 → B015 |
+| Schrankstandort | R_Nr_S der Anlagedatenbank, physischer Standort des Schaltschranks | 1-125 |
+| Anlagenstandort | R_Nr_AN derselben Zeile, z. B. Standort eines Monoblocks. Auch bei der ersten Anlage eines Standard- oder Medienschranks bleibt der Standort zunächst leer. Bei manueller Anlage kann der Schrankstandort ausdrücklich übernommen werden. | 228 1721 steht in 0-221B |
+| SPS-Einbauort | Device Location in C7, eigenständige B-PAT-Angabe. Die Referenz kombiniert den IWS-Code mit der Ortsangabe. | B15 1-125 |
+| Raum- oder Zonenkürzel | Laufender Anlageteil pro Anlage gemäss B4. R01 und Z01 bezeichnen weder ein bestimmtes Geschoss noch eine physische Nummer. | 2111/R03 |
+| Raum-Nr. am Feldgerät | Geprüfte Standortangabe für den Datenpunkt am Feldgerät. Ein abweichender Montageort ist möglich. | 1-146 |
+| Text-Individuell und Montageort | Getrennte Angaben aus B5 R und BB. Beide bleiben bei einer Raumkorrektur erhalten. | Heizkoerper 1-146 und G1 Küche 1-144 |
+
+Der FZAG-Nummerierungskatalog 1.2, 2.4 und 3.1 unterscheidet Adresse, Geschoss und Standort. Führende Nullen, Buchstaben und Sonderorte wie «1-L125», «Schacht» und «8-Dach» bleiben erhalten. «UG01» allein erlaubt keine Zuordnung zu R01 oder Z01. Es gibt keine automatische Umrechnung zwischen Geschossbezeichnungen. KBOB 5.3.1 (Tabelle 6) nennt die von den Geräten mindestens zu unterstützenden Zeichenlängen. Daraus folgt keine Kürzung der FZAG-Texte. KBOB A.1 unterscheidet die Gerätebeschreibung vom Einbauort.
+
 ### 3.2 Feldgeräte-Spezifikation
 
 Die Spezifikation darf leer bleiben, bis sie in Phase 5 Pflicht wird. Felder wie im Excel (Spalten AW–BG): Lieferant, Fabrikat, Typ, Motor/Ventil/Zusatzinfo, Grösse, Montageort, Phasen, AC/DC, Stromstärke, Leistung, Drehzahl. Einheiten werden normiert («24 V» statt «24V», «3 × 400 V» statt «3x400 V»).
@@ -214,6 +230,8 @@ Das Schema ist eine Mandanteneinstellung. Für die FZAG gilt der Nummerierungska
 | 28–31 (NC: 28–32) | Objekttyp + Adresse, zweistellig; bei NC dreistellig = Meldeklasse | AO01, NC007 |
 
 Trennzeichen ist der Unterstrich: `B015_228_2111_BAA_R03Vtl14_AO01`. Der Device Name eines Controllers verwendet die erste Anlage des Schaltschranks: `B015_228_1111_BAA`.
+
+PR-01 (#244) gilt nach [KBOB 5.3.3](https://www.kbob.admin.ch/dam/de/sd-web/znxVmQA1JG7b/20211130_KBOB-Empfehlung_BACnet_2021_V2.0_Publikation_DE.pdf#page=24) über die SPS-Grenze hinweg. Der in InfraLink prüfbare Bereich entspricht dem der Device Instance (Mandant). Die Prüfung gegen Fremdsysteme im realen BACnet-Netz bleibt Teil der Inbetriebnahme. Die Zusätze .01, .02 usw. von Medienschränken stehen nur in der Schranknummer. Bei gleichem IWS-Code, Gebäude und erster Anlage überspringt der Vorschlag bereits belegte Device Names. Hat sich der angezeigte Vorschlag zwischen Öffnen und Speichern geändert, ist die neue Kennung zuerst zu bestätigen (FA-205, FA-708). Eine Korrektur oder ein Import darf keine Doppelbelegung erzeugen. Bestehende Kennungen werden nie automatisch umnummeriert. Historische Quellnamen der B5-Referenzausgabe bleiben getrennt vom Arbeitsstand.
 
 Die Description setzt sich zusammen aus Text Anlageteil + Apparat, Text-Individuell und Text-Fix, z. B. «Raum Ventil Decke 1-146 Stellwert». Text-Individuell steht in der Regel am Feldgerät und gilt für alle seine Objekte; pro Objekt darf er überschrieben werden.
 
@@ -266,7 +284,7 @@ Priorität: **M** = Muss (MVP), **S** = Soll (nach MVP), **K** = Kann. Jede Anfo
 | FA-404 | B4-Einträge als «auslaufend» markieren | M | Auslaufende Einträge sind für neue Geräte nicht wählbar; bestehende Geräte erscheinen in der Liste «Ersatz nötig» |
 | FA-405 | Veraltete Feldgeräte erkennen und Update vorschlagen | M | Nach Vorlagenänderung zeigt das Projekt «n Geräte veraltet» und pro Gerät die Unterschiede; Übernahme nur bewusst |
 | FA-406 | B4-Antrag für eine fehlende Kombination stellen | M | Antrag mit Anlageart, Anlageteil, Apparat, Begründung; Gerät bleibt Entwurf mit Markierung «wartet auf B4-Freigabe» |
-| FA-407 | B4-Antrag entscheiden | M | Freigabe erzeugt neue B4-Version; Ablehnung verlangt Umstellung des Geräts |
+| FA-407 | B4-Antrag entscheiden | M | Freigabe erzeugt eine neue B4-Version. Eine Ablehnung verlangt die Umstellung des Geräts. Ungültige R00/Z00 aus alten Anträgen können nur abgelehnt werden (#242). |
 | FA-408 | Einheit pro analogem Objekt in der Vorlage | M | Vorlage AaaTemNN AI01 hat Einheit °C |
 | FA-409 | Projektvorlage aus einer Katalogvorlage ableiten und anpassen: Objekte entfernen, hinzufügen, Werte ändern | M | Planer leitet AaaVerNN ab, entfernt AV01 und AI01; neue Geräte des Projekts mit dieser Variante haben diese Objekte nicht |
 | FA-410 | Mehrere Varianten derselben Vorlage pro Projekt | M | Im Projekt gibt es AaaVerNN (Katalog) und AaaVerNN · Variante 2; jedes Gerät nutzt genau eine |
@@ -322,7 +340,7 @@ Das System prüft bei jedem Speichern und zeigt Fehler direkt am betroffenen Fel
 
 | ID | Regel | Wirkung | Quelle |
 | --- | --- | --- | --- |
-| PR-01 | BACnet Object Name ist eindeutig pro SPS-Controller | Blockiert Speichern | Excel «Doublettenkontrolle» |
+| PR-01 | BACnet Object Names einschliesslich Device Names sind im BACnet-Netz eindeutig. InfraLink prüft den Arbeitsstand über alle Controller und Projekte eines Mandanten. | Blockiert Speichern | Excel «Doublettenkontrolle», KBOB 5.3.3 |
 | PR-02 | Object Name entspricht dem Namensschema des Mandanten (Kapitel 3.4), kein Teil leer | Blockiert Speichern | Fehler `B015_228__AAA_…` im Referenzprojekt |
 | PR-03 | Description höchstens 250 Zeichen, keine Zeilenumbrüche | Blockiert Speichern | RE-Entscheid, Nummerierungskatalog 3.1 |
 | PR-04 | Bezeichnung von Schaltschrank und Anlage höchstens 40 Zeichen, keine Zeilenumbrüche | Blockiert Speichern | Nummerierungskatalog 3.1 |
@@ -374,10 +392,14 @@ Importierte Datensätze sind «bestätigt». Ein erneuter Import gleicht ab: neu
 
 Pro Datei werden alle Blätter «Projekt Controller …» gelesen:
 
+- FA-205, FA-209, PR-02, T-02 (#243) prüfen die Identität jedes Projektblatts, auch MS/TP. Der Device Name in C4 folgt aus IWS, Gebäudegruppe, erster Anlage des Schaltschranks in C3 und der GA-Kennung in C2. Die fertige Liste verwendet Q15–Q17, die beschriftete Mastervorlage V2.2.3 C16–C18. Widersprüche zwischen parallelen Köpfen, im Kopf oder in wiederholten IWS- und Gebäudeblöcken sperren die Übernahme. Fehlt allein der berechnete C4-Wert, zeigt der Prüfbericht die Ableitung. Die Quellnamen einzelner Feldgeräte und Objekte bleiben separat behandelt.
+- FA-207, PR-17 (#243) behandeln reine Vorlagenangaben wie «(B-PAT)», «(B-PAT) / Bez. Anlagendatenbank» und «???» als fehlend. Sie dürfen vorhandene Kopfdaten nicht überschreiben. Leere SPS-Angaben in C6 bis C10 erscheinen vor der Übernahme als Hinweise auf die Prüfung in Phase 5. C6 eines MS/TP-Blatts benennt das Busgerät. C7 eines Busblatts ändert den SPS-Einbauort nie. Abweichungen sind in der Vorschau sichtbar. Eine freie Ortsangabe wie «UG01» bleibt erhalten.
 - Kopf: GA-Gerät, Schaltschrank-Nr., Device Name, Instance, Description, Location, IP, Subnetz, Gateway und VLAN bei ausdrücklich beschriftetem Feld im Kopf. Alle Angaben auf SPS- und MS/TP-Blättern einer SPS gehören zu derselben VLAN-ID. Gleiche Werte werden zusammengeführt, widersprüchliche Werte im Prüfbericht gesperrt. Ohne VLAN-Feld bleibt der vorhandene Wert erhalten. Beim Export bleibt die Kopfstruktur der fertigen Excel-Referenz ohne zusätzliche VLAN-Zeile unverändert (#226). IWS-Code, Gebäudegruppe und Anlageart aus Q15–Q17
 - Zeilen ab 19: eine Zeile ohne Objekttyp-Endung ist ein Feldgerät, eine mit Endung `_AI01` … `_TL99` (NC dreistellig, z. B. `_NC007`) ist ein BACnet-Objekt; «Optional»-Kopfzeilen gehören zum vorangehenden Feldgerät
 - Anlageteil, Apparat und Position aus den Rohspalten N, O, P, nicht aus Formelergebnissen; Anlagecode aus dem Objektnamen
 - Räume und Zonen (FA-210, PR-16, Entscheid vom 22.12.2026, #232) werden pro Anlage und Kürzel über die beteiligten Blätter zusammengefasst. Die individuellen Gerätetexte aus Spalte R bleiben am jeweiligen Gerät erhalten. Eine eindeutig erkennbare Raumnummer wie «1-166» bei 2111/R10 ist ein Vorschlag. Nur die ausdrückliche Bestätigung für die einzelne Gruppe übernimmt ihn. Ohne Bestätigung oder bei widersprüchlichen bzw. leeren Angaben bleibt die Nummer offen. Es gibt keine automatische Namensvergabe und keinen Ersatz durch Anlagenraum oder Montageort. Der Folgeimport schützt bestätigte Werte und ändert keine bestehenden Gerätenummern. Frühere ungeprüfte Übernahmen lassen sich in der Raumverwaltung nachprüfen.
+- FA-210, PR-02, PR-06 (#242) unterscheiden das Kürzel R01–R99 bzw. Z01–Z99 von der physischen Nummer. RNN und ZNN sind Katalogmuster. B4-Anträge führen sie wie gültige Raum- und Zonenkürzel auf R01 bzw. Z01 zurück (FA-406, FA-407, FA-411). R00/Z00 und unaufgelöste Muster sperren die Übernahme als konkreter Anlageteil. In der Vorschau stehen der Gerätetext aus R und der Montageort aus BB separat. Der Montageort kann abweichen und liefert keinen Nummernvorschlag. Eine Raumkorrektur ändert weder R noch BB oder den Object Name.
+- FA-210, PR-16 (#241) gelten für jede Gerätenummer einzeln. Hat der frühere B5-Import nachweislich den ungeprüften Raumtext auf unveränderte Geräte verteilt, bleibt dieser als ungeprüfter Altwert erhalten. Die Nummer gilt bis zur individuellen Bestätigung oder ausdrücklichen Auswahl in der Sammelkorrektur als offen, auch bei gleicher Zeichenfolge. Eine reine Raumkorrektur, Bearbeitung anderer Felder oder Duplikation bestätigt sie nicht. Nachträglich bearbeitete und manuell erfasste Werte bleiben geschützt.
 - Zuordnung zur Katalogvorlage über Apparat, Variante und Objektadressen. Fehlen einem Gerät Objekte oder kommen welche hinzu, legt der Import pro unterschiedlicher Objektmenge eine Projektvorlage an (Variante 2, 3 …) und ordnet die Geräte ihr zu. Abweichende Werte einzelner Objekte bleiben Abweichungen am Gerät (FA-409, FA-410).
 - Ein Apparat ohne Katalogvorlage wird zur Projektvorlage ohne Basis; der Import stellt den B4-Antrag dafür und meldet ihn im Prüfbericht (FA-411).
 - Der Import gilt für ein gewähltes Projekt und bindet sich an dessen Katalogversion (gebunden, sonst die neueste veröffentlichte). Fehlende Gebäudegruppe, IWS-Code, Schaltschrank, Anlagen, Controller, MS/TP-Geräte und Räume legt er aus der Datei an; ein neuer Schaltschrank kommt ins gewählte Projekt, neue Nummern sind provisorisch. Gebäudegruppe und IWS-Code anlegen oder verknüpfen darf nur, wer Stammdaten bearbeiten darf; einen Schaltschrank anlegen, wer ihn auch von Hand im Projekt anlegen darf; einen vorhandenen Schaltschrank ohne offenes Projekt aufnehmen nur, wer Projekte verwaltet. Sonst steht das als Fehler im Prüfbericht (geklärt am 9.12.2026)
@@ -549,7 +571,7 @@ Ein Pilotprojekt der FZAG läuft vollständig in InfraLink, parallel zur bisheri
 | --- | --- |
 | Anlage | Technische Anlage mit 7-stelliger Nummer, z. B. 228 1111 Klimaanlage Busgate Süd |
 | Anlageart | Stellen 4–5 der Anlagenummer (z. B. 11 Lüftung, 21 Raumautomation, 36 Heizgruppe); bestimmt den Bereich in B4 |
-| Anlageteil | Dreistelliges Kürzel aus B4, z. B. Zul (Zuluft), R01 (Raum 1) |
+| Anlageteil | Dreistelliges Kürzel aus B4, z. B. Zul (Zuluft), R01 (erstes Raumkürzel pro Anlage) |
 | Apparat | Dreistelliges Kürzel aus B4, z. B. Vtl (Ventil), Ven (Ventilator) |
 | B2, B3, B4 | Beilagen der GA-Masterobjektliste: Zustandstexte, Meldeklassen, Bezeichnungen |
 | BMK | Betriebsmittelkennzeichen aus dem Elektroschema, z. B. 1020Y2 |
@@ -595,6 +617,6 @@ Geklärt am 8.12.2026:
 - [Sitzungszusammenfassung 26.02.2025](https://drive.google.com/file/d/1PGk-JFOgDKBbWJog25iVPERuo_OkDVas/view?usp=drivesdk), [Transkript](https://drive.google.com/file/d/12zfli3R9J9COFzEYFTbiigXKgohGXdzH/view?usp=drivesdk)
 - [Pflichtenheft-Vorlage](https://drive.google.com/file/d/1LVBoTe1koHze4E5EiQu6HL-fxKP1uh-n/view?usp=drivesdk)
 - Beilage B5 GA-Masterobjektliste FZAG V2.2.3 (Mastervorlage, im Chat übergeben)
-- [KBOB-Empfehlung BACnet Anwendung 2021 V2.0](https://www.kbob.admin.ch/dam/it/sd-web/znxVmQA1JG7b/20211130_KBOB-Empfehlung_BACnet_2021_V2.0_Publikation_DE.pdf)
+- [KBOB-Empfehlung BACnet Anwendung 2021 V2.0](https://www.kbob.admin.ch/dam/de/sd-web/znxVmQA1JG7b/20211130_KBOB-Empfehlung_BACnet_2021_V2.0_Publikation_DE.pdf)
 - ADR 0001 Backend, Datenbank, Anmeldung, Hosting und Echtzeit (`docs/adr/0001-backend-datenbank-auth-hosting.md`)
 - ADR 0002 Monorepo, Datenzugriff, API und Frontend-Bibliotheken (`docs/adr/0002-monorepo-datenzugriff-api-frontend.md`)

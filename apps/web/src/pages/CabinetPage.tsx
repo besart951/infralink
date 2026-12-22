@@ -38,6 +38,7 @@ import { ControllerDialog } from "./controller/ControllerDialog.tsx";
 import { ControllerPlants } from "./controller/ControllerPlants.tsx";
 import { MstpDialog } from "./controller/MstpDialog.tsx";
 import { PlantDetailsDialog } from "./PlantDetailsDialog.tsx";
+import { PlantLocationField } from "./PlantLocationField.tsx";
 import { PlantRooms } from "./PlantRooms.tsx";
 
 const route = getRouteApi("/m/$tenantId/schraenke/$cabinetId");
@@ -248,7 +249,7 @@ export function CabinetPage() {
           },
           { label: "Sektor", value: detail.buildingGroup.sector || "–" },
           { label: "IWS", value: iws },
-          { label: "Raum", value: detail.roomNumber ?? "–" },
+          { label: "Schrankstandort", value: detail.roomNumber ?? "–" },
           {
             label: "Nummer",
             value: STATUS_LABEL[detail.numberStatus],
@@ -270,8 +271,8 @@ export function CabinetPage() {
       <div className="app-section-head">
         <h2 className="il-panel-label">Anlagen ({detail.plants.length})</h2>
         {detail.canEdit ? (
-          <Button icon="plus" onClick={() => setPlantOpen(true)}>
-            Anlage
+          <Button icon="plus" aria-label="Anlegen einer Anlage" onClick={() => setPlantOpen(true)}>
+            Anlegen
           </Button>
         ) : null}
       </div>
@@ -285,7 +286,7 @@ export function CabinetPage() {
                 <th scope="col">Anlage</th>
                 <th scope="col">Controller</th>
                 <th scope="col">Bezeichnung</th>
-                <th scope="col">Anlagenraum</th>
+                <th scope="col">Anlagenstandort</th>
                 <th scope="col">Nummer</th>
                 <th scope="col">Inhalt</th>
                 <th scope="col">
@@ -328,7 +329,7 @@ export function CabinetPage() {
                       </span>
                     )}
                   </td>
-                  <td>{plant.roomNumber ?? "–"}</td>
+                  <td className="il-mono">{plant.roomNumber ?? "–"}</td>
                   <td>
                     <Tag>{STATUS_LABEL[plant.numberStatus]}</Tag>
                   </td>
@@ -390,7 +391,16 @@ export function CabinetPage() {
         </p>
       )}
       {detail.controllers.length === 0 ? (
-        <EmptyState title="Keine Controller" text="Der erste Controller erhält den Buchstaben A." />
+        <EmptyState
+          title="Keine Controller"
+          text={
+            detail.controllerSuggestion
+              ? "Nächste freie Kennung " +
+                controllerGaDevice(detail.controllerSuggestion.letter) +
+                "."
+              : "Diesem Schaltschrank ist noch kein Controller zugeordnet."
+          }
+        />
       ) : (
         <TableScroll label="SPS-Controller">
           <table className="il-table app-table app-sps-table">
@@ -425,6 +435,9 @@ export function CabinetPage() {
                   </td>
                   <td className="app-sps-description">
                     <span>{controller.description || "–"}</span>
+                    <span className="il-td-meta">
+                      {controller.location ? "Einbauort " + controller.location : "Einbauort offen"}
+                    </span>
                     <Button
                       size="sm"
                       variant="ghost"
@@ -630,7 +643,8 @@ function EditCabinetDialog({ tenantId, detail, onClose }: DialogProps) {
           onChange={(event) => setName(event.target.value)}
         />
         <Field
-          label="Raum-Nr."
+          label="Schrankstandort"
+          mono
           value={roomNumber}
           onChange={(event) => setRoomNumber(event.target.value)}
         />
@@ -680,7 +694,7 @@ function PlantDialog({ tenantId, detail, onClose }: DialogProps) {
   const [plantType, setPlantType] = useState("");
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
-  const [roomNumber, setRoomNumber] = useState(detail.roomNumber ?? "");
+  const [roomNumber, setRoomNumber] = useState("");
   const [adopt, setAdopt] = useState("");
   const [error, setError] = useState<string>();
   const typeValue = Number(plantType);
@@ -767,7 +781,7 @@ function PlantDialog({ tenantId, detail, onClose }: DialogProps) {
         {mode === "suggest" ? (
           <Field
             label="Anlageart"
-            hint="Zweistellig ohne 0, z. B. 21 für Kälte."
+            hint="Zweistellig ohne 0, z. B. 21 für Raumautomation."
             inputMode="numeric"
             maxLength={2}
             mono
@@ -834,10 +848,10 @@ function PlantDialog({ tenantId, detail, onClose }: DialogProps) {
               hint={structureNameWarning(name)}
               onChange={(event) => setName(event.target.value)}
             />
-            <Field
-              label="Raum-Nr."
+            <PlantLocationField
+              cabinetLocation={detail.roomNumber}
               value={roomNumber}
-              onChange={(event) => setRoomNumber(event.target.value)}
+              onChange={setRoomNumber}
             />
           </>
         ) : null}

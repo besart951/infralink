@@ -1,3 +1,4 @@
+import { b4RequestPart, isInvalidRoomCode } from "@infralink/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { FormEvent } from "react";
 import { useState } from "react";
@@ -143,7 +144,11 @@ export function NewRequest({
   });
 
   const plantValid = /^\d{4}$/.test(plantCode);
-  const ready = plantValid && systemPart !== "" && apparatus !== "" && reason.trim().length >= 3;
+  const ready =
+    plantValid &&
+    Boolean(b4RequestPart(systemPart)) &&
+    apparatus !== "" &&
+    reason.trim().length >= 3;
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (ready && !create.isPending) {
@@ -185,7 +190,9 @@ export function NewRequest({
             label="Anlageteil"
             value={systemPart}
             required
-            options={designations(catalog.data?.systemParts ?? [])}
+            options={designations(
+              (catalog.data?.systemParts ?? []).filter((part) => !isInvalidRoomCode(part.code)),
+            )}
             onChange={(event) => setSystemPart(event.target.value)}
           />
         ) : null}
@@ -253,6 +260,7 @@ function DecideDialog({
   const notify = useNotify();
   const [note, setNote] = useState("");
   const [error, setError] = useState<string>();
+  const invalidPart = isInvalidRoomCode(row.systemPart);
   const decide = useMutation({
     mutationFn: async (approve: boolean) =>
       unwrap(
@@ -284,7 +292,11 @@ function DecideDialog({
           <Button disabled={decide.isPending} onClick={() => decide.mutate(false)}>
             Ablehnen
           </Button>
-          <Button variant="primary" disabled={decide.isPending} onClick={() => decide.mutate(true)}>
+          <Button
+            variant="primary"
+            disabled={invalidPart || decide.isPending}
+            onClick={() => decide.mutate(true)}
+          >
             Freigeben
           </Button>
         </>
@@ -292,10 +304,17 @@ function DecideDialog({
     >
       <div className="app-form">
         <p>{row.reason}</p>
-        <p className="app-note">
-          Freigabe veröffentlicht sofort eine neue Katalogversion mit der Kombination für den ganzen
-          Anlageart-Bereich. Bei Ablehnung muss das Gerät umgestellt werden.
-        </p>
+        {invalidPart ? (
+          <p className="il-field-error">
+            Ungültiges Raum- oder Zonenkürzel. Antrag ablehnen und mit R01–R99 oder Z01–Z99 neu
+            stellen.
+          </p>
+        ) : (
+          <p className="app-note">
+            Freigabe veröffentlicht sofort eine neue Katalogversion mit der Kombination für den
+            ganzen Anlageart-Bereich. Bei Ablehnung muss das Gerät umgestellt werden.
+          </p>
+        )}
         <Field
           label="Bemerkung zum Entscheid"
           value={note}

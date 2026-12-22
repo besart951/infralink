@@ -8,7 +8,12 @@ import { err, ok } from "./result.ts";
  * (FA-404, PR-07).
  */
 
-const ROOM_OR_ZONE = /^([RZ])\d{2}$/;
+const ROOM_OR_ZONE = /^([RZ])(?:0[1-9]|[1-9]\d)$/;
+
+/** FA-210 · RNN und ZNN sind Muster. Konkrete Geräte brauchen eine Nummer von 01 bis 99. */
+export function isInvalidRoomCode(systemPart: string): boolean {
+  return /^[RZ](?:\d+|NN)$/.test(systemPart) && !isRoomOrZone(systemPart);
+}
 
 /**
  * B4 führt Räume und Zonen stellvertretend als R01 bzw. Z01: R03Vtl ist zulässig, wenn R01Vtl es ist.
@@ -16,6 +21,12 @@ const ROOM_OR_ZONE = /^([RZ])\d{2}$/;
 export function canonicalSystemPart(systemPart: string): string {
   const match = ROOM_OR_ZONE.exec(systemPart);
   return match?.[1] === undefined ? systemPart : `${match[1]}01`;
+}
+
+/** FA-411: B4 kennt RNN und ZNN als Muster. Konkrete Nummern bleiben auf 01–99 beschränkt. */
+export function b4RequestPart(input: string): string | undefined {
+  const part = input.replace(/^([RZ])NN$/, "$101");
+  return isInvalidRoomCode(part) ? undefined : canonicalSystemPart(part);
 }
 
 /** Ist das Anlageteil ein Raum oder eine Zone (Rnn/Znn)? Dann braucht das Feldgerät eine Raum-Nr. (PR-16). */
@@ -30,6 +41,7 @@ function matches(
   apparatus: string,
 ): boolean {
   return (
+    !isInvalidRoomCode(systemPart) &&
     plantCode >= combination.plantCodeRange.from &&
     plantCode <= combination.plantCodeRange.to &&
     combination.systemPart === canonicalSystemPart(systemPart) &&
@@ -65,6 +77,7 @@ function activeFor(
   return combinations.filter(
     (combination) =>
       combination.status === "active" &&
+      !isInvalidRoomCode(combination.systemPart) &&
       plantCode >= combination.plantCodeRange.from &&
       plantCode <= combination.plantCodeRange.to,
   );

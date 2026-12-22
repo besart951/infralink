@@ -130,7 +130,11 @@ type Props = {
 function subtitle(device: DeviceSummaryDto): string {
   const parts = [
     `${device.templateLabel} v${device.templateVersion}`,
-    device.roomNumber ?? device.textIndividual ?? undefined,
+    isRoomOrZone(device.systemPart)
+      ? device.roomNumber
+        ? `Raum-Nr. ${device.roomNumber}`
+        : "Raum-Nr. offen"
+      : (device.roomNumber ?? device.textIndividual ?? undefined),
     device.bmk ?? undefined,
   ];
   return parts.filter((part) => part !== undefined && part !== "").join(" · ");

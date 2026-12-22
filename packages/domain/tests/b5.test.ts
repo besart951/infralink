@@ -3,6 +3,8 @@ import type { B5Controller, B5Device, B5Object, B5Row } from "../src/index.ts";
 import {
   auditB5Counters,
   b5ControllerRows,
+  captureB5Reference,
+  referenceRows,
   b2ReferenceLookup,
   b5Csv,
   b5FileName,
@@ -578,4 +580,98 @@ describe("Grösse pro Objekt (Pflichtenheft 3.2, T-03)", () => {
       .find((entry) => entry.objectName === first.objectName);
     expect(object?.size).toBe("KVS 50");
   });
+});
+
+test("T-02 #243 · Beschrifteten Kopf der Mastervorlage C16–C18 lesen", () => {
+  const rows = asText(b5ControllerRows(controller)).map((row) => [...row]);
+  rows[14] = [];
+  rows[15] = ["", "IWS Code:", "B15", "Anlagebezeichnung"];
+  rows[16] = ["", "Gebäudegruppe:", "228"];
+  rows[17] = ["", "Anlageart/Laufnummer:", "1111", "Klimazentrale"];
+  rows.splice(18, 0, []);
+  const result = readB5ControllerSheet("Projekt Controller BAA", rows);
+  expect(result.controller).toMatchObject({ iws: "B15", buildingGroup: 228, firstPlant: 1111 });
+  expect(result.controller.plantNames.get(1111)).toBe("Klimazentrale");
+  expect(result.controller.devices.map((d) => d.plant)).toEqual([1111, 2111]);
+  expect(result.issues).toEqual([]);
+  // Gemischte Vorlagen kommen mit einem N/Q-Folgeblock vor.
+  for (const [label, value] of [
+    ["IWS Code:", "B016"],
+    ["Gebäudegruppe:", "229"],
+  ] as const) {
+    const mixed = rows.map((row) => [...row]);
+    const repeated = mixed.find((row, i) => i >= 18 && row[columnIndex("N")] === label);
+    if (!repeated) {
+      throw Error("Folgeblock fehlt");
+    }
+    repeated[columnIndex("Q")] = value;
+    expect(readB5ControllerSheet("BAA", mixed).blockers).toContainEqual(
+      expect.stringContaining(value),
+    );
+  }
+  // Der klassische B/C/D-Folgeblock bleibt beim T-03-Export in N/Q/R erhalten.
+  const master = rows.map((row, i) =>
+    i >= 18 && row[columnIndex("N")]?.endsWith(":")
+      ? ["", row[columnIndex("N")] ?? "", row[columnIndex("Q")] ?? "", row[columnIndex("R")] ?? ""]
+      : row,
+  );
+  expect(readB5ControllerSheet("BAA", master).controller.devices.map((d) => d.plant)).toEqual([
+    1111, 2111,
+  ]);
+  const live = b5ControllerRows(controller);
+  const reference = captureB5Reference(master, live, new Map());
+  expect(reference.notes).toEqual([]);
+  const restored = referenceRows(live, reference);
+  expect(restored).toHaveLength(live.length);
+  expect(restored[16]?.[columnIndex("R")]).toBe("Klimazentrale");
+  expect(restored.slice(18).map((r) => r.slice(13, 18))).toEqual(
+    live.slice(18).map((r) => r.slice(13, 18)),
+  );
+});
+test("PR-17 #243 · Hinweiswerte aus der Mastervorlage nicht als Kopfdaten importieren", () => {
+  const source = {
+    ...controller,
+    description: "(B-PAT) / Bez. Anlagendatenbank",
+    location: "(B-PAT)",
+    ipAddress: "(B-PAT)",
+    subnetMask: "???",
+    gateway: "(B-PAT)",
+  };
+  const result = readB5ControllerSheet("Projekt Controller BAA", asText(b5ControllerRows(source)));
+  expect(result.controller).toMatchObject({
+    description: "",
+    location: "",
+    ipAddress: "",
+    subnetMask: "",
+    gateway: "",
+  });
+  expect(result.issues.filter((x) => x.message.includes("PR-17")).map((x) => x.row)).toEqual([
+    6, 7, 8, 9, 10,
+  ]);
+});
+
+test("T-02 PR-02 #243 · Bei parallelen Kopfblöcken C16–C18 auch gegen Q15–Q17 prüfen", () => {
+  const original = asText(b5ControllerRows(controller));
+  for (const [column, alternate] of [
+    [15, "B016"],
+    [16, "229"],
+    [17, "1112"],
+  ] as const) {
+    const rows = original.map((row) => [...row]);
+    for (const [line, label, value] of [
+      [16, "IWS Code:", "B15"],
+      [17, "Gebäudegruppe:", "228"],
+      [18, "Anlageart/Laufnummer:", "1111"],
+    ] as const) {
+      const row = rows[line - 1] ?? [];
+      row[1] = label;
+      row[2] = value;
+    }
+    expect(readB5ControllerSheet("BAA", rows).blockers).toEqual([]);
+    const other = rows[column - 1] ?? [];
+    other[columnIndex("Q")] = alternate;
+    expect(readB5ControllerSheet("BAA", rows).blockers).toContainEqual(
+      expect.stringContaining("Q" + column),
+    );
+  }
 });

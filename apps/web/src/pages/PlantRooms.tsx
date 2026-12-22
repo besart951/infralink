@@ -105,7 +105,9 @@ export function PlantRooms({ tenantId, plant, canEdit, onStateChange, onClose }:
                     {roomPage.items.map((room) => (
                       <tr key={room.id}>
                         <td className="il-mono">{room.code}</td>
-                        <td>{room.numberConfirmed ? room.roomNumber : <Tag>Offen</Tag>}</td>
+                        <td className="il-mono">
+                          {room.numberConfirmed ? room.roomNumber : <Tag>Offen</Tag>}
+                        </td>
                         <td>{room.numberConfirmed && room.name ? room.name : "–"}</td>
                         {canEdit ? (
                           <td>
@@ -275,6 +277,10 @@ function RoomForm({
         }}
       >
         <fieldset className="app-form app-fieldset" disabled={save.isPending}>
+          <p className="app-note">
+            {code} ist das Kürzel in Anlage {plant.number}. Die Raum-Nr. bezeichnet den physischen
+            Standort.
+          </p>
           <div className="app-form app-form-grid">
             <StructureDraftField
               {...fieldProps}
@@ -353,8 +359,8 @@ function RoomForm({
                   </Button>
                 </div>
                 <p className="app-note">
-                  Nur ausgewählte Geräte erhalten die Raum-Nr. Gerätetexte und Objektnamen bleiben
-                  erhalten.
+                  Nur ausgewählte Geräte erhalten die Raum-Nr. Gerätetexte, Montageorte und
+                  Objektnamen bleiben erhalten.
                 </p>
                 {devicePage.navigation}
                 <TableScroll label="Vorschau der Raumnummern">
@@ -362,7 +368,8 @@ function RoomForm({
                     <thead>
                       <tr>
                         <th scope="col">Feldgerät</th>
-                        <th scope="col">Individueller Text</th>
+                        <th scope="col">Gerätetext (R)</th>
+                        <th scope="col">Montageort (BB)</th>
                         <th scope="col">Bisher</th>
                         <th scope="col">Nach Speichern</th>
                       </tr>
@@ -371,6 +378,9 @@ function RoomForm({
                       {devicePage.items.map((row) => {
                         const checked = selected.has(row.id);
                         const label = row.gaDevice + " " + row.tag;
+                        const previous = row.unverifiedRoomNumber
+                          ? row.unverifiedRoomNumber + " · ungeprüft"
+                          : row.roomNumber || "–";
                         return (
                           <tr key={row.id}>
                             <td>
@@ -385,9 +395,18 @@ function RoomForm({
                               </label>
                               {row.textIndividual ? (
                                 <span className="app-room-text il-field-hint">
-                                  {row.textIndividual}
+                                  Gerätetext (R) · {row.textIndividual}
                                 </span>
                               ) : null}
+                              {row.mountingLocation ? (
+                                <span className="app-room-text il-field-hint">
+                                  Montageort (BB) · {row.mountingLocation}
+                                </span>
+                              ) : null}
+                              <span className="app-room-result il-mono">
+                                Bisher {previous}
+                                {checked ? <strong> → Neu {selection?.number}</strong> : null}
+                              </span>
                               {!row.canEdit ? (
                                 <span className="il-field-hint app-row-issue">
                                   {row.lockedBy
@@ -397,7 +416,8 @@ function RoomForm({
                               ) : null}
                             </td>
                             <td>{row.textIndividual || "–"}</td>
-                            <td className="il-mono">{row.roomNumber || "–"}</td>
+                            <td>{row.mountingLocation || "–"}</td>
+                            <td className="il-mono">{previous}</td>
                             <td className="il-mono">
                               {checked ? <strong>{selection?.number}</strong> : "Unverändert"}
                             </td>

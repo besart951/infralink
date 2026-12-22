@@ -25,6 +25,19 @@ export function validatePlantNumber(
   code: number,
   plantCodeRanges: ReadonlyArray<PlantCodeRange>,
 ): Result<string, PlantNumberError> {
+  const number = validatePlantDigits(buildingGroup, code);
+  if (!number.ok || code === MEDIA_PLANT_CODE) {
+    return number;
+  }
+  const inRange = plantCodeRanges.some((range) => code >= range.from && code <= range.to);
+  return inRange ? number : err({ code: "PR-08", reason: "plant-type-range", plantCode: code });
+}
+
+/** C3 benennt den Schrank, auch wenn das Blatt keine Geräte der ersten Anlage enthält. */
+export function validatePlantDigits(
+  buildingGroup: number,
+  code: number,
+): Result<string, PlantNumberError> {
   const value = `${String(buildingGroup).padStart(3, "0")}${code}`;
   if (!/^\d{7}$/.test(value)) {
     return err({ code: "PR-08", reason: "format", value });
@@ -34,10 +47,6 @@ export function validatePlantNumber(
   }
   if (value.includes("0")) {
     return err({ code: "PR-08", reason: "zero-digit", value });
-  }
-  const inRange = plantCodeRanges.some((range) => code >= range.from && code <= range.to);
-  if (!inRange) {
-    return err({ code: "PR-08", reason: "plant-type-range", plantCode: code });
   }
   return ok(`${value.slice(0, 3)} ${value.slice(3)}`);
 }
@@ -165,6 +174,13 @@ function toInt(ip: string): number {
 }
 
 /** Ungültige Netzwerkangabe mit dem betroffenen Feld, damit die Oberfläche den Fehler dort zeigt. */
+/** FA-207, PR-17 · Nur vollständige B5-Muster erkennen. Freie Beschreibungen und Ortsangaben bleiben gültig. */
+export function isBpatPlaceholder(value: string): boolean {
+  return /^(?:\(B-PAT\)(?:\s*\/\s*Bez\.\s*Anlagendatenbank)?|\?{3}|#N\/A|#NV|-)$/iu.test(
+    value.trim(),
+  );
+}
+
 export type NetworkError = {
   readonly code: "PR-10";
   readonly reason: "invalid-ipv4" | "invalid-subnet-mask";

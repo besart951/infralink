@@ -52,6 +52,12 @@ function httpError(error: ProjectTemplateServiceError): never {
         "BASE_MISSING",
         `Die Vorlage ${error.pattern} gibt es in der Katalogversion des Projekts nicht.`,
       );
+    case "PR-06":
+      throw apiError(
+        422,
+        "PR-06",
+        "Für Räume und Zonen ein Kürzel von R01 bis R99 oder Z01 bis Z99 angeben.",
+      );
     case "PATTERN":
       throw apiError(
         400,

@@ -1,6 +1,7 @@
 import {
   BACNET_OBJECT_TYPES,
   EDIT_SCOPES,
+  isInvalidRoomCode,
   OVERRIDABLE_FIELDS,
   RESPONSIBILITIES,
   RULE_IDS,
@@ -61,7 +62,10 @@ const code3 = z.string().regex(/^[A-Za-z0-9]{3}$/, "Dreistellig, z. B. Vtl oder 
 export const createDeviceBody = z.strictObject({
   plantId: z.uuid(),
   mstpDeviceId: z.uuid().nullable().default(null),
-  systemPart: code3,
+  systemPart: code3.refine(
+    (code) => !isInvalidRoomCode(code),
+    "Raum oder Zone von R01–R99 bzw. Z01–Z99 angeben",
+  ),
   apparatus: code3,
   templatePattern: z.string().min(3).max(16),
   /** Variante aus den Projektvorlagen des Projekts (FA-410). */

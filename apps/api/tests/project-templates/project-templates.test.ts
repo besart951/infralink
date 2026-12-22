@@ -468,6 +468,43 @@ describe("Projektvorlagen (FA-409 bis FA-413, ADR 0006)", () => {
     expect(inCatalog.body).toMatchObject({ code: "IN_CATALOG" });
   });
 
+  test("FA-411 PR-06 #242 · Ungültiger Raum im Muster oder im Antrag erzeugt keine Projektvorlage", async () => {
+    for (const [pattern, b4SystemPart] of [
+      ["AaaTmpNN", "Z00"],
+      ["R00TmpNN", "R01"],
+    ] as const) {
+      const result = await h.call(planner, "post", `/projects/${ids.project}/templates`, {
+        kind: "new",
+        pattern,
+        b4SystemPart,
+        title: "Test",
+        plantCode: 2111,
+        reason: "Prüfung",
+        objects: [
+          {
+            type: "BI",
+            address: 1,
+            textFix: "Betrieb",
+            hwPoints: { DI: 1 },
+            gmsVisible: true,
+            optional: false,
+            responsibility: "P",
+          },
+        ],
+      });
+      expect(result.body).toMatchObject({ code: "PR-06" });
+      expect(result.status).toBe(422);
+    }
+    expect(
+      (
+        await h.database.admin.query(
+          "select id from b4_request where tenant_id=$1 and apparatus='Tmp'",
+          [h.tenant],
+        )
+      ).rows,
+    ).toEqual([]);
+  });
+
   test("neuer Apparat ohne Katalogvorlage mit B4-Antrag (FA-411)", async () => {
     const ulh = await createTemplate(planner, {
       kind: "new",

@@ -29,7 +29,26 @@ import type { ControllerRow } from "../structure/controller.repository.ts";
 import type { Actor } from "../structure/actor.ts";
 
 type ControllerRef = Pick<ControllerRow, "id" | "tenantId">;
-export type FieldDeviceRow = typeof fieldDevices.$inferSelect;
+export type FieldDeviceRow = typeof fieldDevices.$inferSelect & {
+  readonly unverifiedRoomNumber?: string | null;
+};
+
+/** FA-210 #241: Der Rohwert ist nur in der Vorschau sichtbar. PR-16, Duplikate und
+ * normale Änderungen erhalten bis zur Bestätigung eine offene Nummer. */
+function forEditing(device: FieldDeviceRow): FieldDeviceRow {
+  return device.roomNumberConfirmed
+    ? device
+    : { ...device, unverifiedRoomNumber: device.roomNumber, roomNumber: null };
+}
+
+/** FA-704: Auch wenn nur der Prüfstatus wechselt, bleibt der gespeicherte Text nachvollziehbar. */
+function roomAudit(row: Pick<FieldDeviceRow, "roomNumber" | "unverifiedRoomNumber">) {
+  return {
+    roomNumber: row.unverifiedRoomNumber ?? row.roomNumber,
+    roomNumberConfirmed:
+      row.unverifiedRoomNumber === null || row.unverifiedRoomNumber === undefined,
+  };
+}
 export type BacnetObjectRow = typeof bacnetObjects.$inferSelect;
 
 /** Geräteangaben, die beim Anlegen und Ändern gespeichert werden. */
@@ -297,7 +316,7 @@ export class FieldDeviceRepository {
         asc(fieldDevices.apparatus),
         asc(fieldDevices.position),
       )
-      .then((rows) => rows.map((row) => ({ ...row.device, plantCode: row.plantCode })));
+      .then((rows) => rows.map((row) => ({ ...forEditing(row.device), plantCode: row.plantCode })));
   }
 
   /** FA-210 · Über alle SPS und Busblätter der Anlage. Beim Schreiben die gewählten Zeilen sperren. */
@@ -316,7 +335,13 @@ export class FieldDeviceRepository {
         systemPart: fieldDevices.systemPart,
         apparatus: fieldDevices.apparatus,
         position: fieldDevices.position,
-        roomNumber: fieldDevices.roomNumber,
+        roomNumber: sql<
+          string | null
+        >`case when ${fieldDevices.roomNumberConfirmed} then ${fieldDevices.roomNumber} end`,
+        unverifiedRoomNumber: sql<
+          string | null
+        >`case when not ${fieldDevices.roomNumberConfirmed} then ${fieldDevices.roomNumber} end`,
+        mountingLocation: sql<string | null>`${fieldDevices.specification} ->> 'mountingLocation'`,
         textIndividual: fieldDevices.textIndividual,
         controllerLetter: spsControllers.letter,
         status: spsControllers.status,
@@ -356,7 +381,9 @@ export class FieldDeviceRepository {
   async setRoomNumber(
     tx: TenantTx,
     actor: Actor,
-    selected: ReadonlyArray<Pick<FieldDeviceRow, "id" | "roomNumber" | "controllerId">>,
+    selected: ReadonlyArray<
+      Pick<FieldDeviceRow, "id" | "roomNumber" | "unverifiedRoomNumber" | "controllerId">
+    >,
     number: string,
   ) {
     const changes = selected.filter((row) => row.roomNumber !== number);
@@ -367,6 +394,7 @@ export class FieldDeviceRepository {
       .update(fieldDevices)
       .set({
         roomNumber: number,
+        roomNumberConfirmed: true,
         version: sql`${fieldDevices.version} + 1`,
         updatedAt: sql`now()`,
         ...changeStamp(actor.actorId),
@@ -387,15 +415,15 @@ export class FieldDeviceRepository {
       changes.map((row) => ({
         entityId: row.id,
         operation: "update",
-        oldValues: { controllerId: row.controllerId, roomNumber: row.roomNumber },
-        newValues: { controllerId: row.controllerId, roomNumber: number },
+        oldValues: { controllerId: row.controllerId, ...roomAudit(row) },
+        newValues: { controllerId: row.controllerId, ...roomAudit({ roomNumber: number }) },
       })),
     );
   }
 
   async find(tx: TenantTx, id: string): Promise<FieldDeviceRow | undefined> {
     const [row] = await tx.select().from(fieldDevices).where(eq(fieldDevices.id, id));
-    return row;
+    return row && forEditing(row);
   }
 
   async findObject(tx: TenantTx, id: string): Promise<BacnetObjectRow | undefined> {
@@ -599,6 +627,11 @@ export class FieldDeviceRepository {
         .update(fieldDevices)
         .set({
           ...values,
+          // Ein Speichern anderer Felder darf den ausgeblendeten Altwert weder löschen noch bestätigen.
+          roomNumber: before.roomNumberConfirmed
+            ? values.roomNumber
+            : (values.roomNumber ?? undefined),
+          roomNumberConfirmed: before.roomNumberConfirmed || values.roomNumber !== null,
           enabledOptionals: [...values.enabledOptionals],
           version: sql`${fieldDevices.version} + 1`,
           updatedAt: sql`now()`,
@@ -664,7 +697,7 @@ export class FieldDeviceRepository {
       }
       return {
         audit,
-        device,
+        device: forEditing(device),
         removed: removed.length,
         removedNames: removedRows.map((row) => row.objectName),
         added: added.length,
@@ -688,7 +721,7 @@ export class FieldDeviceRepository {
       oldValues: {
         position: before.position,
         textIndividual: before.textIndividual,
-        roomNumber: before.roomNumber,
+        ...roomAudit(before),
         templateVersion: before.templateVersion,
         // Entfernte Objekte bleiben mit Namen nachvollziehbar (FA-513).
         removedObjectNames: removedNames.join(", "),
@@ -696,7 +729,7 @@ export class FieldDeviceRepository {
       newValues: {
         position: device.position,
         textIndividual: device.textIndividual,
-        roomNumber: device.roomNumber,
+        ...roomAudit(device),
         templateVersion: device.templateVersion,
         objects: objects.length,
         added,
