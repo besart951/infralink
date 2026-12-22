@@ -1,4 +1,4 @@
-import { cabinetVisibility, visibilityOfController } from "../db/visibility.ts";
+import { visibilityOfController } from "../db/visibility.ts";
 import type {
   BacnetObject,
   BacnetObjectType,
@@ -13,7 +13,7 @@ import { err, objectAuditChanges, ok, snapshotObject } from "@infralink/domain";
 import type { SQL } from "drizzle-orm";
 import { and, asc, count, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import type { ObjectAudit } from "../db/change-log.ts";
-import { recordChange, recordObjectAudit } from "../db/change-log.ts";
+import { recordAuditBatch, recordChange, recordObjectAudit } from "../db/change-log.ts";
 import { changeStamp } from "../db/change-stamp.ts";
 import type { TenantTx } from "../db/database.ts";
 import type { WriteError } from "../db/guarded.ts";
@@ -356,8 +356,7 @@ export class FieldDeviceRepository {
   async setRoomNumber(
     tx: TenantTx,
     actor: Actor,
-    cabinetId: string,
-    selected: ReadonlyArray<Pick<FieldDeviceRow, "id" | "roomNumber" | "version" | "controllerId">>,
+    selected: ReadonlyArray<Pick<FieldDeviceRow, "id" | "roomNumber" | "controllerId">>,
     number: string,
   ) {
     const changes = selected.filter((row) => row.roomNumber !== number);
@@ -381,18 +380,17 @@ export class FieldDeviceRepository {
           ),
         ),
       );
-    for (const row of changes) {
-      await recordChange(tx, {
-        ...actor,
-        visibility: cabinetVisibility(cabinetId),
-        entity: "field_device",
+    await recordAuditBatch(
+      tx,
+      actor,
+      "field_device",
+      changes.map((row) => ({
         entityId: row.id,
         operation: "update",
-        version: row.version + 1,
         oldValues: { controllerId: row.controllerId, roomNumber: row.roomNumber },
         newValues: { controllerId: row.controllerId, roomNumber: number },
-      });
-    }
+      })),
+    );
   }
 
   async find(tx: TenantTx, id: string): Promise<FieldDeviceRow | undefined> {

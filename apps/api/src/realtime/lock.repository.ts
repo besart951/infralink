@@ -3,7 +3,7 @@ import { LOCK_TTL_MS } from "@infralink/domain";
 import { Injectable } from "@nestjs/common";
 import { and, eq, gt, inArray, lte, ne, sql } from "drizzle-orm";
 import type { TenantTx } from "../db/database.ts";
-import { authUsers, fieldDeviceLocks } from "../db/schema/index.ts";
+import { fieldDeviceLocks, tenantMembers } from "../db/schema/index.ts";
 
 export type LockKey = {
   readonly tenantId: string;
@@ -128,11 +128,18 @@ export class LockRepository {
       .select({
         fieldDeviceId: fieldDeviceLocks.fieldDeviceId,
         userId: fieldDeviceLocks.userId,
-        name: authUsers.name,
+        // Ein Konto kann je Mandant einen anderen Anzeigenamen haben.
+        name: sql<string>`coalesce(nullif(${tenantMembers.displayName}, ''), 'Andere Person')`,
         expiresAt: fieldDeviceLocks.expiresAt,
       })
       .from(fieldDeviceLocks)
-      .innerJoin(authUsers, eq(authUsers.id, fieldDeviceLocks.userId))
+      .leftJoin(
+        tenantMembers,
+        and(
+          eq(tenantMembers.tenantId, fieldDeviceLocks.tenantId),
+          eq(tenantMembers.userId, fieldDeviceLocks.userId),
+        ),
+      )
       .where(
         and(
           inArray(fieldDeviceLocks.fieldDeviceId, [...fieldDeviceIds]),

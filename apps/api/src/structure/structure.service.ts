@@ -1670,7 +1670,7 @@ export class StructureService {
         if (!updated.ok) {
           return updated;
         }
-        await this.devices.setRoomNumber(tx, actor, cabinet.id, rows, values.roomNumber);
+        await this.devices.setRoomNumber(tx, actor, rows, values.roomNumber);
         await recordChange(tx, {
           ...actor,
           visibility: cabinetVisibility(cabinet.id),

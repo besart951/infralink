@@ -924,7 +924,18 @@ test("FA-210 #233 – nur ausgewählte Geräte ändern, Sperre und Konflikt roll
     values($1,$2,$3,'room-test',now()+interval '2 minutes')`,
     [h.tenant, second, ids.owner],
   );
-  expect((await save([pick(first), pick(second)])).status).toBe(423);
+  await admin.query(
+    "update tenant_member set display_name='Bauherr vor Ort' where tenant_id=$1 and user_id=$2",
+    [h.tenant, ids.owner],
+  );
+  const locked = await h.call(planner, "get", path + "/devices");
+  expect(locked.body).toMatchObject([
+    { id: first, canEdit: true },
+    { id: second, canEdit: false, lockedBy: "Bauherr vor Ort" },
+  ]);
+  const result = await save([pick(first), pick(second)]);
+  expect(result.status).toBe(423);
+  expect(result.body).toMatchObject({ message: expect.stringContaining("Bauherr vor Ort") });
   expect((await detail(first)).device.version).toBe(1);
   const response = await save([pick(first)]);
   expect(response.status).toBe(200);
@@ -942,6 +953,11 @@ test("FA-210 #233 – nur ausgewählte Geräte ändern, Sperre und Konflikt roll
     [room.id],
   );
   expect(events.rows).toEqual([{ entity: "field_device", operation: "bulk-update" }]);
+  const audit = await admin.query(
+    "select entity_id,old_values->>'roomNumber' as before,new_values->>'roomNumber' as after from audit_log where entity='field_device' and operation='update' and entity_id in ($1,$2)",
+    [first, second],
+  );
+  expect(audit.rows).toEqual([{ entity_id: first, before: "1-146", after: "1-148" }]);
   expect((await save([pick(first, 2)])).status).toBe(409);
   await admin.query(
     "delete from field_device_lock where tenant_id=$1 and field_device_id=$2 and connection_id='room-test'",
