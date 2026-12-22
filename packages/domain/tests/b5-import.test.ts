@@ -565,3 +565,19 @@ test("PR-01 #244 · Gleicher Zielname in zwei Controllerblättern trotz untersch
   expect(plan.devices.map((entry) => entry.nameCollision)).toEqual([true, true]);
   expect(plan.issues.some((entry) => entry.message.includes("PR-01"))).toBe(true);
 });
+
+test("PR-08, PR-09 #243 · Keine neuen Schränke aus widerspruchsfreien, unzulässigen C3-Nummern", () => {
+  for (const firstPlant of [1110, 6500]) {
+    const header = {
+      ...controllerWith([]),
+      firstPlant,
+      cabinetNumber: `228_${firstPlant}_00`,
+      deviceName: `B015_228_${firstPlant}_BAA`,
+    };
+    const blocked = planB5Import([header], catalog);
+    expect(blocked.blockers).toContainEqual(expect.stringMatching(/C3.*PR-0[89]/));
+    const known = planB5Import([header], { ...catalog, confirmedCabinet: true });
+    expect(known.blockers).toEqual([]);
+    expect(known.issues).toContainEqual(expect.objectContaining({ row: 3, severity: "warning" }));
+  }
+});

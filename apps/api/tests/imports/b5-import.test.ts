@@ -345,6 +345,8 @@ describe("B5-Import (6.2, T-02, ADR 0007)", () => {
   test("FA-205, PR-02 #243 · Identität aus C2 bis C4, IWS, Gruppe und erster Anlage für alle Blätter prüfen", async () => {
     for (const [change, field] of [
       [{ deviceName: "B015_228_1111_AAA" }, "C4"],
+      [{ deviceName: "B015_228_1110_BAA", cabinetNumber: "228_1110_00", firstPlant: 1110 }, "C3"],
+      [{ deviceName: "B015_228_6500_BAA", cabinetNumber: "228_6500_00", firstPlant: 6500 }, "C3"],
       [{ buildingGroup: 229 }, "Gebäudegruppe"],
       [{ firstPlant: 1112 }, "erste Anlage"],
       [{ iws: "B016" }, "C4"],
@@ -2025,16 +2027,16 @@ test("PR-17 #243 · Vorlagenhinweise bleiben beim Abgleich auch mit Dateivorrang
   expect(await controllerDescriptionsAndLocations()).toEqual(before);
 });
 
-const mediaWorkbook = (suffix: string, deviceInstance: number) =>
+const mediaWorkbook = (suffix: string, deviceInstance: number, gaDevice = "AAA") =>
   workbook([
     {
       ...controller,
-      gaDevice: "AAA",
-      deviceName: "B015_228_6500_AAA",
+      gaDevice,
+      deviceName: "B015_228_6500_" + gaDevice,
       cabinetNumber: "228_6500." + suffix,
       firstPlant: 6500,
       deviceInstance,
-      plants: [],
+      plants: [{ code: 6500, name: "UV Mieter", devices: [secondValve(gaDevice, "R01", 1, 6500)] }],
     },
   ]);
 
@@ -2048,6 +2050,19 @@ test("PR-01 #244 · Beim Import kollidierende SPS eines anderen Medienschranks s
   expect(check.blockers).toContainEqual(expect.stringMatching(/Device Name.*PR-01/));
   expect(check.blockers.join(" ")).not.toContain("6500.01");
   expect((await applyAs(owner, conflict)).body).toMatchObject({ code: "BLOCKED" });
+  const second = await mediaWorkbook("02", 2_556_228, "BAA");
+  const free = await previewOf(second);
+  expect(free.blockers).toEqual([]);
+  const applied = await applyChoices(owner, second, free, { default: "infralink", fields: {} });
+  expect(applied).toMatchObject({ devices: 1, skipped: [] });
+  const plants = await h.database.admin.query(
+    "select c.suffix,count(*)::int as n from plant p join control_cabinet c on c.id=p.control_cabinet_id where p.tenant_id=$1 and p.code=6500 group by c.suffix order by c.suffix",
+    [h.tenant],
+  );
+  expect(plants.rows).toEqual([
+    { suffix: 1, n: 1 },
+    { suffix: 2, n: 1 },
+  ]);
 });
 
 test("PR-01 #244 · Einen bereits belegten Object Name ausserhalb des Schranks in der Vorschau erkennen", async () => {

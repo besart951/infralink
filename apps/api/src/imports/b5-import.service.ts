@@ -29,6 +29,8 @@ import {
   canEditStructure,
   canManageProjects,
   checkPlantInCabinet,
+  MEDIA_PLANT_CODE,
+  validatePlantNumber,
   err,
   isB5MergeField,
   isValidDeviceInstance,
@@ -666,6 +668,7 @@ export class B5ImportService {
     const plan = planB5Import(
       controllers,
       {
+        confirmedCabinet: cabinet?.numberStatus === "confirmed",
         scheme: await this.names.namingScheme(tx, context.tenantId),
         templates: content.templates,
         stateTexts: content.stateTexts,
@@ -756,7 +759,13 @@ export class B5ImportService {
           `Anlage ${String(number.buildingGroup).padStart(3, "0")} ${code} passt nicht in den Schaltschrank (Medienanlage 6500 nur im Medienschrank).`,
         );
       }
-      if (!known && group !== undefined) {
+      if (!known && !validatePlantNumber(number.buildingGroup, code, content.plantCodeRanges).ok) {
+        blockers.push(
+          `Anlage ${number.buildingGroup} ${code} hat keine gültige Nummer im Anlageart-Bereich (PR-08).`,
+        );
+      }
+      // 6500 gehört zu jedem einzelnen Medienschrank und darf gruppenweit mehrfach vorkommen.
+      if (!known && group !== undefined && code !== MEDIA_PLANT_CODE) {
         const elsewhere = await this.plants.findByCode(tx, group.id, code);
         if (elsewhere !== undefined) {
           blockers.push(

@@ -4,7 +4,13 @@ import { b2ReferenceLookup, NO_STATE_TEXT, parseB5Iws, plantOfName } from "./b5.
 import type { CatalogTemplate, StateTextEntry } from "./catalog-import.ts";
 import type { CustomObjectValues, DeviceInput, ObjectValues } from "./field-device.ts";
 import { materializeDevice, templateCandidates } from "./field-device.ts";
-import { normalizeVlan, parseCabinetNumber } from "./formats.ts";
+import {
+  MEDIA_PLANT_CODE,
+  NO_SCHEMA_CABINET,
+  normalizeVlan,
+  parseCabinetNumber,
+  validatePlantDigits,
+} from "./formats.ts";
 import type { B4Combination, IwsCode, TemplateObject } from "./model.ts";
 import { templateObjectKey } from "./project-template.ts";
 import { objectAddress } from "./template.ts";
@@ -85,6 +91,8 @@ export function b5ControllerVlans(
 
 /** Katalog des Projekts und vorhandene Projektvorlagen, gegen die geplant wird. */
 export type B5ImportCatalog = {
+  /** FA-202: Beim Abgleich zählt die bereits bestätigte Schranknummer der Anlagedatenbank. */
+  readonly confirmedCabinet?: boolean;
   readonly scheme?: NamingScheme;
   readonly templates: ReadonlyArray<CatalogTemplate>;
   readonly stateTexts: ReadonlyArray<StateTextEntry>;
@@ -530,7 +538,18 @@ export function planB5Import(
     // FA-205/209: Identität gegen den Dateikopf prüfen. Die Zielzuordnung kann inzwischen korrigiert sein.
     const source = parseCabinetNumber(controller.cabinetNumber);
     if (source.ok) {
-      const { buildingGroup, firstPlant } = source.value;
+      const { buildingGroup, firstPlant, suffix } = source.value;
+      const invalidNumber =
+        firstPlant === MEDIA_PLANT_CODE && suffix === 0
+          ? "Medienschränke in C3 brauchen einen Zusatz von .01 bis .99 (PR-09)."
+          : firstPlant !== NO_SCHEMA_CABINET && !validatePlantDigits(buildingGroup, firstPlant).ok
+            ? "Anlagenummer in C3 enthält eine unzulässige Null (PR-08)."
+            : undefined;
+      if (invalidNumber) {
+        if (catalog.confirmedCabinet)
+          issue(sheet, 3, "warning", invalidNumber + " Bestätigte Schranknummer bleibt erhalten.");
+        else block(3, invalidNumber);
+      }
       if (controller.buildingGroup !== buildingGroup) {
         block(iwsRow + 1, `Gebäudegruppe ${controller.buildingGroup} passt nicht zu C3 (PR-02).`);
       }
