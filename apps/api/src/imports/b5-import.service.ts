@@ -1,5 +1,6 @@
 import type {
   B5GaDevice,
+  NamingScheme,
   B5Issue,
   CustomObjectValues,
   ObjectValues,
@@ -497,36 +498,38 @@ export class B5ImportService {
     if (apply !== undefined && apply.checksum !== checksum) {
       return err({ code: "CHECKSUM" });
     }
-    const read = controllerSheets.map((sheet) => {
-      const result = readB5ControllerSheet(sheet.name, sheet.rows);
-      const findings = auditB5Counters(sheet.rows).findings;
-      const checks = findings.map<B5Issue>(({ row, message, kind }) => ({
-        sheet: sheet.name,
-        row,
-        message,
-        severity: kind === "hardware" ? "error" : "warning",
-      }));
-      return {
-        controller: result.controller,
-        issues: [...result.issues, ...checks],
-        blockers: [
-          ...result.blockers,
-          ...[...checks, ...result.issues.filter((entry) => entry.row <= 11)].flatMap((check) =>
-            check.severity === "error"
-              ? [check.sheet + " Zeile " + check.row + " " + check.message]
-              : [],
-          ),
-        ],
-      };
-    });
     return inTenantResult(
       this.database.db,
       context.tenantId,
       async (tx): Promise<Result<B5ImportReport, B5ImportFailure>> => {
+        const scheme = await this.names.namingScheme(tx, context.tenantId);
+        const read = controllerSheets.map((sheet) => {
+          const result = readB5ControllerSheet(sheet.name, sheet.rows, scheme);
+          const findings = auditB5Counters(sheet.rows, scheme.separator).findings;
+          const checks = findings.map<B5Issue>(({ row, message, kind }) => ({
+            sheet: sheet.name,
+            row,
+            message,
+            severity: kind === "hardware" ? "error" : "warning",
+          }));
+          return {
+            controller: result.controller,
+            issues: [...result.issues, ...checks],
+            blockers: [
+              ...result.blockers,
+              ...[...checks, ...result.issues.filter((entry) => entry.row <= 11)].flatMap((check) =>
+                check.severity === "error"
+                  ? [check.sheet + " Zeile " + check.row + " " + check.message]
+                  : [],
+              ),
+            ],
+          };
+        });
         const analysis = await this.analyze(
           tx,
           context,
           projectId,
+          scheme,
           read.map((entry) => entry.controller),
           read.flatMap((entry) => entry.issues),
           read.flatMap((entry) => entry.blockers),
@@ -551,6 +554,7 @@ export class B5ImportService {
     tx: TenantTx,
     context: TenantContext,
     projectId: string,
+    scheme: NamingScheme,
     controllers: ReadonlyArray<B5ReadController>,
     readIssues: ReadonlyArray<B5Issue>,
     blockers: Array<string>,
@@ -669,7 +673,7 @@ export class B5ImportService {
       controllers,
       {
         confirmedCabinet: cabinet?.numberStatus === "confirmed",
-        scheme: await this.names.namingScheme(tx, context.tenantId),
+        scheme,
         templates: content.templates,
         stateTexts: content.stateTexts,
         combinations: content.combinations,
@@ -731,7 +735,7 @@ export class B5ImportService {
       devices:
         cabinet === undefined
           ? []
-          : await this.reads.devicesOfCabinet(tx, context.tenantId, cabinet.id),
+          : await this.reads.devicesOfCabinet(tx, context.tenantId, cabinet.id, scheme.separator),
     };
     const cabinetLabel = `${String(number.buildingGroup).padStart(3, "0")} ${number.firstPlant}${
       number.suffix === 0 ? " 00" : `.${String(number.suffix).padStart(2, "0")}`
@@ -832,15 +836,12 @@ export class B5ImportService {
         }
       }
     }
-    const usedLetters =
-      group && iwsRow
-        ? await this.controllers.occupiedDeviceLetters(tx, context.tenantId, {
-            id: cabinet?.id,
-            buildingGroupId: group.id,
-            iwsCodeId: iwsRow.id,
-            firstPlant: number.firstPlant,
-          })
-        : new Set<string>();
+    const usedLetters = await this.controllers.occupiedDeviceLetters(tx, context.tenantId, {
+      id: cabinet?.id,
+      buildingGroupId: group?.id ?? null,
+      iwsCodeId: iwsRow?.id ?? null,
+      firstPlant: number.firstPlant,
+    });
     const { values: vlans, blockers: vlanBlockers } = b5ControllerVlans(
       controllers,
       new Map(existing.controllers.map((row) => [row.letter, row.vlan])),
@@ -1023,7 +1024,7 @@ export class B5ImportService {
       if (new Set(names).size !== names.length) {
         return "Objektname doppelt in der Datei";
       }
-      return names.some((name) => !name.startsWith(`${device.name}_`))
+      return names.some((name) => !name.startsWith(device.name + scheme.separator))
         ? "Objekt eines anderen Feldgeräts in der Datei"
         : undefined;
     };
@@ -1121,7 +1122,7 @@ export class B5ImportService {
         differences.length === 0
           ? undefined
           : own.name !== entry.device.name
-            ? entry.device.name.includes("__")
+            ? entry.device.name.includes(scheme.separator.repeat(2))
               ? "Anlagecode fehlt. Zuordnung über die Objektnamen, kein Abgleich."
               : "Quellname weicht ab. Zuordnung über die Zielnamen, kein Abgleich."
             : (ambiguity(entry.device) ??

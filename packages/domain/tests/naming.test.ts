@@ -94,6 +94,12 @@ describe("Namen bilden", () => {
     });
   });
 
+  test("FA-101 PR-02 #244 · ohne Zielbaustein entsteht kein leerer Device Name", () => {
+    expect(buildDeviceName(valve, { separator: "-", segments: ["plant", "object"] })).toMatchObject(
+      { ok: false, error: { code: "PR-02", segment: "gaDevice" } },
+    );
+  });
+
   test("ein anderes Mandantenschema mit anderem Trennzeichen", () => {
     const scheme = {
       separator: "-",

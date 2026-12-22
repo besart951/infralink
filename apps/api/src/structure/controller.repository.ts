@@ -13,6 +13,7 @@ import {
   controllerPlants,
   mstpDevices,
   spsControllers,
+  tenants,
 } from "../db/schema/index.ts";
 import type { Actor } from "./actor.ts";
 
@@ -123,25 +124,22 @@ export class ControllerRepository {
     tenantId: string,
     cabinet: {
       readonly id?: string | undefined;
-      readonly buildingGroupId: string;
+      readonly buildingGroupId: string | null;
       readonly iwsCodeId: string | null;
       readonly firstPlant: number;
     },
   ): Promise<ReadonlySet<string>> {
-    if (cabinet.iwsCodeId === null || cabinet.firstPlant === 0) {
-      return new Set();
-    }
     const rows = await tx
       .select({ letter: spsControllers.letter })
       .from(controlCabinets)
+      .innerJoin(tenants, eq(tenants.id, controlCabinets.tenantId))
       .innerJoin(spsControllers, eq(spsControllers.controlCabinetId, controlCabinets.id))
       .where(
         and(
           eq(controlCabinets.tenantId, tenantId),
           eq(spsControllers.tenantId, tenantId),
-          eq(controlCabinets.buildingGroupId, cabinet.buildingGroupId),
-          eq(controlCabinets.iwsCodeId, cabinet.iwsCodeId),
-          eq(controlCabinets.firstPlant, cabinet.firstPlant),
+          sql`public.sps_device_scope(${tenants.namingScheme},${controlCabinets.buildingGroupId},${controlCabinets.iwsCodeId},${controlCabinets.firstPlant}) =
+              public.sps_device_scope(${tenants.namingScheme},${cabinet.buildingGroupId}::uuid,${cabinet.iwsCodeId}::uuid,${cabinet.firstPlant}::integer)`,
           cabinet.id === undefined ? undefined : ne(controlCabinets.id, cabinet.id),
         ),
       );

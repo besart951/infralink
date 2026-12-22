@@ -162,6 +162,9 @@ function buildName(
   lastSegment: NameSegment,
 ): Result<string, NameError> {
   const end = scheme.segments.indexOf(lastSegment);
+  if (end < 0) {
+    return nameError(lastSegment, "");
+  }
   const formatted: Array<string> = [];
   for (const segment of scheme.segments.slice(0, end + 1)) {
     const result = formatSegment(segment, parts);

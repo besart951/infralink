@@ -1,3 +1,5 @@
+import { FZAG_NAMING_SCHEME } from "./naming.ts";
+import type { NamingScheme } from "./naming.ts";
 import { isRoomOrZone } from "./b4.ts";
 import { suggestRoomNumber } from "./numbering.ts";
 import { isB5Unit } from "./catalog-import.ts";
@@ -746,7 +748,14 @@ export type B5ReadController = Omit<B5Controller, "plants"> & {
   readonly devices: ReadonlyArray<B5ReadDevice>;
 };
 
-const OBJECT_SUFFIX = /_([A-Z]{2})(\d{2,3})$/;
+/** FA-101: Das Trennzeichen ist ein wörtlicher Bestandteil des Mandantenschemas. */
+export function b5ObjectSuffix(name: string, separator: string) {
+  const match = /([A-Z]{2})(\d{2,3})$/.exec(name);
+  if (!match || !name.endsWith(separator, match.index)) {
+    return undefined;
+  }
+  return { start: match.index - separator.length, type: match[1], digits: match[2] };
+}
 const NOT_AVAILABLE = "#N/A";
 
 /** Zelle als Text; Excel-Fehler wie #N/A gelten als leer und werden gemeldet. */
@@ -782,9 +791,12 @@ function stateTextOf(value: string): string | undefined {
   return trimmed === "" || trimmed === "-" || trimmed === NOT_AVAILABLE ? undefined : trimmed;
 }
 
-export function plantOfName(name: string): number | undefined {
+export function plantOfName(
+  name: string,
+  scheme: NamingScheme = FZAG_NAMING_SCHEME,
+): number | undefined {
   // B015_228_2111_BAA_R03Vtl14 → 2111
-  const part = name.split("_")[2] ?? "";
+  const part = name.split(scheme.separator)[scheme.segments.indexOf("plant")] ?? "";
   return /^\d{4}$/.test(part) ? Number(part) : undefined;
 }
 
@@ -915,7 +927,9 @@ export function hasB5MasterHeader(rows: ReadonlyArray<ReadonlyArray<string>>) {
 /** T-02/T-03: Jeder Folgeblock kann unabhängig vom Kopf B/C/D oder N/Q/R verwenden. */
 export function b5PlantBlock(row: ReadonlyArray<string>) {
   const normal = B5_BLOCK_LABELS.has(cell(row, "N"));
-  if (!B5_BLOCK_LABELS.has(cell(row, "B"))) return normal ? row : undefined;
+  if (!B5_BLOCK_LABELS.has(cell(row, "B"))) {
+    return normal ? row : undefined;
+  }
   const normalized = [...row];
   for (const [from, to] of [
     ["B", "N"],
@@ -936,6 +950,7 @@ export function b5PlantBlock(row: ReadonlyArray<string>) {
 export function readB5ControllerSheet(
   sheet: string,
   rows: ReadonlyArray<ReadonlyArray<string>>,
+  scheme: NamingScheme = FZAG_NAMING_SCHEME,
 ): B5ReadResult {
   const issues: Array<B5Issue> = [];
   const at = (line: number) => rows[line - 1];
@@ -980,7 +995,9 @@ export function readB5ControllerSheet(
   const laterDevices = new Set(
     rows.slice(B5_FIRST_DATA_ROW - 1).flatMap((data) => {
       const name = cell(data, "B");
-      return name === "" || OBJECT_SUFFIX.test(name) || cell(data, "C").startsWith("Optional")
+      return name === "" ||
+        b5ObjectSuffix(name, scheme.separator) ||
+        cell(data, "C").startsWith("Optional")
         ? []
         : [name];
     }),
@@ -1030,13 +1047,13 @@ export function readB5ControllerSheet(
     if (name === "") {
       continue;
     }
-    const suffix = OBJECT_SUFFIX.exec(name);
-    const type = suffix?.[1];
+    const suffix = b5ObjectSuffix(name, scheme.separator);
+    const type = suffix?.type;
     if (
-      suffix === null ||
+      suffix === undefined ||
       type === undefined ||
       !isOneOf(BACNET_OBJECT_TYPES, type) ||
-      (suffix[2] ?? "").length !== addressWidth(type)
+      suffix.digits?.length !== addressWidth(type)
     ) {
       if (name === NOT_AVAILABLE || cell(data, "C").startsWith("Optional")) {
         // «Optional»-Kopfzeile oder #N/A: gehört zum vorangehenden Feldgerät.
@@ -1058,8 +1075,8 @@ export function readB5ControllerSheet(
         current = existing;
         continue;
       }
-      const fromName = plantOfName(name);
-      if (fromName === undefined) {
+      const fromName = plantOfName(name, scheme);
+      if (fromName === undefined && scheme.segments.includes("plant")) {
         issue(line, "error", `Feldgerät ${name} ohne Anlagecode im Namen (PR-06)`);
       }
       const draft: DeviceDraft = {
@@ -1092,7 +1109,7 @@ export function readB5ControllerSheet(
       current = draft;
       continue;
     }
-    const deviceName = name.slice(0, name.length - suffix[0].length);
+    const deviceName = name.slice(0, suffix.start);
     // Steht das Feldgerät erst weiter unten, wartet das Objekt auf seine Zeile.
     const waitingFor =
       byName.has(deviceName) || !laterDevices.has(deviceName) ? undefined : deviceName;
@@ -1119,7 +1136,7 @@ export function readB5ControllerSheet(
         prefix: cell(data, "Q"),
       },
       type,
-      address: Number(suffix[2]),
+      address: Number(suffix.digits),
       textIndividual: cell(data, "R"),
       textFix: cell(data, "S"),
       blankState:
@@ -1191,8 +1208,8 @@ export function readB5ControllerSheet(
         additionalHeaders: draft.additionalHeaders,
         // Ohne Anlagecode im Namen: zuerst die Anlage aus den Objektnamen, sonst die des Blocks.
         plant:
-          plantOfName(draft.device.name) ??
-          draft.objects.map((entry) => plantOfName(entry.objectName)).find(isDefined) ??
+          plantOfName(draft.device.name, scheme) ??
+          draft.objects.map((entry) => plantOfName(entry.objectName, scheme)).find(isDefined) ??
           draft.device.plant,
         objects: draft.objects.map((object) => withObjectDesignation(object, draft.device)),
       })),

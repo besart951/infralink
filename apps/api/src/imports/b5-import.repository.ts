@@ -1,3 +1,4 @@
+import { b5ObjectSuffix } from "@infralink/domain";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { TenantTx } from "../db/database.ts";
 import { b5References, bacnetObjects, fieldDevices, spsControllers } from "../db/schema/index.ts";
@@ -20,8 +21,6 @@ export type ExistingDevice = {
   readonly bmk: string | null;
   readonly objects: ReadonlyArray<ExistingObject>;
 };
-
-const SUFFIX = /_[A-Z]{2}\d{2,3}$/;
 
 /** Herkunft und Bestandsabgleich für den B5-Import. */
 export class B5ImportRepository {
@@ -59,6 +58,7 @@ export class B5ImportRepository {
     tx: TenantTx,
     tenantId: string,
     cabinetId: string,
+    separator: string,
   ): Promise<ReadonlyArray<ExistingDevice>> {
     const devices = await tx
       .select({
@@ -109,7 +109,13 @@ export class B5ImportRepository {
       const first = own[0];
       return first === undefined
         ? []
-        : [{ ...device, name: first.objectName.replace(SUFFIX, ""), objects: own }];
+        : [
+            {
+              ...device,
+              name: first.objectName.slice(0, b5ObjectSuffix(first.objectName, separator)?.start),
+              objects: own,
+            },
+          ];
     });
   }
 }

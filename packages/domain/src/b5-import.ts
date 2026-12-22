@@ -546,9 +546,11 @@ export function planB5Import(
             ? "Anlagenummer in C3 enthält eine unzulässige Null (PR-08)."
             : undefined;
       if (invalidNumber) {
-        if (catalog.confirmedCabinet)
+        if (catalog.confirmedCabinet) {
           issue(sheet, 3, "warning", invalidNumber + " Bestätigte Schranknummer bleibt erhalten.");
-        else block(3, invalidNumber);
+        } else {
+          block(3, invalidNumber);
+        }
       }
       if (controller.buildingGroup !== buildingGroup) {
         block(iwsRow + 1, `Gebäudegruppe ${controller.buildingGroup} passt nicht zu C3 (PR-02).`);
@@ -621,7 +623,10 @@ export function planB5Import(
         device.apparatus,
       );
       const b4Known = combination.ok;
-      if (plantOfName(device.name) === undefined) {
+      if (
+        (catalog.scheme?.segments.includes("plant") ?? true) &&
+        plantOfName(device.name, catalog.scheme) === undefined
+      ) {
         b4.missingPlant++;
       }
       // PR-06 prüft jede Quellzeile, auch wenn der Import die Objekte unter einem Namen bündelt.

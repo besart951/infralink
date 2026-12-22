@@ -2,7 +2,7 @@ import type {
   CabinetAssignment,
   ControllerStatus,
   IwsCode,
-  NameError,
+  NamingScheme,
   NumberStatus,
   NumberingError,
   PlantCodeRange,
@@ -432,6 +432,7 @@ export class StructureService {
             ? undefined
             : await this.projects.cabinetIdsOfMember(tx, context.userId);
       const rows = await this.cabinets.explorerRows(tx, context.tenantId, ids);
+      const scheme = await this.names.namingScheme(tx, context.tenantId);
       const exact: Array<SearchHit> = [];
       const partial: Array<SearchHit> = [];
       const needle = term.toLowerCase();
@@ -475,15 +476,15 @@ export class StructureService {
           if (!ga.ok) {
             return;
           }
-          const deviceName = iws
-            ? (this.deviceName(
-                iws,
-                row.buildingGroup,
-                row.firstPlant,
-                controller.letter,
-                child ?? undefined,
-              ) ?? null)
-            : null;
+          const deviceName =
+            this.deviceName(
+              scheme,
+              iws ?? undefined,
+              row.buildingGroup,
+              row.firstPlant,
+              controller.letter,
+              child ?? undefined,
+            ) ?? null;
           const description = child?.name ?? controller.description;
           const ipAddress = child ? "" : controller.ipAddress;
           add({ ...common, gaDevice: ga.value, deviceName, description, ipAddress }, [
@@ -945,6 +946,7 @@ export class StructureService {
       if (group === undefined) {
         return err(NOT_FOUND);
       }
+      const scheme = await this.names.namingScheme(tx, context.tenantId);
       const iwsCode =
         cabinet.iwsCodeId === null ? undefined : await this.iwsCodes.find(tx, cabinet.iwsCodeId);
       const plantRows = await this.plants.listByCabinet(tx, cabinet.id);
@@ -976,9 +978,9 @@ export class StructureService {
           iwsCode && suggestDeviceInstance(iwsCode.number, letter.value, group.number);
         controllerSuggestion = {
           letter: letter.value,
-          deviceName: iwsCode
-            ? (this.deviceName(iwsCode, group.number, cabinet.firstPlant, letter.value) ?? null)
-            : null,
+          deviceName:
+            this.deviceName(scheme, iwsCode, group.number, cabinet.firstPlant, letter.value) ??
+            null,
           deviceInstance: instance?.ok ? instance.value : null,
           instanceTaken: instance?.ok
             ? await this.controllers.instanceTaken(tx, instance.value, context.tenantId)
@@ -1005,10 +1007,13 @@ export class StructureService {
           const byPlant =
             controllerCounts.byController.get(row.id) ??
             new Map<string, Counts & { direct: Counts }>();
-          const deviceName =
-            iwsCode === undefined
-              ? undefined
-              : this.deviceName(iwsCode, group.number, cabinet.firstPlant, row.letter);
+          const deviceName = this.deviceName(
+            scheme,
+            iwsCode,
+            group.number,
+            cabinet.firstPlant,
+            row.letter,
+          );
           return {
             ...row,
             ...controllerPermissions(context.member, assignments, row.status),
@@ -1034,7 +1039,8 @@ export class StructureService {
 
   /** Device Name, z. B. `B015_228_1111_CAA` (FA-205); ohne gültige Bausteine `undefined`. */
   private deviceName(
-    iws: IwsCode,
+    scheme: NamingScheme,
+    iws: IwsCode | undefined,
     group: number,
     firstPlant: number,
     letter: string,
@@ -1044,12 +1050,15 @@ export class StructureService {
     if (!ga.ok) {
       return undefined;
     }
-    const name: Result<string, NameError> = buildDeviceName({
-      iws,
-      buildingGroup: group,
-      plant: firstPlant,
-      gaDevice: ga.value,
-    });
+    const name = buildDeviceName(
+      {
+        iws: iws ?? { letter: "", number: 0 },
+        buildingGroup: group,
+        plant: firstPlant,
+        gaDevice: ga.value,
+      },
+      scheme,
+    );
     return name.ok ? name.value : undefined;
   }
 
@@ -1777,10 +1786,10 @@ export class StructureService {
       }
       if (input.expected !== undefined) {
         const group = await this.groupIws.find(tx, cabinet.buildingGroupId);
-        const deviceName =
-          group && iws
-            ? this.deviceName(iws, group.number, cabinet.firstPlant, letter.value)
-            : undefined;
+        const scheme = await this.names.namingScheme(tx, context.tenantId);
+        const deviceName = group
+          ? this.deviceName(scheme, iws, group.number, cabinet.firstPlant, letter.value)
+          : undefined;
         if (
           input.expected.letter !== letter.value ||
           input.expected.deviceName !== (deviceName ?? null)

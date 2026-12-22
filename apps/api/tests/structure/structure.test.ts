@@ -1,3 +1,4 @@
+import { FZAG_NAMING_SCHEME } from "@infralink/domain";
 import "reflect-metadata";
 import { waitForConcurrentWrite } from "../support/concurrent-write.ts";
 import type { INestApplication } from "@nestjs/common";
@@ -1288,6 +1289,77 @@ test("FA-209 #235: paralleles Anlegen unter BAA übernimmt nur die bestätigte V
     201,
   );
   expect((await detail())?.mstpDevices.map((row) => row.gaDevice)).toEqual(["BBA", "BCA"]);
+});
+
+const setScheme = async (scheme: unknown) =>
+  database.admin.query("update tenant set naming_scheme=$1 where id=$2", [
+    JSON.stringify(scheme),
+    tenant,
+  ]);
+const path = (id: string) => "/cabinets/" + id;
+
+test("FA-101 PR-01 #244 · Schema ohne IWS zählt SPS über IWS-Grenzen und benutzt dasselbe Suchziel", async () => {
+  const iws = async (number: number) =>
+    iwsCodeSchema.parse((await call(owner, "post", "/iws-codes", { letter: "E", number })).body).id;
+  const first = await iws(31),
+    second = await iws(32);
+  const group = buildingGroupSchema.parse(
+    (
+      await call(owner, "post", "/building-groups", {
+        number: 268,
+        name: "West",
+        iwsCodeIds: [first, second],
+      })
+    ).body,
+  );
+  const cabinet = async (iwsCodeId: string) =>
+    cabinetSchema.parse(
+      (
+        await call(owner, "post", `/building-groups/${group.id}/cabinets`, {
+          kind: "media",
+          name: "UV",
+          iwsCodeId,
+        })
+      ).body,
+    );
+  const a = await cabinet(first),
+    b = await cabinet(second);
+
+  const proposal = async (id: string) =>
+    cabinetDetailSchema.parse((await call(owner, "get", path(id))).body).controllerSuggestion;
+  await setScheme({
+    separator: "-",
+    segments: ["buildingGroup", "plant", "gaDevice", "deviceTag", "object"],
+  });
+  try {
+    expect(await proposal(a.id)).toMatchObject({ letter: "A", deviceName: "268-6500-AAA" });
+    expect(
+      (
+        await call(owner, "post", path(a.id) + "/controllers", {
+          deviceInstance: 3_100_268,
+          expected: { letter: "A", deviceName: "268-6500-AAA" },
+        })
+      ).status,
+    ).toBe(201);
+    expect(await proposal(b.id)).toMatchObject({ letter: "B", deviceName: "268-6500-BAA" });
+    const created = await call(owner, "post", path(b.id) + "/controllers", {
+      deviceInstance: 3_200_268,
+      expected: { letter: "B", deviceName: "268-6500-BAA" },
+    });
+    expect(created.status).toBe(201);
+    expect((await call(owner, "get", searchPath("268-6500-BAA"))).body).toMatchObject({
+      total: 1,
+      entries: [{ cabinetId: b.id, deviceName: "268-6500-BAA" }],
+    });
+    await expect(
+      database.admin.query(
+        "update sps_controller set letter='A' where tenant_id=$1 and control_cabinet_id=$2",
+        [tenant, b.id],
+      ),
+    ).rejects.toMatchObject({ code: "23505", constraint: "sps_controller_device_name_uq" });
+  } finally {
+    await setScheme(FZAG_NAMING_SCHEME);
+  }
 });
 
 test("PR-01 FA-205 #244 · Gerätevorschlag und Zuordnung schützen gleich nummerierte Medienschränke", async () => {

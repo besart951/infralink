@@ -1,3 +1,4 @@
+import { FZAG_NAMING_SCHEME } from "@infralink/domain";
 import { waitForConcurrentWrite } from "../support/concurrent-write.ts";
 import type { B5Controller, B5Device, B5Object } from "@infralink/domain";
 import { b5ControllerRows, b5SheetName, columnIndex } from "@infralink/domain";
@@ -2025,6 +2026,73 @@ test("PR-17 #243 · Vorlagenhinweise bleiben beim Abgleich auch mit Dateivorrang
   expect(before.length).toBeGreaterThan(0);
   await applyChoices(owner, body, report, { default: "file", fields: {} });
   expect(await controllerDescriptionsAndLocations()).toEqual(before);
+});
+
+const configure = async (value: unknown) =>
+  h.database.admin.query("update tenant set naming_scheme=$1 where id=$2", [
+    JSON.stringify(value),
+    h.tenant,
+  ]);
+
+test("FA-101 PR-01 T-03 #244 · Gleiche Namen und Zählung beim B5-Rundlauf ohne IWS-Segment", async () => {
+  const scheme = {
+    separator: "-",
+    segments: ["buildingGroup", "plant", "gaDevice", "deviceTag", "object"],
+  };
+
+  const name = "269-2111-BAA-R03Vtl14";
+  const device = secondValve("BAA", "R03", 14, 2111);
+  const input = await workbook([
+    {
+      ...controller,
+      deviceName: "269-1111-BAA",
+      cabinetNumber: "269_1111_00",
+      iws: "B017",
+      buildingGroup: 269,
+      deviceInstance: 1_701_269,
+      plants: [
+        {
+          code: 2111,
+          name: "Raum",
+          devices: [
+            {
+              ...device,
+              name,
+              objects: device.objects.map((o) => ({ ...o, objectName: name + "-AO01" })),
+            },
+          ],
+        },
+      ],
+    },
+  ]);
+  await configure(scheme);
+  try {
+    const check = await previewOf(input);
+    expect(check.blockers).toEqual([]);
+    expect(check.b4.missingPlant).toBe(0);
+    expect(check.objectCount).toBe(1);
+    expect(
+      await applyChoices(owner, input, check, { default: "infralink", fields: {} }),
+    ).toMatchObject({ devices: 1, objects: 1, skipped: [] });
+    const result = await h.database.admin.query<{ id: string }>(
+      "select s.control_cabinet_id as id from sps_controller s where tenant_id=$1 and device_instance=1701269",
+      [h.tenant],
+    );
+    const file = await exportCabinet(h, owner, result.rows[0]?.id ?? "");
+    const sheets = await readSheetsStartingWith(file, "Projekt Controller");
+    if (!sheets.ok) {
+      throw Error(sheets.error.code);
+    }
+    const rows = sheets.value[0]?.rows ?? [];
+    expect(rows[3]?.[columnIndex("C")]).toBe("269-1111-BAA");
+    expect(rows.map((row) => row[1])).toEqual(expect.arrayContaining([name, name + "-AO01"]));
+    const again = await previewOf(file);
+    expect(again.blockers).toEqual([]);
+    expect(again.objectCount).toBe(1);
+    expect(again.devices).toMatchObject([{ name, status: "same" }]);
+  } finally {
+    await configure(FZAG_NAMING_SCHEME);
+  }
 });
 
 const mediaWorkbook = (suffix: string, deviceInstance: number, gaDevice = "AAA") =>

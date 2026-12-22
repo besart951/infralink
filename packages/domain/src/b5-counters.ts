@@ -1,5 +1,12 @@
 import type { B5Row } from "./b5.ts";
-import { B5_FIRST_DATA_ROW, b5HwCount, columnIndex, HW_COLUMNS, TYPE_COLUMNS } from "./b5.ts";
+import {
+  b5ObjectSuffix,
+  B5_FIRST_DATA_ROW,
+  b5HwCount,
+  columnIndex,
+  HW_COLUMNS,
+  TYPE_COLUMNS,
+} from "./b5.ts";
 import { countController } from "./counters.ts";
 import type { BacnetObjectType, HwPoint } from "./values.ts";
 import { addressWidth, BACNET_OBJECT_TYPES, isOneOf } from "./values.ts";
@@ -16,7 +23,7 @@ function value(row: B5Row, column: string): string {
 }
 
 /** FA-553, PR-20: Namensendung, AL, Typmarkierung und Zeile 14 unabhängig vergleichen. */
-export function auditB5Counters(rows: ReadonlyArray<B5Row>) {
+export function auditB5Counters(rows: ReadonlyArray<B5Row>, separator = "_") {
   const findings: Array<CounterFinding> = [];
   const objects: Array<{ type: BacnetObjectType; hwPoints: Partial<Record<HwPoint, number>> }> = [];
   for (const [index, row] of rows.entries()) {
@@ -24,13 +31,13 @@ export function auditB5Counters(rows: ReadonlyArray<B5Row>) {
     if (line < B5_FIRST_DATA_ROW) {
       continue;
     }
-    const suffix = /_([A-Z]{2})(\d{2,3})$/.exec(value(row, "B"));
-    const type = suffix?.[1];
+    const suffix = b5ObjectSuffix(value(row, "B"), separator);
+    const type = suffix?.type;
     const address = value(row, "AL");
     if (
       !type ||
       !isOneOf(BACNET_OBJECT_TYPES, type) ||
-      suffix?.[2]?.length !== addressWidth(type)
+      suffix?.digits?.length !== addressWidth(type)
     ) {
       if (address && address !== "-") {
         findings.push({
@@ -42,7 +49,7 @@ export function auditB5Counters(rows: ReadonlyArray<B5Row>) {
       }
       continue;
     }
-    const expected = type + suffix[2];
+    const expected = type + suffix.digits;
     if (address !== expected) {
       findings.push({
         row: line,
