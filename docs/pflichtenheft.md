@@ -183,6 +183,20 @@ Die BACnet-Objekte werden als eigene Datensätze gespeichert, nicht bei jedem Au
 
 Drei Regeln der MTE prägen das Modell. Ein SPS-Controller existiert nur in einem Schaltschrank, nie ausserhalb. Die Raum-Nr. gehört zum Feldgerät; BACnet-Objekte haben keine eigene Raum-Nr. Ein HW-Datenpunkt gehört zu genau einem BACnet-Objekt. Ein Objekt führt pro Typ (DO, AO, DI, AI) eine Anzahl, wie in den Excel-Spalten AP–AS: die Freigabe BO01 einer Pumpe führt DO 1 und DI 1, die Betriebswahl MI01 Auto/Aus/Ein DI 3. Die Zähler in Zeile 14 sind die Summen. Bei Regeln ist die fertige Excel-Liste führend.
 
+#### Standortangaben in der FZAG-Liste (FA-202, FA-203, FA-207, FA-210, #240)
+
+| Angabe | Bedeutung und Quelle | Beispiel |
+| --- | --- | --- |
+| Gebäudesektor und IWS | Räumliche Einordnung der Gebäudegruppe und Code des Schaltschranks. Der Name verwendet den aufgefüllten Code. | B15 → B015 |
+| Schrankstandort | R_Nr_S der Anlagedatenbank, physischer Standort des Schaltschranks | 1-125 |
+| Anlagenstandort | R_Nr_AN derselben Zeile, z. B. Standort eines Monoblocks. Bei manueller Anlage kann der Schrankstandort ausdrücklich übernommen werden. | 228 1721 steht in 0-221B |
+| SPS-Einbauort | Device Location in C7, eigenständige B-PAT-Angabe. Die Referenz kombiniert den IWS-Code mit der Ortsangabe. | B15 1-125 |
+| Raum- oder Zonenkürzel | Laufender Anlageteil pro Anlage gemäss B4. R01 und Z01 bezeichnen weder ein bestimmtes Geschoss noch eine physische Nummer. | 2111/R03 |
+| Raum-Nr. am Feldgerät | Geprüfte Standortangabe für den Datenpunkt am Feldgerät. Ein abweichender Montageort ist möglich. | 1-146 |
+| Text-Individuell und Montageort | Getrennte Angaben aus B5 R und BB. Beide bleiben bei einer Raumkorrektur erhalten. | Heizkoerper 1-146 und G1 Küche 1-144 |
+
+Der FZAG-Nummerierungskatalog 1.2, 2.4 und 3.1 unterscheidet Adresse, Geschoss und Standort. Führende Nullen, Buchstaben und Sonderorte wie «1-L125», «Schacht» und «8-Dach» bleiben erhalten. «UG01» allein erlaubt keine Zuordnung zu R01 oder Z01. Es gibt keine automatische Umrechnung zwischen Geschossbezeichnungen. KBOB 5.3.1 (Tabelle 6) nennt die von den Geräten mindestens zu unterstützenden Zeichenlängen. Daraus folgt keine Kürzung der FZAG-Texte. KBOB A.1 unterscheidet die Gerätebeschreibung vom Einbauort.
+
 ### 3.2 Feldgeräte-Spezifikation
 
 Die Spezifikation darf leer bleiben, bis sie in Phase 5 Pflicht wird. Felder wie im Excel (Spalten AW–BG): Lieferant, Fabrikat, Typ, Motor/Ventil/Zusatzinfo, Grösse, Montageort, Phasen, AC/DC, Stromstärke, Leistung, Drehzahl. Einheiten werden normiert («24 V» statt «24V», «3 × 400 V» statt «3x400 V»).
@@ -549,7 +563,7 @@ Ein Pilotprojekt der FZAG läuft vollständig in InfraLink, parallel zur bisheri
 | --- | --- |
 | Anlage | Technische Anlage mit 7-stelliger Nummer, z. B. 228 1111 Klimaanlage Busgate Süd |
 | Anlageart | Stellen 4–5 der Anlagenummer (z. B. 11 Lüftung, 21 Raumautomation, 36 Heizgruppe); bestimmt den Bereich in B4 |
-| Anlageteil | Dreistelliges Kürzel aus B4, z. B. Zul (Zuluft), R01 (Raum 1) |
+| Anlageteil | Dreistelliges Kürzel aus B4, z. B. Zul (Zuluft), R01 (erstes Raumkürzel pro Anlage) |
 | Apparat | Dreistelliges Kürzel aus B4, z. B. Vtl (Ventil), Ven (Ventilator) |
 | B2, B3, B4 | Beilagen der GA-Masterobjektliste: Zustandstexte, Meldeklassen, Bezeichnungen |
 | BMK | Betriebsmittelkennzeichen aus dem Elektroschema, z. B. 1020Y2 |

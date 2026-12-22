@@ -134,7 +134,7 @@ const FIELD_LABEL: ReadonlyMap<string, string> = new Map([
   ["subnetMask", "Subnetz"],
   ["gateway", "Gateway"],
   ["vlan", "VLAN-ID"],
-  ["location", "Standort"],
+  ["location", "SPS-Einbauort (C7)"],
   ["deviceInstance", "Device Instance"],
 ]);
 

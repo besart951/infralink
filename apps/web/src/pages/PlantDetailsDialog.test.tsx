@@ -58,7 +58,7 @@ test.each([true, false])(
       fireEvent.change(screen.getByRole("textbox", { name: /Bezeichnung/ }), {
         target: { value: data.name },
       });
-      fireEvent.change(screen.getByRole("textbox", { name: /Anlagenraum/ }), {
+      fireEvent.change(screen.getByRole("textbox", { name: /Anlagenstandort/ }), {
         target: { value: data.roomNumber },
       });
     }

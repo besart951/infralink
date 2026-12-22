@@ -34,7 +34,9 @@ function renderCabinet(canOpenObjectLists: boolean, canEdit = false) {
     number: "228 1111 00",
     numberStatus: "confirmed",
     counts,
-    canEdit: false,
+    firstPlant: 1111,
+    roomNumber: "1-125",
+    canEdit,
     canOpenObjectLists,
     buildingGroup: { number: 228, name: "Busgate Süd", sector: "Betrieb" },
     iwsCode: { letter: "B", number: 15 },
@@ -49,6 +51,7 @@ function renderCabinet(canOpenObjectLists: boolean, canEdit = false) {
         deviceName: "B015_228_1111_BAA",
         deviceInstance: 1_501_228,
         description: "Zuluft West",
+        location: "B15 1-125",
         ipAddress: "",
         plantIds: [],
         canEditStructure: canEdit,
@@ -98,6 +101,7 @@ test("FA-201, FA-207, FA-209: Sektor, SPS-Beschreibung, technische Kennung und B
   expect(screen.getByText("Betrieb")).toBeTruthy();
   expect(table.getByRole("columnheader", { name: "SPS-Beschreibung" })).toBeTruthy();
   expect(table.getByText("Zuluft West")).toBeTruthy();
+  expect(table.getByText("Einbauort B15 1-125")).toBeTruthy();
   const bus = table.getByRole("row", { name: /MS\/TP-Gerät BBA Raumregler/ });
   expect(within(bus).getByText("MS/TP an BAA")).toBeTruthy();
   expect(within(bus).getByText(/davon 0 FG/)).toBeTruthy();
@@ -128,4 +132,22 @@ test("FA-554, FA-708 #233–235: Ein vorübergehender Abruffehler erhält den Di
       expect(screen.queryByText("BBA")).toBeNull();
     }
   }
+});
+
+test("FA-202, FA-203 #240: Anlagenstandort nur bewusst aus dem Schrank übernehmen", async () => {
+  renderCabinet(true, true);
+  fireEvent.click(await screen.findByRole("button", { name: "Anlage anlegen" }));
+  const dialog = within(screen.getByRole("dialog"));
+  fireEvent.click(dialog.getByRole("button", { name: /Nummer selbst eingeben/ }));
+  fireEvent.change(dialog.getByRole("textbox", { name: /Anlagecode/ }), {
+    target: { value: "1721" },
+  });
+  const place = dialog.getByRole<HTMLInputElement>("textbox", { name: "Anlagenstandort" });
+  expect(place.value).toBe("");
+  fireEvent.click(dialog.getByRole("button", { name: "Schrankstandort 1-125 übernehmen" }));
+  expect(place.value).toBe("1-125");
+  expect(document.activeElement).toBe(place);
+  fireEvent.change(place, { target: { value: "0-221B" } });
+  expect(place.value).toBe("0-221B");
+  expect(dialog.queryByRole("button", { name: /Schrankstandort/ })).toBeNull();
 });

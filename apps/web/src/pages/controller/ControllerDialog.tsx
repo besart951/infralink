@@ -58,7 +58,7 @@ function headerFields(controller?: Header) {
 const editableFields = [
   ["deviceInstance", "Device Instance"],
   ["description", "Beschreibung"],
-  ["location", "Standort"],
+  ["location", "SPS-Einbauort"],
   ["ipAddress", "IP-Adresse"],
   ["subnetMask", "Subnetzmaske"],
   ["gateway", "Gateway"],
@@ -187,7 +187,7 @@ export function ControllerDialog({ tenantId, target, onClose }: Props) {
             ["Gerätename", controller.deviceName],
             ["Device Instance", controller.deviceInstance],
             ["Beschreibung", controller.description],
-            ["Standort", controller.location],
+            ["SPS-Einbauort", controller.location],
             ["IP-Adresse", controller.ipAddress],
             ["Subnetzmaske", controller.subnetMask],
             ["Gateway", controller.gateway],
@@ -310,7 +310,12 @@ export function ControllerDialog({ tenantId, target, onClose }: Props) {
         />
         <div className="app-form-row">
           <Field label="Beschreibung" maxLength={200} {...bind("description")} />
-          <Field label="Standort" maxLength={200} {...bind("location")} />
+          <Field
+            label="SPS-Einbauort"
+            hint="Device Location in C7, z. B. B15 1-125 (IWS und Raum)."
+            maxLength={200}
+            {...bind("location")}
+          />
         </div>
         <div className="app-form-row">
           <Field

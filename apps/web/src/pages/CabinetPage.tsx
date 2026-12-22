@@ -7,7 +7,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import type { FormEvent } from "react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { api, tenantHeader, unwrap } from "../api/client.ts";
 import { problemOf } from "../api/problem.ts";
 import {
@@ -248,7 +248,7 @@ export function CabinetPage() {
           },
           { label: "Sektor", value: detail.buildingGroup.sector || "–" },
           { label: "IWS", value: iws },
-          { label: "Raum", value: detail.roomNumber ?? "–" },
+          { label: "Schrankstandort", value: detail.roomNumber ?? "–" },
           {
             label: "Nummer",
             value: STATUS_LABEL[detail.numberStatus],
@@ -271,7 +271,7 @@ export function CabinetPage() {
         <h2 className="il-panel-label">Anlagen ({detail.plants.length})</h2>
         {detail.canEdit ? (
           <Button icon="plus" onClick={() => setPlantOpen(true)}>
-            Anlage
+            Anlage anlegen
           </Button>
         ) : null}
       </div>
@@ -285,7 +285,7 @@ export function CabinetPage() {
                 <th scope="col">Anlage</th>
                 <th scope="col">Controller</th>
                 <th scope="col">Bezeichnung</th>
-                <th scope="col">Anlagenraum</th>
+                <th scope="col">Anlagenstandort</th>
                 <th scope="col">Nummer</th>
                 <th scope="col">Inhalt</th>
                 <th scope="col">
@@ -425,6 +425,9 @@ export function CabinetPage() {
                   </td>
                   <td className="app-sps-description">
                     <span>{controller.description || "–"}</span>
+                    <span className="il-td-meta">
+                      {controller.location ? "Einbauort " + controller.location : "Einbauort offen"}
+                    </span>
                     <Button
                       size="sm"
                       variant="ghost"
@@ -630,7 +633,7 @@ function EditCabinetDialog({ tenantId, detail, onClose }: DialogProps) {
           onChange={(event) => setName(event.target.value)}
         />
         <Field
-          label="Raum-Nr."
+          label="Schrankstandort"
           value={roomNumber}
           onChange={(event) => setRoomNumber(event.target.value)}
         />
@@ -680,7 +683,8 @@ function PlantDialog({ tenantId, detail, onClose }: DialogProps) {
   const [plantType, setPlantType] = useState("");
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
-  const [roomNumber, setRoomNumber] = useState(detail.roomNumber ?? "");
+  const roomId = useId();
+  const [roomNumber, setRoomNumber] = useState("");
   const [adopt, setAdopt] = useState("");
   const [error, setError] = useState<string>();
   const typeValue = Number(plantType);
@@ -767,7 +771,7 @@ function PlantDialog({ tenantId, detail, onClose }: DialogProps) {
         {mode === "suggest" ? (
           <Field
             label="Anlageart"
-            hint="Zweistellig ohne 0, z. B. 21 für Kälte."
+            hint="Zweistellig ohne 0, z. B. 21 für Raumautomation."
             inputMode="numeric"
             maxLength={2}
             mono
@@ -835,10 +839,26 @@ function PlantDialog({ tenantId, detail, onClose }: DialogProps) {
               onChange={(event) => setName(event.target.value)}
             />
             <Field
-              label="Raum-Nr."
+              id={roomId}
+              label="Anlagenstandort"
+              hint="Raum-Nr. der Anlage, z. B. 0-221B. Bei unbekanntem Standort leer lassen."
               value={roomNumber}
               onChange={(event) => setRoomNumber(event.target.value)}
             />
+            {detail.roomNumber && !roomNumber.trim() ? (
+              <div>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => {
+                    setRoomNumber(detail.roomNumber ?? "");
+                    document.getElementById(roomId)?.focus();
+                  }}
+                >
+                  Schrankstandort {detail.roomNumber} übernehmen
+                </Button>
+              </div>
+            ) : null}
           </>
         ) : null}
       </form>
