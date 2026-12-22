@@ -1,5 +1,5 @@
 import type { ImportPlan } from "@infralink/domain";
-import { cabinetLabel } from "@infralink/domain";
+import { cabinetLabel, isPlantDatabaseChange } from "@infralink/domain";
 import {
   Controller,
   HttpCode,
@@ -128,11 +128,10 @@ function toReport(report: ImportReport): ImportReportDto {
 function markedCount(plan: ImportPlan): number {
   return (
     plan.cabinets.filter(
-      (entry) => entry.action !== "unchanged" && entry.cabinet.issue !== undefined,
+      (entry) => isPlantDatabaseChange(entry.action) && entry.cabinet.issue !== undefined,
     ).length +
     plan.plants.filter(
-      (entry) =>
-        (entry.action === "create" || entry.action === "update") && entry.plant.issue !== undefined,
+      (entry) => isPlantDatabaseChange(entry.action) && entry.plant.issue !== undefined,
     ).length
   );
 }

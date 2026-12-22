@@ -353,6 +353,13 @@ export type PlantPlan = {
   readonly changes: ReadonlyArray<string>;
 };
 
+/** FA-601. Zuordnungskonflikte und unveränderte Daten zählen nicht als Änderungen. */
+export function isPlantDatabaseChange(
+  action: PlantPlan["action"] | CabinetPlan["action"],
+): boolean {
+  return action === "create" || action === "update";
+}
+
 export type ImportPlan = {
   readonly newGroups: ReadonlyArray<number>;
   readonly newIwsCodes: ReadonlyArray<IwsCode>;

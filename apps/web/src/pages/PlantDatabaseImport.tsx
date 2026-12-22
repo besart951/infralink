@@ -1,3 +1,5 @@
+import { isPlantDatabaseChange } from "@infralink/domain";
+import { useTablePage } from "../shell/use-table-page.tsx";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { FormEvent } from "react";
 import { useState } from "react";
@@ -128,40 +130,17 @@ export function PlantDatabaseImport({ tenantId }: { readonly tenantId: string })
   );
 }
 
-/** FA-601. Jeder Berichtsteil bleibt unabhängig bis zur letzten Excel-Zeile erreichbar. */
-function useReportPage<T>(rows: ReadonlyArray<T>, label: string) {
-  const [index, setIndex] = useState(0);
-  const pages = Math.ceil(rows.length / LIST_LIMIT);
-  const page = Math.min(index, Math.max(pages - 1, 0));
-  const start = page * LIST_LIMIT;
-  const navigation =
-    pages <= 1 ? null : (
-      <nav className="app-pager" aria-label={label}>
-        <Button size="sm" disabled={page === 0} onClick={() => setIndex(page - 1)}>
-          Zurück
-        </Button>
-        <span role="status">
-          {start + 1}–{Math.min(start + LIST_LIMIT, rows.length)} von {rows.length}
-        </span>
-        <Button size="sm" disabled={page + 1 >= pages} onClick={() => setIndex(page + 1)}>
-          Weiter
-        </Button>
-      </nav>
-    );
-  return { items: rows.slice(start, start + LIST_LIMIT), navigation };
-}
-
 function ImportReport({ report }: { readonly report: Report }) {
   const { summary } = report;
   const changes = [
     ...report.cabinets.map((entry) => ({ ...entry, kind: "Schaltschrank" })),
     ...report.plants.map((entry) => ({ ...entry, kind: "Anlage" })),
-  ].filter((entry) => entry.action === "create" || entry.action === "update");
+  ].filter((entry) => isPlantDatabaseChange(entry.action));
   const marked = changes.filter((entry) => entry.issue !== null);
-  const errorPage = useReportPage(report.errors, "Fehler");
-  const markedPage = useReportPage(marked, "Markierte Änderungen");
-  const changePage = useReportPage(changes, "Neu und geändert");
-  const missingPage = useReportPage(report.missing, "Fehlen im Import");
+  const errorPage = useTablePage(report.errors, "Fehler", LIST_LIMIT);
+  const markedPage = useTablePage(marked, "Markierte Änderungen", LIST_LIMIT);
+  const changePage = useTablePage(changes, "Neu und geändert", LIST_LIMIT);
+  const missingPage = useTablePage(report.missing, "Fehlen im Import", LIST_LIMIT);
   return (
     <section className="app-report" aria-labelledby="report-title">
       <h3 id="report-title" className="app-section-title">

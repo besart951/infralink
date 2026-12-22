@@ -1,3 +1,4 @@
+import { useTablePage } from "../../shell/use-table-page.tsx";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { FormEvent } from "react";
 import { useEffect, useId, useRef, useState } from "react";
@@ -155,6 +156,7 @@ export function B5ImportDialog({
   const notify = useNotify();
   const [file, setFile] = useState<File>();
   const [report, setReport] = useState<Report>();
+  const roomPage = useTablePage(report?.roomProposals ?? [], "Raumvorschläge");
   const [nameDecision, setNameDecision] = useState<"skip" | "confirm">();
   const [confirmedRooms, setConfirmedRooms] = useState<Readonly<Record<string, string>>>({});
   const checkRef = useRef<HTMLButtonElement>(null);
@@ -172,6 +174,7 @@ export function B5ImportDialog({
     onSuccess: async (result) => {
       setNameDecision(undefined);
       setConfirmedRooms({});
+      roomPage.reset();
       setReport(result);
       if (result.applied === null) {
         setFields({});
@@ -353,6 +356,7 @@ export function B5ImportDialog({
               Vorschläge prüfen · {Object.keys(confirmedRooms).length} von{" "}
               {report.roomProposals.length} bestätigt
             </summary>
+            {roomPage.navigation}
             <TableScroll label="Raumnummern aus Spalte R">
               <table className="il-table app-table app-b5-devices">
                 <thead>
@@ -363,7 +367,7 @@ export function B5ImportDialog({
                   </tr>
                 </thead>
                 <tbody>
-                  {report.roomProposals.map(({ key, number, texts, devices }) => (
+                  {roomPage.items.map(({ key, number, texts, devices }) => (
                     <tr key={key}>
                       <th scope="row" className="il-mono">
                         {key}
