@@ -25,6 +25,7 @@ import {
   b5StateLabel,
   b5CustomObject,
   b5FileValue,
+  b5DifferenceRecord,
   cabinetRole,
   canEditMasterData,
   canEditStructure,
@@ -1839,7 +1840,7 @@ export class B5ImportService {
       const values: Record<string, ObjectValues> = {};
       const added: Array<CustomObjectValues> = [];
       for (const difference of chosen) {
-        const [objectName = ""] = difference.key.split("|");
+        const objectName = b5DifferenceRecord(difference.key);
         const object = fileObjects.get(objectName);
         if (object === undefined) {
           continue;

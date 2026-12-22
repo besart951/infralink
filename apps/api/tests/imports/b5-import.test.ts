@@ -2068,35 +2068,37 @@ const configure = async (value: unknown) =>
 
 test("FA-101 PR-01 T-03 #244 · Gleiche Namen und Zählung beim B5-Rundlauf ohne IWS-Segment", async () => {
   const scheme = {
-    separator: "-",
+    separator: "|",
     segments: ["buildingGroup", "plant", "gaDevice", "deviceTag", "object"],
   };
 
-  const name = "269-2111-BAA-R03Vtl14";
+  const name = "269|2111|BAA|R03Vtl14";
   const device = secondValve("BAA", "R03", 14, 2111);
-  const input = await workbook([
-    {
-      ...controller,
-      deviceName: "269-1111-BAA",
-      cabinetNumber: "269_1111_00",
-      iws: "B017",
-      buildingGroup: 269,
-      deviceInstance: 1_701_269,
-      plants: [
-        {
-          code: 2111,
-          name: "Raum",
-          devices: [
-            {
-              ...device,
-              name,
-              objects: device.objects.map((o) => ({ ...o, objectName: name + "-AO01" })),
-            },
-          ],
-        },
-      ],
-    },
-  ]);
+  const make = (unit: string) =>
+    workbook([
+      {
+        ...controller,
+        deviceName: "269|1111|BAA",
+        cabinetNumber: "269_1111_00",
+        iws: "B017",
+        buildingGroup: 269,
+        deviceInstance: 1_701_269,
+        plants: [
+          {
+            code: 2111,
+            name: "Raum",
+            devices: [
+              {
+                ...device,
+                name,
+                objects: device.objects.map((o) => ({ ...o, objectName: name + "|AO01", unit })),
+              },
+            ],
+          },
+        ],
+      },
+    ]);
+  const input = await make("V");
   await configure(scheme);
   try {
     const check = await previewOf(input);
@@ -2116,12 +2118,22 @@ test("FA-101 PR-01 T-03 #244 · Gleiche Namen und Zählung beim B5-Rundlauf ohne
       throw Error(sheets.error.code);
     }
     const rows = sheets.value[0]?.rows ?? [];
-    expect(rows[3]?.[columnIndex("C")]).toBe("269-1111-BAA");
-    expect(rows.map((row) => row[1])).toEqual(expect.arrayContaining([name, name + "-AO01"]));
+    expect(rows[3]?.[columnIndex("C")]).toBe("269|1111|BAA");
+    expect(rows.map((row) => row[1])).toEqual(expect.arrayContaining([name, name + "|AO01"]));
     const again = await previewOf(file);
     expect(again.blockers).toEqual([]);
     expect(again.objectCount).toBe(1);
     expect(again.devices).toMatchObject([{ name, status: "same" }]);
+    const edit = await make("%");
+    const checkEdit = await previewOf(edit);
+    const target = name + "|AO01";
+    expect(
+      await applyChoices(owner, edit, checkEdit, {
+        default: "infralink",
+        fields: { [target + "|unit"]: "file" },
+      }),
+    ).toMatchObject({ updated: 1, skipped: [] });
+    expect((await objectRow(target))?.unit).toBe("%");
   } finally {
     await configure(FZAG_NAMING_SCHEME);
   }

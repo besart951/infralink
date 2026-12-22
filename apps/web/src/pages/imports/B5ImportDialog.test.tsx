@@ -294,7 +294,7 @@ test("T-02 NFA-102 #245 · Alle Geräte und Befunde bis zum letzten Eintrag, Kop
       i === 0
         ? [
             {
-              key: "A|textFix",
+              key: "269|2111|BAA|R03Vtl14|AO01|textFix",
               field: "textFix",
               selectable: true,
               file: "Zuluft",
@@ -321,6 +321,7 @@ test("T-02 NFA-102 #245 · Alle Geräte und Befunde bis zum letzten Eintrag, Kop
   const first = screen.getByText("Gerät 1");
   expect(header.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   fireEvent.click(screen.getByText("1 Feld"));
+  expect(screen.getByText("269|2111|BAA|R03Vtl14|AO01")).toBeTruthy();
   fireEvent.click(screen.getByRole("radio", { name: "Datei «Zuluft»" }));
   lastPage("B5-Feldgeräte", 8);
   expect(screen.getByText("Gerät 355")).toBeTruthy();

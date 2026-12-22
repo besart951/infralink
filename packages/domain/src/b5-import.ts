@@ -910,3 +910,9 @@ export function b5CustomObject(object: B5Object, deviceTextIndividual: string): 
   }
   return { ...values, designation: object.designation, type: object.type, address: object.address };
 }
+
+/** ADR 0007: Nur das abschliessende |Feld gehört zum Abgleichsschlüssel. */
+export function b5DifferenceRecord(key: string): string {
+  const delimiter = key.lastIndexOf("|");
+  return delimiter < 0 ? key : key.slice(0, delimiter);
+}

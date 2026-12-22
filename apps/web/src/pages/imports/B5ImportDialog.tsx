@@ -1,3 +1,4 @@
+import { b5DifferenceRecord } from "@infralink/domain";
 import { useTablePage } from "../../shell/use-table-page.tsx";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { FormEvent } from "react";
@@ -833,7 +834,7 @@ function DifferenceItem({
       </li>
     );
   }
-  const [record = ""] = difference.key.split("|");
+  const record = b5DifferenceRecord(difference.key);
   const field =
     controller && difference.field === "description"
       ? "SPS-Beschreibung"
