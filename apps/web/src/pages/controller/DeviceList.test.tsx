@@ -124,7 +124,27 @@ function setup(
   };
 }
 
+test("PR-16, FA-210, FA-706 #231 – Befund fokussiert die Raumnummer, bei Fremdsperre nur lesen", () => {
+  const { lock } = setup(new Map(), detail.device.version, false, {
+    deviceId: DEVICE,
+    objectName: undefined,
+    field: "roomNumber",
+  });
+  const room = screen.getByRole("textbox", { name: /^Raum-Nr\./ });
+  expect(document.activeElement).toBe(room);
+  expect(live.send).toHaveBeenCalledWith(expect.objectContaining({ type: "lock" }));
+  fireEvent.change(room, { target: { value: "1-148" } });
+  expect(screen.getByDisplayValue("1-148")).toBe(room);
+  expect(screen.getByRole("textbox", { name: /^Text individuell/ })).toHaveProperty(
+    "value",
+    "1-146",
+  );
+  lock();
+  expect(screen.queryByRole("textbox", { name: /^Raum-Nr\./ })).toBeNull();
+});
+
 test.each([
+  { label: "Raum-Nr.", target: { deviceId: DEVICE, objectName: undefined, field: "roomNumber" } },
   { label: "Suchtreffer", target: { deviceId: DEVICE, objectId: object({}).id } },
   {
     label: "Meldeklasse",

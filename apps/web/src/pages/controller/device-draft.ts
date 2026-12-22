@@ -14,6 +14,7 @@ const DRAFT_FIELDS = [
   "objectText",
   "alarmDefinition",
   "textIndividual",
+  "roomNumber",
   "remark",
   "gmsVisible",
   "bmk",
@@ -160,6 +161,7 @@ const EMPTY_ROW: DraftRow = {
   objectText: "",
   alarmDefinition: "",
   textIndividual: "",
+  roomNumber: "",
   remark: "",
   gmsVisible: "",
   bmk: "",
@@ -177,6 +179,7 @@ export function deviceRowOf(detail: DeviceDetailDto): DraftRow {
   return {
     ...EMPTY_ROW,
     textIndividual: detail.device.textIndividual ?? "",
+    roomNumber: detail.device.roomNumber ?? "",
     bmk: detail.device.bmk ?? "",
     version: detail.device.version,
   };
@@ -321,7 +324,7 @@ export function saveBodyOf(
     version: baseVersion,
     position: detail.device.position,
     textIndividual: nullable(textIndividual, detail.device.textIndividual),
-    roomNumber: detail.device.roomNumber,
+    roomNumber: nullable(own?.get("roomNumber"), detail.device.roomNumber),
     bmk: nullable(bmk, detail.device.bmk),
     responsibility: detail.device.responsibility,
     enabledOptionals: [...enabled],

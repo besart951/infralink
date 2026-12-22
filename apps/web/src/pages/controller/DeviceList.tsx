@@ -7,6 +7,7 @@ import {
   fillPlaceholders,
   hasNcAddressConflict,
   isOneOf,
+  isRoomOrZone,
 } from "@infralink/domain";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
@@ -1018,12 +1019,22 @@ function DeviceFields({
         onResolved={() => actions.onResolveVersion(id, detail.device.version)}
       />
     ) : undefined;
-  const focusBmk = target?.field === "bmk" && target.objectName === undefined;
-  const text = (field: "textIndividual" | "bmk", label: string, editable: boolean) => (
+  const hasRoom = isRoomOrZone(detail.device.systemPart);
+  const focusField =
+    target &&
+    !target.objectName &&
+    (target.field === "bmk" || (target.field === "roomNumber" && hasRoom))
+      ? target.field
+      : undefined;
+  const text = (
+    field: "textIndividual" | "roomNumber" | "bmk",
+    label: string,
+    editable: boolean,
+  ) => (
     <label
       className="app-device-field"
-      tabIndex={focusBmk && field === "bmk" ? -1 : undefined}
-      ref={focusBmk && field === "bmk" ? focusTarget : undefined}
+      tabIndex={focusField === field ? -1 : undefined}
+      ref={focusField === field ? focusTarget : undefined}
     >
       <span className="il-meta-label">{label}:</span>
       {resolve(key, row, field, label) ??
@@ -1031,6 +1042,7 @@ function DeviceFields({
           <InlineInput
             value={draft.value(key, row, field)}
             dirty={draft.isDirty(key, field)}
+            maxLength={field === "roomNumber" ? 40 : undefined}
             size={Math.max(draft.value(key, row, field).length, 10)}
             onChange={(event) => actions.onEdit(detail, key, row, field, event.target.value)}
           />
@@ -1043,8 +1055,9 @@ function DeviceFields({
     <div
       className="app-device-fields"
       tabIndex={target && !target.objectName ? -1 : undefined}
-      ref={target && !target.objectName && !focusBmk ? focusTarget : undefined}
+      ref={target && !target.objectName && !focusField ? focusTarget : undefined}
     >
+      {hasRoom ? text("roomNumber", "Raum-Nr.", structure) : null}
       {text("textIndividual", "Text individuell", structure)}
       {text("bmk", "Geräte-BMK", execution)}
       {placeholders.map(({ address, field }) => {
@@ -1160,7 +1173,7 @@ function conflictsOf(detail: DeviceDetailDto, draft: ListDraft<DraftField>): Rea
     }
   }
   const own = deviceRowOf(detail);
-  for (const field of ["textIndividual", "bmk"] as const) {
+  for (const field of ["textIndividual", "roomNumber", "bmk"] as const) {
     if (draft.isConflict(deviceKey(id), own, field)) {
       found.push(`device:${field}`);
     }
