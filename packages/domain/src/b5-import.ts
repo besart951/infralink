@@ -1,15 +1,15 @@
 import { canonicalSystemPart, findB4Combination, isInvalidRoomCode } from "./b4.ts";
 import type { B5Issue, B5Object, B5ReadController, B5ReadDevice, B5ReadObject } from "./b5.ts";
-import { b2ReferenceLookup, NO_STATE_TEXT, plantOfName } from "./b5.ts";
+import { b2ReferenceLookup, NO_STATE_TEXT, parseB5Iws, plantOfName } from "./b5.ts";
 import type { CatalogTemplate, StateTextEntry } from "./catalog-import.ts";
 import type { CustomObjectValues, DeviceInput, ObjectValues } from "./field-device.ts";
 import { materializeDevice, templateCandidates } from "./field-device.ts";
-import { normalizeVlan } from "./formats.ts";
+import { normalizeVlan, parseCabinetNumber } from "./formats.ts";
 import type { B4Combination, IwsCode, TemplateObject } from "./model.ts";
 import { templateObjectKey } from "./project-template.ts";
 import { objectAddress } from "./template.ts";
 import type { NamingScheme } from "./naming.ts";
-import { formatGaDevice } from "./naming.ts";
+import { buildDeviceName, formatGaDevice } from "./naming.ts";
 import type { Result } from "./result.ts";
 import { err, ok } from "./result.ts";
 import type { HwPointCounts } from "./values.ts";
@@ -164,8 +164,6 @@ export type B5ImportPlan = {
   readonly blockers: ReadonlyArray<string>;
 };
 
-const IWS = /^([A-Z])0*(\d{1,3})$/;
-
 type Mutable<T> = { -readonly [Key in keyof T]: T[Key] };
 
 /** HW-Punkte als Text; 0 und fehlend gelten als gleich (PR-20). */
@@ -176,15 +174,6 @@ export function hwPointsText(points: HwPointCounts): string {
 /** Zwei Werte unterscheiden sich; leer und fehlend gelten als gleich. */
 function differs<T>(file: T | undefined, own: T | undefined): boolean {
   return JSON.stringify(file ?? null) !== JSON.stringify(own ?? null);
-}
-
-/** IWS-Code aus dem B5-Kopf, z. B. «B015» oder «B15». */
-export function parseB5Iws(value: string): IwsCode | undefined {
-  const match = IWS.exec(value.trim());
-  const [, letter, number] = match ?? [];
-  return letter === undefined || number === undefined
-    ? undefined
-    : { letter, number: Number(number) };
 }
 
 /**
@@ -527,11 +516,54 @@ export function planB5Import(
   const b4 = { unknownRows: 0, unknownDevices: 0, missingPlant: 0 };
   const issue = (sheet: string, row: number, severity: B5Issue["severity"], message: string) =>
     issues.push({ sheet, row, severity, message });
+  const firstIws = parseB5Iws(controllers[0]?.iws ?? "");
   for (const controller of controllers) {
+    const { sheet, iwsRow = 15 } = controller;
+    const block = (row: number, message: string) => {
+      issue(sheet, row, "error", message);
+      blockers.push(`${sheet} Zeile ${row} ${message}`);
+    };
     const iws = parseB5Iws(controller.iws);
     if (iws === undefined) {
-      issue(controller.sheet, 15, "error", `IWS-Code «${controller.iws}» ist ungültig (PR-02)`);
+      block(iwsRow, `IWS-Code «${controller.iws}» ist ungültig (PR-02).`);
       continue;
+    }
+    if (firstIws && (iws.letter !== firstIws.letter || iws.number !== firstIws.number)) {
+      block(iwsRow, `IWS-Code «${controller.iws}» weicht vom ersten Blatt ab (PR-02).`);
+    }
+    // FA-205/209: Identität gegen den Dateikopf prüfen. Die Zielzuordnung kann inzwischen korrigiert sein.
+    const source = parseCabinetNumber(controller.cabinetNumber);
+    if (source.ok) {
+      const { buildingGroup, firstPlant } = source.value;
+      if (controller.buildingGroup !== buildingGroup) {
+        block(iwsRow + 1, `Gebäudegruppe ${controller.buildingGroup} passt nicht zu C3 (PR-02).`);
+      }
+      if (controller.firstPlant !== firstPlant) {
+        block(iwsRow + 2, `Die erste Anlage ${controller.firstPlant} passt nicht zu C3 (PR-02).`);
+      }
+      const expected = buildDeviceName(
+        { iws, buildingGroup, plant: firstPlant, gaDevice: controller.gaDevice },
+        catalog.scheme,
+      );
+      if (!expected.ok) {
+        block(4, "Device Name in C4 lässt sich aus C2, C3 und IWS nicht bilden (PR-02).");
+      } else if (
+        controller.deviceName === "" ||
+        controller.deviceName === "#N/A" ||
+        controller.deviceName === "#NV"
+      ) {
+        issue(
+          sheet,
+          4,
+          "warning",
+          `Device Name in C4 fehlt. Aus C2, C3 und IWS ergibt sich ${expected.value} (PR-02).`,
+        );
+      } else if (controller.deviceName !== expected.value) {
+        block(
+          4,
+          `Device Name «${controller.deviceName}» in C4 widerspricht C2, C3 oder IWS. Erwartet wird ${expected.value} (PR-02).`,
+        );
+      }
     }
     const names: Names = {
       iws: cabinet?.iws ?? iws,
@@ -544,8 +576,7 @@ export function planB5Import(
       if (invalid.length > 0) {
         for (const header of invalid) {
           const message = `Ungültiges Kürzel «${header.systemPart}». Raum oder Zone von R01–R99 bzw. Z01–Z99 angeben (PR-02).`;
-          issue(controller.sheet, header.row, "error", message);
-          blockers.push(`${controller.sheet} Zeile ${header.row} ${message}`);
+          block(header.row, message);
         }
         continue;
       }

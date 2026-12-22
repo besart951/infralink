@@ -4,6 +4,7 @@ import {
   normalizeNetworkField,
   normalizeVlan,
   networkFieldMessage,
+  isBpatPlaceholder,
   isValidDeviceInstance,
 } from "@infralink/domain";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -109,6 +110,7 @@ export function ControllerDialog({ tenantId, target, onClose }: Props) {
       ? "Eine ganze Zahl von 0 bis 4'194'302 eingeben."
       : undefined;
   const unavailable = Boolean(cabinet && (!cabinet.canEdit || !suggestion));
+  const placeholderHint = "Platzhalter aus B5. Für Phase 5 den tatsächlichen Wert eintragen.";
   const hint = controller
     ? undefined
     : proposed === undefined
@@ -309,10 +311,19 @@ export function ControllerDialog({ tenantId, target, onClose }: Props) {
           error={instanceIssue ?? fieldErrors.deviceInstance}
         />
         <div className="app-form-row">
-          <Field label="Beschreibung" maxLength={200} {...bind("description")} />
+          <Field
+            label="Beschreibung"
+            hint={isBpatPlaceholder(fields.description) ? placeholderHint : undefined}
+            maxLength={200}
+            {...bind("description")}
+          />
           <Field
             label="SPS-Einbauort"
-            hint="Device Location in C7, z. B. B15 1-125 (IWS und Raum)."
+            hint={
+              isBpatPlaceholder(fields.location)
+                ? placeholderHint
+                : "Device Location in C7, z. B. B15 1-125 (IWS und Raum)."
+            }
             maxLength={200}
             {...bind("location")}
           />

@@ -3,10 +3,15 @@ import { suggestRoomNumber } from "./numbering.ts";
 import { isB5Unit } from "./catalog-import.ts";
 import type { CatalogContent } from "./catalog-diff.ts";
 import type { StateTextEntry } from "./catalog-import.ts";
-import type { B5StateSource, FieldDeviceSpecification, ObjectDesignation } from "./model.ts";
+import type {
+  B5StateSource,
+  FieldDeviceSpecification,
+  IwsCode,
+  ObjectDesignation,
+} from "./model.ts";
 import { csvCell } from "./csv.ts";
 import type { CabinetNumber } from "./formats.ts";
-import { cabinetFileNumber } from "./formats.ts";
+import { cabinetFileNumber, isBpatPlaceholder } from "./formats.ts";
 import { objectAddress } from "./template.ts";
 import type { BacnetObjectType, HwPoint, HwPointCounts, Responsibility } from "./values.ts";
 import { addressWidth, BACNET_OBJECT_TYPES, isOneOf } from "./values.ts";
@@ -736,6 +741,7 @@ export type B5ReadController = Omit<B5Controller, "plants"> & {
   /** FA-207: ohne Beschriftung fehlt das Feld, mit leerer Zelle ist es ein leerer String. */
   readonly vlan?: string;
   readonly sheet: string;
+  readonly iwsRow?: 15 | 16;
   readonly plantNames: ReadonlyMap<number, string>;
   readonly devices: ReadonlyArray<B5ReadDevice>;
 };
@@ -838,7 +844,16 @@ function responsibilityOf(value: string): Responsibility {
 export type B5ReadResult = {
   readonly controller: B5ReadController;
   readonly issues: ReadonlyArray<B5Issue>;
+  readonly blockers: ReadonlyArray<string>;
 };
+
+/** IWS-Code aus dem B5-Kopf, z. B. «B015» oder «B15». */
+export function parseB5Iws(value: string): IwsCode | undefined {
+  const [, letter, digits] = /^([A-Z])(\d{1,3})$/.exec(value.trim()) ?? [];
+  return letter === undefined || digits === undefined || Number(digits) === 0
+    ? undefined
+    : { letter, number: Number(digits) };
+}
 
 /** Erst nach der Zuordnung auswerten, denn die Gerätezeile kann hinter dem Objekt stehen. */
 function withObjectDesignation(
@@ -898,12 +913,36 @@ export function readB5ControllerSheet(
   const head = (line: number) => cell(at(line), "C");
   const issue = (line: number, severity: B5Issue["severity"], message: string) =>
     issues.push({ sheet, row: line, severity, message });
-  const firstPlant = numberOrUndefined(cell(at(17), "Q")) ?? 0;
+  const blockers: Array<string> = [];
+  const block = (line: number, message: string) => {
+    issue(line, "error", message);
+    blockers.push(`${sheet} Zeile ${line} ${message}`);
+  };
+  // T-02: Nur bei den drei eindeutigen Beschriftungen den Kopf der Mastervorlage lesen.
+  const master =
+    cell(at(16), "B") === "IWS Code:" &&
+    cell(at(17), "B") === "Gebäudegruppe:" &&
+    cell(at(18), "B") === "Anlageart/Laufnummer:";
+  const iws = master ? head(16) : cell(at(15), "Q");
+  const buildingGroup = numberOrUndefined(master ? head(17) : cell(at(16), "Q")) ?? 0;
+  const firstPlant = numberOrUndefined(master ? head(18) : cell(at(17), "Q")) ?? 0;
   if (firstPlant === 0) {
-    issue(17, "error", "Anlageart/Laufnummer in Q17 fehlt");
+    block(master ? 18 : 17, `Anlageart/Laufnummer in ${master ? "C18" : "Q17"} fehlt`);
   }
   const plantNames = new Map<number, string>();
-  const firstName = optional(cell(at(17), "R"));
+  const firstName = optional(master ? cell(at(18), "D") : cell(at(17), "R"));
+  const bpat = (line: number) => {
+    const value = head(line);
+    if (isBpatPlaceholder(value)) {
+      issue(
+        line,
+        "warning",
+        `C${line} enthält einen Platzhalter. Wert bleibt offen, bestehende Kopfdaten bleiben erhalten (PR-17).`,
+      );
+      return "";
+    }
+    return value;
+  };
   if (firstName !== undefined && firstPlant !== 0) {
     plantNames.set(firstPlant, firstName);
   }
@@ -923,16 +962,36 @@ export function readB5ControllerSheet(
   const waiting = new Map<string, Array<B5ReadObject>>();
   for (let line = B5_FIRST_DATA_ROW; line <= rows.length; line += 1) {
     const data = at(line) ?? [];
-    if (cell(data, "N") === "Anlageart/Laufnummer:") {
-      plant = numberOrUndefined(cell(data, "Q")) ?? plant;
-      const name = optional(cell(data, "R"));
+    const label = cell(data, master ? "B" : "N");
+    const value = cell(data, master ? "C" : "Q");
+    if (label === "IWS Code:") {
+      const currentIws = parseB5Iws(value);
+      const expected = parseB5Iws(iws);
+      if (
+        !currentIws ||
+        currentIws.letter !== expected?.letter ||
+        currentIws.number !== expected.number
+      ) {
+        block(line, `IWS-Code «${value}» weicht vom Blattkopf «${iws}» ab (PR-02).`);
+      }
+      continue;
+    }
+    if (label === "Gebäudegruppe:") {
+      if (numberOrUndefined(value) !== buildingGroup) {
+        block(line, `Gebäudegruppe «${value}» weicht vom Blattkopf «${buildingGroup}» ab (PR-02).`);
+      }
+      continue;
+    }
+    if (label === "Anlageart/Laufnummer:") {
+      plant = numberOrUndefined(value) ?? plant;
+      const name = optional(cell(data, master ? "D" : "R"));
       if (name !== undefined) {
         plantNames.set(plant, name);
       }
       continue;
     }
     const name = cell(data, "B");
-    if (name === "" || cell(data, "N") === "IWS Code:" || cell(data, "N") === "Gebäudegruppe:") {
+    if (name === "") {
       continue;
     }
     const suffix = OBJECT_SUFFIX.exec(name);
@@ -1080,14 +1139,15 @@ export function readB5ControllerSheet(
       cabinetNumber: head(3),
       deviceName: head(4),
       deviceInstance: instance,
-      description: head(6),
-      location: head(7),
-      ipAddress: head(8),
-      subnetMask: head(9),
-      gateway: head(10),
+      description: bpat(6),
+      location: bpat(7),
+      ipAddress: bpat(8),
+      subnetMask: bpat(9),
+      gateway: bpat(10),
       vlan,
-      iws: cell(at(15), "Q"),
-      buildingGroup: numberOrUndefined(cell(at(16), "Q")) ?? 0,
+      iws,
+      iwsRow: master ? 16 : 15,
+      buildingGroup,
       firstPlant,
       plantNames,
       devices: drafts.map((draft) => ({
@@ -1102,5 +1162,6 @@ export function readB5ControllerSheet(
       })),
     },
     issues,
+    blockers,
   };
 }

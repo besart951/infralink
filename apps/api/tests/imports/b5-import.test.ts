@@ -342,6 +342,69 @@ describe("B5-Import (6.2, T-02, ADR 0007)", () => {
     expect(report.applied).toBeNull();
   });
 
+  test("FA-205, PR-02 #243 · Identität aus C2 bis C4, IWS, Gruppe und erster Anlage für alle Blätter prüfen", async () => {
+    for (const [change, field] of [
+      [{ deviceName: "B015_228_1111_AAA" }, "C4"],
+      [{ buildingGroup: 229 }, "Gebäudegruppe"],
+      [{ firstPlant: 1112 }, "erste Anlage"],
+      [{ iws: "B016" }, "C4"],
+    ] as const) {
+      const body = await workbook([{ ...controller, ...change }]);
+      expect((await previewOf(body)).blockers).toContainEqual(expect.stringContaining(field));
+      expect((await applyAs(owner, body)).body).toMatchObject({ code: "BLOCKED" });
+    }
+    const incomplete = await previewOf(
+      await workbook([{ ...controller, iws: "B15", deviceName: "" }]),
+    );
+    expect(incomplete.blockers).toEqual([]);
+    expect(incomplete.issues).toContainEqual(
+      expect.objectContaining({
+        row: 4,
+        severity: "warning",
+        message: expect.stringContaining("B015_228_1111_BAA"),
+      }),
+    );
+  });
+
+  test("FA-209 #243 · MS/TP-Kennung samt Gerätetyp prüfen und abweichendes C7 offenlegen", async () => {
+    const [sps, bus] = secondCabinet([]);
+    if (!sps || !bus) {
+      throw Error("Blätter fehlen");
+    }
+    for (const [change, field] of [
+      [{ deviceName: "B015_228_1112_ABB" }, "C4"],
+      [{ deviceName: "B016_228_1112_ABA", iws: "B016" }, "IWS"],
+    ] as const) {
+      const report = await previewOf(await workbook([sps, { ...bus, ...change }]));
+      expect(report.blockers).toContainEqual(expect.stringContaining(field));
+    }
+    const report = await previewOf(await workbook([{ ...bus, location: "UG01" }, sps]));
+    expect(report.blockers).toEqual([]);
+    expect(report.issues).toContainEqual(
+      expect.objectContaining({
+        row: 7,
+        severity: "warning",
+        message: expect.stringContaining("UG01"),
+      }),
+    );
+  });
+
+  test("T-02 #243 · Fremde IWS- oder Gruppenzuordnung im nachfolgenden Anlagenblock sperren", async () => {
+    for (const [label, value] of [
+      ["IWS Code:", "B016"],
+      ["Gebäudegruppe:", "229"],
+    ] as const) {
+      const rows = b5ControllerRows(controller).map((row) => [...row]);
+      const next = rows.find((r, i) => i >= 18 && r[columnIndex("N")] === label);
+      if (!next) {
+        throw Error("Anlagenblock fehlt");
+      }
+      next[columnIndex("Q")] = value;
+      const body = await writeWorkbook([{ name: b5SheetName("BAA"), rows, controller: true }]);
+      expect((await previewOf(body)).blockers).toContainEqual(expect.stringContaining(value));
+      expect((await applyAs(owner, body)).body).toMatchObject({ code: "BLOCKED" });
+    }
+  });
   test("FA-210, PR-02 #242 · Ungültiges Kürzel vor dem Anlegen sperren", async () => {
     for (const systemPart of ["R00", "Z00", "RNN", "ZNN"]) {
       const devices = [{ ...valve, systemPart }];
@@ -1024,6 +1087,7 @@ describe("B5-Import (6.2, T-02, ADR 0007)", () => {
     const unlinked = secondCabinet([]).map((entry) => ({
       ...entry,
       iws: "B016",
+      deviceName: "B016_228_1113_" + entry.gaDevice,
       cabinetNumber: "228_1113_00",
       firstPlant: 1113,
     }));
@@ -1934,4 +1998,29 @@ test("FA-204, PR-02, 6.2: nach einem IWS-Wechsel nur ausdrücklich bestätigte Z
   expect(
     await applyChoices(owner, input, again, { ...choices, fields: { [change.key]: "infralink" } }),
   ).toMatchObject({ devices: 0, updated: 0 });
+});
+
+const controllerDescriptionsAndLocations = async () =>
+  (
+    await h.database.admin.query<{ description: string; location: string }>(
+      "select description, location from sps_controller where letter='B' order by id",
+    )
+  ).rows;
+
+test("PR-17 #243 · Vorlagenhinweise bleiben beim Abgleich auch mit Dateivorrang abgewählt", async () => {
+  const body = await workbook([
+    { ...controller, description: "(B-PAT) / Bez. Anlagendatenbank", location: "(B-PAT)" },
+  ]);
+  const report = await previewOf(body);
+  const changed = report.controllers
+    .find((c) => c.gaDevice === "BAA")
+    ?.differences.filter((d) => d.field === "description" || d.field === "location");
+  expect(changed).toMatchObject([
+    { field: "description", selectable: false },
+    { field: "location", selectable: false },
+  ]);
+  const before = await controllerDescriptionsAndLocations();
+  expect(before.length).toBeGreaterThan(0);
+  await applyChoices(owner, body, report, { default: "file", fields: {} });
+  expect(await controllerDescriptionsAndLocations()).toEqual(before);
 });

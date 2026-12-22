@@ -2,6 +2,7 @@ import { findB4Combination, isRoomOrZone } from "../b4.ts";
 import type { Deviation } from "../deviation.ts";
 import { composeDescription } from "../description.ts";
 import {
+  isBpatPlaceholder,
   normalizeIpv4,
   normalizeNetworkField,
   networkFieldMessage,
@@ -128,7 +129,7 @@ export function checkControllerHeader(
       ["subnetMask", "Subnetz", header.subnetMask],
       ["gateway", "Gateway", header.gateway],
     ] as const
-  ).filter(([, , value]) => value.trim() === "");
+  ).filter(([, , value]) => value.trim() === "" || isBpatPlaceholder(value));
   for (const [field, label] of missingHeader) {
     add(
       context,

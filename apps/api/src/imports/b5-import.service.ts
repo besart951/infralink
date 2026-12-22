@@ -503,12 +503,14 @@ export class B5ImportService {
       return {
         controller: result.controller,
         issues: [...result.issues, ...checks],
-        blockers: [...checks, ...result.issues.filter((entry) => entry.row <= 11)].flatMap(
-          (check) =>
+        blockers: [
+          ...result.blockers,
+          ...[...checks, ...result.issues.filter((entry) => entry.row <= 11)].flatMap((check) =>
             check.severity === "error"
               ? [check.sheet + " Zeile " + check.row + " " + check.message]
               : [],
-        ),
+          ),
+        ],
       };
     });
     return inTenantResult(
@@ -598,16 +600,20 @@ export class B5ImportService {
       } else {
         sheetCodes.set(ga, parsed.value);
       }
-      if (controller.cabinetNumber !== first.cabinetNumber) {
+      const current = parseCabinetNumber(controller.cabinetNumber);
+      if (
+        controller !== first &&
+        (!current.ok ||
+          current.value.firstPlant !== number.firstPlant ||
+          current.value.suffix !== number.suffix ||
+          current.value.buildingGroup !== number.buildingGroup)
+      ) {
         blockers.push(
           `${controller.sheet}: Schaltschrank-Nr. ${controller.cabinetNumber} weicht von ${first.cabinetNumber} ab; eine Datei gehört zu einem Schaltschrank.`,
         );
       }
     }
     const iws = parseB5Iws(first.iws);
-    if (iws === undefined) {
-      blockers.push(`IWS-Code «${first.iws}» ist ungültig (PR-02).`);
-    }
 
     const catalogVersionId =
       project.catalogVersionId ?? (await this.catalog.latestPublished(tx))?.id;
@@ -673,6 +679,7 @@ export class B5ImportService {
     );
 
     blockers.push(...plan.blockers);
+    const issues = [...readIssues, ...plan.issues];
     if (cabinet && !iwsRow && plan.devices.length) {
       blockers.push(
         "Dem Schaltschrank fehlt der IWS-Code für die Zielnamen. Bitte zuerst am Schaltschrank zuordnen (PR-02).",
@@ -831,6 +838,16 @@ export class B5ImportService {
       }
       if (bus) {
         structure.push({ kind: "mstp", label: controller.gaDevice, exists: ownMstp !== undefined });
+        const location =
+          controllers.find((entry) => entry.gaDevice === parent)?.location ?? own?.location;
+        if (controller.location !== "" && controller.location !== location) {
+          issues.push({
+            sheet: controller.sheet,
+            row: 7,
+            severity: "warning",
+            message: `C7 des MS/TP-Blatts enthält «${controller.location}». Für den SPS-Einbauort gilt der Kopf von ${parent}. Der Buswert wird nicht übernommen (FA-209).`,
+          });
+        }
         if (!sheetCodes.has(parent)) {
           if (!own) {
             blockers.push(
@@ -1115,7 +1132,7 @@ export class B5ImportService {
         deviceCount: variant.devices.length,
         objectCount: variant.objects.length,
       })),
-      issues: [...readIssues, ...plan.issues],
+      issues,
       blockers,
       objectCount: controllers.reduce(
         (sum, controller) =>
@@ -1255,7 +1272,9 @@ export class B5ImportService {
         firstPlant: number.firstPlant,
         suffix: number.suffix,
         numberStatus: "provisional",
-        name: first?.description ?? "",
+        name:
+          controllers.find((entry) => sheetCodes.get(entry.gaDevice)?.bus === undefined)
+            ?.description ?? "",
         roomNumber: null,
         iwsCodeId: iwsRow?.id ?? null,
         remark: null,

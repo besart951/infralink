@@ -240,3 +240,13 @@ test("FA-207 #240 · Device Location in C7 bleibt eine frei gepflegte Einbauorta
   field("SPS-Einbauort", "UG01");
   expect(input.value).toBe("UG01");
 });
+
+test("FA-207 PR-17 #243 · Vorlagenhinweise am Eingabefeld erklären", () => {
+  render(view(new QueryClient(), header));
+  field("Beschreibung", "(B-PAT) / Bez. Anlagendatenbank");
+  field("SPS-Einbauort", "(B-PAT)");
+  expect(screen.getAllByText(/Platzhalter.*Phase 5/)).toHaveLength(2);
+  field("Beschreibung", "Busgate Süd");
+  field("SPS-Einbauort", "UG01");
+  expect(screen.queryByText(/Platzhalter.*Phase 5/)).toBeNull();
+});

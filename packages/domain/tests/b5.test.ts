@@ -579,3 +579,38 @@ describe("Grösse pro Objekt (Pflichtenheft 3.2, T-03)", () => {
     expect(object?.size).toBe("KVS 50");
   });
 });
+
+test("T-02 #243 · Beschrifteten Kopf der Mastervorlage C16–C18 lesen", () => {
+  const rows = asText(b5ControllerRows(controller)).map((row) => [...row]);
+  rows[14] = [];
+  rows[15] = ["", "IWS Code:", "B15", "Anlagebezeichnung"];
+  rows[16] = ["", "Gebäudegruppe:", "228"];
+  rows[17] = ["", "Anlageart/Laufnummer:", "1111", "Klimazentrale"];
+  rows.splice(18, 0, []);
+  const result = readB5ControllerSheet("Projekt Controller BAA", rows);
+  expect(result.controller).toMatchObject({ iws: "B15", buildingGroup: 228, firstPlant: 1111 });
+  expect(result.controller.plantNames.get(1111)).toBe("Klimazentrale");
+  expect(result.controller.devices.map((d) => d.plant)).toEqual([1111, 2111]);
+  expect(result.issues).toEqual([]);
+});
+test("PR-17 #243 · Hinweiswerte aus der Mastervorlage nicht als Kopfdaten importieren", () => {
+  const source = {
+    ...controller,
+    description: "(B-PAT) / Bez. Anlagendatenbank",
+    location: "(B-PAT)",
+    ipAddress: "(B-PAT)",
+    subnetMask: "???",
+    gateway: "(B-PAT)",
+  };
+  const result = readB5ControllerSheet("Projekt Controller BAA", asText(b5ControllerRows(source)));
+  expect(result.controller).toMatchObject({
+    description: "",
+    location: "",
+    ipAddress: "",
+    subnetMask: "",
+    gateway: "",
+  });
+  expect(result.issues.filter((x) => x.message.includes("PR-17")).map((x) => x.row)).toEqual([
+    6, 7, 8, 9, 10,
+  ]);
+});

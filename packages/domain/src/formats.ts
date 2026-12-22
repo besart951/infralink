@@ -165,6 +165,13 @@ function toInt(ip: string): number {
 }
 
 /** Ungültige Netzwerkangabe mit dem betroffenen Feld, damit die Oberfläche den Fehler dort zeigt. */
+/** FA-207, PR-17 · Nur vollständige B5-Muster erkennen. Freie Beschreibungen und Ortsangaben bleiben gültig. */
+export function isBpatPlaceholder(value: string): boolean {
+  return /^(?:\(B-PAT\)(?:\s*\/\s*Bez\.\s*Anlagendatenbank)?|\?{3}|#N\/A|#NV|-)$/iu.test(
+    value.trim(),
+  );
+}
+
 export type NetworkError = {
   readonly code: "PR-10";
   readonly reason: "invalid-ipv4" | "invalid-subnet-mask";
