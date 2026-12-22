@@ -1,6 +1,6 @@
 import type { ExistingStructure, ImportPlan, IwsCode } from "@infralink/domain";
 import { cabinetLabel } from "@infralink/domain";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { recordChange } from "../db/change-log.ts";
 import type { TenantTx } from "../db/database.ts";
 import {
@@ -19,6 +19,11 @@ export type AppliedImport = {
   readonly cabinetsUpdated: number;
   readonly plantsCreated: number;
   readonly plantsUpdated: number;
+};
+
+type ImportSnapshot = Omit<ExistingStructure, "cabinets" | "plants"> & {
+  readonly cabinets: ReadonlyArray<typeof controlCabinets.$inferSelect>;
+  readonly plants: ReadonlyArray<typeof plants.$inferSelect>;
 };
 
 const CHUNK = 500;
@@ -40,7 +45,7 @@ function iwsKey(iws: IwsCode): string {
  * Tausende Zeilen in einer Transaktion: geschrieben wird in Blöcken, protokolliert als ein Massenereignis.
  */
 export class PlantDatabaseImportRepository {
-  async existing(tx: TenantTx): Promise<ExistingStructure> {
+  async existing(tx: TenantTx): Promise<ImportSnapshot> {
     const [groups, codes, links, cabinets, plantRows] = [
       await tx
         .select({ id: buildingGroups.id, number: buildingGroups.number })
@@ -60,13 +65,94 @@ export class PlantDatabaseImportRepository {
     return { groups, iwsCodes: codes, links, cabinets, plants: plantRows };
   }
 
+  /** FA-202, FA-204. Veraltete Nummern dürfen nie zum neuen Ziel eines Imports werden.
+   * Nur die betroffenen Schränke und Anlagen sperren. Die Sperren bleiben bis zum Commit. */
+  private async lockTargets(
+    tx: TenantTx,
+    tenantId: string,
+    plan: ImportPlan,
+    existing: ImportSnapshot,
+  ): Promise<boolean> {
+    const parents = new Set(
+      plan.plants.flatMap((row) =>
+        row.action === "create" || row.action === "update" ? [row.cabinet] : [],
+      ),
+    );
+    const cabinetIds = plan.cabinets.flatMap((row) =>
+      row.action === "update" ||
+      (row.action === "unchanged" && parents.has(cabinetLabel(row.cabinet)))
+        ? [row.id]
+        : [],
+    );
+    if (cabinetIds.length > 0) {
+      const original = new Map(existing.cabinets.map((c) => [c.id, c]));
+      const locked = await tx
+        .select({
+          id: controlCabinets.id,
+          first: controlCabinets.firstPlant,
+          suffix: controlCabinets.suffix,
+          version: controlCabinets.version,
+        })
+        .from(controlCabinets)
+        .where(and(eq(controlCabinets.tenantId, tenantId), inArray(controlCabinets.id, cabinetIds)))
+        .orderBy(controlCabinets.id)
+        .for("update");
+      if (
+        locked.length !== cabinetIds.length ||
+        locked.some((row) => {
+          const before = original.get(row.id);
+          return (
+            !before ||
+            before.firstPlant !== row.first ||
+            before.suffix !== row.suffix ||
+            before.version !== row.version
+          );
+        })
+      ) {
+        return false;
+      }
+    }
+    const plantIds = plan.plants.flatMap((row) =>
+      row.action === "update" && row.id ? [row.id] : [],
+    );
+    if (plantIds.length === 0) {
+      return true;
+    }
+    const original = new Map(existing.plants.map((row) => [row.id, row]));
+    const locked = await tx
+      .select({
+        id: plants.id,
+        code: plants.code,
+        cabinetId: plants.controlCabinetId,
+        version: plants.version,
+      })
+      .from(plants)
+      .where(and(eq(plants.tenantId, tenantId), inArray(plants.id, plantIds)))
+      .orderBy(plants.id)
+      .for("update");
+    return (
+      locked.length === plantIds.length &&
+      locked.every((row) => {
+        const before = original.get(row.id);
+        return (
+          before?.code === row.code &&
+          before.controlCabinetId === row.cabinetId &&
+          before.version === row.version
+        );
+      })
+    );
+  }
+
   async apply(
     tx: TenantTx,
     actor: Actor,
     plan: ImportPlan,
-    existing: ExistingStructure,
-  ): Promise<AppliedImport> {
+    existing: ImportSnapshot,
+  ): Promise<AppliedImport | undefined> {
     const tenantId = actor.tenantId;
+    if (!(await this.lockTargets(tx, tenantId, plan, existing))) {
+      return undefined;
+    }
     const groupIds = new Map(existing.groups.map((group) => [group.number, group.id]));
     if (plan.newGroups.length > 0) {
       const created = await tx

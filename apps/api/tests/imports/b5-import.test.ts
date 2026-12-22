@@ -351,6 +351,25 @@ describe("B5-Import (6.2, T-02, ADR 0007)", () => {
     expect(changed.body).toMatchObject({ code: "APPLY_FAILED" });
   });
 
+  test("FA-210 #232: Widersprüche in mehrfachen Excel-Geräteköpfen bleiben unabhängig von der Reihenfolge offen", async () => {
+    for (const values of [
+      ["1-166", "1-168"],
+      ["1-168", "1-166"],
+    ]) {
+      const devices = values.map((textIndividual, index) => ({
+        ...heater,
+        textIndividual,
+        objects: index === 0 ? heater.objects : [],
+      }));
+      const body = await workbook([
+        { ...controller, plants: [{ code: 2111, name: "Raumregulierung", devices }] },
+      ]);
+      expect((await previewOf(body)).roomProposals).toEqual([
+        { key: "2111 R03", devices: 1, number: null, texts: ["1-166", "1-168"] },
+      ]);
+    }
+  });
+
   test("FA-207, PR-10: keine Anlage mit ungültiger VLAN-ID, doppelter Angabe oder unterbrochener Maske", async () => {
     for (const [body, field] of [
       [await optionalHeader(["VLAN", "4095"]), "VLAN"],

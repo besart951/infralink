@@ -811,6 +811,7 @@ function withObjectDesignation(
 
 type DeviceHeader = {
   readonly row: number;
+  readonly textIndividual: string;
   readonly systemPart: string;
   readonly apparatus: string;
 };
@@ -893,6 +894,7 @@ export function readB5ControllerSheet(
         issue(line, "warning", `Feldgerät ${name} kommt doppelt vor (PR-01)`);
         existing.additionalHeaders.push({
           row: line,
+          textIndividual: cell(data, "R"),
           systemPart: cell(data, "N"),
           apparatus: cell(data, "O"),
         });

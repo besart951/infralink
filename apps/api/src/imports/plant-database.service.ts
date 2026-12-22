@@ -25,6 +25,7 @@ export type ImportFailure =
   | { readonly code: "NOT_A_WORKBOOK" }
   | { readonly code: "SHEET_MISSING"; readonly sheet: string }
   | { readonly code: "COLUMNS_MISSING"; readonly missing: ReadonlyArray<string> }
+  | { readonly code: "VERSION_CONFLICT" }
   | { readonly code: "IMPORT_CONFLICT"; readonly constraint: string };
 
 export type ImportReport = {
@@ -88,6 +89,9 @@ export class PlantDatabaseService {
           });
         }
         const applied = written.value;
+        if (applied === undefined) {
+          return err({ code: "VERSION_CONFLICT" });
+        }
         // Ein neuer IWS-Code am Schaltschrank benennt dessen gespeicherte Objekte um (FA-201).
         for (const entry of plan.cabinets) {
           if (

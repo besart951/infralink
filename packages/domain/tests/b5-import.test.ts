@@ -236,11 +236,25 @@ describe("B5-Import planen (Pflichtenheft 6.2, T-02)", () => {
           {
             ...first,
             apparatus: "Xyz",
-            additionalHeaders: [{ row: 201, systemPart: first.systemPart, apparatus: "Xyz" }],
+            additionalHeaders: [
+              {
+                row: 201,
+                systemPart: first.systemPart,
+                apparatus: "Xyz",
+                textIndividual: first.textIndividual,
+              },
+            ],
           },
           {
             ...second,
-            additionalHeaders: [{ row: 202, systemPart: second.systemPart, apparatus: "Xyz" }],
+            additionalHeaders: [
+              {
+                row: 202,
+                systemPart: second.systemPart,
+                apparatus: "Xyz",
+                textIndividual: second.textIndividual,
+              },
+            ],
           },
         ]),
       ],

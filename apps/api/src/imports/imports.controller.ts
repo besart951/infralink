@@ -51,6 +51,12 @@ function httpError(error: ImportFailure): never {
       );
     case "SHEET_MISSING":
       throw apiError(422, "SHEET_MISSING", `Das Blatt «${error.sheet}» fehlt in der Datei.`);
+    case "VERSION_CONFLICT":
+      throw apiError(
+        409,
+        "VERSION_CONFLICT",
+        "Die Zuordnung oder die Stammdaten haben sich geändert. Bitte die Datei erneut prüfen. Es wurde nichts übernommen.",
+      );
     case "IMPORT_CONFLICT":
       throw apiError(
         409,

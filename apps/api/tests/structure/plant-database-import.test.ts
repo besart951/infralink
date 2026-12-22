@@ -1,4 +1,5 @@
 import "reflect-metadata";
+import { waitForConcurrentWrite } from "../support/concurrent-write.ts";
 import { REFERENCE_PLANTS } from "../support/reference-plants.ts";
 import type { INestApplication } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
@@ -346,7 +347,7 @@ describe("Import der Anlagedatenbank (FA-202, Pflichtenheft 6.1)", () => {
 
   test("FA-202 #237: Markierte Konflikte zählen nicht als übernommene Markierung", async () => {
     const file = await workbook(
-      ["1111", "1116", "1721"].map((code) =>
+      ["1111", "1111", "1116", "1116", "1721"].map((code) =>
         row({
           IWS: "B15",
           Schaltschrank_Nr: "228 " + code + " 00",
@@ -359,9 +360,9 @@ describe("Import der Anlagedatenbank (FA-202, Pflichtenheft 6.1)", () => {
     const report = importReportSchema.parse(
       (await upload(owner, "/imports/plant-database/preview", file)).body,
     );
-    expect(report.summary.plants).toMatchObject({ create: 1, conflict: 2 });
+    expect(report.summary.plants).toMatchObject({ create: 1, conflict: 3 });
     expect(report.summary.marked).toBe(1);
-    expect(report.errors.map((error) => error.row)).toEqual([4, 5]);
+    expect(report.errors.map((error) => error.row)).toEqual([5, 6, 7]);
   });
 
   test("T-01, FA-202: Wiederholung und Schrankkonflikt erhalten die 21 Anlagen", async () => {
@@ -484,6 +485,43 @@ describe("Import der Anlagedatenbank (FA-202, Pflichtenheft 6.1)", () => {
     });
     const outdated = await send({ ...data, version: saved.version + 1 });
     expect(outdated.body).toMatchObject({ code: "VERSION_CONFLICT" });
+  });
+
+  test("FA-202, FA-204 #234: Parallele Nummernkorrektur bricht die ganze Stammdatenübernahme ab", async () => {
+    const base = referenceRows((code) => `Anlage ${code}`);
+    const path = "/imports/plant-database";
+    expect((await upload(owner, path, await workbook(base))).status).toBe(200);
+    const orig = (await referencePlants()).find((row) => row.code === 2111);
+    if (!orig) {
+      throw Error("2111 fehlt");
+    }
+    const db = database.admin;
+    const lock = await db.connect();
+    try {
+      const file = await workbook(referenceRows((code) => `Neue Bezeichnung ${code}`));
+      await lock.query("begin");
+      await lock.query("update plant set code=2113,version=version+1 where id=$1", [orig.id]);
+      const request = owner
+        .post(path)
+        .set("X-Tenant-Id", database.tenantA)
+        .attach("file", file, "quelle.xlsx");
+      const response = await waitForConcurrentWrite(lock, request);
+      expect(response.status).toBe(409);
+      expect(response.body).toMatchObject({ code: "VERSION_CONFLICT" });
+      const after = await referencePlants();
+      expect(after.find((row) => row.id === orig.id)).toMatchObject({
+        code: 2113,
+        name: orig.name,
+        version: orig.version + 1,
+      });
+      expect(after.some((row) => row.name.startsWith("Neue Bezeichnung"))).toBe(false);
+    } finally {
+      await lock.query("rollback");
+      lock.release();
+      await db.query("update plant set code=2111,version=version+1 where id=$1 and code=2113", [
+        orig.id,
+      ]);
+    }
   });
 
   test("FA-202, FA-204 #234: Auch bei gleichem Namen und bestätigter Nummer wechselt die Herkunft erst mit Übernahme", async () => {
