@@ -1345,6 +1345,13 @@ body {
   border-radius: var(--radius-md);
 }
 
+.app-room-proposals {
+  min-inline-size: 0;
+}
+.app-room-proposals > details > .app-table-scroll {
+  max-block-size: 40vh;
+  margin-block-start: var(--space-2);
+}
 .app-merge-options,
 .app-choice {
   display: flex;

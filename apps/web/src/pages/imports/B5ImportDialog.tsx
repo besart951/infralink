@@ -17,6 +17,7 @@ type Side = "file" | "infralink";
 /** Wahl im Abgleich, wie sie die Übernahme erwartet (ADR 0007). */
 type Choices = {
   readonly default: Side;
+  readonly confirmedRooms: Readonly<Record<string, string>>;
   readonly fields: Readonly<Record<string, Side>>;
   readonly versions: {
     readonly devices: Readonly<Record<string, number>>;
@@ -154,7 +155,8 @@ export function B5ImportDialog({
   const notify = useNotify();
   const [file, setFile] = useState<File>();
   const [report, setReport] = useState<Report>();
-  const [namesChecked, setNamesChecked] = useState(false);
+  const [nameDecision, setNameDecision] = useState<"skip" | "confirm">();
+  const [confirmedRooms, setConfirmedRooms] = useState<Readonly<Record<string, string>>>({});
   const checkRef = useRef<HTMLButtonElement>(null);
   const [side, setSide] = useState<Side>("infralink");
   const [fields, setFields] = useState<Readonly<Record<string, Side>>>({});
@@ -168,7 +170,8 @@ export function B5ImportDialog({
       readonly apply?: { readonly checksum: string; readonly choices: Choices };
     }) => send(tenantId, project.id, selected, apply),
     onSuccess: async (result) => {
-      setNamesChecked(false);
+      setNameDecision(undefined);
+      setConfirmedRooms({});
       setReport(result);
       if (result.applied === null) {
         setFields({});
@@ -188,7 +191,7 @@ export function B5ImportDialog({
         // Die Datei bleibt gewählt. Eine veraltete Entscheidung gilt nicht für die neue Vorschau.
         setReport(undefined);
         setSide("infralink");
-        setNamesChecked(false);
+        setNameDecision(undefined);
         setFields({});
       }
     },
@@ -242,7 +245,7 @@ export function B5ImportDialog({
           {applicable && file !== undefined ? (
             <Button
               variant="primary"
-              disabled={run.isPending || (nameChanges.length > 0 && !namesChecked)}
+              disabled={run.isPending || (nameChanges.length > 0 && nameDecision === undefined)}
               onClick={() =>
                 run.mutate({
                   selected: file,
@@ -250,14 +253,16 @@ export function B5ImportDialog({
                     checksum: report.checksum,
                     choices: {
                       default: side,
-                      fields: namesChecked
-                        ? {
-                            ...fields,
-                            ...Object.fromEntries(
-                              nameChanges.map((item) => [item.key, "infralink" as const]),
-                            ),
-                          }
-                        : fields,
+                      confirmedRooms,
+                      fields:
+                        nameDecision === "confirm"
+                          ? {
+                              ...fields,
+                              ...Object.fromEntries(
+                                nameChanges.map((item) => [item.key, "infralink" as const]),
+                              ),
+                            }
+                          : fields,
                       versions: versionsOf(report),
                     },
                   },
@@ -306,8 +311,8 @@ export function B5ImportDialog({
         <fieldset className="app-merge" disabled={run.isPending}>
           <legend>Abweichende Objektnamen ({nameChanges.length})</legend>
           <p>
-            Die Namen ergeben sich aus den Feldgeräten. Bei unklarer Zuordnung die Datei vor dem
-            Import mit MTE klären.
+            Bei unklarer Zuordnung können Sie die betroffenen Geräte auslassen und die Namen mit MTE
+            klären.
           </p>
           <ul className="app-plain-list">
             {nameChanges.map((change, index) => (
@@ -318,12 +323,101 @@ export function B5ImportDialog({
           </ul>
           <label className="app-merge-option">
             <input
-              type="checkbox"
-              checked={namesChecked}
-              onChange={(event) => setNamesChecked(event.target.checked)}
+              type="radio"
+              name="b5-names"
+              checked={nameDecision === "skip"}
+              onChange={() => setNameDecision("skip")}
+            />
+            Betroffene Feldgeräte auslassen und im Bericht anzeigen
+          </label>
+          <label className="app-merge-option">
+            <input
+              type="radio"
+              name="b5-names"
+              checked={nameDecision === "confirm"}
+              onChange={() => setNameDecision("confirm")}
             />
             Ich habe die Zuordnungen geprüft und möchte die Zielnamen übernehmen.
           </label>
+        </fieldset>
+      ) : null}
+      {applicable && report.roomProposals.length > 0 ? (
+        <fieldset className="app-merge app-room-proposals" disabled={run.isPending}>
+          <legend>Raumnummern für neue Räume und Zonen</legend>
+          <p className="il-field-hint">
+            Nur angekreuzte Nummern werden übernommen. Offene Nummern können Sie später bei der
+            Anlage prüfen. Die Gerätetexte bleiben erhalten.
+          </p>
+          <details>
+            <summary>
+              Vorschläge prüfen · {Object.keys(confirmedRooms).length} von{" "}
+              {report.roomProposals.length} bestätigt
+            </summary>
+            <TableScroll label="Raumnummern aus Spalte R">
+              <table className="il-table app-table app-b5-devices">
+                <thead>
+                  <tr>
+                    <th scope="col">Anlage / Kürzel</th>
+                    <th scope="col">Raum-Nr.</th>
+                    <th scope="col">Gerätetexte aus Spalte R</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {report.roomProposals.map(({ key, number, texts, devices }) => (
+                    <tr key={key}>
+                      <th scope="row" className="il-mono">
+                        {key}
+                      </th>
+                      <td data-label="Raum-Nr.">
+                        {number === null ? (
+                          <Tag>Offen</Tag>
+                        ) : (
+                          <label className="app-merge-option">
+                            <input
+                              type="checkbox"
+                              aria-label={`${key} · ${number} bestätigen`}
+                              checked={confirmedRooms[key] === number}
+                              onChange={(event) => {
+                                const selected = event.target.checked;
+                                setConfirmedRooms((current) => {
+                                  const updated = { ...current };
+                                  if (selected) {
+                                    updated[key] = number;
+                                  } else {
+                                    delete updated[key];
+                                  }
+                                  return updated;
+                                });
+                              }}
+                            />
+                            {number}
+                          </label>
+                        )}
+                      </td>
+                      <td data-label="Spalte R">
+                        {texts.length === 0 ? (
+                          "Kein Text"
+                        ) : texts.length === 1 ? (
+                          texts[0]
+                        ) : (
+                          <details>
+                            <summary>
+                              {texts.length} Texte · {devices} Feldgeräte
+                            </summary>
+                            <ul className="app-plain-list">
+                              {texts.map((text) => (
+                                <li key={text}>{text}</li>
+                              ))}
+                            </ul>
+                          </details>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </TableScroll>
+          </details>
         </fieldset>
       ) : null}
       {report === undefined ? null : (

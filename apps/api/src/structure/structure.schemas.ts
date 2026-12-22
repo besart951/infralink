@@ -207,6 +207,7 @@ export const roomSchema = z.object({
   kind: z.enum(ROOM_KINDS),
   index: z.int(),
   code: z.string(),
+  numberConfirmed: z.boolean(),
   roomNumber: z.string(),
   name: z.string(),
   version: z.int(),

@@ -1,6 +1,7 @@
 import type { ControllerStatus, NumberStatus, RoomKind } from "@infralink/domain";
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   char,
   check,
   foreignKey,
@@ -194,6 +195,8 @@ export const rooms = pgTable(
     kind: char("kind", { length: 1 }).$type<RoomKind>().notNull(),
     index: smallint("index").notNull(),
     roomNumber: text("room_number").notNull(),
+    /** B5-Vorschläge bleiben bis zur ausdrücklichen Bestätigung offen (FA-210). */
+    numberConfirmed: boolean("number_confirmed").notNull().default(true),
     name: text("name").notNull(),
   },
   (t) => [

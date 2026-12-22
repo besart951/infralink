@@ -403,7 +403,9 @@ export function CreateDeviceDialog({
                 hint={
                   room === undefined
                     ? undefined
-                    : "Die Raumnummer wird übernommen. Sie können den Text anpassen."
+                    : room.roomNumber === ""
+                      ? "Raumnummer offen. Prüfen Sie die Nummer bei der Anlage oder am Feldgerät."
+                      : "Die Raumnummer wird übernommen. Sie können den Text anpassen."
                 }
                 value={text}
                 onChange={(event) => setTextIndividual(event.target.value)}

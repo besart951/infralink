@@ -44,6 +44,9 @@ const side = z.enum(["file", "infralink"]);
 export const b5ChoicesSchema = z.object({
   default: side,
   fields: z.record(z.string().max(200), side),
+  confirmedRooms: z
+    .record(z.string().regex(/^\d{4} [RZ]\d{2}$/), z.string().min(1).max(40))
+    .optional(),
   versions: z.object({
     devices: z.record(z.string().max(200), z.int().nonnegative()),
     controllers: z.record(z.string().max(10), z.int().nonnegative()),
@@ -56,6 +59,14 @@ export const b5ImportReportSchema = z.object({
   checksum: z.string(),
   catalogVersion: z.object({ id: z.uuid(), label: z.string() }),
   cabinet: z.string(),
+  roomProposals: z.array(
+    z.object({
+      key: z.string(),
+      number: z.string().nullable(),
+      devices: z.int(),
+      texts: z.array(z.string()),
+    }),
+  ),
   structure: z.array(
     z.object({
       kind: z.enum([

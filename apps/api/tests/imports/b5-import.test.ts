@@ -250,7 +250,7 @@ function secondCabinet(extra: ReadonlyArray<B5Device>): ReadonlyArray<B5Controll
   ];
 }
 
-async function applyAs(agent: TestAgent, body: Buffer) {
+async function applyAs(agent: TestAgent, body: Buffer, confirmedRooms?: Record<string, string>) {
   const preview = b5ImportReportSchema.parse(
     (await h.upload(agent, `/projects/${project}/imports/b5/preview`, body)).body,
   );
@@ -258,7 +258,12 @@ async function applyAs(agent: TestAgent, body: Buffer) {
     .upload(agent, `/projects/${project}/imports/b5?checksum=${preview.checksum}`, body)
     .field(
       "choices",
-      JSON.stringify({ default: "infralink", fields: {}, versions: versionsOf(preview) }),
+      JSON.stringify({
+        default: "infralink",
+        fields: {},
+        versions: versionsOf(preview),
+        confirmedRooms,
+      }),
     );
 }
 
@@ -335,6 +340,15 @@ describe("B5-Import (6.2, T-02, ADR 0007)", () => {
     expect(report.blockers).toEqual([]);
     expect(report.objectCount).toBe(5);
     expect(report.applied).toBeNull();
+  });
+
+  test("FA-210 #232 – eindeutigen Vorschlag zeigen und falsche Bestätigung verwerfen", async () => {
+    const body = await file();
+    expect(await previewOf(body)).toMatchObject({
+      roomProposals: [{ key: "2111 R03", number: "1-146" }],
+    });
+    const changed = await applyAs(owner, body, { "2111 R03": "9-999" });
+    expect(changed.body).toMatchObject({ code: "APPLY_FAILED" });
   });
 
   test("FA-207, PR-10: keine Anlage mit ungültiger VLAN-ID, doppelter Angabe oder unterbrochener Maske", async () => {
@@ -580,7 +594,9 @@ describe("B5-Import (6.2, T-02, ADR 0007)", () => {
   });
 
   test("Gebäudegruppe vorhanden, Schaltschrank neu, mit MS/TP-Gerät (Review B5-Import)", async () => {
-    const response = await applyAs(owner, await workbook(secondCabinet([])));
+    const response = await applyAs(owner, await workbook(secondCabinet([])), {
+      "2112 R01": "1-146",
+    });
     expect(response.status).toBe(200);
     const report = b5ImportReportSchema.parse(response.body);
     expect(report.structure.filter((item) => !item.exists).map((item) => item.kind)).toEqual([
@@ -600,6 +616,23 @@ describe("B5-Import (6.2, T-02, ADR 0007)", () => {
       ["B015_228_2112_AAA_R01Vtl01_AO01", false],
       ["B015_228_2112_ABA_R02Vtl01_AO01", true],
     ]);
+  });
+
+  test("FA-210 #232 – nur einzeln bestätigte Nummern übernehmen, keinen Namen erfinden, Folgeimport schützt sie", async () => {
+    const body = await workbook(secondCabinet([]));
+    expect(await previewOf(body)).toMatchObject({ roomProposals: [] });
+    const records = await h.database.admin.query(
+      `select r.index, r.name, r.room_number, d.room_number as device_room, d.text_individual
+       from room r join plant p on p.id=r.plant_id
+       join field_device d on d.plant_id=p.id and d.system_part = r.kind || lpad(r.index::text, 2, '0')
+       where p.code=2112 order by r.index`,
+    );
+    expect(records.rows).toEqual([
+      { index: 1, name: "", room_number: "1-146", device_room: "1-146", text_individual: "1-146" },
+      { index: 2, name: "", room_number: "", device_room: null, text_individual: "1-146" },
+    ]);
+    const stale = await applyAs(owner, body, { "2112 R01": "1-146" });
+    expect(stale.body).toMatchObject({ code: "APPLY_FAILED" });
   });
 
   test("erneuter Import: neues Gerät hängt am vorhandenen MS/TP-Gerät", async () => {

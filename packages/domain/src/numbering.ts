@@ -183,3 +183,21 @@ export function suggestInstanceNumber(
 ): Result<number, NumberingError> {
   return nextAfterHighest(existingForTypeAndController, 1, 4_194_302, "Instanznummer");
 }
+
+/** FA-210 · Nur in Spalte R erkennbare Nummern im Format der Referenz vorschlagen.
+ * Eine Bestätigung durch den Planer bleibt auch bei nur einem Treffer erforderlich. */
+export function suggestRoomNumber(texts: ReadonlyArray<string>): string | null {
+  let candidate: string | null = null;
+  for (const text of texts) {
+    for (const match of text.matchAll(/(?:^|[\s(/,;])(\d{1,2}-\d{3}[A-Za-z]?)(?=$|[\s)/,;])/gu)) {
+      const number = match[1];
+      if (number !== undefined) {
+        if (candidate !== null && candidate !== number) {
+          return null;
+        }
+        candidate = number;
+      }
+    }
+  }
+  return candidate;
+}

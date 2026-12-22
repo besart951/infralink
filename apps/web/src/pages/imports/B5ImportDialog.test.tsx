@@ -37,6 +37,7 @@ test("T-03: Beide Namen vor der Übernahme anzeigen und Bestätigung bei neuer V
       },
     ],
     structure: [],
+    roomProposals: [],
     issues: [],
     blockers: [],
     applied: null,
@@ -76,7 +77,17 @@ test("T-03: Beide Namen vor der Übernahme anzeigen und Bestätigung bei neuer V
   expect(within(group).getByText(targetName)).toBeDefined();
   const apply = screen.getByRole<HTMLButtonElement>("button", { name: "Übernehmen" });
   expect(apply.disabled).toBe(true);
-  fireEvent.click(within(group).getByRole("checkbox"));
+  // T-03 #236 · Die Einzelwahl ist unabhängig von einer Bestätigung der Zielnamen.
+  const skip = within(group).getByRole<HTMLInputElement>("radio", { name: /auslassen/ });
+  const accept = within(group).getByRole<HTMLInputElement>("radio", {
+    name: /Zielnamen übernehmen/,
+  });
+  expect(skip.checked || accept.checked).toBe(false);
+  fireEvent.click(skip);
+  expect(apply.disabled).toBe(false);
+  expect(accept.checked).toBe(false);
+  fireEvent.click(accept);
+  expect(skip.checked).toBe(false);
   expect(apply.disabled).toBe(false);
   fireEvent.change(input, { target: { files: [new File(["test2"], "b.xlsx")] } });
   expect(screen.queryByRole("button", { name: "Übernehmen" })).toBeNull();
@@ -115,6 +126,7 @@ test("FA-207, 6.2: Sperre klar anzeigen und VLAN-Einzelwahl nur für die geprüf
     controllers: [],
     variants: [],
     structure: [],
+    roomProposals: [],
     issues: [],
     blockers: [],
     devices: [],
@@ -193,6 +205,7 @@ const controllerPreview = (version: number) => ({
   ],
   variants: [],
   structure: [],
+  roomProposals: [],
   issues: [],
   blockers: [],
   devices: [],
@@ -224,4 +237,35 @@ test("FA-208, FA-708: nach einem Versionskonflikt Datei behalten und mit neuer V
   ).toBe(true);
   expect(screen.queryByRole("alert")).toBeNull();
   expect(send).toHaveBeenCalledTimes(3);
+});
+
+test("FA-210 #232 – eine Raumnummer einzeln bestätigen, allgemeine Dateiwahl und neue Vorschau getrennt halten", async () => {
+  const report = {
+    ...controllerPreview(1),
+    roomProposals: [
+      { key: "2111 R10", number: "1-166", devices: 12, texts: ["1-166", "Zuluft 1-166"] },
+      { key: "2111 Z02", number: null, devices: 10, texts: ["Abluft G0 Zone 1, 2 & 3"] },
+    ],
+  };
+  const send = vi.fn(async () => Response.json(report));
+  vi.stubGlobal("fetch", send);
+  const { input, check } = mountImport();
+  fireEvent.change(input, { target: { files: [new File(["test"], "raeume.xlsx")] } });
+  fireEvent.click(check);
+  const choices = await screen.findByRole("group", { name: /Raumnummern/ });
+  fireEvent.click(within(choices).getByText(/Vorschläge prüfen/));
+  fireEvent.click(screen.getByRole("radio", { name: "Datei übernehmen" }));
+  const choice = within(choices).getByRole<HTMLInputElement>("checkbox", {
+    name: /2111 R10.*1-166/,
+  });
+  expect(choice.checked).toBe(false);
+  expect(within(choices).getAllByRole("checkbox")).toHaveLength(1);
+  expect(within(choices).getByText("2111 Z02")).toBeDefined();
+  fireEvent.click(choice);
+  expect(choice.checked).toBe(true);
+  fireEvent.click(check);
+  fireEvent.click(await screen.findByText(/Vorschläge prüfen/));
+  expect(
+    (await screen.findByRole<HTMLInputElement>("checkbox", { name: /2111 R10.*1-166/ })).checked,
+  ).toBe(false);
 });
