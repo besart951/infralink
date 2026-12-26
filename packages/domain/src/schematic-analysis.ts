@@ -1,7 +1,11 @@
 import type { PlanPoint, PlanPosition, PlanRoom, PlanZone, Schematic } from "./schematic.ts";
 import { emptyEstimate, outlineArea, PLAN_LIMITS } from "./schematic.ts";
 
-type PlanText = PlanPoint & { readonly value: string; readonly size: number };
+type PlanText = PlanPoint & {
+  readonly value: string;
+  readonly edge?: PlanPoint;
+  readonly size: number;
+};
 export type PlanVectors = {
   readonly texts: ReadonlyArray<PlanText>;
   readonly outlines: ReadonlyArray<ReadonlyArray<PlanPoint>>;
@@ -195,6 +199,72 @@ function identify(mark: PlanText, labels: ReadonlyArray<PlanText>) {
   return value;
 }
 
+/** FA-809 · Bewusst editierbare Vorschläge, nie eine Anlagenummer ableiten. */
+export function planHeader(fileName: string, vectors?: PlanVectors) {
+  const rows = vectors?.texts.map((t) => t.value.trim()) ?? [];
+  const stem = fileName.replace(/\.pdf$/i, "");
+  function single(pattern: RegExp) {
+    const values = new Set(rows.map((row) => pattern.exec(row)?.[1]?.trim()).filter(Boolean));
+    return values.size === 1 ? (values.values().next().value ?? "") : "";
+  }
+  const number =
+    single(/^(?:plan[\s-]?(?:nr\.?|nummer)|schema)[ :#=]+([\w./-]+)$/i) ||
+    single(/^(\d{3,5}\.\d{2})$/) ||
+    stem.match(/\b(\d{3,5}\.\d{2})\b/)?.[1] ||
+    "";
+  const index =
+    single(/^(?:rev(?:ision)?\.?|index)[ :=]+([\w.-]+)$/i) ||
+    stem.match(/(?:^|[\s_-])(?:rev(?:ision)?\.?|index)[ _-]*([a-z0-9]+)$/i)?.[1] ||
+    "";
+  const title = single(/^(?:titel|planbezeichnung|plantitel)[ :=]+(.+)$/i) || stem;
+  const trade =
+    single(/^(?:gewerk|fachgebiet)[ :=]+(.+)$/i) ||
+    single(/^(Lüftung|Heizung|Kälte|Elektro|Sanitär)$/i) ||
+    /\b(Lüftung|Heizung|Kälte|Elektro|Sanitär)\b/i.exec(stem)?.[1] ||
+    "";
+  return {
+    number: number.slice(0, 80),
+    title: title.slice(0, 200),
+    trade: trade.slice(0, 80),
+    index: index.slice(0, 40),
+  };
+}
+
+// Abstand zur gesamten Textzeile, auch bei gedrehten oder langen BMK.
+function labelDistance(p: PlanPoint, t: PlanText) {
+  const dx = t.x - (t.edge?.x ?? t.x),
+    dy = t.y - (t.edge?.y ?? t.y);
+  const norm = dx * dx + dy * dy;
+  const fraction = norm
+    ? Math.min(1, Math.max(-1, ((p.x - t.x) * dx + (p.y - t.y) * dy) / norm))
+    : 0;
+  return Math.hypot(p.x - t.x - fraction * dx, p.y - t.y - fraction * dy);
+}
+function readTags(labels: ReadonlyArray<PlanText>, positions: Array<PlanPosition>, start: number) {
+  const tags = new Map<number, string>();
+  for (const item of labels) {
+    const tag = /^BMK\s*[:=]\s*(\S{1,160})$/i.exec(item.value)?.[1];
+    if (!tag) {
+      continue;
+    }
+    const candidates = positions
+      .slice(start)
+      .flatMap((p, i) =>
+        labelDistance(p, item) <= Math.min(0.04, item.size * 4) ? [start + i] : [],
+      );
+    const hit = candidates[0];
+    if (hit !== undefined && candidates.length === 1) {
+      tags.set(hit, tags.has(hit) ? "" : tag);
+    }
+  }
+  for (const [i, bmk] of tags) {
+    const p = positions[i];
+    if (p) {
+      positions[i] = { ...p, bmk };
+    }
+  }
+}
+
 /** FA-802/803. Die Auswertung erzeugt ausschliesslich Vorschläge, keine Geräte oder Raumnummern. */
 export function analyseSchematic(pages: ReadonlyArray<PlanVectors>): Schematic {
   const rooms: Array<PlanRoom> = [];
@@ -205,6 +275,7 @@ export function analyseSchematic(pages: ReadonlyArray<PlanVectors>): Schematic {
     const labels = drawingContent(vectors);
     const areas = planRooms({ ...vectors, texts: labels }, page);
     rooms.push(...areas);
+    const start = positions.length;
     const seen = new Set<string>();
     for (const mark of labels) {
       const symbol = identify(mark, labels);
@@ -248,6 +319,7 @@ export function analyseSchematic(pages: ReadonlyArray<PlanVectors>): Schematic {
         estimate: emptyEstimate,
       });
     }
+    readTags(labels, positions, start);
     const references = labels.filter((t) => /\bSchema\s+\S/i.test(t.value));
     const { capacity, ambiguous } = centralCapacity(labels);
     const note = [

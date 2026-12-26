@@ -562,3 +562,148 @@ button[data-plan-field="conflict"] {
 .plan-delta th:first-child {
   inline-size: 38%;
 }
+
+.rev-groups,
+.rev-compare,
+.rev-review,
+.rev-decisions,
+.rev-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+.rev-groups {
+  container: series / inline-size;
+}
+.rev-series .plan-headline,
+.rev-review .plan-headline {
+  flex-wrap: wrap;
+}
+.rev-list {
+  padding: 0;
+  margin: var(--space-2) 0;
+  list-style: none;
+}
+.rev-list li {
+  display: grid;
+  grid-template-columns: minmax(5rem, auto) auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2);
+  border-block-end: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.rev-list li:hover {
+  background: var(--bg-hover);
+}
+.rev-state {
+  font-weight: 500;
+  color: var(--ink-muted);
+}
+.rev-state[data-status="active"] {
+  color: var(--ok);
+}
+.rev-state[data-status="review"] {
+  color: var(--accent-ink);
+}
+.rev-file {
+  color: var(--ink-soft);
+}
+.rev-pair,
+.rev-pane-row,
+.rev-values {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+.rev-pair .il-field,
+.rev-pair .il-select,
+.rev-compare .il-field,
+.rev-compare .il-select,
+.rev-series .il-field {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.rev-compare {
+  overflow: auto;
+  min-block-size: 0;
+  flex: 1;
+}
+.rev-pane-row {
+  gap: var(--space-1);
+}
+.rev-pane {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  block-size: clamp(16rem, 42dvh, 40rem);
+}
+.rev-review {
+  padding: 0 var(--space-4) var(--space-6);
+  overflow-wrap: anywhere;
+}
+.rev-values {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+  gap: var(--space-1);
+}
+.rev-values div {
+  background: var(--bg-inset);
+  padding: var(--space-2) var(--space-3);
+}
+.rev-values dt,
+.rev-changes p {
+  color: var(--ink-muted);
+}
+.rev-values dd {
+  margin: var(--space-1) 0 0;
+}
+.rev-values div:last-child {
+  background: var(--accent-soft);
+}
+.rev-changes summary {
+  cursor: pointer;
+  color: var(--accent-ink);
+}
+.rev-decisions h3,
+.rev-decisions p {
+  margin: 0;
+}
+.rev-field,
+.rev-decisions {
+  border-block-start: 1px solid var(--line);
+  padding-block-start: var(--space-3);
+}
+@container series (width<42rem) {
+  .rev-list li {
+    grid-template-columns: auto 1fr;
+    gap: var(--space-2);
+  }
+  .rev-list li :is(.rev-file, .plan-actions) {
+    grid-column: 1/-1;
+  }
+}
+@container planner (width<52rem) {
+  .rev-pane-row,
+  .rev-values,
+  .rev-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rev-pane {
+    block-size: 30dvh;
+    min-block-size: 16rem;
+  }
+  .rev-review {
+    padding-inline: var(--space-3);
+  }
+  .rev-pane .plan-viewport {
+    min-block-size: 0;
+  }
+}
+@media (width < 38rem) {
+  .rev-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

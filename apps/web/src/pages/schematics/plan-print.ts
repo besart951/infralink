@@ -150,6 +150,39 @@ function fit(value: string, font: PDFFont, size: number, width: number) {
   return s + "...";
 }
 
+import { caseState } from "./plan-review.ts";
+function caseLegend(doc: PDFDocument, plan: PlanData, font: PDFFont, bold: PDFFont) {
+  for (let start = 0; start < plan.cases.length; start += 11) {
+    const page = doc.addPage([842, 595]);
+    const line = (text: string, y: number, heading = false) =>
+      page.drawText(fit(text, heading ? bold : font, heading ? 11 : 9, 780), {
+        x: 30,
+        y,
+        font: heading ? bold : font,
+        size: heading ? 11 : 9,
+        color: dark,
+      });
+    line(
+      "InfraLink    /    Klärfälle    /    Rev. " +
+        plan.revision.index +
+        "    /    Stand " +
+        plan.version,
+      552,
+      true,
+    );
+    for (const [i, c] of plan.cases.slice(start, start + 11).entries()) {
+      const pos = plan.drawing.positions.findIndex((p) => p.id === c.targetId);
+      line(
+        [c.label, caseState[c.action], pos < 0 ? "" : "Ziel " + refNumber(pos), c.note]
+          .filter(Boolean)
+          .join("   /   "),
+        515 - 44 * i,
+        true,
+      );
+      line("Ursprung " + c.origin + "   /   Position " + c.previousId, 498 - 44 * i);
+    }
+  }
+}
 function legend(doc: PDFDocument, plan: PlanData, regular: PDFFont, bold: PDFFont) {
   const { drawing: d } = plan;
   const devices = new Map(plan.links.map((l) => [l.positionId, l.device]));
@@ -170,7 +203,15 @@ function legend(doc: PDFDocument, plan: PlanData, regular: PDFFont, bold: PDFFon
     ) => {
       page.drawText(fit(value, font, size, width), { x, y, size, font, color: shade });
     };
-    text("InfraLink    /    Planung", 30, 562, 340, 11, bold, colors[0]);
+    text(
+      "InfraLink    /    Planung    /    Rev. " + plan.revision.index,
+      30,
+      562,
+      340,
+      11,
+      bold,
+      colors[0],
+    );
     text(
       "Stand " + plan.version + "     |     Legende " + (i + 1) + " / " + count,
       650,
@@ -284,13 +325,17 @@ export async function annotatePdf(
 ) {
   const original = await PDFDocument.load(bytes, { updateMetadata: false });
   const doc = await PDFDocument.create();
-  doc.setTitle(plan.fileName + " · Planung · Stand " + plan.version);
+  doc.setTitle(
+    plan.fileName + " · Rev. " + plan.revision.index + " · Planung · Stand " + plan.version,
+  );
   doc.setCreator("InfraLink");
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   for (const [index, source] of original.getPages().entries()) {
     const target = await background(doc, source);
     markers(target, index + 1, plan, bold, await backgroundFor?.(index + 1));
   }
-  legend(doc, plan, await doc.embedFont(StandardFonts.Helvetica), bold);
+  const regular = await doc.embedFont(StandardFonts.Helvetica);
+  legend(doc, plan, regular, bold);
+  caseLegend(doc, plan, regular, bold);
   return doc.save();
 }

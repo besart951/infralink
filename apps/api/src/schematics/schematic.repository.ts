@@ -1,7 +1,7 @@
 import { planDelta, planRowLabels } from "@infralink/domain";
 import type { Schematic } from "@infralink/domain";
 import { Injectable } from "@nestjs/common";
-import { and, desc, eq, inArray, lt } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import { recordChange } from "../db/change-log.ts";
 import type { TenantTx } from "../db/database.ts";
 import {
@@ -18,12 +18,40 @@ import {
   bacnetObjects as objects,
   projectSchematics as plans,
 } from "../db/schema/index.ts";
-import type { SchematicLink } from "../db/schema/schematics.ts";
+import type { PlanCase, SeriesHeading, SchematicLink } from "../db/schema/schematics.ts";
 import { projectVisibility } from "../db/visibility.ts";
 import type { Actor } from "../structure/actor.ts";
 
 const summary = { id: plans.id, version: plans.version, fileName: plans.fileName };
+const revisionColumns = {
+  seriesId: plans.seriesId,
+  heading: plans.heading,
+  status: plans.status,
+  revisionIndex: plans.revisionIndex,
+  updatedAt: plans.updatedAt,
+};
+type Heading = Pick<typeof plans.$inferSelect, keyof typeof revisionColumns | "fileName">;
+export function planRevision(row: Heading) {
+  return {
+    seriesId: row.seriesId,
+    status: row.status,
+    index: row.revisionIndex,
+    updatedAt: row.updatedAt.toISOString(),
+    ...(row.heading ?? { number: "", title: row.fileName.replace(/\.pdf$/i, ""), trade: "" }),
+  };
+}
+type RevisionUpdate = {
+  status?: typeof plans.$inferSelect.status;
+  cases?: ReadonlyArray<PlanCase>;
+  frozenLinks?: unknown;
+  revisionLog?: ReadonlyArray<string>;
+};
 const detail = {
+  ...revisionColumns,
+  initialDrawing: plans.initialDrawing,
+  frozenLinks: plans.frozenLinks,
+  cases: plans.cases,
+  revisionLog: plans.revisionLog,
   ...summary,
   projectId: plans.projectId,
   drawing: plans.drawing,
@@ -38,6 +66,11 @@ function audit(plan: PlanRow, fields: Record<string, string>, rows: ReadonlySet<
     fields,
     labels: planRowLabels(plan.drawing, rows),
     version: plan.version,
+    series: plan.seriesId,
+    index: plan.revisionIndex,
+    status: plan.status,
+    decisions: plan.revisionLog,
+    cases: plan.cases.map((c) => JSON.stringify(c)),
     positions: plan.drawing.positions.map((p) => p.id),
     rooms: plan.drawing.rooms.length,
     zones: plan.drawing.zones.length,
@@ -127,6 +160,31 @@ export class SchematicRepository {
     return new Map(rows.map((r) => [r.id, r.name]));
   }
 
+  /** FA-812 · Vor dem ersten Lesen des Archivs sämtliche Geräte und Schrankzuordnungen
+   * gemeinsam sperren. Objektänderungen passieren immer über das versionierte Feldgerät. */
+  async lockSnapshot(tx: TenantTx, tenantId: string, projectId: string, ids: Array<string>) {
+    if (!ids.length) {
+      return;
+    }
+    await tx
+      .select({ id: devices.id })
+      .from(devices)
+      .innerJoin(spsControllers, eq(spsControllers.id, devices.controllerId))
+      .innerJoin(
+        projectControlCabinets,
+        eq(projectControlCabinets.controlCabinetId, spsControllers.controlCabinetId),
+      )
+      .innerJoin(plants, eq(plants.id, devices.plantId))
+      .where(
+        and(
+          eq(devices.tenantId, tenantId),
+          eq(projectControlCabinets.projectId, projectId),
+          inArray(devices.id, ids),
+        ),
+      )
+      .orderBy(devices.id)
+      .for("share", { of: [devices, spsControllers, projectControlCabinets, plants] });
+  }
   /** FA-805 · Keine fremden Geräte ausgeben, auch wenn der Schrank später das Projekt wechselt. */
   async linked(tx: TenantTx, projectId: string, ids: Array<string>) {
     const rows = await tx
@@ -198,12 +256,41 @@ export class SchematicRepository {
     }
     return rows.map((row) => ({ ...row, objects: byDevice.get(row.id) ?? [] }));
   }
-  list(tx: TenantTx, projectId: string) {
-    return tx
-      .select(summary)
+  async list(tx: TenantTx, projectId: string) {
+    const rows = await tx
+      .select({ ...summary, ...revisionColumns, cases: plans.cases })
       .from(plans)
       .where(eq(plans.projectId, projectId))
       .orderBy(desc(plans.updatedAt), plans.id);
+    return {
+      plans: rows.map(({ id, version, fileName }) => ({ id, version, fileName })),
+      revisions: rows.map((r) => ({
+        id: r.id,
+        ...planRevision(r),
+        openCases: r.cases.filter((c) => c.action === "defer").length,
+      })),
+    };
+  }
+  async existsIndex(
+    tx: TenantTx,
+    tenantId: string,
+    projectId: string,
+    seriesId: string,
+    idx: string,
+  ) {
+    const rows = await tx
+      .select({ id: plans.id })
+      .from(plans)
+      .where(
+        and(
+          eq(plans.projectId, projectId),
+          eq(plans.tenantId, tenantId),
+          eq(plans.seriesId, seriesId),
+          sql`lower(${plans.revisionIndex})=lower(${idx})`,
+        ),
+      )
+      .limit(1);
+    return rows.length > 0;
   }
   async file(tx: TenantTx, projectId: string, id: string) {
     const [row] = await tx
@@ -224,10 +311,24 @@ export class SchematicRepository {
     fileName: string,
     original: Buffer,
     drawing: Schematic,
+    heading: SeriesHeading | null,
+    revisionIndex: string,
+    parent?: PlanRow,
   ) {
     const [row] = await tx
       .insert(plans)
-      .values({ tenantId: actor.tenantId, projectId, fileName, original, drawing })
+      .values({
+        tenantId: actor.tenantId,
+        projectId,
+        fileName,
+        original,
+        drawing,
+        initialDrawing: drawing,
+        heading,
+        revisionIndex,
+        seriesId: parent?.seriesId,
+        status: parent ? "review" : "active",
+      })
       .returning(detail);
     if (!row) {
       throw new Error("Plan nicht gespeichert");
@@ -241,10 +342,11 @@ export class SchematicRepository {
     before: PlanRow,
     drawing: Schematic,
     links: ReadonlyArray<SchematicLink>,
+    revision: RevisionUpdate = {},
   ) {
     const [row] = await tx
       .update(plans)
-      .set({ drawing, links, version: before.version + 1, updatedAt: new Date() })
+      .set({ drawing, links, ...revision, version: before.version + 1, updatedAt: new Date() })
       .where(and(byProject(before.projectId, before.id), eq(plans.version, before.version)))
       .returning(detail);
     if (!row) {
@@ -258,6 +360,20 @@ export class SchematicRepository {
       before?.drawing ?? { pages: [], rooms: [], zones: [], positions: [] },
       row.drawing,
     );
+    if (row.status !== before?.status) {
+      if (before) {
+        delta.before["revision:status"] = JSON.stringify(before.status);
+      }
+      delta.after["revision:status"] = JSON.stringify(row.status);
+      delta.after["revision:index"] = JSON.stringify(row.revisionIndex);
+      if (row.revisionLog.length) {
+        delta.after["revision:choices"] = JSON.stringify(row.revisionLog);
+      }
+    }
+    if (before && JSON.stringify(row.cases) !== JSON.stringify(before.cases)) {
+      delta.before["revision:cases"] = JSON.stringify(before.cases);
+      delta.after["revision:cases"] = JSON.stringify(row.cases);
+    }
     const previous = new Map(before?.links.map((l) => [l.positionId, l]));
     const current = new Map(row.links.map((l) => [l.positionId, l]));
     for (const id of new Set([...previous.keys(), ...current.keys()])) {

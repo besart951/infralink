@@ -34,6 +34,7 @@ export function configureApp(app: INestApplication): void {
   const largeBodies = Router()
     .post("/controllers/:id/objects/bulk", json({ limit: "1mb" }))
     // FA-804 · Fundstellen und Polygone eines gesamten Plans gemeinsam speichern.
+    .post("/projects/:projectId/schematics/:id/activate", json({ limit: "2mb" }))
     .put("/projects/:projectId/schematics/:id", json({ limit: "2mb" }));
   app.use((req: Request, res: Response, next: NextFunction) => {
     // Express beantwortet OPTIONS sonst selbst, bevor die CORS-Prüfung des Web-Ursprungs greift.

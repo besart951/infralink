@@ -52,6 +52,17 @@ const position = {
   estimate: { AO: 0, DO: null, DI: 1, AI: null },
 };
 const plan: PlanData = {
+  revision: {
+    status: "active",
+    seriesId: "series",
+    number: "N1",
+    title: "Lüftung",
+    trade: "",
+    index: "A",
+    updatedAt: "2026-12-20T00:00:00Z",
+  },
+  initialDrawing: null,
+  cases: [],
   id: "plan",
   fileName: "Lüftung.pdf",
   version: 7,
@@ -128,4 +139,29 @@ test("T-19 · Gedrehte Seite als Vektorplan mit passender Legende exportieren un
   expect(result.getPage(0).getSize()).toEqual({ width: 580, height: 390 });
   expect(result.getPageCount()).toBe(3);
   expect(result.getTitle()).toContain("Stand 7");
+});
+
+test("FA-807 FA-812 · Klärfall aus der Vorgängerrevision erscheint in Excel und in der PDF-Legende", async () => {
+  const sample: PlanData = {
+    ...plan,
+    cases: [
+      {
+        origin: "vorgaenger",
+        previousId: "old-1",
+        label: "M05",
+        action: "defer",
+        note: "",
+        targetId: null,
+      },
+    ],
+  };
+  const book = await readXlsxFile(await (await planWorkbook(sample)).arrayBuffer());
+  const cases = JSON.stringify(book.find((s) => s.sheet === "Klärfälle")?.data);
+  expect(cases).toContain("M05");
+  expect(cases).toContain("old-1");
+  const pdf = await PDFDocument.create();
+  pdf.addPage([400, 600]);
+  const exported = await PDFDocument.load(await annotatePdf(await pdf.save(), sample));
+  expect(exported.getPageCount()).toBe(4);
+  expect(exported.getTitle()).toContain("Rev. A");
 });

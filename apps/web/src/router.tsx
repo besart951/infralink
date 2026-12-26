@@ -147,6 +147,14 @@ const schematicRoute = createRoute({
   ),
 });
 
+const comparisonRoute = createRoute({
+  getParentRoute: () => tenantRoute,
+  path: "/projekte/$projectId/plaene/$planId/vergleich/$fromId",
+  component: lazyRouteComponent(
+    () => import("./pages/schematics/PlanComparisonPage.tsx"),
+    "PlanComparisonPage",
+  ),
+});
 const catalogRoute = createRoute({
   getParentRoute: () => tenantRoute,
   path: "/katalog",
@@ -176,6 +184,7 @@ export const routeTree = rootRoute.addChildren([
     projectsRoute,
     schematicsRoute,
     schematicRoute,
+    comparisonRoute,
     catalogRoute,
     cabinetRoute,
     controllerRoute,

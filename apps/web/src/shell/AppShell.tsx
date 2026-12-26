@@ -59,8 +59,8 @@ export function AppShell() {
   const signOutAttempt = useRef(0);
   const planOpen = useRouterState({
     select: (state) =>
-      state.matches.some(
-        (match) => match.routeId === "/m/$tenantId/projekte/$projectId/plaene/$planId",
+      state.matches.some((match) =>
+        match.routeId.startsWith("/m/$tenantId/projekte/$projectId/plaene/$planId"),
       ),
   });
   /** Erst wegnavigieren (die Rückfrage bei ungespeicherten Änderungen kann das abbrechen), dann abmelden. */

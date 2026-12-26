@@ -1,5 +1,6 @@
 import { BACNET_OBJECT_TYPES, PLAN_LIMITS, outlineArea } from "@infralink/domain";
 import { createDeviceBody } from "../devices/field-device.schemas.ts";
+import { CASE_STATES, REVISION_STATES } from "../db/schema/schematics.ts";
 import { z } from "zod";
 
 const text = (max: number) =>
@@ -18,7 +19,7 @@ const version = z.int().positive();
 const unique = (rows: ReadonlyArray<{ id: string }>) =>
   new Set(rows.map((row) => row.id)).size === rows.length;
 
-const drawingSchema = z
+export const drawingSchema = z
   .strictObject({
     pages: z
       .array(
@@ -82,8 +83,34 @@ const drawingSchema = z
     );
   });
 
+const revisionHeading = z.strictObject({
+  number: text(80),
+  title,
+  trade: text(80),
+  index: text(40)
+    .transform((v) => v.trim())
+    .pipe(z.string().min(1)),
+});
+const identifier = z.strictObject({ id: z.uuid(), version });
+const revisionInput = revisionHeading.extend({ parent: identifier.optional() });
+export type RevisionInput = z.infer<typeof revisionInput>;
 export const uploadBody = z
   .strictObject({
+    revision: z
+      .string()
+      .transform((raw, ctx) => {
+        try {
+          const parsed = revisionInput.safeParse(JSON.parse(raw));
+          if (parsed.success) {
+            return parsed.data;
+          }
+        } catch {
+          /* Eine gemeinsame Meldung bei ungültigem JSON und falschem Format. */
+        }
+        ctx.addIssue({ code: "custom", message: "Bitte Planreihe und Revisionsindex prüfen." });
+        return z.NEVER;
+      })
+      .optional(),
     drawing: z.string().transform((raw, ctx) => {
       try {
         const parsed = drawingSchema.safeParse(JSON.parse(raw));
@@ -104,6 +131,7 @@ export const uploadBody = z
   .meta({
     required: ["file", "drawing"],
     properties: {
+      revision: { type: "string", description: "Revisionsangaben als JSON (FA-809)" },
       file: { type: "string", format: "binary" },
       drawing: { type: "string", description: "Planstand als JSON (FA-801)" },
     },
@@ -129,7 +157,61 @@ export const saveBody = z.strictObject({ version, drawing: drawingSchema });
 export type SaveBody = z.infer<typeof saveBody>;
 export const savedSchema = z.object({ id: z.uuid(), version });
 const summarySchema = savedSchema.extend({ fileName: z.string() });
-export const listSchema = z.object({ canEdit: z.boolean(), plans: z.array(summarySchema) });
+const revisionSchema = z.object({
+  number: z.string(),
+  title: z.string(),
+  trade: z.string(),
+  index: z.string(),
+  seriesId: z.uuid(),
+  status: z.enum(REVISION_STATES),
+  updatedAt: z.iso.datetime(),
+});
+export const listSchema = z.object({
+  canEdit: z.boolean(),
+  plans: z.array(summarySchema),
+  revisions: z.array(revisionSchema.extend({ id: z.uuid(), openCases: z.int() })),
+});
+const caseSchema = z.object({
+  origin: z.uuid(),
+  previousId: key,
+  label: z.string(),
+  action: z.enum(CASE_STATES),
+  targetId: key.nullable(),
+  note: z.string(),
+});
+const match = z.strictObject({
+  previousId: key,
+  action: z.literal("match"),
+  targetId: key,
+  corrections: z.boolean(),
+  link: z.boolean(),
+  deviceVersion: version.optional(),
+  keepDifferentLink: z.boolean().optional(),
+});
+const disposition = z.strictObject({ previousId: key, action: z.enum(["defer", "remove"]) });
+export const activationBody = z.strictObject({
+  previous: identifier,
+  version,
+  decisions: z.array(z.union([match, disposition])).max(PLAN_LIMITS.positions),
+  choices: z
+    .array(
+      z.strictObject({
+        key: text(200),
+        select: z.enum(["prior", "revision", "custom"]),
+        value: text(2000).optional(),
+      }),
+    )
+    .max(50_000),
+});
+export type ActivationBody = z.infer<typeof activationBody>;
+export const resolveBody = z.strictObject({
+  version,
+  origin: z.uuid(),
+  previousId: key,
+  targetId: key.nullable(),
+  note: text(500).refine((v) => v.trim().length > 0),
+});
+export type ResolveBody = z.infer<typeof resolveBody>;
 const linkedDevice = z.object({
   id: z.uuid(),
   name: z.string(),
@@ -161,19 +243,23 @@ const linkedDevice = z.object({
     }),
   ),
 });
+export const linksSchema = z.array(
+  z.object({
+    positionId: key,
+    kind: z.enum(["link", "create"]),
+    confirmedAt: z.iso.datetime(),
+    confirmedBy: z.string().nullable(),
+    device: linkedDevice.nullable(),
+  }),
+);
 export const detailSchema = summarySchema.extend({
   canEdit: z.boolean(),
   canReadHistory: z.boolean(),
   drawing: drawingSchema,
-  links: z.array(
-    z.object({
-      positionId: key,
-      kind: z.enum(["link", "create"]),
-      confirmedAt: z.iso.datetime(),
-      confirmedBy: z.string().nullable(),
-      device: linkedDevice.nullable(),
-    }),
-  ),
+  links: linksSchema,
+  revision: revisionSchema,
+  initialDrawing: drawingSchema.nullable(),
+  cases: z.array(caseSchema),
 });
 export const unlinkBody = z.strictObject({ version, positionId: key });
 export type UnlinkBody = z.infer<typeof unlinkBody>;

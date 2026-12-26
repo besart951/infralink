@@ -1,5 +1,5 @@
 import type { PlanVectors } from "@infralink/domain";
-import { PLAN_LIMITS, analyseSchematic, ok, err } from "@infralink/domain";
+import { PLAN_LIMITS, analyseSchematic, planHeader, ok, err } from "@infralink/domain";
 import { getDocument, GlobalWorkerOptions } from "pdfjs-dist/legacy/build/pdf.mjs";
 import workerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 import { planVectors } from "./plan-vectors.ts";
@@ -54,7 +54,7 @@ export async function inspectPdf(file: File) {
         "Zu viele Fundstellen für einen Plan. Bitte die Seiten auf mehrere Dateien verteilen.",
       );
     }
-    return ok({ file, drawing, manual });
+    return ok({ file, drawing, manual, header: planHeader(file.name, pages[0]) });
   } catch {
     return err("PDF nicht lesbar. Bitte eine gültige Datei ohne Passwort wählen.");
   } finally {

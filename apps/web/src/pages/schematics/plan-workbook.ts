@@ -28,6 +28,7 @@ function sheet(name: string, columns: Array<string>, rows: SheetData) {
 }
 
 /** FA-807 · Keine Formeln aus unkontrollierten Plantexten, keine Daten in B5 oder EDE übertragen. */
+import { caseState, revisionState } from "./plan-review.ts";
 export function planWorkbook(plan: PlanData) {
   const { drawing, links } = plan;
   const io = planIo(
@@ -80,6 +81,15 @@ export function planWorkbook(plan: PlanData) {
   }
   for (const q of planQuestions(drawing)) {
     questions.push([q.page, q.positionId ? numbers.get(q.positionId) : null, q.message]);
+  }
+  for (const c of plan.cases) {
+    questions.push([
+      null,
+      c.targetId ? numbers.get(c.targetId) : null,
+      [c.label, caseState[c.action], c.note].filter(Boolean).join(" · "),
+      c.origin,
+      c.previousId,
+    ]);
   }
   const zoneRows: SheetData = drawing.zones.map((z, i) => {
     const members = drawing.positions.filter((p) => p.zoneId === z.id);
@@ -160,6 +170,9 @@ export function planWorkbook(plan: PlanData) {
         ["Quelle", plan.fileName],
         ["Plan-ID", plan.id],
         ["Stand", plan.version],
+        ["Revisionsindex", plan.revision.index],
+        ["Plannummer", plan.revision.number],
+        ["Status", revisionState[plan.revision.status]],
         ["Seiten", drawing.pages.length],
         ["Planpositionen", positions.length],
         ["Regelzonen", zoneRows.length],
@@ -257,6 +270,10 @@ export function planWorkbook(plan: PlanData) {
         ["Bestätigt", ...HW_POINTS.map((k) => io.confirmed[k])],
       ],
     ),
-    sheet("Klärfälle", ["Seite", "Position", "Frage"], questions),
+    sheet(
+      "Klärfälle",
+      ["Seite", "Position", "Frage", "Ausgangsplan", "Ausgangsposition"],
+      questions,
+    ),
   ]).toBlob();
 }

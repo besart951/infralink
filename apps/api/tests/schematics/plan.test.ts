@@ -457,6 +457,45 @@ test("FA-806 FA-808 PR-01 T-18 · Vorschau, Freigabe und Verknüpfung laufen ato
     .expect(200);
   await useVariant((await post()).previewKey).expect(201);
   expect((await admin.query("select id from field_device")).rowCount).toBe(2);
+  // FA-812 · Nur ausdrücklich gewählte Verknüpfungen wechseln mit der Revision.
+  const oldPlan = idVersion.parse((await revisionPdf("P1").expect(201)).body);
+  const linkedPath = url + "/" + oldPlan.id;
+  await h.call(planner, "post", linkedPath + "/confirm", existing).expect(201);
+  const previous = { id: oldPlan.id, version: 2 };
+  const newPlan = idVersion.parse((await revisionPdf("P2", previous).expect(201)).body);
+  const newPath = url + "/" + newPlan.id;
+  const switchPlan = (deviceVersion: number) =>
+    h.call(planner, "post", newPath + "/activate", {
+      version: 1,
+      previous,
+      choices: [],
+      decisions: [
+        {
+          previousId: "mark-1",
+          targetId: "mark-1",
+          action: "match",
+          corrections: true,
+          link: true,
+          deviceVersion,
+        },
+      ],
+    });
+  await switchPlan(2).expect(409);
+  expect((await h.call(owner, "get", linkedPath).expect(200)).body).toMatchObject({
+    revision: { status: "active" },
+  });
+  await switchPlan(1).expect(200);
+  const frozen = { id: saved.deviceId, version: 1, objects: preview.objects };
+  expect((await h.call(owner, "get", linkedPath).expect(200)).body).toMatchObject({
+    canEdit: false,
+    revision: { status: "archived" },
+    links: [{ device: frozen }],
+  });
+  expect((await h.call(owner, "get", newPath).expect(200)).body).toMatchObject({
+    revision: { status: "active" },
+    links: [{ device: frozen }],
+  });
+  await h.call(planner, "post", linkedPath + "/unlink", { ...detach, version: 3 }).expect(409);
   // Ein aus dem Projekt entfernter Schrank darf keine Ausführungsdaten mehr verraten.
   await admin.query(
     "delete from project_control_cabinet where project_id=$1 and control_cabinet_id=$2",
@@ -511,3 +550,96 @@ test("FA-801 FA-806 FA-808 · abgeschlossene Projekte bleiben auch für Bauherrs
     })
     .expect(403);
 });
+
+function revisionPdf(
+  index: string,
+  parent?: { id: string; version: number },
+  state: unknown = drawing,
+) {
+  return h
+    .call(planner, "post", url)
+    .field("drawing", JSON.stringify(state))
+    .field(
+      "revision",
+      JSON.stringify({ index, number: "HLK-1", title: "Büro", trade: "Lüftung", parent }),
+    )
+    .attach("file", file, "Nord.pdf");
+}
+test("FA-809 FA-812 T-20 · Revision erst nach Prüfung aktivieren, Vorgänger eingefroren und Fälle bewusst offen", async () => {
+  const a = idVersion.parse((await revisionPdf("A").expect(201)).body);
+  const b = idVersion.parse((await revisionPdf("B", a).expect(201)).body);
+  await revisionPdf("b", a).expect(409);
+  const path = url + "/" + b.id;
+  const get = async (id: string) =>
+    (await h.call(planner, "get", url + "/" + id).expect(200)).body as unknown;
+  expect(await get(b.id)).toMatchObject({
+    revision: { index: "B", status: "review" },
+    canEdit: true,
+  });
+  const activate = {
+    previous: a,
+    version: b.version,
+    decisions: [{ previousId: "mark-1", action: "defer" }],
+    choices: [],
+  };
+  await h
+    .call(reader, "post", path + "/activate")
+    .send(activate)
+    .expect(403);
+  await h
+    .call(outsider, "post", path + "/activate")
+    .send(activate)
+    .expect(404);
+  await h
+    .call(owner, "post", path + "/activate")
+    .send({ ...activate, decisions: [] })
+    .expect(422);
+  await h
+    .call(owner, "put", url + "/" + a.id)
+    .send({ version: a.version, drawing })
+    .expect(200);
+  await h
+    .call(owner, "post", path + "/activate")
+    .send(activate)
+    .expect(409);
+  expect(await get(a.id)).toMatchObject({ revision: { status: "active" } });
+  const next = { ...activate, previous: { id: a.id, version: 2 } };
+  await h
+    .call(planner, "post", path + "/activate")
+    .send(next)
+    .expect(200);
+  expect(await get(a.id)).toMatchObject({
+    revision: { status: "archived" },
+    version: 3,
+    canEdit: false,
+  });
+  expect(await get(b.id)).toMatchObject({
+    revision: { status: "active" },
+    version: 2,
+    cases: [{ action: "defer", previousId: "mark-1" }],
+  });
+  await h
+    .call(owner, "put", url + "/" + a.id)
+    .send({ version: 3, drawing })
+    .expect(409);
+  await h
+    .call(owner, "post", path + "/activate")
+    .send(next)
+    .expect(409);
+  const close = {
+    version: 2,
+    origin: a.id,
+    previousId: "mark-1",
+    targetId: "mark-1",
+    note: "Symbol nachmarkiert",
+  };
+  await h.call(reader, "post", path + "/resolve", close).expect(403);
+  await h.call(owner, "post", path + "/resolve", { ...close, targetId: "missing" }).expect(422);
+  await h.call(owner, "post", path + "/resolve", close).expect(200);
+  await h.call(owner, "post", path + "/resolve", close).expect(409);
+  expect(await get(b.id)).toMatchObject({
+    version: 3,
+    cases: [{ action: "resolved", targetId: "mark-1", note: close.note }],
+    links: [],
+  });
+}, 45_000);

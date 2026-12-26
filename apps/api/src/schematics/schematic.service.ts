@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { Result, Schematic } from "@infralink/domain";
 import {
+  reconcileRevision,
   buildFieldDeviceName,
   formatGaDevice,
   cabinetRole,
@@ -20,15 +21,27 @@ import { LockRepository } from "../realtime/lock.repository.ts";
 import { ObjectNameRepository } from "../structure/object-names.repository.ts";
 import { ProjectRepository } from "../structure/project.repository.ts";
 import type { TenantContext } from "../tenancy/tenant-context.ts";
-import { SchematicRepository } from "./schematic.repository.ts";
+import { planRevision, SchematicRepository } from "./schematic.repository.ts";
 import type { PlanRow } from "./schematic.repository.ts";
-import type { ConfirmBody, SaveBody, UnlinkBody } from "./schematic.schemas.ts";
+import type { PlanCase, SchematicLink } from "../db/schema/schematics.ts";
+import { drawingSchema, linksSchema } from "./schematic.schemas.ts";
+import type {
+  ActivationBody,
+  RevisionInput,
+  ResolveBody,
+  ConfirmBody,
+  SaveBody,
+  UnlinkBody,
+} from "./schematic.schemas.ts";
 
 export type PlanFailure =
   | {
       readonly code:
         | "NOT_FOUND"
         | "FORBIDDEN"
+        | "DUPLICATE_INDEX"
+        | "ARCHIVED"
+        | "REVIEW_REQUIRED"
         | "INVALID_PLAN"
         | "PDF_BUSY"
         | "VERSION_CONFLICT"
@@ -148,7 +161,7 @@ export class SchematicService {
 
   list(context: TenantContext, projectId: string) {
     return this.access(context, projectId, false, async (tx, canEdit) =>
-      ok({ canEdit, plans: await this.plans.list(tx, projectId) }),
+      ok({ canEdit, ...(await this.plans.list(tx, projectId)) }),
     );
   }
 
@@ -182,8 +195,14 @@ export class SchematicService {
         version: row.version,
         fileName: row.fileName,
         drawing: row.drawing,
-        links: await this.readLinks(tx, context, row),
-        canEdit,
+        links:
+          row.status === "archived"
+            ? linksSchema.parse(row.frozenLinks)
+            : linksSchema.parse(await this.readLinks(tx, context, row)),
+        revision: planRevision(row),
+        cases: row.cases,
+        initialDrawing: row.initialDrawing,
+        canEdit: canEdit && row.status !== "archived",
         canReadHistory,
       });
     });
@@ -244,6 +263,7 @@ export class SchematicService {
     fileName: string,
     original: Buffer,
     drawing: Schematic,
+    revision?: RevisionInput,
   ) {
     const allowed = await this.access(context, projectId, false, async (_tx, canEdit) =>
       ok(canEdit),
@@ -267,9 +287,51 @@ export class SchematicService {
       this.runningChecks--;
     }
     // Während der Dateiprüfung keine DB-Sperre halten. Rechte und Projektstand beim Schreiben neu lesen.
-    return this.access(context, projectId, true, async (tx) =>
-      ok(await this.plans.insert(tx, actor(context), projectId, fileName, original, drawing)),
-    );
+    return this.access(context, projectId, true, async (tx) => {
+      const parentRef = revision?.parent;
+      const parent = parentRef
+        ? await this.plans.find(tx, projectId, parentRef.id, true)
+        : undefined;
+      if (parentRef) {
+        if (!parent) {
+          return err({ code: "NOT_FOUND" });
+        }
+        if (parent.status !== "active" || parent.version !== parentRef.version) {
+          return err({ code: "VERSION_CONFLICT" });
+        }
+        if (
+          await this.plans.existsIndex(
+            tx,
+            context.tenantId,
+            projectId,
+            parent.seriesId,
+            revision.index,
+          )
+        ) {
+          return err({ code: "DUPLICATE_INDEX" });
+        }
+      }
+      const heading = revision
+        ? {
+            title: revision.title.trim(),
+            trade: revision.trade.trim(),
+            number: revision.number.trim(),
+          }
+        : null;
+      return ok(
+        await this.plans.insert(
+          tx,
+          actor(context),
+          projectId,
+          fileName,
+          original,
+          drawing,
+          heading,
+          revision?.index ?? "1",
+          parent,
+        ),
+      );
+    });
   }
 
   private change<T>(
@@ -284,10 +346,172 @@ export class SchematicService {
       if (!before) {
         return err({ code: "NOT_FOUND" });
       }
+      if (before.status === "archived") {
+        return err({ code: "ARCHIVED" });
+      }
       if (before.version !== version) {
         return err({ code: "VERSION_CONFLICT" });
       }
       return work(tx, before);
+    });
+  }
+
+  /** FA-812 · Die API berechnet die Vorschau unter der Projektsperre aus beiden gespeicherten Zeichnungen neu. */
+  activate(context: TenantContext, projectId: string, id: string, body: ActivationBody) {
+    return this.change(context, projectId, id, body.version, async (tx, next) => {
+      const before = await this.plans.find(tx, projectId, body.previous.id, true);
+      if (!before || before.seriesId !== next.seriesId) {
+        return err({ code: "NOT_FOUND" });
+      }
+      if (
+        next.status !== "review" ||
+        before.status !== "active" ||
+        before.version !== body.previous.version
+      ) {
+        return err({ code: "VERSION_CONFLICT" });
+      }
+      const merged = reconcileRevision(
+        before.initialDrawing,
+        before.drawing,
+        next.drawing,
+        body.decisions,
+        body.choices,
+        next.initialDrawing,
+      );
+      if (!merged.ok || merged.value.unresolved) {
+        return err({ code: "REVIEW_REQUIRED" });
+      }
+      const available = new Set(merged.value.fields.map((f) => f.key));
+      if (body.choices.some((c) => !available.delete(c.key))) {
+        return err({ code: "REVIEW_REQUIRED" });
+      }
+      const checked = drawingSchema.safeParse(merged.value.drawing);
+      if (!checked.success) {
+        return err({ code: "REVIEW_REQUIRED" });
+      }
+      await this.plans.lockSnapshot(tx, context.tenantId, projectId, [
+        ...new Set([...before.links, ...next.links].map((l) => l.deviceId)),
+      ]);
+      const snapshot = linksSchema.parse(await this.readLinks(tx, context, before));
+      const transfer = await this.transfer(tx, context, before, next, body, snapshot);
+      if (!transfer.ok) {
+        return transfer;
+      }
+      const by = actor(context);
+      await this.plans.update(tx, by, before, before.drawing, before.links, {
+        status: "archived",
+        frozenLinks: snapshot,
+      });
+      return ok(
+        await this.plans.update(tx, by, next, checked.data, transfer.value.links, {
+          status: "active",
+          cases: transfer.value.cases,
+          revisionLog: [
+            JSON.stringify(body.previous),
+            ...body.decisions.map((d) => JSON.stringify(d)),
+            ...body.choices.map((c) => JSON.stringify(c)),
+          ],
+        }),
+      );
+    });
+  }
+
+  private async transfer(
+    tx: TenantTx,
+    context: TenantContext,
+    before: PlanRow,
+    next: PlanRow,
+    body: ActivationBody,
+    snapshot: ReturnType<typeof linksSchema.parse>,
+  ): Promise<Outcome<{ links: Array<SchematicLink>; cases: Array<PlanCase> }>> {
+    const links = [...next.links],
+      now = new Date().toISOString();
+    const existing = new Map(links.map((l) => [l.positionId, l]));
+    const devices = new Map(snapshot.map((l) => [l.positionId, l.device]));
+    const positions = new Map(before.drawing.positions.map((p) => [p.id, p]));
+    const cases = before.cases.filter((c) => c.action === "defer");
+    const transferring = new Set<string>();
+    for (const d of body.decisions) {
+      const p = positions.get(d.previousId);
+      if (!p) {
+        return err({ code: "REVIEW_REQUIRED" });
+      }
+      if (d.action !== "match") {
+        cases.push({
+          origin: before.id,
+          previousId: p.id,
+          action: d.action,
+          label: p.bmk || p.label,
+          note: "",
+          targetId: null,
+        });
+        continue;
+      }
+      const device = devices.get(d.previousId);
+      const prior = existing.get(d.targetId);
+      if (
+        prior &&
+        devices.has(d.previousId) &&
+        prior.deviceId !== device?.id &&
+        !d.keepDifferentLink
+      ) {
+        return err({ code: "REVIEW_REQUIRED" });
+      }
+      if (!d.link) {
+        continue;
+      }
+      if (!device || device.version !== d.deviceVersion) {
+        return err({ code: "STALE_PREVIEW" });
+      }
+      if (prior) {
+        if (prior.deviceId !== device.id) {
+          return err({ code: "LINKED" });
+        }
+        continue;
+      }
+      transferring.add(device.id);
+      links.push({
+        positionId: d.targetId,
+        deviceId: device.id,
+        kind: "link",
+        confirmedAt: now,
+        userId: context.userId,
+      });
+    }
+    if (transferring.size) {
+      const holder = await this.locks.heldByOther(tx, [...transferring], context.userId);
+      if (holder) {
+        return err({ code: "DEVICE", error: { code: "LOCKED", holder } });
+      }
+    }
+    return ok({ links, cases });
+  }
+
+  resolve(context: TenantContext, projectId: string, id: string, body: ResolveBody) {
+    return this.change(context, projectId, id, body.version, async (tx, row) => {
+      const target = row.cases.find(
+        (c) => c.origin === body.origin && c.previousId === body.previousId && c.action === "defer",
+      );
+      if (
+        row.status !== "active" ||
+        !target ||
+        (body.targetId && !row.drawing.positions.some((p) => p.id === body.targetId))
+      ) {
+        return err({ code: "REVIEW_REQUIRED" });
+      }
+      const cases = row.cases.map((c): PlanCase =>
+        c === target
+          ? {
+              ...c,
+              action: body.targetId ? "resolved" : "remove",
+              targetId: body.targetId,
+              note: body.note.trim(),
+            }
+          : c,
+      );
+      return ok(
+        await this.plans.update(tx, actor(context), row, row.drawing, row.links, { cases }),
+      );
     });
   }
 
