@@ -57,3 +57,21 @@ test("FA-801 · Dateifehler bleiben korrigierbar und liefern ein Ergebnis ohne U
     });
   }
 });
+
+test("FA-810 · BMK rechts neben Fühler am Textanfang erkennen, Mehrdeutigkeit bleibt offen", async () => {
+  const doc = await PDFDocument.create(),
+    page = doc.addPage([1000, 455]);
+  for (const x of [225, 555, 625]) {
+    page.drawText("T", { x, y: 260, size: 17 });
+  }
+  page.drawText("BMK: T01", { x: 244, y: 276, size: 13 });
+  page.drawText("BMK: T02", { x: 570, y: 276, size: 13 });
+  const task = getDocument({ data: await doc.save(), useSystemFonts: true });
+  try {
+    const parsed = await task.promise;
+    const result = analyseSchematic([await planVectors(await parsed.getPage(1))]);
+    expect(result.positions.map((p) => p.bmk)).toEqual(["T01", "", ""]);
+  } finally {
+    await task.destroy();
+  }
+});

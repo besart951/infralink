@@ -182,7 +182,8 @@ export async function planVectors(page: PDFPageProxy): Promise<PlanVectors> {
     }
     const half = (item.width * view.scale) / (2 * length);
     const mid = normal(view, e + half * a + 0.32 * c, f + half * b + 0.32 * d);
-    return onPage(mid) ? [{ ...mid, value: item.str.trim(), size }] : [];
+    const edge = normal(view, e + 0.32 * c, f + 0.32 * d);
+    return onPage(mid) ? [{ ...mid, edge, value: item.str.trim(), size }] : [];
   });
   return { texts, outlines: await outlines(page, view) };
 }

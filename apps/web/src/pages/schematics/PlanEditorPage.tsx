@@ -3,9 +3,9 @@ import { mergePlan, planDelta, outlineArea, PLAN_LIMITS } from "@infralink/domai
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import type { PDFDocumentProxy } from "pdfjs-dist";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { PlanData, PlanScope } from "../../api/plan-queries.ts";
-import { original, planKey, planQuery, savePlan } from "../../api/plan-queries.ts";
+import { planKey, planQuery, savePlan } from "../../api/plan-queries.ts";
 import { problemOf } from "../../api/problem.ts";
 import { sessionQuery, verifyDraftSession } from "../../api/queries.ts";
 import { Button, Dialog, DraftStatus, Tag } from "../../design-system/index.ts";
@@ -13,7 +13,8 @@ import type { FormState } from "../../drafts/DraftFormDialog.tsx";
 import { UnsavedChangesGuard } from "../../drafts/UnsavedChangesGuard.tsx";
 import { LoadError } from "../../feedback/LoadError.tsx";
 import { useNotify } from "../../feedback/toaster.tsx";
-import { openPdf } from "./pdf-loader.ts";
+import { usePlanPdf } from "./use-plan-pdf.ts";
+import { RevisionActions } from "./RevisionActions.tsx";
 import type { FieldState, Selection } from "./plan-edit.ts";
 import {
   focusRegion,
@@ -59,33 +60,8 @@ export function PlanEditorPage() {
 type PageProps = { readonly scope: PlanScope; readonly data: PlanData };
 
 function DocumentView({ scope, data, retry }: PageProps & { readonly retry: () => void }) {
-  const [doc, setDoc] = useState<PDFDocumentProxy>();
-  const [failed, setFailed] = useState(false);
-  const { tenantId, projectId, planId } = scope;
-  useEffect(() => {
-    const abort = new AbortController();
-    let task: ReturnType<typeof openPdf> | undefined;
-    void original({ tenantId, projectId, planId }, abort.signal)
-      .then(async (bytes) => {
-        if (abort.signal.aborted) {
-          return;
-        }
-        task = openPdf(bytes);
-        const pdf = await task.promise;
-        if (!abort.signal.aborted) {
-          setDoc(pdf);
-        }
-      })
-      .catch(() => {
-        if (!abort.signal.aborted) {
-          setFailed(true);
-        }
-      });
-    return () => {
-      abort.abort();
-      void task?.destroy();
-    };
-  }, [tenantId, projectId, planId]);
+  const { doc, failed } = usePlanPdf(scope);
+  const { tenantId, projectId } = scope;
   if (failed) {
     return (
       <div className="app-view">
@@ -343,7 +319,9 @@ function Editor({ scope, data, pdf }: PageProps & { readonly pdf: PDFDocumentPro
             ‹ Pläne
           </Link>
           <h2 title={data.fileName}>{data.fileName}</h2>
-          <Tag>Stand {baseVersion}</Tag>
+          <Tag>
+            Rev. {data.revision.index} · Stand {baseVersion}
+          </Tag>
           {draft ? <Tag>{itemCount(draft.fields.size, "Änderung", "Änderungen")}</Tag> : null}
         </div>
         <div className="plan-actions">
@@ -357,6 +335,7 @@ function Editor({ scope, data, pdf }: PageProps & { readonly pdf: PDFDocumentPro
               {conflict ? "Aktuellen Stand laden" : "Verwerfen"}
             </Button>
           ) : null}
+          <RevisionActions scope={scope} data={data} busy={!!mode || pending} />
           {data.canReadHistory ? (
             <Button onClick={() => setShowHistory(true)}>Verlauf</Button>
           ) : null}

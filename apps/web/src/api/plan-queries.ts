@@ -19,6 +19,7 @@ const params = ({ tenantId, projectId, planId }: PlanScope) => ({
   header: tenantHeader(tenantId),
 });
 
+export type PlanList = paths[typeof plans]["get"]["responses"][200]["content"]["application/json"];
 export function listQuery(scope: ProjectScope) {
   return queryOptions({
     queryKey: [...planKey(scope), "list"],
@@ -57,13 +58,35 @@ export async function original(scope: PlanScope, signal: AbortSignal) {
   );
 }
 
+const activate = "/projects/{projectId}/schematics/{id}/activate";
+export type Activation =
+  paths[typeof activate]["post"]["requestBody"]["content"]["application/json"];
+export async function activatePlan(scope: PlanScope, body: Activation) {
+  return unwrap(await api.POST(activate, { params: params(scope), body }));
+}
+const resolve = "/projects/{projectId}/schematics/{id}/resolve";
+export async function resolveCase(
+  scope: PlanScope,
+  body: paths[typeof resolve]["post"]["requestBody"]["content"]["application/json"],
+) {
+  return unwrap(await api.POST(resolve, { params: params(scope), body }));
+}
+export type SeriesInput = {
+  number: string;
+  title: string;
+  trade: string;
+  index: string;
+  parent?: { id: string; version: number };
+};
 export async function uploadPlan(
   { tenantId, projectId }: ProjectScope,
   file: File,
   drawing: Schematic,
+  revision: SeriesInput,
 ) {
   const form = new FormData();
   form.set("file", file);
+  form.set("revision", JSON.stringify(revision));
   form.set("drawing", JSON.stringify(drawing));
   return unwrap(
     await api.POST(plans, {

@@ -17,3 +17,13 @@ Begriffe für den Weg vom Prinzipschema zur geprüften GA-Objektliste. Das [Glos
 **I/O-Schätzung** ist die manuelle Vorbilanz einer **Planposition**. Ein unbekannter Bedarf bleibt offen. Die bestätigte Hardwarebilanz zählt die gespeicherten BACnet-Objekte nach ihren HW-Angaben.
 
 **Übernahme** verknüpft eine **Planposition** ausdrücklich mit einem vorhandenen Feldgerät oder erzeugt dazu ein neues Feldgerät aus einer freigegebenen Vorlage.
+
+**Planreihe** fasst die aufeinanderfolgenden Lieferungen eines Prinzipschemas in einem Projekt zusammen.
+
+**Planrevision** ist eine einzelne Lieferung mit eigenem Index und PDF. Bearbeitungsschritte ihres Planungsstands ändern den Index nicht.
+
+**Aktivierung** macht die geprüfte Planrevision zum aktuellen Arbeitsstand. Der Vorgänger bleibt mit dem damaligen Gerätestand archiviert. Die technische Abnahme eines Controllers ist davon unabhängig.
+
+**Klärfall** ist eine offene fachliche Frage, etwa eine fehlende Planposition. Eine bewusste Zurückstellung lässt sie auch nach der Aktivierung sichtbar.
+
+**Fundstelle** bezeichnet eine Position auf einer bestimmten Planseite. Mehrere Fundstellen können dasselbe bestätigte Feldgerät zeigen.

@@ -32,6 +32,8 @@ import { TenantHeader, ZodResponse } from "../http/openapi.ts";
 import type { TenantContext } from "../tenancy/tenant-context.ts";
 import { CurrentTenant, TenantGuard } from "../tenancy/tenant-context.ts";
 import {
+  activationBody,
+  resolveBody,
   confirmBody,
   confirmedSchema,
   detailSchema,
@@ -42,7 +44,14 @@ import {
   unlinkBody,
   savedSchema,
 } from "./schematic.schemas.ts";
-import type { ConfirmBody, SaveBody, UnlinkBody, UploadBody } from "./schematic.schemas.ts";
+import type {
+  ActivationBody,
+  ResolveBody,
+  ConfirmBody,
+  SaveBody,
+  UnlinkBody,
+  UploadBody,
+} from "./schematic.schemas.ts";
 import { SchematicService } from "./schematic.service.ts";
 import type { PlanFailure } from "./schematic.service.ts";
 
@@ -59,6 +68,16 @@ function unwrap<T>(result: Result<T, PlanFailure>) {
       throw apiError(404, code, "Projekt oder Plan nicht verfügbar.");
     case "FORBIDDEN":
       throw apiError(403, code, "Sie dürfen dieses Projekt nur lesen.");
+    case "DUPLICATE_INDEX":
+      throw apiError(409, code, "Dieser Index ist in der Planreihe bereits vergeben.");
+    case "ARCHIVED":
+      throw apiError(409, code, "Diese Planrevision ist archiviert und schreibgeschützt.");
+    case "REVIEW_REQUIRED":
+      throw apiError(
+        422,
+        code,
+        "Bitte Fundstellen, Auswahl und offene Konflikte im Vergleich prüfen.",
+      );
     case "PDF_BUSY":
       throw apiError(
         503,
@@ -122,7 +141,7 @@ export class SchematicController {
   @ApiConsumes("multipart/form-data")
   @UseInterceptors(
     FileInterceptor("file", {
-      limits: { fileSize: PLAN_LIMITS.bytes, fieldSize: 2 * 1024 * 1024, files: 1, fields: 1 },
+      limits: { fileSize: PLAN_LIMITS.bytes, fieldSize: 2 * 1024 * 1024, files: 1, fields: 2 },
     }),
   )
   @ZodResponse(201, savedSchema)
@@ -137,7 +156,9 @@ export class SchematicController {
     }
     const decoded = Buffer.from(file.originalname, "latin1").toString("utf8");
     const name = decoded.includes("\ufffd") ? file.originalname : decoded;
-    return unwrap(await this.plans.create(context, projectId, name, file.buffer, body.drawing));
+    return unwrap(
+      await this.plans.create(context, projectId, name, file.buffer, body.drawing, body.revision),
+    );
   }
 
   @Get(":id")
@@ -184,6 +205,28 @@ export class SchematicController {
     });
   }
 
+  @Post(":id/activate")
+  @HttpCode(200)
+  @ZodResponse(200, savedSchema)
+  async activate(
+    @CurrentTenant() context: TenantContext,
+    @Param("projectId", ParseUUIDPipe) projectId: string,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body({ schema: activationBody }) body: ActivationBody,
+  ) {
+    return unwrap(await this.plans.activate(context, projectId, id, body));
+  }
+  @Post(":id/resolve")
+  @HttpCode(200)
+  @ZodResponse(200, savedSchema)
+  async resolve(
+    @CurrentTenant() context: TenantContext,
+    @Param("projectId", ParseUUIDPipe) projectId: string,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body({ schema: resolveBody }) body: ResolveBody,
+  ) {
+    return unwrap(await this.plans.resolve(context, projectId, id, body));
+  }
   @Post(":id/confirm")
   @ZodResponse(201, confirmedSchema)
   async confirm(
