@@ -1,6 +1,7 @@
 import { BACNET_OBJECT_TYPES, PLAN_LIMITS, outlineArea } from "@infralink/domain";
 import { createDeviceBody } from "../devices/field-device.schemas.ts";
-import { CASE_STATES, REVISION_STATES } from "../db/schema/schematics.ts";
+import { REVISION_STATES } from "@infralink/domain";
+import { CASE_STATES } from "../db/schema/schematics.ts";
 import { z } from "zod";
 
 const text = (max: number) =>
@@ -252,11 +253,67 @@ export const linksSchema = z.array(
     device: linkedDevice.nullable(),
   }),
 );
+const site = z.object({
+  planId: z.uuid(),
+  title: z.string(),
+  number: z.string(),
+  index: z.string(),
+  positionId: key,
+  ordinal: version,
+  page: version,
+  bmk: z.string(),
+  label: z.string(),
+});
+export const portfolioSchema = z.object({
+  plans: z.int(),
+  positions: z.int(),
+  devices: z.int(),
+  objects: z.int(),
+  unconfirmed: z.int(),
+  confirmed: z.object({ DO: z.int(), AO: z.int(), DI: z.int(), AI: z.int() }),
+  issues: z.int(),
+  total: z.int(),
+  occurrences: z.array(
+    site.extend({
+      deviceId: z.uuid(),
+      deviceName: z.string(),
+      conflicts: z.array(z.string()),
+      signal: z.string(),
+      communication: z.string(),
+    }),
+  ),
+});
+export const deviceSitesSchema = z.array(
+  site.extend({
+    projectId: z.uuid(),
+    projectName: z.string(),
+    status: z.enum(REVISION_STATES),
+  }),
+);
+const pairSchema = z.object({
+  previousId: key,
+  action: z.enum(["match", "remove", "defer"]),
+  targetId: key.optional(),
+});
+export function previousPositions(log: ReadonlyArray<string>) {
+  const [source, ...rows] = log;
+  if (!source) {
+    return undefined;
+  }
+  const { id } = identifier.parse(JSON.parse(source));
+  const pairs = rows.flatMap((raw) => {
+    const part = pairSchema.safeParse(JSON.parse(raw));
+    return part.success ? [part.data] : [];
+  });
+  return { id, pairs };
+}
 export const detailSchema = summarySchema.extend({
   canEdit: z.boolean(),
   canReadHistory: z.boolean(),
   drawing: drawingSchema,
   links: linksSchema,
+  currentLinks: linksSchema.optional(),
+  previous: z.object({ id: z.uuid(), pairs: z.array(pairSchema) }).optional(),
   revision: revisionSchema,
   initialDrawing: drawingSchema.nullable(),
   cases: z.array(caseSchema),

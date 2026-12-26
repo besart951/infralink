@@ -1,6 +1,7 @@
 import { hardwareLabel } from "../hardware-label.ts";
 import type { PlanPosition, PlanRoom, PlanZone, Schematic } from "@infralink/domain";
-import { HW_POINTS, planIo } from "@infralink/domain";
+import { snapshotDifference, HW_POINTS, planIo } from "@infralink/domain";
+import { DeviceSiteButton } from "./PlanPortfolio.tsx";
 import type { LinkedDevice } from "../../api/plan-queries.ts";
 import { Button, Field, Tag } from "../../design-system/index.ts";
 import { PlanBalance, Quantity, PlanField } from "./PlanBalance.tsx";
@@ -15,6 +16,8 @@ import {
 } from "./plan-edit.ts";
 
 type Props = PlanAction & {
+  readonly tenantId: string;
+  readonly currentLinks: ReadonlyArray<PlanLink> | undefined;
   readonly drawing: Schematic;
   readonly selection: Selection;
   readonly page: number;
@@ -67,6 +70,8 @@ export function PlanProperties(props: Props) {
 
 function PositionFields({
   position: p,
+  currentLinks,
+  tenantId,
   editable,
   fieldState,
   drawing,
@@ -81,6 +86,8 @@ function PositionFields({
   const update = (patch: Partial<PlanPosition>) =>
     change({ ...drawing, positions: replaceItem(drawing.positions, { ...p, ...patch }) });
   const link = links.find((l) => l.positionId === p.id);
+  const today = currentLinks?.find((l) => l.positionId === p.id)?.device;
+  const changed = link?.device && today ? snapshotDifference(link.device, today) : [];
   const zone = drawing.zones.find((z) => z.id === p.zoneId);
   const room = drawing.rooms.find((r) => r.id === zone?.roomId);
   const remove = () => {
@@ -213,9 +220,49 @@ function PositionFields({
           </small>
         ) : null}
         {link?.device ? (
-          <DeviceInfo device={link.device} />
+          <>
+            {currentLinks ? <Tag>Archivstand · Gerät v{link.device.version}</Tag> : null}
+            <DeviceInfo device={link.device} />
+            {currentLinks ? (
+              <details className="rev-changes">
+                <summary>Heutigen Stand vergleichen</summary>
+                {today ? (
+                  <>
+                    <p>
+                      {!changed.length
+                        ? "Gerät und Objekte unverändert"
+                        : "Geändert · " + changed.join(", ")}{" "}
+                      · v{today.version}
+                    </p>
+                    <DeviceInfo device={today} />
+                  </>
+                ) : (
+                  <p>Heute in diesem Projekt nicht mehr verfügbar.</p>
+                )}
+              </details>
+            ) : null}
+            {!currentLinks || today ? (
+              <DeviceSiteButton
+                tenantId={tenantId}
+                deviceId={link.device.id}
+                name={link.device.name}
+              />
+            ) : null}
+          </>
         ) : link ? (
-          <p>Das zugeordnete Gerät ist in diesem Projekt nicht mehr verfügbar.</p>
+          currentLinks ? (
+            <>
+              <p>Beim Archivieren waren keine Gerätedaten verfügbar.</p>
+              {today ? (
+                <details className="rev-changes">
+                  <summary>Heutiges Gerät anzeigen</summary>
+                  <DeviceInfo device={today} />
+                </details>
+              ) : null}
+            </>
+          ) : (
+            <p>Das zugeordnete Gerät ist in diesem Projekt nicht mehr verfügbar.</p>
+          )
         ) : (
           <>
             <p>Noch nicht übernommen. Die Plan-BMK bleibt eine Angabe im Schema.</p>
@@ -272,6 +319,9 @@ function DeviceInfo({ device }: { readonly device: LinkedDevice }) {
             <span className="plan-code">{o.objectName}</span>
             <br />
             {o.description}
+            <br />
+            Einheit {o.unit ?? "offen"} · Objekt-BMK{" "}
+            <span className="il-mono">{o.bmk ?? "offen"}</span>
             <br />
             {hardwareLabel(o.hwPoints) || "Keine Hardware"}
           </p>

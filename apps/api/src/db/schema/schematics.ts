@@ -23,7 +23,7 @@ export type SchematicLink = {
   readonly confirmedAt: string;
 };
 
-export const REVISION_STATES = ["active", "review", "archived"] as const;
+import { REVISION_STATES } from "@infralink/domain";
 export const CASE_STATES = ["defer", "remove", "resolved"] as const;
 export type PlanCase = {
   origin: string;

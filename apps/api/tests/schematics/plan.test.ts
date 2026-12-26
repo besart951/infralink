@@ -496,6 +496,67 @@ test("FA-806 FA-808 PR-01 T-18 · Vorschau, Freigabe und Verknüpfung laufen ato
     links: [{ device: frozen }],
   });
   await h.call(planner, "post", linkedPath + "/unlink", { ...detach, version: 3 }).expect(409);
+  // FA-813 und FA-814. Zwei aktive Pläne desselben Geräts und ein Archiv.
+  const portfolio = url + "/overview";
+  const occurrences = "/field-devices/" + saved.deviceId + "/schematics";
+  await h.call(outsider, "get", portfolio).expect(404);
+  expect((await h.call(outsider, "get", occurrences).expect(200)).body).toEqual([]);
+  const sites = z
+    .array(z.object({ planId: z.string(), status: z.string(), positionId: z.string() }))
+    .parse((await h.call(reader, "get", occurrences).expect(200)).body);
+  expect(sites.map((s) => s.planId).sort()).toEqual([id, oldPlan.id, newPlan.id].sort());
+  expect(sites.find((s) => s.status === "archived")?.planId).toEqual(oldPlan.id);
+  const summary = z
+    .object({
+      devices: z.number(),
+      occurrences: z.array(z.object({ planId: z.string(), deviceId: z.string() })),
+    })
+    .parse((await h.call(planner, "get", portfolio).expect(200)).body);
+  expect(summary.devices).toBe(2);
+  expect(
+    summary.occurrences
+      .filter((s) => s.deviceId === saved.deviceId)
+      .map((v) => v.planId)
+      .sort(),
+  ).toEqual([id, newPlan.id].sort());
+  const review = idVersion.parse(
+    (await revisionPdf("P3", { id: newPlan.id, version: 2 }).expect(201)).body,
+  );
+  await h.call(planner, "post", url + "/" + review.id + "/confirm", existing).expect(201);
+  const result = z
+    .array(z.object({ planId: z.string(), status: z.string() }))
+    .parse((await h.call(reader, "get", occurrences).expect(200)).body);
+  expect(result).toContainEqual({ planId: review.id, status: "review" });
+  expect(JSON.stringify((await h.call(reader, "get", portfolio).expect(200)).body)).not.toContain(
+    review.id,
+  );
+  // Heute geänderte Gerätewerte werden neben dem unveränderlichen Archiv ausgewiesen.
+  await admin.query("update field_device set bmk='JETZT',version=version+1 where id=$1", [
+    saved.deviceId,
+  ]);
+  expect((await h.call(planner, "get", linkedPath).expect(200)).body).toMatchObject({
+    links: [{ device: frozen }],
+    currentLinks: [{ device: { version: 2, bmk: "JETZT" } }],
+  });
+  await admin.query("update field_device set bmk=$2,version=1 where id=$1", [
+    saved.deviceId,
+    z.array(z.object({ bmk: z.string().nullable() })).parse(before)[0]?.bmk ?? null,
+  ]);
+  await h.call(planner, "post", newPath + "/unlink", { ...detach, version: 2 }).expect(200);
+  expect((await h.call(planner, "get", path).expect(200)).body).toMatchObject({
+    links: [{ device: { id: saved.deviceId } }],
+  });
+  // FA-814 · Der Projektabschluss beendet den Zugriff externer Projektkonten auch auf Fundstellen.
+  await admin.query("update project set status='closed' where id=$1", [project]);
+  try {
+    await h.call(reader, "get", portfolio).expect(404);
+    expect((await h.call(reader, "get", occurrences).expect(200)).body).toEqual([]);
+    expect((await h.call(owner, "get", occurrences).expect(200)).body).toMatchObject(
+      expect.arrayContaining([expect.objectContaining({ planId: oldPlan.id })]),
+    );
+  } finally {
+    await admin.query("update project set status='open' where id=$1", [project]);
+  }
   // Ein aus dem Projekt entfernter Schrank darf keine Ausführungsdaten mehr verraten.
   await admin.query(
     "delete from project_control_cabinet where project_id=$1 and control_cabinet_id=$2",
@@ -504,6 +565,12 @@ test("FA-806 FA-808 PR-01 T-18 · Vorschau, Freigabe und Verknüpfung laufen ato
   const absent = await h.call(planner, "get", path).expect(200);
   expect(absent.body).toMatchObject({ links: [{ positionId: "mark-1", device: null }] });
   expect(absent.text).not.toContain(saved.deviceId);
+  const expired = await h.call(reader, "get", linkedPath).expect(200);
+  expect(expired.body).toMatchObject({
+    links: [{ device: frozen }],
+    currentLinks: [{ device: null }],
+  });
+  expect((await h.call(reader, "get", occurrences).expect(200)).body).toEqual([]);
   await h.call(planner, "post", unlink, { ...detach, version: 4 }).expect(200);
   expect((await objects()).rows).toEqual(originalObjects);
   expect(

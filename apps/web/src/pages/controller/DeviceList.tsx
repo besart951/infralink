@@ -12,6 +12,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { DeviceSiteButton } from "../schematics/PlanPortfolio.tsx";
 import type { DeviceDetailDto, DeviceSummaryDto, ObjectRowDto } from "../../api/device-queries.ts";
 import { deviceDetailQuery } from "../../api/device-queries.ts";
 import type { ObjectEditColumn, ObjectRow } from "../../design-system/index.ts";
@@ -757,7 +758,10 @@ function DeviceBody({
           {issue.message}
         </p>
       ) : null}
-      {links.length > 0 ? <div className="app-row-actions">{links}</div> : null}
+      <div className="app-row-actions">
+        {links}
+        <DeviceSiteButton tenantId={tenantId} deviceId={device.id} name={device.name} />
+      </div>
       {data.findings.length === 0 ? null : (
         <details
           className="app-findings"

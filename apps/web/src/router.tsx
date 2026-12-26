@@ -130,9 +130,24 @@ const projectsRoute = createRoute({
   component: lazyRouteComponent(() => import("./pages/ProjectsPage.tsx"), "ProjectsPage"),
 });
 
+type PlanSearch = { filter?: "all" | "conflicts"; offset?: number };
 const schematicsRoute = createRoute({
   getParentRoute: () => tenantRoute,
   path: "/projekte/$projectId/plaene",
+  validateSearch: (search): PlanSearch => {
+    const valid: PlanSearch = {};
+    if (search.filter === "all" || search.filter === "conflicts") {
+      valid.filter = search.filter;
+    }
+    if (
+      typeof search.offset === "number" &&
+      Number.isSafeInteger(search.offset) &&
+      search.offset > 0
+    ) {
+      valid.offset = search.offset;
+    }
+    return valid;
+  },
   component: lazyRouteComponent(
     () => import("./pages/schematics/SchematicsPage.tsx"),
     "SchematicsPage",
@@ -141,6 +156,10 @@ const schematicsRoute = createRoute({
 const schematicRoute = createRoute({
   getParentRoute: () => tenantRoute,
   path: "/projekte/$projectId/plaene/$planId",
+  validateSearch: (search): { position?: string } =>
+    typeof search.position === "string" && /^[a-zA-Z0-9_-]{1,80}$/.test(search.position)
+      ? { position: search.position }
+      : {},
   component: lazyRouteComponent(
     () => import("./pages/schematics/PlanEditorPage.tsx"),
     "PlanEditorPage",

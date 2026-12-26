@@ -165,3 +165,28 @@ test("FA-807 FA-812 · Klärfall aus der Vorgängerrevision erscheint in Excel u
   expect(exported.getPageCount()).toBe(4);
   expect(exported.getTitle()).toContain("Rev. A");
 });
+
+test("FA-813 T-21 · Historische Ausgabe und Vergleich verwenden gespeicherte Daten, nie den heutigen Namen", async () => {
+  const archive: PlanData = {
+    ...plan,
+    revision: { ...plan.revision, status: "archived" },
+    currentLinks: plan.links.map((l) => ({
+      ...l,
+      device: { ...device, name: "NEUER NAME", version: 5 },
+    })),
+  };
+  const bytes = await (await planWorkbook(archive)).arrayBuffer();
+  const book = await readXlsxFile(bytes);
+  const all = JSON.stringify(book);
+  expect(all).toContain("Archiviert");
+  expect(all).toContain(device.name);
+  expect(all).not.toContain("NEUER NAME");
+  const binding = book.find((s) => s.sheet === "Fundstellen");
+  expect(binding?.data).toHaveLength(3);
+  expect(binding?.data[1]).toContain(device.templateVersion);
+  expect(binding?.data[1]).toContain(device.name);
+  const pdf = await PDFDocument.create();
+  pdf.addPage([400, 600]);
+  const output = await annotatePdf(await pdf.save(), archive);
+  expect((await PDFDocument.load(output)).getTitle()).toContain("Archiviert");
+});

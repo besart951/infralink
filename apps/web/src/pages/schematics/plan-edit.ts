@@ -55,7 +55,7 @@ export function newZone(room?: PlanRoom): PlanZone {
   };
 }
 export function itemCount(n: number, singular: string, plural = singular + "e") {
-  return n + " " + (n === 1 ? singular : plural);
+  return formats.format(n) + " " + (n === 1 ? singular : plural);
 }
 export function validAmount(value: number | null, integer: boolean) {
   const max = integer ? PLAN_LIMITS.io : PLAN_LIMITS.airflow;
