@@ -35,7 +35,9 @@ export function planWorkbook(plan: PlanData) {
     drawing.positions,
     links.map((l) => l.device),
   );
-  const byPosition = new Map(links.map((l) => [l.positionId, l.device]));
+  const matches = new Map(links.map((l) => [l.positionId, l]));
+  const locations: SheetData = [];
+  const zoneNames = new Map(drawing.zones.map((z) => [z.id, z.name]));
   const rooms = new Map(drawing.rooms.map((r, i) => [r.id, refNumber(i)]));
   const zones = new Map(drawing.zones.map((z, i) => [z.id, refNumber(i)]));
   const numbers = new Map(drawing.positions.map((p, i) => [p.id, refNumber(i)]));
@@ -43,7 +45,24 @@ export function planWorkbook(plan: PlanData) {
   const positions: SheetData = [],
     questions: SheetData = [];
   for (const [i, p] of drawing.positions.entries()) {
-    const device = byPosition.get(p.id);
+    const link = matches.get(p.id);
+    const device = link?.device;
+    if (link) {
+      locations.push([
+        refNumber(i),
+        p.page,
+        p.bmk,
+        p.zoneId ? zoneNames.get(p.zoneId) : null,
+        link.device?.name ?? "Nicht verfügbar",
+        link.device?.bmk ?? null,
+        link.device?.version ?? null,
+        link.device?.templatePattern ?? null,
+        link.device?.templateVersion ?? null,
+        link.confirmedAt,
+        link.confirmedBy ?? null,
+        link.kind === "create" ? "Angelegt" : "Verknüpft",
+      ]);
+    }
     const status = positionStatus(device);
     const id = refNumber(i);
     if (device) {
@@ -171,6 +190,8 @@ export function planWorkbook(plan: PlanData) {
         ["Plan-ID", plan.id],
         ["Stand", plan.version],
         ["Revisionsindex", plan.revision.index],
+        ["Planreihe", plan.revision.seriesId],
+        ["Zeitpunkt (UTC)", plan.revision.updatedAt],
         ["Plannummer", plan.revision.number],
         ["Status", revisionState[plan.revision.status]],
         ["Seiten", drawing.pages.length],
@@ -226,6 +247,24 @@ export function planWorkbook(plan: PlanData) {
       "Luftbilanz",
       ["Seite", "Strom", "Erfasst m³/h", "Offene Werte", "Zentrale m³/h", "Differenz m³/h"],
       airflow,
+    ),
+    sheet(
+      "Fundstellen",
+      [
+        "Position",
+        "Seite",
+        "Plan-BMK",
+        "Regelzone",
+        "Feldgerät",
+        "Geräte-BMK",
+        "Gerätestand",
+        "Vorlage",
+        "Vorlagenversion",
+        "Bestätigt (UTC)",
+        "Durch",
+        "Zuordnung",
+      ],
+      locations,
     ),
     sheet("Anlagen", ["Nummer", "Anlage", "SPS", "Beschreibung SPS"], [...plants.values()]),
     sheet(

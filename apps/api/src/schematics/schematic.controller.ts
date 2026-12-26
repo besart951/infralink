@@ -8,6 +8,7 @@ import {
   HttpCode,
   Param,
   ParseUUIDPipe,
+  ParseBoolPipe,
   ParseIntPipe,
   Query,
   Post,
@@ -37,6 +38,8 @@ import {
   confirmBody,
   confirmedSchema,
   detailSchema,
+  portfolioSchema,
+  deviceSitesSchema,
   uploadBody,
   historySchema,
   listSchema,
@@ -161,6 +164,25 @@ export class SchematicController {
     );
   }
 
+  @Get("overview")
+  @ApiQuery({ name: "offset", required: false, type: Number })
+  @ApiQuery({ name: "issues", required: false, type: Boolean })
+  @ZodResponse(200, portfolioSchema)
+  @Header("Cache-Control", "private, no-store")
+  async overview(
+    @CurrentTenant() context: TenantContext,
+    @Param("projectId", ParseUUIDPipe) projectId: string,
+    @Query("offset", new ParseIntPipe({ optional: true })) offset?: number,
+    @Query("issues", new ParseBoolPipe({ optional: true })) issues?: boolean,
+  ) {
+    if (offset !== undefined && (!Number.isSafeInteger(offset) || offset < 0)) {
+      throw apiError(400, "CURSOR", "Ungültige Startposition.");
+    }
+    return portfolioSchema.parse(
+      unwrap(await this.plans.overview(context, projectId, offset ?? 0, issues ?? false)),
+    );
+  }
+
   @Get(":id")
   @ZodResponse(200, detailSchema)
   async get(
@@ -259,5 +281,23 @@ export class SchematicController {
     @Body({ schema: saveBody }) body: SaveBody,
   ) {
     return unwrap(await this.plans.save(context, projectId, id, body));
+  }
+}
+
+@ApiTags("Prinzipschemata")
+@ApiCookieAuth()
+@TenantHeader()
+@UseGuards(TenantGuard)
+@Controller("field-devices/:deviceId/schematics")
+export class DeviceSiteController {
+  constructor(private readonly plans: SchematicService) {}
+  @Get()
+  @Header("Cache-Control", "private, no-store")
+  @ZodResponse(200, deviceSitesSchema)
+  async list(
+    @CurrentTenant() context: TenantContext,
+    @Param("deviceId", ParseUUIDPipe) deviceId: string,
+  ) {
+    return deviceSitesSchema.parse(await this.plans.sites(context, deviceId));
   }
 }

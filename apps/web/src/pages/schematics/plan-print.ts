@@ -150,7 +150,7 @@ function fit(value: string, font: PDFFont, size: number, width: number) {
   return s + "...";
 }
 
-import { caseState } from "./plan-review.ts";
+import { caseState, revisionState } from "./plan-review.ts";
 function caseLegend(doc: PDFDocument, plan: PlanData, font: PDFFont, bold: PDFFont) {
   for (let start = 0; start < plan.cases.length; start += 11) {
     const page = doc.addPage([842, 595]);
@@ -204,7 +204,10 @@ function legend(doc: PDFDocument, plan: PlanData, regular: PDFFont, bold: PDFFon
       page.drawText(fit(value, font, size, width), { x, y, size, font, color: shade });
     };
     text(
-      "InfraLink    /    Planung    /    Rev. " + plan.revision.index,
+      "InfraLink    /    " +
+        revisionState[plan.revision.status] +
+        "    /    Rev. " +
+        plan.revision.index,
       30,
       562,
       340,
@@ -326,7 +329,13 @@ export async function annotatePdf(
   const original = await PDFDocument.load(bytes, { updateMetadata: false });
   const doc = await PDFDocument.create();
   doc.setTitle(
-    plan.fileName + " · Rev. " + plan.revision.index + " · Planung · Stand " + plan.version,
+    plan.fileName +
+      " · Rev. " +
+      plan.revision.index +
+      " · " +
+      revisionState[plan.revision.status] +
+      " · Stand " +
+      plan.version,
   );
   doc.setCreator("InfraLink");
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);

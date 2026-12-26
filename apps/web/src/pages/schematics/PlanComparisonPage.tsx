@@ -1,4 +1,4 @@
-import { compareRevisions, reconcileRevision } from "@infralink/domain";
+import { approvedPairs, compareRevisions, reconcileRevision } from "@infralink/domain";
 import type { RevisionChoice } from "@infralink/domain";
 import { useMemo, useState } from "react";
 import { getRouteApi, Link } from "@tanstack/react-router";
@@ -99,7 +99,31 @@ function Comparison({ scope, left: liveA, right: liveB, reload }: Pair) {
     [left, right],
   );
   const rows = useMemo(() => compareRevisions(a, b, links), [a, b, links]);
-  const [decisions, setDecisions] = useState(() => initial(rows));
+  const confirmed = useMemo(() => approvedPairs(left, right), [left, right]);
+  const [decisions, setDecisions] = useState(() =>
+    confirmed ? new Map<string, Decision>(confirmed) : initial(rows),
+  );
+  function caption(i: number) {
+    const entry = rows[i];
+    if (!entry) {
+      return "Fehlt";
+    }
+    if (!confirmed) {
+      return statuses[entry.state];
+    }
+    const original = confirmed.get(entry.previousId),
+      now = decisions.get(entry.previousId);
+    if (now?.action === "match") {
+      return original?.action === "match" && now.targetId === original.targetId
+        ? "Bestätigt"
+        : "Zum Vergleich";
+    }
+    if (!now) {
+      return "Ohne bestätigtes Paar";
+    }
+    return now.action === "defer" ? "Zurückgestellt" : "Entfallen";
+  }
+
   const [choices, setChoices] = useState(() => new Map<string, RevisionChoice>());
   const [index, setIndex] = useState(0);
   const [touched, setTouched] = useState(false);
@@ -237,7 +261,7 @@ function Comparison({ scope, left: liveA, right: liveB, reload }: Pair) {
   const options = targets
     .filter((t) => !used.has(t.id) || used.get(t.id) === p?.id)
     .map((t) => ({ ...t, value: encodeTarget(t.id), rank: row?.suggestions.indexOf(t.id) ?? -1 }))
-    .map((t) => ({ ...t, label: (t.rank >= 0 ? "Vorschlag · " : "") + t.label }))
+    .map((t) => ({ ...t, label: (!confirmed && t.rank >= 0 ? "Vorschlag · " : "") + t.label }))
     .sort((x, y) => (x.rank < 0 ? Infinity : x.rank) - (y.rank < 0 ? Infinity : y.rank));
   const rightId = inspect ?? match?.targetId;
   if (activation.isSuccess) {
@@ -342,6 +366,12 @@ function Comparison({ scope, left: liveA, right: liveB, reload }: Pair) {
               ) : null}
             </div>
           </div>
+          {confirmed ? (
+            <p>
+              Ausgangsauswahl gemäss bestätigter Übernahme. Änderungen in dieser Ansicht gelten nur
+              für den Vergleich.
+            </p>
+          ) : null}
           {p && row ? (
             <>
               <div className="rev-pair">
@@ -354,7 +384,7 @@ function Comparison({ scope, left: liveA, right: liveB, reload }: Pair) {
                     label:
                       positionTitle(v, i) +
                       " · " +
-                      statuses[rows[i]?.state ?? "missing"] +
+                      caption(i) +
                       (!decisions.has(v.id) ? " · offen" : ""),
                   }))}
                 />
@@ -365,6 +395,17 @@ function Comparison({ scope, left: liveA, right: liveB, reload }: Pair) {
                   options={[
                     { value: "", label: "Kein Ziel gewählt" },
                     ...options,
+                    ...(!editable && d && d.action !== "match"
+                      ? [
+                          {
+                            value: d.action,
+                            label:
+                              d.action === "remove"
+                                ? "Bei Aktivierung entfallen"
+                                : "Bei Aktivierung zurückgestellt",
+                          },
+                        ]
+                      : []),
                     ...(editable
                       ? [
                           { value: "defer", label: "Als Klärfall zurückstellen" },
@@ -385,12 +426,16 @@ function Comparison({ scope, left: liveA, right: liveB, reload }: Pair) {
                 >
                   Weiter ›
                 </Button>
-                <Tag>{statuses[row.state]}</Tag>
-                {row.state === "ambiguous" ? (
+                <Tag>{caption(index)}</Tag>
+                {!confirmed && row.state === "ambiguous" ? (
                   <span>Kennzeichen doppelt oder Geräteart abweichend.</span>
                 ) : null}
-                {row.state === "missing" ? (
-                  <span>Fehlendes Symbol im Zielplan markieren oder hier entscheiden.</span>
+                {!confirmed && row.state === "missing" ? (
+                  <span>
+                    {editable
+                      ? "Fehlendes Symbol im Zielplan markieren oder hier entscheiden."
+                      : "Kein eindeutiger Treffer im Zielplan."}
+                  </span>
                 ) : null}
                 {inspect && inspect !== match?.targetId ? (
                   <>

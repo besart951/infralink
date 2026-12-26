@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
+import { PlanPortfolio } from "./PlanPortfolio.tsx";
 import { PlanSeries, seriesName } from "./PlanSeries.tsx";
 import type { PlanList, SeriesInput, ProjectScope } from "../../api/plan-queries.ts";
 import { listQuery, planKey, uploadPlan } from "../../api/plan-queries.ts";
@@ -53,7 +54,10 @@ export function SchematicsPage() {
           }
         />
       ) : (
-        <PlanSeries data={data} scope={scope} add={setAdding} />
+        <>
+          <PlanPortfolio scope={scope} />
+          <PlanSeries data={data} scope={scope} add={setAdding} />
+        </>
       )}
       {adding !== undefined && data?.canEdit ? (
         <NewPlan scope={scope} data={data} parentId={adding} close={() => setAdding(undefined)} />

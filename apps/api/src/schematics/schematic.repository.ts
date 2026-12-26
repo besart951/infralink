@@ -7,6 +7,7 @@ import type { TenantTx } from "../db/database.ts";
 import {
   auditLog,
   tenantMembers,
+  projects,
   projectControlCabinets,
   controlCabinets,
   spsControllers,
@@ -270,6 +271,68 @@ export class SchematicRepository {
         openCases: r.cases.filter((c) => c.action === "defer").length,
       })),
     };
+  }
+  async active(tx: TenantTx, tenantId: string, projectId: string) {
+    return tx
+      .select({
+        ...revisionColumns,
+        id: plans.id,
+        fileName: plans.fileName,
+        links: plans.links,
+        drawing: plans.drawing,
+      })
+      .from(plans)
+      .where(
+        and(
+          eq(plans.tenantId, tenantId),
+          eq(plans.projectId, projectId),
+          eq(plans.status, "active"),
+        ),
+      )
+      .orderBy(plans.id);
+  }
+  /** FA-814 · Nur Fundstellen mit heute berechtigter Geräte- und Projektzuordnung. */
+  async sites(
+    tx: TenantTx,
+    tenantId: string,
+    deviceId: string,
+    allowed: ReadonlyArray<string> | undefined,
+  ) {
+    if (allowed?.length === 0) {
+      return [];
+    }
+    return tx
+      .select({
+        ...revisionColumns,
+        id: plans.id,
+        projectId: plans.projectId,
+        projectName: projects.name,
+        fileName: plans.fileName,
+        links: plans.links,
+        drawing: plans.drawing,
+      })
+      .from(plans)
+      .innerJoin(projects, eq(projects.id, plans.projectId))
+      .innerJoin(projectControlCabinets, eq(projectControlCabinets.projectId, plans.projectId))
+      .innerJoin(
+        spsControllers,
+        eq(spsControllers.controlCabinetId, projectControlCabinets.controlCabinetId),
+      )
+      .innerJoin(
+        devices,
+        and(eq(devices.controllerId, spsControllers.id), eq(devices.id, deviceId)),
+      )
+      .where(
+        and(
+          eq(plans.tenantId, tenantId),
+          eq(devices.tenantId, tenantId),
+          allowed
+            ? and(eq(projects.status, "open"), inArray(plans.projectId, [...allowed]))
+            : undefined,
+          sql`${plans.links} @> ${JSON.stringify([{ deviceId }])}::jsonb`,
+        ),
+      )
+      .orderBy(desc(plans.updatedAt), plans.id);
   }
   async existsIndex(
     tx: TenantTx,

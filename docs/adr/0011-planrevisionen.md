@@ -18,3 +18,9 @@ Die API prüft Berechtigung, beide Versionen und die Zusammengehörigkeit der Pl
 ## Folgen
 
 Vorschau und Speicherung haben dieselbe fachliche Grundlage. Ein zweiter Tab muss bei geändertem Ausgangsstand neu prüfen. Historische Werte benötigen weiteren Speicher, bleiben dafür unabhängig von späteren Geräteänderungen verfügbar.
+
+## Fundstellen und Zeitbezug (FA-813, FA-814)
+
+In der Projektbilanz zählen nur die aktiven Revisionen. Die bestätigte Hardware folgt den materialisierten BACnet-Objekten und der Geräte-ID. Identische Plan-BMK verschiedener Geräte werden als Prüffall ausgewiesen. Verschiedene Plan-BMK, Funktionen, Signalarten und Kommunikationsangaben desselben Geräts zeigen die Fundstellen zur Prüfung. Leere Werte sind unbekannt. Eine Abweichung bewirkt keine automatische Korrektur. Die Plan-BMK bleibt von der Bezeichnung im Anlagenbestand getrennt.
+
+Ein Link aus der Gerätesicht öffnet die berechtigte Fundstelle auf der betreffenden Seite. Die Übersicht darf weder ein fremdes Projekt noch dessen Existenz offenlegen. Ein archivierter Plan zeigt zuerst die eingefrorenen Daten. Heutige Werte werden ausschliesslich für weiterhin zugeordnete Geräte separat aufgerufen. Sie ändern weder den archivierten Plan noch seine Exporte. Der zeitliche Bezug des Archivs ist der Wechsel der Revision, die Ausgabe wird aus den gespeicherten Werten erneut erzeugt. Bei einem direkten Vergleich mit dem Vorgänger haben die damals bestätigten Paare Vorrang vor neuen Vorschlägen.

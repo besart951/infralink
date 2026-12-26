@@ -38,6 +38,7 @@ const route = getRouteApi("/m/$tenantId/projekte/$projectId/plaene/$planId");
 
 export function PlanEditorPage() {
   const scope = route.useParams();
+  const { position } = route.useSearch();
   const query = useQuery(planQuery(scope));
   const [attempt, retry] = useState(0);
   if (!query.data || [403, 404].includes(problemOf(query.error)?.status ?? 0)) {
@@ -49,7 +50,8 @@ export function PlanEditorPage() {
   }
   return (
     <DocumentView
-      key={scope.planId + attempt}
+      key={[scope.planId, position, attempt].join(":")}
+      initialPosition={position}
       scope={scope}
       data={query.data}
       retry={() => retry(attempt + 1)}
@@ -57,9 +59,18 @@ export function PlanEditorPage() {
   );
 }
 
-type PageProps = { readonly scope: PlanScope; readonly data: PlanData };
+type PageProps = {
+  readonly initialPosition: string | undefined;
+  readonly scope: PlanScope;
+  readonly data: PlanData;
+};
 
-function DocumentView({ scope, data, retry }: PageProps & { readonly retry: () => void }) {
+function DocumentView({
+  scope,
+  data,
+  retry,
+  initialPosition,
+}: PageProps & { readonly retry: () => void }) {
   const { doc, failed } = usePlanPdf(scope);
   const { tenantId, projectId } = scope;
   if (failed) {
@@ -74,7 +85,7 @@ function DocumentView({ scope, data, retry }: PageProps & { readonly retry: () =
     );
   }
   return doc ? (
-    <Editor data={data} scope={scope} pdf={doc} />
+    <Editor data={data} scope={scope} pdf={doc} initialPosition={initialPosition} />
   ) : (
     <p role="status">PDF wird geöffnet …</p>
   );
@@ -89,11 +100,19 @@ type Draft = {
 };
 type Assignment = { readonly position: PlanPosition; readonly version: number };
 
-function Editor({ scope, data, pdf }: PageProps & { readonly pdf: PDFDocumentProxy }) {
+function Editor({
+  scope,
+  data,
+  pdf,
+  initialPosition,
+}: PageProps & { readonly pdf: PDFDocumentProxy }) {
   const { tenantId, projectId } = scope;
   const [draft, setDraft] = useState<Draft>();
-  const [selection, setSelection] = useState<Selection>({ kind: "overview" });
-  const [page, setPage] = useState(1);
+  const start = data.drawing.positions.find((p) => p.id === initialPosition);
+  const [selection, setSelection] = useState<Selection>(
+    start ? { kind: "position", id: start.id } : { kind: "overview" },
+  );
+  const [page, setPage] = useState(start?.page ?? 1);
   const [zoom, setZoom] = useState(1);
   const [marks, setMarks] = useState(true);
   const [mode, setMode] = useState<MarkMode & Pick<Draft, "base" | "original">>();
@@ -502,6 +521,8 @@ function Editor({ scope, data, pdf }: PageProps & { readonly pdf: PDFDocumentPro
           </div>
         </section>
         <PlanProperties
+          tenantId={tenantId}
+          currentLinks={data.currentLinks}
           {...actions}
           page={page}
           dirty={dirty}

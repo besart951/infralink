@@ -707,3 +707,36 @@ button[data-plan-field="conflict"] {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.plan-portfolio {
+  container: portfolio / inline-size;
+  border-block: 1px solid var(--line);
+  background: var(--bg-panel);
+}
+.plan-sites {
+  padding: 0;
+  list-style: none;
+}
+.plan-sites li {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: baseline;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+  border-block-start: 1px solid var(--line);
+  padding-block: var(--space-3);
+}
+.plan-sites .plan-message {
+  border-block: none;
+}
+.plan-portfolio .rev-changes summary {
+  margin-block-end: var(--space-2);
+}
+.plan-sites a {
+  color: var(--accent-ink);
+}
+@container portfolio (width < 40rem) {
+  .plan-sites li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

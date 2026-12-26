@@ -140,3 +140,36 @@ export function planHistoryQuery(scope: PlanScope, before: number | undefined) {
     gcTime: 0,
   });
 }
+
+export function portfolioQuery(scope: ProjectScope, offset: number, issues: boolean) {
+  return queryOptions({
+    queryKey: [...planKey(scope), "devices", "overview", offset, issues],
+    gcTime: 0,
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await api.GET("/projects/{projectId}/schematics/overview", {
+          params: {
+            path: { projectId: scope.projectId },
+            header: tenantHeader(scope.tenantId),
+            query: { offset, issues },
+          },
+          signal,
+        }),
+      ),
+  });
+}
+export type PlanSite =
+  paths["/field-devices/{deviceId}/schematics"]["get"]["responses"][200]["content"]["application/json"][number];
+export function deviceSitesQuery(tenantId: string, deviceId: string) {
+  return queryOptions({
+    queryKey: [...structureKey(tenantId), "schematics", "devices", "locations", deviceId],
+    gcTime: 0,
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await api.GET("/field-devices/{deviceId}/schematics", {
+          params: { path: { deviceId }, header: tenantHeader(tenantId) },
+          signal,
+        }),
+      ),
+  });
+}

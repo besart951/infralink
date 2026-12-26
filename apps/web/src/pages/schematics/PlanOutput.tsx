@@ -32,7 +32,13 @@ export function PlanOutput({
         return { stale: true };
       }
       const fileName =
-        snapshot.fileName.replace(/\.pdf$/i, "") + "-Planung-V" + snapshot.version + "." + format;
+        snapshot.fileName.replace(/\.pdf$/i, "") +
+        "-Rev-" +
+        snapshot.revision.index.replaceAll(/[^a-zA-Z0-9_.-]/g, "_") +
+        "-Planung-V" +
+        snapshot.version +
+        "." +
+        format;
       if (format === "xlsx") {
         const { planWorkbook } = await import("./plan-workbook.ts");
         downloadBlob(await planWorkbook(snapshot), fileName);
@@ -72,8 +78,11 @@ export function PlanOutput({
     >
       <div className="app-form">
         <strong>
-          {snapshot.fileName} · Stand {snapshot.version}
+          {snapshot.fileName} · Rev. {snapshot.revision.index} · Stand {snapshot.version}
         </strong>
+        {snapshot.revision.status === "archived" ? (
+          <p>Archiviert · Die Ausgabe enthält den damaligen Stand der Geräte und Datenpunkte.</p>
+        ) : null}
         <p>
           Markierungen und Listen verwenden dieselben Positionsnummern. Vorschläge bleiben von B5
           und EDE getrennt.

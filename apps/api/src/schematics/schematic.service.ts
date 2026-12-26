@@ -1,6 +1,8 @@
 import { isDeepStrictEqual } from "node:util";
 import type { Result, Schematic } from "@infralink/domain";
 import {
+  projectPlanSummary,
+  SITE_PAGE_SIZE,
   reconcileRevision,
   buildFieldDeviceName,
   formatGaDevice,
@@ -24,7 +26,7 @@ import type { TenantContext } from "../tenancy/tenant-context.ts";
 import { planRevision, SchematicRepository } from "./schematic.repository.ts";
 import type { PlanRow } from "./schematic.repository.ts";
 import type { PlanCase, SchematicLink } from "../db/schema/schematics.ts";
-import { drawingSchema, linksSchema } from "./schematic.schemas.ts";
+import { drawingSchema, linksSchema, previousPositions } from "./schematic.schemas.ts";
 import type {
   ActivationBody,
   RevisionInput,
@@ -200,6 +202,11 @@ export class SchematicService {
             ? linksSchema.parse(row.frozenLinks)
             : linksSchema.parse(await this.readLinks(tx, context, row)),
         revision: planRevision(row),
+        currentLinks:
+          row.status === "archived"
+            ? linksSchema.parse(await this.readLinks(tx, context, row))
+            : undefined,
+        previous: previousPositions(row.revisionLog),
         cases: row.cases,
         initialDrawing: row.initialDrawing,
         canEdit: canEdit && row.status !== "archived",
@@ -208,17 +215,100 @@ export class SchematicService {
     });
   }
 
+  overview(context: TenantContext, projectId: string, offset: number, issuesOnly: boolean) {
+    return this.access(context, projectId, false, async (tx) => {
+      const plans = await this.plans.active(tx, context.tenantId, projectId);
+      const ids = [...new Set(plans.flatMap((plan) => plan.links.map((l) => l.deviceId)))];
+      const devices = await this.deviceMap(tx, context, projectId, ids);
+      const data = projectPlanSummary(
+        plans.map((plan) => {
+          const links = new Map(
+            plan.links.map((l) => [l.positionId, devices.get(l.deviceId) ?? null]),
+          );
+          return {
+            ...planRevision(plan),
+            planId: plan.id,
+            positions: plan.drawing.positions.map((p, i) => ({
+              ...p,
+              ordinal: i + 1,
+              positionId: p.id,
+              device: links.get(p.id) ?? null,
+            })),
+          };
+        }),
+      );
+      const issues = data.occurrences.filter((o) => o.conflicts.length);
+      const visible = issuesOnly ? issues : data.occurrences;
+      return ok({
+        ...data,
+        issues: issues.length,
+        total: visible.length,
+        occurrences: visible.slice(offset, offset + SITE_PAGE_SIZE),
+      });
+    });
+  }
+
+  sites(context: TenantContext, deviceId: string) {
+    return inTenantSnapshot(this.database.db, context.tenantId, async (tx) => {
+      const allowed = cabinetRole(context.member, [])
+        ? undefined
+        : await this.projects.idsOfMember(tx, context.userId);
+      const rows = await this.plans.sites(tx, context.tenantId, deviceId, allowed);
+      return rows.flatMap((row) => {
+        const ids = new Set(
+          row.links.filter((l) => l.deviceId === deviceId).map((l) => l.positionId),
+        );
+        const { title, number, index, status } = planRevision(row);
+        return row.drawing.positions.flatMap((p, i) =>
+          ids.has(p.id)
+            ? [
+                {
+                  planId: row.id,
+                  projectId: row.projectId,
+                  projectName: row.projectName,
+                  title,
+                  number,
+                  index,
+                  status,
+                  positionId: p.id,
+                  ordinal: i + 1,
+                  page: p.page,
+                  bmk: p.bmk,
+                  label: p.label,
+                },
+              ]
+            : [],
+        );
+      });
+    });
+  }
+
   private async readLinks(tx: TenantTx, context: TenantContext, plan: PlanRow) {
     if (!plan.links.length) {
       return [];
     }
+    const byId = await this.deviceMap(tx, context, plan.projectId, [
+      ...new Set(plan.links.map((l) => l.deviceId)),
+    ]);
+    const names = await this.plans.confirmationNames(tx, plan.links);
+    return plan.links.map((l) => ({
+      positionId: l.positionId,
+      kind: l.kind,
+      confirmedAt: l.confirmedAt,
+      confirmedBy: names.get(l.userId) ?? null,
+      device: byId.get(l.deviceId) ?? null,
+    }));
+  }
+
+  private async deviceMap(
+    tx: TenantTx,
+    context: TenantContext,
+    projectId: string,
+    ids: Array<string>,
+  ) {
     const scheme = await this.names.namingScheme(tx, context.tenantId);
-    const devices = await this.plans.linked(
-      tx,
-      plan.projectId,
-      plan.links.map((l) => l.deviceId),
-    );
-    const byId = new Map(
+    const devices = ids.length ? await this.plans.linked(tx, projectId, ids) : [];
+    return new Map(
       devices.map((d) => {
         const ga = formatGaDevice(
           d.controllerLetter,
@@ -247,14 +337,6 @@ export class SchematicService {
         ] as const;
       }),
     );
-    const names = await this.plans.confirmationNames(tx, plan.links);
-    return plan.links.map((l) => ({
-      positionId: l.positionId,
-      kind: l.kind,
-      confirmedAt: l.confirmedAt,
-      confirmedBy: names.get(l.userId) ?? null,
-      device: byId.get(l.deviceId) ?? null,
-    }));
   }
 
   async create(
