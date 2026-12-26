@@ -130,6 +130,23 @@ const projectsRoute = createRoute({
   component: lazyRouteComponent(() => import("./pages/ProjectsPage.tsx"), "ProjectsPage"),
 });
 
+const schematicsRoute = createRoute({
+  getParentRoute: () => tenantRoute,
+  path: "/projekte/$projectId/plaene",
+  component: lazyRouteComponent(
+    () => import("./pages/schematics/SchematicsPage.tsx"),
+    "SchematicsPage",
+  ),
+});
+const schematicRoute = createRoute({
+  getParentRoute: () => tenantRoute,
+  path: "/projekte/$projectId/plaene/$planId",
+  component: lazyRouteComponent(
+    () => import("./pages/schematics/PlanEditorPage.tsx"),
+    "PlanEditorPage",
+  ),
+});
+
 const catalogRoute = createRoute({
   getParentRoute: () => tenantRoute,
   path: "/katalog",
@@ -157,6 +174,8 @@ export const routeTree = rootRoute.addChildren([
     administrationRoute,
     structureRoute,
     projectsRoute,
+    schematicsRoute,
+    schematicRoute,
     catalogRoute,
     cabinetRoute,
     controllerRoute,

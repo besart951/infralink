@@ -30,6 +30,8 @@ catalog:
   knip: 6.53.0
   nodemailer: 10.6.4
   openapi-fetch: 0.17.0
+  pdf-lib: 1.17.1
+  pdfjs-dist: 6.5.438
   pg: 8.23.1
   read-excel-file: 9.3.20
   typescript: ^7.0.2

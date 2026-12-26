@@ -1,3 +1,6 @@
+import { hardwareLabel } from "../hardware-label.ts";
+import { confirmPosition } from "../../api/plan-queries.ts";
+import type { PlanScope } from "../../api/plan-queries.ts";
 import { canRequestB4 } from "@infralink/domain";
 import { useMember } from "../../api/use-member.ts";
 import { NewRequest } from "../catalog/B4Requests.tsx";
@@ -16,13 +19,20 @@ import { Button, Field, Flag, Tag, Toggle, TypeBadge } from "../../design-system
 import { useNotify } from "../../feedback/toaster.tsx";
 
 type Props = {
+  readonly plan?: {
+    readonly scope: PlanScope;
+    readonly positionId: string;
+    readonly version: number;
+    readonly label: string;
+    readonly stale: boolean;
+  };
   readonly tenantId: string;
   readonly controllerId: string;
   readonly mstp?: { readonly id: string; readonly gaDevice: string } | undefined;
   readonly initialPlantId: string | undefined;
   readonly onStateChange: (state: FormState) => void;
   readonly onClose: () => void;
-  readonly onCreated: (id: string) => void;
+  readonly onCreated?: (id: string) => void;
   /** Platzhalterwerte sind Ausführungsdaten (Pflichtenheft 2.3); ohne dieses Recht bleiben «???» offen. */
   readonly canFillPlaceholders: boolean;
 };
@@ -49,6 +59,7 @@ function placeholderKey(address: string, field: string): string {
  * Anlageteil bzw. Raum → Apparat → Vorlage. Die Vorschau zeigt Name und Objekte, bevor gespeichert wird.
  */
 export function CreateDeviceDialog({
+  plan,
   tenantId,
   controllerId,
   mstp,
@@ -87,7 +98,13 @@ export function CreateDeviceDialog({
     selection.apparatus = apparatus;
   }
   const options = useQuery(deviceOptionsQuery(tenantId, controllerId, selection));
-  const data = options.data;
+  const data =
+    plan && options.data
+      ? {
+          ...options.data,
+          projectTemplates: options.data.projectTemplates.filter((t) => t.confirmed),
+        }
+      : options.data;
   const plant = data?.plants.find((entry) => entry.id === plantId);
   const room = data?.rooms.find((entry) => entry.code === systemPart);
   // Auswahl als «catalog:Muster» oder «project:ID»: Katalogvorlage oder Variante des Projekts (FA-410).
@@ -169,6 +186,20 @@ export function CreateDeviceDialog({
   const create = useMutation({
     mutationFn: async () => {
       await verifyDraftSession(queryClient, session.data);
+      if (plan && preview.data) {
+        const result = await confirmPosition(plan.scope, {
+          version: plan.version,
+          positionId: plan.positionId,
+          controllerId,
+          kind: "create",
+          previewKey: preview.data.previewKey,
+          device: { ...body, position: preview.data.position },
+        });
+        return { id: result.deviceId };
+      }
+      if (plan) {
+        throw new Error("Keine aktuelle Vorschau");
+      }
       return unwrap(
         await api.POST("/controllers/{id}/field-devices", {
           params: { path: { id: controllerId }, header: tenantHeader(tenantId) },
@@ -179,7 +210,7 @@ export function CreateDeviceDialog({
     onSuccess: async (created) => {
       await queryClient.invalidateQueries({ queryKey: structureKey(tenantId) });
       notify(`${preview.data?.fieldDeviceName ?? "Feldgerät"} angelegt`, "ok");
-      onCreated(created.id);
+      onCreated?.(created.id);
       onClose();
     },
     onError: (failure) => {
@@ -192,7 +223,11 @@ export function CreateDeviceDialog({
     },
   });
 
-  const canSubmit = currentPreview && !create.isPending && !positionConflict;
+  const canSubmit =
+    currentPreview &&
+    !create.isPending &&
+    !positionConflict &&
+    (!plan || (!plan.stale && preview.data?.b4 === "ok"));
   useEffect(() => {
     if (positionConflict && !create.isPending) {
       document.getElementById(positionId)?.focus();
@@ -251,15 +286,29 @@ export function CreateDeviceDialog({
       }
       saving={create.isPending}
       wide
-      title={mstp ? "Feldgerät anlegen · " + mstp.gaDevice : "Feldgerät anlegen"}
+      title={
+        plan
+          ? "Neues Gerät · " + plan.label
+          : mstp
+            ? "Feldgerät anlegen · " + mstp.gaDevice
+            : "Feldgerät anlegen"
+      }
       onClose={onClose}
       submit={
         <Button type="submit" form="device-form" variant="primary" disabled={!canSubmit}>
-          Anlegen
+          {plan ? "Anlegen und verknüpfen" : "Anlegen"}
         </Button>
       }
     >
       <form inert={create.isPending} id="device-form" className="app-form" onSubmit={submit}>
+        {plan ? (
+          <p>{plan.label} · Nur freigegebene Vorlagen. Die Plan-BMK bleibt im Schema.</p>
+        ) : null}
+        {plan?.stale ? (
+          <p role="alert" className="il-field-error">
+            Der Plan hat sich geändert. Bitte die Position erneut öffnen.
+          </p>
+        ) : null}
         <p className="il-field-error app-form-alert" role="alert">
           {error?.atPosition ? "" : (error?.message ?? "")}
         </p>
@@ -319,7 +368,7 @@ export function CreateDeviceDialog({
             }}
           />
         )}
-        {plant && !options.isPlaceholderData && member && canRequestB4(member) ? (
+        {!plan && plant && !options.isPlaceholderData && member && canRequestB4(member) ? (
           <Button type="button" onClick={() => setRequestOpen(true)}>
             Fehlende B4-Kombination beantragen
           </Button>
@@ -351,7 +400,11 @@ export function CreateDeviceDialog({
         options.isPlaceholderData ||
         options.isError ? null : data.templates.length === 0 &&
           data.projectTemplates.length === 0 ? (
-          <p className="il-field-error">Keine Vorlage für diese Kombination im Katalog.</p>
+          <p className="il-field-error">
+            {plan
+              ? "Keine freigegebene Vorlage für diese Kombination."
+              : "Keine Vorlage für diese Kombination im Katalog."}
+          </p>
         ) : (
           <>
             <Field
@@ -365,11 +418,11 @@ export function CreateDeviceDialog({
               options={[
                 ...data.templates.map((entry) => ({
                   value: `catalog:${entry.pattern}`,
-                  label: `${entry.pattern} ${entry.title} (${entry.objectCount} + ${entry.optionalCount} opt.)`,
+                  label: `${entry.pattern} ${entry.title}${plan ? " · V" + entry.version : ""} (${entry.objectCount} + ${entry.optionalCount} opt.)`,
                 })),
                 ...data.projectTemplates.map((entry) => ({
                   value: `project:${entry.id}`,
-                  label: `${entry.label} ${entry.title} (${entry.objectCount} + ${entry.optionalCount} opt.)`,
+                  label: `${entry.label} ${entry.title}${plan ? " · V" + entry.version : ""} (${entry.objectCount} + ${entry.optionalCount} opt.)`,
                 })),
               ]}
               onChange={(event) => {
@@ -476,6 +529,7 @@ export function CreateDeviceDialog({
                     <th scope="col">BACnet Object Name</th>
                     <th scope="col">Description</th>
                     <th scope="col">Meldeklasse (NC)</th>
+                    {plan ? <th scope="col">I/O der Vorlage</th> : null}
                   </tr>
                 </thead>
                 <tbody>
@@ -487,6 +541,7 @@ export function CreateDeviceDialog({
                       <td className="il-td-name">{object.objectName}</td>
                       <td>{object.description}</td>
                       <td className="il-mono">{object.notificationClass ?? "–"}</td>
+                      {plan ? <td>{hardwareLabel(object.hwPoints) || "–"}</td> : null}
                     </tr>
                   ))}
                 </tbody>

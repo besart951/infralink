@@ -25,3 +25,7 @@ export * from "./b5-reference.ts";
 export * from "./b5-counters.ts";
 export * from "./project-template.ts";
 export * from "./b5-import.ts";
+
+export * from "./schematic.ts";
+export * from "./schematic-changes.ts";
+export * from "./schematic-analysis.ts";

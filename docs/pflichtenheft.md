@@ -41,6 +41,8 @@ Dieses Pflichtenheft legt fest, was InfraLink leisten muss, damit die FZAG die G
 
 InfraLink deckt die Erstellung und Pflege von GA-Objektlisten (FZAG-Dokumentart 42) über die SIA-Phasen 3 (Planung) und 5 (Ausführung) ab. Eingeschlossen sind Strukturverwaltung, Vorlagenverwaltung, Feldgeräte und BACnet-Objekte, Prüfregeln, Freigaben, Import und Export.
 
+Als zusätzliche Planungsquelle dient ein vorhandenes Prinzipschema im PDF-Format (Kapitel 4.8). Die Bearbeitung ergänzt Markierungen und Zuordnungen.
+
 Nicht im Umfang sind:
 
 - Programmierung oder Inbetriebnahme von SPS-Controllern
@@ -177,6 +179,8 @@ Die BACnet-Objekte werden als eigene Datensätze gespeichert, nicht bei jedem Au
 | B4-Kombination | Anlageart-Bereich, Anlageteil, Apparat, Status aktiv/auslaufend | Teil von B4 |
 | B4-Antrag | Kombination, Begründung, Antragsteller, Entscheid | betrifft Feldgeräte im Entwurf |
 | Projekt | Name, Phase, Start, Ende, Team | bearbeitet ausgewählte Schaltschränke |
+| Prinzipschema | PDF-Original, Fundstellen, Planräume, Luftmengen, Regelzonen und Bearbeitungsstand | gehört zum Projekt, unabhängig von der späteren Gerätezuordnung |
+| Planposition | Quelle, Seite, Position, Gerätebezeichnung, Plan-BMK, Regelzone und manuelle Schätzung | nach Bestätigung mit einem Feldgerät verknüpft |
 | Revision | Name, Zeitpunkt, Auslöser, vollständiger Stand | pro SPS-Controller |
 | Audit-Eintrag | Wer, wann, Objekt, alt, neu | zu jeder Änderung |
 | Projektvorlage | Muster und Variante (z. B. AaaVerNN · Variante 2), Basis (Katalogvorlage und Version, leer bei neuem Apparat), Objekte, Status der Bestätigung | gehört zu einem Projekt; wirkt nur auf Feldgeräte dieses Projekts |
@@ -334,6 +338,21 @@ Priorität: **M** = Muss (MVP), **S** = Soll (nach MVP), **K** = Kann. Jede Anfo
 | FA-707 | Live-Updates: jede gespeicherte Änderung an Gebäudegruppe, IWS-Code, Schaltschrank, Anlage, Raum, SPS-Controller, MS/TP-Gerät, Feldgerät, BACnet-Objekt, Status, Katalog oder Kommentar erscheint bei allen Berechtigten ohne Neuladen. Massenänderungen (z. B. neuer IWS-Code benennt alle Objekte um) kommen als ein Ereignis, nicht als eines pro Objekt | M | Ändert A den Namen von Gebäudegruppe 228, sieht B ihn innert 1 s im Explorer; nach einem Verbindungsunterbruch holt der Client verpasste Änderungen nach |
 | FA-708 | Konflikt mit eigenem Entwurf: ändert jemand ein Feld, das ich ungespeichert im Entwurf habe (FA-554), wird es als Konflikt markiert | M | Beim «Alle speichern» muss ich pro Konflikt wählen: meinen Wert oder den neuen; nichts wird still überschrieben |
 
+### 4.8 Prinzipschema im Projekt
+
+Erste Lieferung gemäss Entscheiden vom 26.12.2026 und [#247](https://github.com/besart951/infralink/issues/247). Der [Prüfnachweis](prinzipschema-pruefung.md) beschreibt die Bedienung und die Gegenproben. Das Prinzipschema ergänzt die bisherige Projektbearbeitung. Die offizielle Anlagedatenbank und die Excel-Referenz bleiben führend. Planrevisionen mit automatischem Abgleich, zusätzliche Firmenstandards, direkte SPS-Integration, Inbetriebnahme und Kalkulation folgen getrennt.
+
+| ID | Anforderung | Prio | Akzeptanzkriterium |
+| --- | --- | --- | --- |
+| FA-801 | PDF als Planungsstand im Projekt führen | M | Auch ohne Schrank, Anlage oder SPS bearbeitbar. Das Original bleibt unverändert. Gleiche Projekt-, Phasen- und Leserechte wie bei Projektvorlagen. Geschlossene Projekte sind lesend. |
+| FA-802 | Lokale Erkennung mit Fundstellen | M | Texte, Symbole und Vektoren im Plan ergeben prüfbare Vorschläge mit Seite und Position. Legende und Plankopf liefern keine Geräte. Unlesbare oder fehlende Symbole lassen sich manuell ergänzen. Keine externe Übermittlung oder Nutzung als Trainingsdaten. |
+| FA-803 | Planräume, Luftmengen und Regelzonen bearbeiten | M | Pro Planraum mit Reglern eine editierbare Regelzone vorschlagen. Geräte lassen sich umgruppieren. Räume ohne Regler zählen für die Bilanz. Zuluft und Abluft separat mit der jeweiligen Zentralangabe vergleichen. Fehlende Werte bleiben offen. Keine automatische Nummerierung als Rnn oder Znn. |
+| FA-804 | Plan, Liste und Eigenschaften synchron halten | M | Auswahl in Plan oder Liste zeigt das gleiche Gerät. Positionen verschieben, korrigieren, ergänzen und Fehlfunde verwerfen. Alternative zur Ziehbewegung, Zoom und Tastaturbedienung. Entwürfe nach FA-554, gemeinsames Speichern mit Versionsschutz, Änderungsprotokoll und Aktualisierung nach FA-704 und FA-707 bis FA-708. |
+| FA-805 | Vorläufige BMK und Hardwarebilanz getrennt führen | M | Signalart, Kommunikation und die Herkunft je Position separat ausweisen. Je Planposition die geschätzten Anzahlen DO, AO, DI und AI von Hand eintragen. Leer bedeutet unbekannt. Keine Ableitung aus Signal, Name oder Vorlage. Bestätigte I/O getrennt aus den HW-Angaben der tatsächlichen Objekte nach PR-20 zählen. Die Plan-BMK ändert keine Ausführungsdaten. |
+| FA-806 | Einzelne Positionen nach Vorschau ausdrücklich übernehmen | M | Vorhandenes Feldgerät im Projekt nur verknüpfen oder an bestehender Anlage und SPS aus einer freigegebenen Vorlage anlegen. Objektvorschau, Rechte, Namensschema, B4 und Status gelten auch beim Speichern. Die Planposition zeigt Bestätigungsart, Zeitpunkt und bestätigende Person im Mandanten. Wiederholung, veraltete Vorschau oder Konflikt erzeugen keine Dublette und keinen Teilbestand. |
+| FA-807 | Markierten Plan und Listen bereitstellen | M | Beschriftetes PDF und Excel-Planungsausgabe beziehen sich auf denselben gespeicherten Stand. Geräte, Anlagenbezug, Räume, Regelzonen, Luftmengen, BACnet-Datenpunkte, I/O und Klärfälle sind zuordenbar. Unbestätigte Vorschläge bleiben aus B5 und EDE ausgeschlossen. |
+| FA-808 | Eine Planverknüpfung ausdrücklich lösen | M | Nach Rückfrage nur die gewählte Zuordnung entfernen. Das gilt auch für Geräte aus einer Neuanlage. Das Feldgerät und alle BACnet-Objekte bleiben erhalten. Die Planposition kann neu zugeordnet werden. Projektberechtigung, Versionsschutz, Änderungsprotokoll und Live-Aktualisierung gelten wie bei FA-804. |
+
 ## 5 Prüfregeln und Validierung
 
 Das System prüft bei jedem Speichern und zeigt Fehler direkt am betroffenen Feld. **Blockiert** verhindert Speichern oder den genannten Statusübergang; **Warnung** wird angezeigt und beim Prüfen durch den Bauherrn sichtbar, verhindert aber nichts.
@@ -361,6 +380,7 @@ Das System prüft bei jedem Speichern und zeigt Fehler direkt am betroffenen Fel
 | PR-19 | Feldgerät basiert auf veralteter Vorlagenversion | Hinweis mit Update-Vorschlag | RE-Entscheid |
 | PR-20 | HW-Punkte als ganze Anzahl ≥ 0 pro Typ (DO, AO, DI, AI); mehrere Typen pro Objekt erlaubt, z. B. BO01 Freigabe DO 1 + DI 1, MI01 Betriebswahl DI 3 | Blockiert Speichern | Excel Spalten AP–AS, Referenzliste 228 1111 00 |
 | PR-21 | Ein SPS-Controller gehört zu einem Schaltschrank | Blockiert Speichern | MTE |
+| PR-22 | Planposition, Planraum und Regelzone bleiben bis zur fachlichen Zuordnung eigenständig. Auch nach Verknüpfung darf eine Plankorrektur keine vorhandenen Geräte oder Stammdaten verändern. | Blockiert unzulässige Übernahme | FA-801 bis FA-808 |
 
 ## 6 Import und Export
 
@@ -558,6 +578,9 @@ Referenz für alle Tests ist Schaltschrank 228 1111 00 «Klimazentrale Busgate S
 | T-14 | A benennt Gebäudegruppe 228 um und ändert eine Description in Controller BAA | B sieht beide Änderungen ohne Neuladen; C ohne Projektzugriff erhält keine Ereignisse dieses Projekts; Ereignisse zu mandantenweiten Stammdaten, die C ohnehin lesen darf (Kataloge, IWS-Codes), erreichen C weiterhin (geklärt am 9.12.2026) | FA-707, Kapitel 7.4 |
 | T-15 | B hat eine Description im Entwurf, A speichert dasselbe Feld | B sieht den Konflikt und wählt beim «Alle speichern» | FA-708 |
 | T-16 | Projektvorlage AaaVerNN · Variante 2 ohne AV01 ableiten, ein Gerät damit anlegen | Gerät ohne AV01; anderes Projekt unverändert; beim Prüfen erscheint die Variante einmal als zu bestätigende Abweichung | FA-409 bis FA-412, PR-18 |
+| T-17 | Prinzipschema mit Legende, gedrehten Beschriftungen, L-förmiger Fläche und Raum ohne Regler lokal auswerten | Geräte und Luftmengen anhand der Zeichnung nachvollziehbar, keine Legenden-Treffer, fehlende Schätzwerte offen. Nur anonymisierte Varianten in CI. |
+| T-18 | Plan im Browser korrigieren und erneut öffnen, vorhandenes und neues Gerät bestätigen, Konflikte und Rechte gegen PostgreSQL prüfen | Bestehendes Gerät bleibt unverändert. Neuanlage erzeugt genau einmal die vorab geprüften Objekte. Auch das Lösen einer Zuordnung nach Rückfrage lässt alle Ausführungsdaten unverändert und wird protokolliert. Keine projekt- oder mandantenfremden Zugriffe. |
+| T-19 | Markiertes PDF und Excel-Planungslisten erneut öffnen | Fundstellen, Luftmengen, Zonen und Geräte stimmen mit dem Planungsstand überein. Schätzwerte und tatsächliche I/O bleiben getrennt. |
 
 ### 8.2 Validierung
 

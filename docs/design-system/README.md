@@ -12,7 +12,7 @@ Quelle ist der HTML-Prototyp «BACnet Studio – GA-Objektliste» (Dezember 2026
 
 - **Dunkel und hell gleichwertig.** Das Theme folgt der Systemeinstellung; im Benutzermenü lässt sich «Hell» oder «Dunkel» festlegen. Der Prototyp ist dunkel entworfen, das helle Theme daraus abgeleitet.
 - **Dichte vor Luft.** 12–13px Text, 30px Bedienelemente, Hairlines statt Karten. Keine Karte in einer Karte: Feldgeräte sind flache Zeilen mit Trennlinie.
-- **Farbe heisst etwas.** Akzentblau nur für Aktion und Auswahl. Die Typfarben (`type-*`) kennzeichnen BACnet-Objekttypen, Amber steht für Hardware-Datenpunkte und SPS, Rot für Alarm und Löschen, Violett für Unternehmer-Felder. Keine dekorativen Farben, keine Verläufe.
+- **Farbe heisst etwas.** Akzentblau nur für Aktion und Auswahl. Die Typfarben (`type-*`) kennzeichnen BACnet-Objekttypen, Amber steht für Hardware-Datenpunkte und SPS, Rot für Alarm und Löschen, Violett für Unternehmer-Felder. Die sechs Farben `plan-zone-*` ordnen Räume und Antriebe ihren Regelzonen zu. Im Plan kennzeichnen eckige Nummern Planräume und runde Nummern Positionen. Keine dekorativen Farben, keine Verläufe.
 - **Codes sind Mono.** Alles, was eine Nummer oder ein Kürzel ist (Anlage 2111, R03Vtl14, IP, Object Name), steht in JetBrains Mono; Fliesstext in Inter.
 - **Native Plattform zuerst.** `<dialog>`, Popover, `:has()` und Container Queries vor Bibliotheken; im Zweifel gilt die Modern Web Guidance, Baseline-Ziel «Widely available».
 

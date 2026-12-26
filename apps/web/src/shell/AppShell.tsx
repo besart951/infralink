@@ -1,5 +1,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, Outlet, getRouteApi, useNavigate, useRouter } from "@tanstack/react-router";
+import {
+  Link,
+  Outlet,
+  getRouteApi,
+  useNavigate,
+  useRouter,
+  useRouterState,
+} from "@tanstack/react-router";
 import { useId, useRef } from "react";
 import { sessionQuery, tenantsQuery } from "../api/queries.ts";
 import { authClient } from "../auth/auth-client.ts";
@@ -50,6 +57,12 @@ export function AppShell() {
   const navigate = useNavigate();
   const router = useRouter();
   const signOutAttempt = useRef(0);
+  const planOpen = useRouterState({
+    select: (state) =>
+      state.matches.some(
+        (match) => match.routeId === "/m/$tenantId/projekte/$projectId/plaene/$planId",
+      ),
+  });
   /** Erst wegnavigieren (die Rückfrage bei ungespeicherten Änderungen kann das abbrechen), dann abmelden. */
   async function signOut() {
     hide(userMenu.current);
@@ -72,20 +85,24 @@ export function AppShell() {
     <RealtimeProvider key={tenantId} tenantId={tenantId}>
       <div
         className="app-shell"
-        data-explorer-open={explorer.open}
-        data-catalog-open={catalog.open}
+        data-explorer-open={!planOpen && explorer.open}
+        data-catalog-open={!planOpen && catalog.open}
       >
         <header ref={measureHeader} className="app-header">
-          <IconButton
-            ref={explorer.trigger}
-            icon="menu"
-            label={
-              explorer.open ? "Ausblenden von Anlagen-Explorer" : "Einblenden von Anlagen-Explorer"
-            }
-            aria-expanded={explorer.open}
-            aria-controls="app-explorer"
-            onClick={explorer.toggle}
-          />
+          {planOpen ? null : (
+            <IconButton
+              ref={explorer.trigger}
+              icon="menu"
+              label={
+                explorer.open
+                  ? "Ausblenden von Anlagen-Explorer"
+                  : "Einblenden von Anlagen-Explorer"
+              }
+              aria-expanded={explorer.open}
+              aria-controls="app-explorer"
+              onClick={explorer.toggle}
+            />
+          )}
           <Link to="/m/$tenantId" params={{ tenantId }} className="app-brand">
             <span className="app-brand-mark" aria-hidden="true">
               <Icon name="sps" />
@@ -142,19 +159,21 @@ export function AppShell() {
             </Link>
           </nav>
           <div className="app-header-end">
-            <Button
-              ref={catalog.trigger}
-              variant="accent"
-              icon="catalog"
-              aria-label={
-                catalog.open ? "Ausblenden von AT Funktionen" : "Einblenden von AT Funktionen"
-              }
-              aria-expanded={catalog.open}
-              aria-controls="app-catalog"
-              onClick={catalog.toggle}
-            >
-              <span className="app-header-text">AT Funktionen</span>
-            </Button>
+            {planOpen ? null : (
+              <Button
+                ref={catalog.trigger}
+                variant="accent"
+                icon="catalog"
+                aria-label={
+                  catalog.open ? "Ausblenden von AT Funktionen" : "Einblenden von AT Funktionen"
+                }
+                aria-expanded={catalog.open}
+                aria-controls="app-catalog"
+                onClick={catalog.toggle}
+              >
+                <span className="app-header-text">AT Funktionen</span>
+              </Button>
+            )}
             <button
               type="button"
               className="il-btn il-btn-ghost"
@@ -187,27 +206,31 @@ export function AppShell() {
             </div>
           </div>
         </header>
-        <Drawer
-          id="app-explorer"
-          className="app-explorer"
-          label="Anlagen-Explorer"
-          element="nav"
-          {...explorer.drawer}
-        >
-          <Explorer tenantId={tenantId} onNavigate={explorer.onNavigate} />
-        </Drawer>
+        {planOpen ? null : (
+          <Drawer
+            id="app-explorer"
+            className="app-explorer"
+            label="Anlagen-Explorer"
+            element="nav"
+            {...explorer.drawer}
+          >
+            <Explorer tenantId={tenantId} onNavigate={explorer.onNavigate} />
+          </Drawer>
+        )}
         <main className="app-main">
           <Outlet key={tenantId} />
         </main>
-        <Drawer
-          id="app-catalog"
-          className="app-catalog"
-          label="AT Funktionen"
-          element="aside"
-          {...catalog.drawer}
-        >
-          <CatalogPanel tenantId={tenantId} />
-        </Drawer>
+        {planOpen ? null : (
+          <Drawer
+            id="app-catalog"
+            className="app-catalog"
+            label="AT Funktionen"
+            element="aside"
+            {...catalog.drawer}
+          >
+            <CatalogPanel tenantId={tenantId} />
+          </Drawer>
+        )}
       </div>
     </RealtimeProvider>
   );

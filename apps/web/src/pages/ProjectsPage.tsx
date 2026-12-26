@@ -1,7 +1,7 @@
 import { canManageProjects } from "@infralink/domain";
 import type { ProjectPhase } from "@infralink/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getRouteApi } from "@tanstack/react-router";
+import { getRouteApi, Link } from "@tanstack/react-router";
 import type { FormEvent } from "react";
 import { useState } from "react";
 import { catalogVersionsQuery } from "../api/catalog-queries.ts";
@@ -149,6 +149,14 @@ export function ProjectsPage() {
                   </td>
                   <td>
                     <div className="app-actions">
+                      <Link
+                        to="/m/$tenantId/projekte/$projectId/plaene"
+                        params={{ tenantId, projectId: project.id }}
+                        className="il-btn il-btn-sm il-btn-ghost"
+                        aria-label={`Prinzipschemata von «${project.name}»`}
+                      >
+                        Prinzipschemata
+                      </Link>
                       <Button
                         size="sm"
                         variant="ghost"

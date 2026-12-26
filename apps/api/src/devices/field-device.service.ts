@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type {
   B5Controller,
   B5Device,
@@ -294,6 +295,21 @@ export type SaveInput = {
 };
 
 /** Kontext eines Controllers: Namensbausteine, Rolle, Katalog. */
+type PreparedDevice = {
+  readonly scope: ControllerScope;
+  readonly catalog: Catalog;
+  readonly template: CatalogTemplate;
+  readonly plant: PlantRow;
+  readonly values: FieldDeviceValues;
+  readonly materialized: MaterializedDevice;
+  readonly b4: B4State;
+};
+
+/** FA-806 · Bindet die Übernahme an die geprüften Namen, Objekte, Werte und deren Vorlage. */
+function previewKey({ values, materialized, b4 }: PreparedDevice) {
+  return createHash("sha256").update(JSON.stringify({ values, materialized, b4 })).digest("hex");
+}
+
 type ControllerScope = {
   readonly controller: ControllerRow;
   readonly cabinet: CabinetRow;
@@ -347,6 +363,7 @@ export type DeviceDetail = {
 };
 
 export type Preview = {
+  readonly previewKey: string;
   readonly fieldDeviceName: string;
   readonly position: number;
   readonly objects: ReadonlyArray<BacnetObject>;
@@ -374,6 +391,7 @@ export type DeviceOptions = {
   readonly projectTemplates: ReadonlyArray<{
     readonly id: string;
     readonly label: string;
+    readonly confirmed: boolean;
     readonly template: CatalogTemplate;
   }>;
   readonly position: number | undefined;
@@ -719,6 +737,7 @@ export class FieldDeviceService {
       const ownTemplates = usable.map((row) => ({
         id: row.id,
         label: projectTemplateLabel(row.pattern, row.variant),
+        confirmed: row.status === "confirmed" && row.revision === row.confirmedRevision,
         template: asCatalogTemplate(toProjectTemplate(row)),
       }));
       const fitting =
@@ -789,20 +808,7 @@ export class FieldDeviceService {
     /** B5-Import: Description-Text und Werte aus der Datei, unbekannte B4-Kombination markiert (6.2). */
     importing?: DeviceImport,
     cache?: ImportCache,
-  ): Promise<
-    Result<
-      {
-        readonly scope: ControllerScope;
-        readonly catalog: Catalog;
-        readonly template: CatalogTemplate;
-        readonly plant: PlantRow;
-        readonly values: FieldDeviceValues;
-        readonly materialized: MaterializedDevice;
-        readonly b4: B4State;
-      },
-      FieldDeviceError
-    >
-  > {
+  ): Promise<Result<PreparedDevice, FieldDeviceError>> {
     const cached = cache?.scopes.get(controllerId);
     const scope =
       cached === undefined ? await this.scope(tx, context, controllerId, lock) : ok(cached);
@@ -1054,6 +1060,7 @@ export class FieldDeviceService {
       }
       const { materialized, template, values, b4 } = prepared.value;
       return ok({
+        previewKey: previewKey(prepared.value),
         fieldDeviceName: materialized.fieldDeviceName,
         position: values.position,
         objects: materialized.objects,
@@ -1075,23 +1082,70 @@ export class FieldDeviceService {
       if (!prepared.ok) {
         return prepared;
       }
-      const { scope, values, materialized } = prepared.value;
-      if (!this.allowed(scope, "structure")) {
-        return err({ code: "FORBIDDEN", scope: "structure" });
-      }
-      // Platzhalterwerte und BMK sind Ausführungsdaten (Pflichtenheft 2.3), auch beim Anlegen.
-      const executionData =
-        Object.keys(input.placeholderValues).length > 0 || (input.bmk ?? "") !== "";
-      if (executionData && !this.allowed(scope, "execution-data")) {
-        return err({ code: "FORBIDDEN", scope: "execution-data" });
-      }
-      const created = await this.devices.create(tx, actorOf(context), values, materialized.objects);
-      if (!created.ok) {
-        return err(fromWrite(created.error, materialized.fieldDeviceName));
-      }
-      const checked = await this.checkSaved(tx, scope, created.value.id);
-      return checked.ok ? ok(created.value) : checked;
+      return this.persistDevice(tx, context, input, prepared.value);
     });
+  }
+
+  /** FA-806 · Transaktion und Sperre des Plans liegen beim Aufrufer. */
+  async createFromPlan(
+    tx: TenantTx,
+    context: TenantContext,
+    projectId: string,
+    controllerId: string,
+    input: CreateInput,
+    expected: string,
+  ): Promise<
+    Result<FieldDeviceRow, FieldDeviceError | { code: "NOT_RELEASED" } | { code: "STALE_PREVIEW" }>
+  > {
+    if (input.projectTemplateId) {
+      const variant = await this.projectTemplates.planRelease(
+        tx,
+        projectId,
+        input.projectTemplateId,
+      );
+      if (
+        !variant ||
+        variant.status !== "confirmed" ||
+        variant.confirmedRevision !== variant.revision
+      ) {
+        return err({ code: "NOT_RELEASED" });
+      }
+    }
+    const prepared = await this.prepareCreate(tx, context, controllerId, input, "write");
+    if (!prepared.ok) {
+      return prepared;
+    }
+    if (prepared.value.b4 !== "ok" || prepared.value.catalog.version.status !== "published") {
+      return err({ code: "NOT_RELEASED" });
+    }
+    if (previewKey(prepared.value) !== expected) {
+      return err({ code: "STALE_PREVIEW" });
+    }
+    return this.persistDevice(tx, context, input, prepared.value);
+  }
+
+  private async persistDevice(
+    tx: TenantTx,
+    context: TenantContext,
+    input: CreateInput,
+    prepared: PreparedDevice,
+  ): Promise<Result<FieldDeviceRow, FieldDeviceError>> {
+    const { scope, values, materialized } = prepared;
+    if (!this.allowed(scope, "structure")) {
+      return err({ code: "FORBIDDEN", scope: "structure" });
+    }
+    // Platzhalterwerte und BMK sind Ausführungsdaten (Pflichtenheft 2.3), auch beim Anlegen.
+    const executionData =
+      Object.keys(input.placeholderValues).length > 0 || (input.bmk ?? "") !== "";
+    if (executionData && !this.allowed(scope, "execution-data")) {
+      return err({ code: "FORBIDDEN", scope: "execution-data" });
+    }
+    const created = await this.devices.create(tx, actorOf(context), values, materialized.objects);
+    if (!created.ok) {
+      return err(fromWrite(created.error, materialized.fieldDeviceName));
+    }
+    const checked = await this.checkSaved(tx, scope, created.value.id);
+    return checked.ok ? ok(created.value) : checked;
   }
 
   // ── Liste und Detail ──────────────────────────────────────────────────────

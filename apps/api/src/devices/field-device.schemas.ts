@@ -304,12 +304,15 @@ export const deviceOptionsSchema = z.object({
   apparatus: z.array(z.object({ code: z.string(), name: z.string() })),
   templates: z.array(templateSchema),
   /** Varianten aus den Projektvorlagen (FA-410). */
-  projectTemplates: z.array(templateSchema.extend({ id: z.uuid(), label: z.string() })),
+  projectTemplates: z.array(
+    templateSchema.extend({ id: z.uuid(), label: z.string(), confirmed: z.boolean() }),
+  ),
   position: z.int().nullable(),
   mstpDevices: z.array(z.object({ id: z.uuid(), gaDevice: z.string() })),
 });
 
 export const previewSchema = z.object({
+  previewKey: z.string(),
   fieldDeviceName: z.string(),
   position: z.int(),
   objects: z.array(

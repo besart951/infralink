@@ -61,6 +61,9 @@ export function invalidationsFor(tenantId: string, event: LiveEvent): ReadonlyAr
   if (REVIEW.has(event.entity)) {
     return [review];
   }
+  if (event.entity === "project_schematic") {
+    return [{ kind: "prefix", key: [...structureKey(tenantId), "schematics"] }];
+  }
   if (event.entity === "project_template") {
     // Projektvorlagen: Liste im Projekt, «veraltet» an Geräten, Bestätigung in der Prüfansicht (ADR 0006).
     return [{ kind: "prefix", key: structureKey(tenantId) }, review];

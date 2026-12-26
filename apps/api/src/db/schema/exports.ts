@@ -13,7 +13,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { tenantColumns, tenantPolicy } from "./columns.ts";
 
-const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
+export const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
 
 /** Art eines Exportauftrags (ADR 0005). */
 export const EXPORT_KINDS = [

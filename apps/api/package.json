@@ -27,6 +27,7 @@
     "express": "^5.3.0",
     "fflate": "catalog:",
     "nodemailer": "catalog:",
+    "pdf-lib": "catalog:",
     "pg": "catalog:",
     "read-excel-file": "catalog:",
     "reflect-metadata": "^0.2.2",
