@@ -11,6 +11,7 @@ export default defineConfig({
       "src/tenant-cli.ts",
       "src/seed-cli.ts",
       "src/openapi-export.ts",
+      "src/plan-pdf-worker.ts",
     ],
     platform: "node",
     format: "esm",

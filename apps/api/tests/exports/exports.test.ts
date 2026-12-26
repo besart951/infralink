@@ -627,11 +627,35 @@ describe("Exporte (Pflichtenheft Kapitel 6)", () => {
     await h.database.admin.query(
       "update tenant_member set is_admin = true where user_id = (select id from auth_user where email = 'mte@fzag.example')",
     );
+    // FA-801 · Original und Planungsstand sind im Admin-Export wiederherstellbar.
+    const original = Buffer.from("%PDF-1.7 Anonymisierte Testdatei");
+    const drawing = {
+      pages: [{ capacity: 40, note: "Zentrale" }],
+      positions: [],
+      rooms: [],
+      zones: [],
+    };
+    await h.database.admin.query(
+      "insert into project_schematic(tenant_id,project_id,file_name,original,drawing) values($1,$2,$3,$4,$5)",
+      [h.tenant, ids.project, "Plan.pdf", original, drawing],
+    );
     const job = await finished(h, owner, await requestJob(owner, "/tenant/exports"));
     expect(job.status).toBe("done");
     const file = await download(h, owner, job);
     const data: unknown = JSON.parse(file.content.toString("utf8"));
-    expect(data).toMatchObject({ schemaVersion: 1 });
+    expect(data).toMatchObject({
+      schemaVersion: 1,
+      projectSchematics: [
+        {
+          projectId: ids.project,
+          fileName: "Plan.pdf",
+          originalBase64: original.toString("base64"),
+          drawing,
+          links: [],
+          version: 1,
+        },
+      ],
+    });
     const document = tenantExport.parse(data);
     expect(document.bacnetObjects.map((entry) => entry.objectName)).toContain(
       "B015_228_2111_BAA_R03Vtl14_AO01",

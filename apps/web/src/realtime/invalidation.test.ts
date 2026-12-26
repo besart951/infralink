@@ -1,5 +1,6 @@
 import type { LiveEvent } from "@infralink/domain";
 import { describe, expect, test } from "vite-plus/test";
+import { listQuery, planQuery } from "../api/plan-queries.ts";
 import { roomDevicesQuery } from "../api/structure-queries.ts";
 import { invalidationsFor, isDeviceQuery } from "./invalidation.ts";
 
@@ -70,4 +71,14 @@ describe("Live-Ereignisse aktualisieren den Cache (FA-707)", () => {
       false,
     );
   });
+});
+
+test("FA-804 FA-805 · Planstand und Ist-I/O nur im passenden Mandanten auffrischen", () => {
+  const scope = { tenantId: T, projectId: "project", planId: "plan" };
+  const refresh = invalidationsFor(T, event("project_schematic"));
+  const key = planQuery(scope).queryKey;
+  expect(refresh).toEqual([{ kind: "prefix", key: key.slice(0, 4) }]);
+  expect(isDeviceQuery(T, key)).toBe(true);
+  expect(isDeviceQuery("t2", key)).toBe(false);
+  expect(isDeviceQuery(T, listQuery(scope).queryKey)).toBe(false);
 });

@@ -1,3 +1,4 @@
+import { downloadBlob } from "./download.ts";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
@@ -23,13 +24,7 @@ async function download(tenantId: string, job: Job): Promise<void> {
     parseAs: "blob",
   });
   const blob = unwrap(outcome);
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = job.fileName ?? "Export";
-  link.click();
-  // Sofortiges Freigeben kann den Download in manchen Browsern abbrechen.
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  downloadBlob(blob, job.fileName ?? "Export");
 }
 
 function failure(error: unknown): string {

@@ -37,8 +37,9 @@ export class ProjectRepository {
     return tx.select().from(projects).orderBy(asc(projects.status), asc(projects.name));
   }
 
-  async find(tx: TenantTx, id: string): Promise<ProjectRow | undefined> {
-    const [row] = await tx.select().from(projects).where(eq(projects.id, id));
+  async find(tx: TenantTx, id: string, lock = false): Promise<ProjectRow | undefined> {
+    const query = tx.select().from(projects).where(eq(projects.id, id));
+    const [row] = await (lock ? query.for("share") : query);
     return row;
   }
 

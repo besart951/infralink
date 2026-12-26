@@ -21,6 +21,7 @@ import {
   plants,
   projectControlCabinets,
   projectMembers,
+  projectSchematics,
   projects,
   rooms,
   spsControllers,
@@ -54,6 +55,9 @@ export type TenantData = {
   readonly bacnetObjects: ReadonlyArray<Row<typeof bacnetObjects>>;
   readonly projects: ReadonlyArray<Row<typeof projects>>;
   readonly projectControlCabinets: ReadonlyArray<Row<typeof projectControlCabinets>>;
+  readonly projectSchematics: ReadonlyArray<
+    Omit<Row<typeof projectSchematics>, "original"> & { readonly originalBase64: string }
+  >;
   readonly projectMembers: ReadonlyArray<Row<typeof projectMembers>>;
   readonly catalogVersions: ReadonlyArray<
     Row<typeof catalogVersions> & { readonly content: CatalogContent }
@@ -145,7 +149,15 @@ export class ExportDataRepository {
       .select()
       .from(bacnetObjects)
       .where(eq(bacnetObjects.tenantId, tenantId));
+    const plans = await tx
+      .select()
+      .from(projectSchematics)
+      .where(eq(projectSchematics.tenantId, tenantId));
     const projectData = {
+      projectSchematics: plans.map(({ original, ...plan }) => ({
+        ...plan,
+        originalBase64: original.toString("base64"),
+      })),
       projects: await tx.select().from(projects).where(eq(projects.tenantId, tenantId)),
       projectControlCabinets: await tx
         .select()

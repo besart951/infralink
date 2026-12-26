@@ -1,3 +1,4 @@
+import { projectSchematics } from "./schematics.ts";
 import { b5References } from "./b5-reference.ts";
 import { exportJobs } from "./exports.ts";
 import { authAccounts, authSessions, authUsers, authVerifications } from "./auth.ts";
@@ -37,6 +38,7 @@ export * from "./members.ts";
 export * from "./events.ts";
 export * from "./objects.ts";
 export * from "./projects.ts";
+export * from "./schematics.ts";
 export * from "./project-templates.ts";
 export * from "./realtime.ts";
 export * from "./review.ts";
@@ -68,6 +70,7 @@ export const schema = {
   b5References,
   exportJobs,
   projects,
+  projectSchematics,
   projectControlCabinets,
   projectTemplates,
   projectTemplateRevisions,

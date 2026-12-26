@@ -31,7 +31,18 @@ export function monitorRequests(
 export function configureApp(app: INestApplication): void {
   // FA-514: Bis zu 20'000 UUIDs mit Version. Für alle anderen Routen gilt das Standardlimit.
   // Separater Router, sonst hält Nest den lokalen Parser für den globalen JSON-Parser.
-  app.use(Router().post("/controllers/:id/objects/bulk", json({ limit: "1mb" })));
+  const largeBodies = Router()
+    .post("/controllers/:id/objects/bulk", json({ limit: "1mb" }))
+    // FA-804 · Fundstellen und Polygone eines gesamten Plans gemeinsam speichern.
+    .put("/projects/:projectId/schematics/:id", json({ limit: "2mb" }));
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    // Express beantwortet OPTIONS sonst selbst, bevor die CORS-Prüfung des Web-Ursprungs greift.
+    if (req.method === "PUT" || req.method === "POST") {
+      largeBodies(req, res, next);
+    } else {
+      next();
+    }
+  });
   app.useGlobalPipes(new StandardSchemaValidationPipe());
   app.useGlobalFilters(new ApiExceptionFilter());
 }

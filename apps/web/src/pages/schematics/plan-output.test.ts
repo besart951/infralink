@@ -1,0 +1,131 @@
+// @vitest-environment node
+import { degrees, PDFDocument } from "pdf-lib";
+import readXlsxFile from "read-excel-file/node";
+import { expect, test } from "vite-plus/test";
+import type { LinkedDevice, PlanData } from "../../api/plan-queries.ts";
+import { planWorkbook } from "./plan-workbook.ts";
+import { annotatePdf } from "./plan-print.ts";
+
+const device: LinkedDevice = {
+  id: "ventil",
+  name: "B015_228_2111_BAA_R03Vtl14",
+  version: 1,
+  controllerId: "c",
+  controllerLetter: "B",
+  controllerDescription: "Lüftung",
+  buildingGroup: 228,
+  plantId: "anlage",
+  plantCode: 2111,
+  plantName: "Büro",
+  systemPart: "R03",
+  roomNumber: "1-146",
+  bmk: "V13",
+  templatePattern: "AaaVtlNN",
+  templateVersion: 2,
+  projectTemplateId: null,
+  objects: [
+    {
+      id: "objekt",
+      type: "MI",
+      address: 1,
+      objectName: "B015_228_2111_BAA_R03Vtl14_MI01",
+      description: "Betriebswahl",
+      unit: null,
+      origin: "template",
+      bmk: null,
+      hwPoints: { AO: 0, AI: 0, DI: 3, DO: 0 },
+    },
+  ],
+};
+const position = {
+  id: "mark",
+  page: 1,
+  x: 0.3,
+  y: 0.4,
+  label: "Motor",
+  zoneId: "zone",
+  signal: "",
+  communication: "",
+  note: "Bus prüfen",
+  source: null,
+  bmk: "=1+1",
+  estimate: { AO: 0, DO: null, DI: 1, AI: null },
+};
+const plan: PlanData = {
+  id: "plan",
+  fileName: "Lüftung.pdf",
+  version: 7,
+  canEdit: true,
+  canReadHistory: true,
+  drawing: {
+    pages: [{ capacity: { supply: 300, extract: 290 }, note: "" }],
+    positions: [
+      position,
+      { ...position, x: 0.4, id: "wiederholung" },
+      { ...position, x: 0.2, id: "offen" },
+    ],
+    rooms: [
+      {
+        id: "raum",
+        page: 1,
+        name: "Raum 01",
+        supply: 375,
+        extract: 375,
+        outline: [
+          { x: 0.1, y: 0.1 },
+          { x: 0.5, y: 0.1 },
+          { x: 0.5, y: 0.5 },
+        ],
+      },
+    ],
+    zones: [{ id: "zone", name: "Nord", roomId: "raum" }],
+  },
+  links: [
+    {
+      positionId: "mark",
+      device,
+      kind: "create",
+      confirmedBy: "Prüfer",
+      confirmedAt: "2026-12-26T10:00:00.000Z",
+    },
+    {
+      positionId: "wiederholung",
+      device,
+      kind: "link",
+      confirmedBy: null,
+      confirmedAt: "2026-12-26T11:00:00.000Z",
+    },
+  ],
+};
+
+test("T-19 FA-807 · Arbeitsmappe wieder öffnen, Plan-BMK als Text und tatsächliche Objekte einmal zählen", async () => {
+  const blob = await planWorkbook(plan);
+  const book = await readXlsxFile(await blob.arrayBuffer());
+  const tab = (name: string) => book.find((s) => s.sheet === name)?.data ?? [];
+  expect(tab("Positionen")).toHaveLength(4);
+  expect(tab("Positionen")[1]).toContain("=1+1");
+  expect(tab("Positionen")[3]).toContain("Vorschlag");
+  expect(tab("Anlagen")).toHaveLength(2);
+  expect(tab("Regelzonen")[1]).toContain("Nord");
+  expect(tab("Räume")[1]).toContain("Raum 01");
+  expect(tab("Feldgeräte")).toHaveLength(2);
+  expect(tab("Datenpunkte")).toHaveLength(2);
+  expect(tab("Datenpunkte")[1]).toContain(device.objects[0]?.objectName);
+  expect(tab("I-O")).toContainEqual(["Bestätigt", 0, 0, 3, 0]);
+  expect(tab("I-O")).toContainEqual(["Offene Schätzwerte", 3, 0, 0, 3]);
+  expect(JSON.stringify(tab("Klärfälle"))).toContain("+75");
+  expect(JSON.stringify(tab("Klärfälle"))).toContain("+85");
+});
+
+test("T-19 · Gedrehte Seite als Vektorplan mit passender Legende exportieren und erneut öffnen", async () => {
+  const pdf = await PDFDocument.create();
+  const page = pdf.addPage([400, 600]);
+  page.setRotation(degrees(90));
+  page.setCropBox(5, 10, 390, 580);
+  page.drawText("Lueftung", { x: 30, y: 520 });
+  const bytes = await annotatePdf(await pdf.save(), plan);
+  const result = await PDFDocument.load(bytes);
+  expect(result.getPage(0).getSize()).toEqual({ width: 580, height: 390 });
+  expect(result.getPageCount()).toBe(3);
+  expect(result.getTitle()).toContain("Stand 7");
+});

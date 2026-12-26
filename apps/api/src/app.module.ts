@@ -18,6 +18,7 @@ import { RealtimeModule } from "./realtime/realtime.module.ts";
 import { ReviewModule } from "./review/review.module.ts";
 import { ExportsModule } from "./exports/exports.module.ts";
 import { ProjectTemplatesModule } from "./project-templates/project-templates.module.ts";
+import { SchematicsModule } from "./schematics/schematics.module.ts";
 import { StructureModule } from "./structure/structure.module.ts";
 import { TenancyModule } from "./tenancy/tenancy.module.ts";
 
@@ -64,6 +65,7 @@ export class AppModule implements OnApplicationShutdown {
         ReviewModule,
         ExportsModule,
         ProjectTemplatesModule,
+        SchematicsModule,
       ],
     };
   }

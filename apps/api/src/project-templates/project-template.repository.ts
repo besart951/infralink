@@ -73,6 +73,20 @@ export class ProjectTemplateRepository {
     return row;
   }
 
+  /** FA-806 · Eine fremde Projektvariante weder sperren noch deren Freigabestand offenlegen. */
+  async planRelease(tx: TenantTx, projectId: string, id: string) {
+    const [release] = await tx
+      .select({
+        status: projectTemplates.status,
+        revision: projectTemplates.revision,
+        confirmedRevision: projectTemplates.confirmedRevision,
+      })
+      .from(projectTemplates)
+      .where(and(eq(projectTemplates.id, id), eq(projectTemplates.projectId, projectId)))
+      .for("share");
+    return release;
+  }
+
   async findMany(
     tx: TenantTx,
     ids: ReadonlyArray<string>,

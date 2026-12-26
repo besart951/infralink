@@ -11,6 +11,22 @@ describe("OpenAPI-Beschreibung im API-Client ist aktuell (ADR 0002)", () => {
     await app.close();
     expect(document.paths["/dev/auth/sign-in"]).toBeUndefined();
   });
+  test("FA-801 · PDF und Planstand sind Pflichtfelder in OpenAPI", async () => {
+    const app = await createDocumentationApp();
+    const document = createOpenApiDocument(app);
+    await app.close();
+    // Nest reflektiert die Body-Pipe. Auch der separat gelesene Dateiteil ist Pflicht.
+    expect(document.paths["/projects/{projectId}/schematics"]?.post?.requestBody).toMatchObject({
+      content: {
+        "multipart/form-data": {
+          schema: {
+            required: expect.arrayContaining(["file", "drawing"]),
+            properties: { file: { type: "string", format: "binary" }, drawing: { type: "string" } },
+          },
+        },
+      },
+    });
+  });
   test("packages/api-client/openapi.json entspricht den Endpunkten", async () => {
     const app = await createDocumentationApp({ development: true });
     const document = createOpenApiDocument(app);
