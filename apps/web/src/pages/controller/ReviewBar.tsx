@@ -10,7 +10,7 @@ import { problemOf } from "../../api/problem.ts";
 import type { FindingDto, ReviewStateDto } from "../../api/review-queries.ts";
 import { reviewKey } from "../../api/review-queries.ts";
 import { structureKey } from "../../api/structure-queries.ts";
-import { Button, Dialog, Field, MetaBar } from "../../design-system/index.ts";
+import { Button, Dialog, Field, MetaBar, Icon } from "../../design-system/index.ts";
 import { ExportButton } from "../../exports/ExportButton.tsx";
 import { useNotify } from "../../feedback/toaster.tsx";
 import {
@@ -74,6 +74,7 @@ export function FindingList({
  */
 export function ReviewBar({
   acceptanceLink,
+  editing = false,
   tenantId,
   controllerId,
   gaDevice,
@@ -86,6 +87,7 @@ export function ReviewBar({
   readonly controllerId: string;
   readonly gaDevice: string;
   readonly acceptanceLink?: ReactNode;
+  readonly editing?: boolean;
   readonly state: ReviewStateDto;
   readonly panelOpen: boolean;
   /** `id` der Prüfansicht für `aria-controls`. */
@@ -94,6 +96,7 @@ export function ReviewBar({
 }) {
   const [action, setAction] = useState<ControllerAction>();
   const { total: openDeviations, details } = openDeviationSummary(state);
+  const primaryAction = state.actions.find((entry) => actionInfo(entry).kind !== "reject");
   return (
     <div className="app-review-bar">
       <MetaBar
@@ -104,18 +107,41 @@ export function ReviewBar({
             tone: statusTone(state.controller.status),
           },
           { label: "Revisionen", value: String(state.revisions.length) },
+          { label: "Kommentare offen", value: String(state.openComments) },
           {
             label: "Abweichungen offen",
             value: `${openDeviations} (${details})`,
             tone: openDeviations > 0 ? "accent" : undefined,
           },
-          { label: "Kommentare offen", value: String(state.openComments) },
         ]}
       />
       <div className="app-actions">
+        <Button
+          aria-expanded={panelOpen}
+          aria-controls={panelOpen ? panelId : undefined}
+          onClick={onTogglePanel}
+        >
+          {panelOpen ? "Prüfansicht schliessen" : "Prüfansicht"}
+        </Button>
+        {state.actions.map((entry) => {
+          const info = actionInfo(entry);
+          return (
+            <Button
+              key={entry}
+              variant={editing || entry !== primaryAction ? "secondary" : "primary"}
+              onClick={() => setAction(entry)}
+            >
+              {info.label}
+              {info.kind === "reject" ? null : <Icon name="arrow" />}
+            </Button>
+          );
+        })}
+      </div>
+      <div className="app-controller-exports" role="group" aria-label="Export">
         <ExportButton
           tenantId={tenantId}
-          label="CSV exportieren"
+          accessibleName="CSV exportieren"
+          label="CSV"
           variant="ghost"
           request={async () =>
             unwrap(
@@ -128,7 +154,8 @@ export function ReviewBar({
         />
         <ExportButton
           tenantId={tenantId}
-          label="EDE-Prüfausgabe"
+          label="EDE"
+          accessibleName="EDE-Prüfausgabe"
           variant="ghost"
           confirmation={{
             title: "EDE-Prüfausgabe für " + gaDevice,
@@ -155,26 +182,6 @@ export function ReviewBar({
             )
           }
         />
-        <Button
-          variant="ghost"
-          aria-expanded={panelOpen}
-          aria-controls={panelOpen ? panelId : undefined}
-          onClick={onTogglePanel}
-        >
-          {panelOpen ? "Prüfansicht schliessen" : "Prüfansicht"}
-        </Button>
-        {state.actions.map((entry) => {
-          const info = actionInfo(entry);
-          return (
-            <Button
-              key={entry}
-              variant={info.kind === "reject" ? "secondary" : "primary"}
-              onClick={() => setAction(entry)}
-            >
-              {info.label}
-            </Button>
-          );
-        })}
       </div>
       {action === undefined || !state.actions.includes(action) ? null : (
         <ActionDialog
@@ -319,7 +326,9 @@ function ActionDialog({
           <p role="alert">
             Einreichen ist erst möglich, wenn diese {blocking.length} Fehler behoben sind (FA-702):
           </p>
-          <FindingList findings={blocking} />
+          <div role="region" tabIndex={0} aria-label="Blockierende Prüffehler">
+            <FindingList findings={blocking} />
+          </div>
         </>
       ) : (
         <p>

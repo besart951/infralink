@@ -7,6 +7,8 @@ import { followOtherTabs } from "./theme/color-scheme.ts";
 import { createAppRouter } from "./router.tsx";
 import "./design-system/index.ts";
 import "./app.css";
+import "./shell/workspace.css";
+import "./pages/controller/controller.css";
 
 // Popover ist erst «Newly available»; ältere Browser erhalten das Polyfill, nur wenn nötig (Modern Web Guidance).
 async function supportHints() {

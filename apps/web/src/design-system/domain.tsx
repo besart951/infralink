@@ -7,6 +7,8 @@ import { Icon } from "./Icon.tsx";
 import { Toggle } from "./inputs.tsx";
 
 export type FieldDeviceRowProps = {
+  responsibility?: "P" | "U";
+  layout?: "table" | "list";
   code: string;
   name: string;
   subtitle?: string;
@@ -32,10 +34,83 @@ export function FieldDeviceRow(props: FieldDeviceRowProps) {
       props.onToggle(!open);
     }
   }
+  const actions = (
+    <div className="il-fd-actions">
+      <IconButton
+        icon="spec"
+        label={`Spezifikation ${props.code}`}
+        size="sm"
+        disabled={!props.onSpec}
+        onClick={props.onSpec}
+      />
+      <IconButton
+        icon="copy"
+        label={`${props.code} duplizieren (nächste Position)`}
+        size="sm"
+        disabled={!props.onDuplicate}
+        onClick={props.onDuplicate}
+      />
+      <IconButton
+        icon="trash"
+        label={`${props.code} löschen`}
+        size="sm"
+        danger
+        disabled={!props.onDelete}
+        onClick={props.onDelete}
+      />
+    </div>
+  );
+  if (props.layout === "table") {
+    const suffix = "_" + props.code;
+    const stem = props.name.endsWith(suffix) ? props.name.slice(0, -suffix.length) : props.name;
+    return (
+      <tbody className="il-fd">
+        <tr className="il-fd-head" onClick={toggle}>
+          <th scope="row">
+            <button
+              type="button"
+              className="il-fd-toggle"
+              aria-label={props.code + " " + props.name}
+              aria-expanded={open}
+              aria-describedby={props.subtitle ? subtitleId : undefined}
+            >
+              <Icon name="chevron" className="il-tree-chev" />
+              <span>{props.code}</span>
+            </button>
+          </th>
+          <td className="il-fd-system">
+            {props.responsibility ? (
+              <span title={props.responsibility === "P" ? "Planer" : "Unternehmer"}>
+                {props.responsibility + " · " + stem}
+              </span>
+            ) : (
+              stem
+            )}
+          </td>
+          <td className="il-fd-sub" id={subtitleId}>
+            {props.subtitle}
+          </td>
+          <td className="il-fd-count">
+            <span>{props.objectCount ?? 0} Obj.</span>
+            <div className="il-fd-tools" onClick={(event) => event.stopPropagation()}>
+              {actions}
+            </div>
+          </td>
+        </tr>
+        {open ? (
+          <tr className="il-fd-detail">
+            <td colSpan={4}>
+              <div className="il-fd-body">{props.children}</div>
+            </td>
+          </tr>
+        ) : null}
+      </tbody>
+    );
+  }
   return (
     <div className="il-fd">
       {/* Die ganze Zeile klappt per Maus auf; für Tastatur und Screenreader ist der Knopf mit aria-expanded da. */}
-      {}
+
       <div className="il-fd-head" onClick={toggle}>
         <div className="il-fd-left">
           <span aria-hidden="true" className="il-fd-chev">
@@ -61,32 +136,9 @@ export function FieldDeviceRow(props: FieldDeviceRowProps) {
             ) : null}
           </div>
         </div>
-        {}
+
         <div className="il-fd-right" onClick={(event) => event.stopPropagation()}>
-          <div className="il-fd-actions">
-            <IconButton
-              icon="spec"
-              label={`Spezifikation ${props.code}`}
-              size="sm"
-              disabled={!props.onSpec}
-              onClick={props.onSpec}
-            />
-            <IconButton
-              icon="copy"
-              label={`${props.code} duplizieren (nächste Position)`}
-              size="sm"
-              disabled={!props.onDuplicate}
-              onClick={props.onDuplicate}
-            />
-            <IconButton
-              icon="trash"
-              label={`${props.code} löschen`}
-              size="sm"
-              danger
-              disabled={!props.onDelete}
-              onClick={props.onDelete}
-            />
-          </div>
+          {actions}
           <Tag variant="count">{props.objectCount ?? 0} Obj.</Tag>
         </div>
       </div>
@@ -184,6 +236,9 @@ export function ObjectTable({
         return (
           <td key={column} className="il-td-addr">
             {row.address}
+            {row.optional === true && row.active !== true ? (
+              <span className="app-object-inactive">Inaktiv</span>
+            ) : null}
           </td>
         );
       case "BACnet Object Name":
@@ -332,7 +387,13 @@ export function TemplateCard({
           <div className="il-tpl-cat">
             {category} · <span className="il-tpl-pattern">{pattern}</span>
           </div>
-          <div className="il-tpl-name">{title}</div>
+          <div
+            className={
+              title === "Anlageteil " + category && !open ? "il-visually-hidden" : "il-tpl-name"
+            }
+          >
+            {title}
+          </div>
         </div>
         <Icon name="chevron" className="il-tree-chev" />
       </button>

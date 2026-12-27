@@ -11,9 +11,9 @@ Quelle ist der HTML-Prototyp «BACnet Studio – GA-Objektliste» (Dezember 2026
 ## Grundsätze
 
 - **Dunkel und hell gleichwertig.** Das Theme folgt der Systemeinstellung; im Benutzermenü lässt sich «Hell» oder «Dunkel» festlegen. Der Prototyp ist dunkel entworfen, das helle Theme daraus abgeleitet.
-- **Dichte vor Luft.** 12–13px Text, 30px Bedienelemente, Hairlines statt Karten. Keine Karte in einer Karte: Feldgeräte sind flache Zeilen mit Trennlinie.
-- **Farbe heisst etwas.** Akzentblau nur für Aktion und Auswahl. Die Typfarben (`type-*`) kennzeichnen BACnet-Objekttypen, Amber steht für Hardware-Datenpunkte und SPS, Rot für Alarm und Löschen, Violett für Unternehmer-Felder. Die sechs Farben `plan-zone-*` ordnen Räume und Antriebe ihren Regelzonen zu. Im Plan kennzeichnen eckige Nummern Planräume und runde Nummern Positionen. Keine dekorativen Farben, keine Verläufe.
-- **Codes sind Mono.** Alles, was eine Nummer oder ein Kürzel ist (Anlage 2111, R03Vtl14, IP, Object Name), steht in JetBrains Mono; Fliesstext in Inter.
+- **Dichte vor Luft.** Feldgeräte sind flache Tabellenzeilen. Auf Desktop-Geräten mit präzisem Zeiger verwendet die Controlleransicht 11–12px für die kompakte Übersicht und mindestens 24px hohe Bedienelemente. Bei Touch-Eingabe erhalten die Hauptaktionen grössere Ziele.
+- **Farbe heisst etwas.** Indigo im hellen und Blau im dunklen Modus kennzeichnen Aktionen und Auswahl. Die Typfarben (`type-*`) kennzeichnen BACnet-Objekttypen, Amber steht für Hardware-Datenpunkte und SPS, Rot für Alarm und Löschen, Violett für Unternehmer-Felder. Die sechs Farben `plan-zone-*` ordnen Räume und Antriebe ihren Regelzonen zu. Im Plan kennzeichnen eckige Nummern Planräume und runde Nummern Positionen. Keine dekorativen Farben, keine Verläufe.
+- **Codes.** Ausführliche Objektnamen, Adressen und Eingaben in JetBrains Mono. Der Baum und die kompakte Gerätetabelle verwenden Inter. Zähler haben gleich breite Ziffern.
 - **Native Plattform zuerst.** `<dialog>`, Popover, `:has()` und Container Queries vor Bibliotheken; im Zweifel gilt die Modern Web Guidance, Baseline-Ziel «Widely available».
 
 ## Farben
@@ -22,15 +22,15 @@ Alle Farben sind Tokens (`var(--name)`), nie Hex im Komponentencode.
 
 | Rolle | Tokens |
 | --- | --- |
-| Flächen | `bg-base` (App), `bg-panel` (Header, Panels, Dialoge, Inputs), `bg-hover`, `bg-inset` (aufgeklappte Objekttabelle) |
+| Flächen | `bg-base` (App und Header), `bg-panel` (Panels, Dialoge, Inputs), `bg-hover`, `bg-inset` (aufgeklappte Objekttabelle) |
 | Linien | `line` (Hairlines, Ränder), `line-strong` (Hover, Toasts) |
 | Text | `ink` (Namen), `ink-soft` (Fliesstext), `ink-muted` (Meta), `ink-faint` (Labels, Platzhalter) |
 | Aktion | `accent`, `accent-hover`, `accent-ink` (Akzenttext), `accent-soft` (Auswahl), `on-accent` |
 | Status | `ok`/`ok-soft`, `bad`/`bad-soft`, `warn`/`warn-soft` |
 | Fachlich | `sps` (SPS im Pfad), `cabinet` (Schaltschrank-Icon), `role-u`/`role-u-soft` (Unternehmer) |
-| BACnet-Typen | `type-ai` … `type-mv`, `type-other` (CA, EE, LP, NC, SC, TL) |
+| BACnet-Typen | `type-ai` … `type-mv`, `type-ca`, `type-ee`, `type-sc`, `type-other` (LP, NC, TL) |
 
-Alle Text- und Akzentfarben erreichen auf ihren Flächen mindestens 4.5:1 in beiden Themes: weisser Text auf `accent` 5.2:1, `ink-faint` mindestens 4.8:1. Gegenüber dem Prototyp sind dafür `accent` im dunklen Theme (#3b82f6 → #2563eb) und `ink-faint` (dunkel #71717a → #85858e, hell → #6a6a73) angepasst. Die Objekttyp-Badges stehen auf ihrer eigenen Farbe zu 15 %; im hellen Theme sind dafür `type-ai`, `type-av`, `type-bi`, `type-bo`, `type-bv`, `type-mi` und `type-mo` dunkler (Stufe 800), damit sie auch auf Hover- und Auswahlflächen 4.5:1 erreichen (axe im Browser, 9.12.2026).
+Das Kontrastziel für normalen Text beträgt in beiden Modi mindestens 4.5:1. Die Auswahl ist zusätzlich am Seitenstreifen, an der Unterstreichung oder am Rahmen erkennbar. Die Typenleiste enthält immer Typcode und Anzahl. Tastaturfokus, Auswahl und beide Farbschemata im Browser prüfen.
 
 ## Typografie
 
@@ -38,7 +38,13 @@ Inter für die Oberfläche, JetBrains Mono für Codes, beide von Google Fonts.
 
 | Stil | Grösse | Verwendung |
 | --- | --- | --- |
-| `title` | 14/600 | App-Name, Dialogtitel |
+| `text-heading` | 18/600 | Titel der Controlleransicht |
+| `text-name` | 16/600 | App-Name |
+| `text-label` | 13/500 | Paneltitel |
+| `text-body` | 12/400 | Bedienelemente und Kurztexte |
+| `text-note` | 11/400 | Baum, kompakte Übersicht und Statusangaben |
+| `text-micro` | 10/400 | Zusatzangaben und Typ-Badges |
+| `title` | 14/600 | Dialogtitel |
 | `heading` | 13/600 | Panel- und Feldgerätenamen |
 | `body` | 13/400 | Standardtext |
 | `small` | 12/400 | Tabellen, Buttons, Pfad |
@@ -52,15 +58,15 @@ Inter für die Oberfläche, JetBrains Mono für Codes, beide von Google Fonts.
 
 - Raster 4px: `space-1` 4, `space-2` 8, `space-3` 12, `space-4` 16, `space-6` 24; `space-indent` 40 für Tabellenzeilen unter einem Feldgerät.
 - Radien: `radius-sm` 4 (Badges, Chips, Tags), `radius-md` 6 (Buttons, Inputs, Baumknoten), `radius-lg` 10 (Dialoge), `radius-pill` (Toggle).
-- Layout: Header `size-header` 48px, Explorer links `size-explorer` 288px, Katalog rechts `size-catalog` 360px, Hauptspalte flexibel. Unter 1280px wird der Katalog zur Schublade, unter 1000px auch der Explorer.
+- Der Header ist mindestens 48px hoch. Links beansprucht der Explorer 19,1 % bis maximal 288px, rechts der Katalog 24,4 % bis maximal 360px. Bei weniger als 1160px öffnet sich der Katalog als Schublade. Unter 1000px wird auch der Explorer zur Schublade und die Bereichsnavigation erhält eine eigene Zeile.
 - Bedienelemente `size-control` 30px, klein `size-control-sm` 24px.
 
 ## Aufbau einer Ansicht
 
-1. **Header**: Logo-Schriftzug, globale Zähler in Mono, rechts «CSV kopieren» (secondary) und «AT Funktionen» (accent).
-2. **Explorer** (`PanelHeader` + `SearchInput` + `Tree` mit `TreeNode`): Gebäudegruppe → Schaltschrank → SPS → Anlage; nur Anlagen sind auswählbar.
-3. **Hauptspalte**: `Breadcrumb` + primärer Button, `MetaBar`, `TypeRail`; darunter Filterleiste (`SearchInput` + `Chip`) und die Liste der `FieldDeviceRow`s mit `ObjectTable`.
-4. **Katalog** (`PanelHeader` + `SearchInput` + `Chip`-Kategorien + `TemplateCard`s).
+1. **Header** mit InfraLink, Mandantenwahl, Bereichen, Meldungen zur Live-Verbindung, Bedienhilfe und Kontomenü mit Initialen.
+2. **Explorer** mit Projektfilter, Suche und Baum aus Gebäudegruppe, Schaltschrank, SPS und Anlagen. Ausgewählte Knoten sind auch beim Direkteinstieg sichtbar.
+3. **Hauptspalte** mit Pfad, Controller, Aktionen, Entwurfshinweis und Prüfstatus. Die `TypeRail` zeigt in der kompakten Darstellung gleich hohe Filter mit der Anzahl pro Typ. Die Filter «Abweichungen» und «Fehler» zählen die passenden Objekte. Die offene Prüfung zählt einzelne Abweichungen und Varianten nach PR-18. Im Tabellenmodus gruppiert `FieldDeviceRow` die Gerätezeile und ihre aufklappbare Objekttabelle in einem `tbody`. In der zweiten Spalte steht die Zuständigkeit des Feldgeräts (P oder U) vor dem Systempräfix. Die Zuständigkeit eines einzelnen Objekts kann abweichen. Auf schmalen Flächen stehen System und Variante unter der Gerätekennung.
+4. **Katalog** mit Suche und Kategorien. Jeweils 40 weitere Einträge laden und den Fokus auf die erste neue Vorlage setzen.
 5. **Dialoge** (`Dialog` + `Field`) und **Toasts** (`Toast`) unten rechts.
 
 ## Komponenten
@@ -105,7 +111,7 @@ Regeln, die für alle gelten:
 
 ## Iconografie
 
-Linien-Icons auf 24er-Raster, 2px Strich, runde Enden, `currentColor`, angezeigt mit 14px (`Icon`). Gefärbt wird über den Container. Es gibt kein Logo: Der Schriftzug «InfraLink» steht in Inter 600 neben einem quadratischen `accent-soft`-Feld mit dem SPS-Icon.
+Linien-Icons auf 24er-Raster mit runden Enden und `currentColor`. Ausserhalb des Arbeitsbereichs gelten 14px und 2px Strichstärke. Der Schriftzug «InfraLink» steht in Inter 600 neben dem Netzwerkzeichen in Akzentfarbe auf transparentem Grund (`size-control-sm`, Strichstärke 1.5). In der Kopfzeile verwenden die Aktionen `space-4` mit Strichstärke 1.65 und der Explorer 1.6.
 
 ## Barrierefreiheit
 

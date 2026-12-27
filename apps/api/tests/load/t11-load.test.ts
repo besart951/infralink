@@ -206,6 +206,19 @@ describe("Lasttest mit synthetischem Projekt (T-11)", () => {
     // Zusätzlich zu den 20'000 erzeugten Objekten gibt es das Vorlagenventil.
     const total = objectPageSchema.parse(firstPage.body).total;
     expect(total).toBeGreaterThan(20_000);
+    // FA-552: Bei der Suche zeigt die Weboberfläche die Treffer je zusätzlichem Filter.
+    const [filtered, deviations, errors] = await Promise.all([
+      timed(planner, `${path}?q=A17Vtl&type=AI&limit=100`, false),
+      timed(planner, `${path}?q=A17Vtl&type=AI&deviation=true&limit=1`, false),
+      timed(planner, `${path}?q=A17Vtl&type=AI&errors=true&limit=1`, false),
+    ]);
+    expect(objectPageSchema.parse(filtered.body).total).toBe(990);
+    for (const result of [deviations, errors]) {
+      const page = objectPageSchema.parse(result.body);
+      expect(page.total).toBeLessThanOrEqual(990);
+      expect(page.rows.length).toBe(Math.min(1, page.total));
+    }
+    checkObjectTimes("T-11", { filtered, deviations, errors });
     const fullPage = await timed(planner, `${path}?offset=19500&limit=500`);
     const lastOffset = Math.floor((total - 1) / 500) * 500;
     const lastPage = await timed(planner, `${path}?offset=${lastOffset}&limit=500`);

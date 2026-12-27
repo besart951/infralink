@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { useEffect, useId, useRef } from "react";
+import { Icon } from "./Icon.tsx";
 import { IconButton } from "./actions.tsx";
 import { cx } from "./cx.ts";
 
@@ -132,8 +133,11 @@ export function DraftStatus(props: DraftStatusProps) {
   }
   return (
     <div className="il-draft-status" role="status" aria-atomic="true" data-dirty={dirty}>
-      <strong>{label}</strong>
-      {" · Entwürfe nur in diesem Tab. Nach Neuladen oder Sitzungsende verloren."}
+      <Icon name="warning" />
+      <span>
+        <strong>{label}</strong>
+        {" · Entwürfe bleiben nur in diesem Tab bis zum Neuladen oder Sitzungsende."}
+      </span>
     </div>
   );
 }

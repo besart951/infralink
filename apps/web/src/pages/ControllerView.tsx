@@ -18,15 +18,14 @@ import { reviewKey, reviewStateQuery } from "../api/review-queries.ts";
 import { sessionQuery, verifyDraftSession } from "../api/queries.ts";
 import { structureKey } from "../api/structure-queries.ts";
 import {
-  BACNET_TYPES,
+  Icon,
+  IconButton,
   Breadcrumb,
   Button,
-  Chip,
   DraftStatus,
   EmptyState,
   Field,
   MetaBar,
-  PanelHeader,
   SearchInput,
   TypeRail,
 } from "../design-system/index.ts";
@@ -59,6 +58,8 @@ import { parseControllerSearch } from "./controller/controller-search.ts";
 import { ObjectList } from "./controller/ObjectList.tsx";
 import { useController } from "./controller/use-controller.ts";
 import { PresenceLine } from "./controller/PresenceLine.tsx";
+import { ObjectFlagFilters } from "./controller/ObjectFlagFilters.tsx";
+import { statusLabel } from "./controller/review-labels.ts";
 import { ReviewBar } from "./controller/ReviewBar.tsx";
 import type { ReviewTarget } from "./controller/ReviewFindings.tsx";
 import { ReviewPanel } from "./controller/ReviewPanel.tsx";
@@ -685,115 +686,129 @@ function ControllerWorkspace() {
         }
       }}
     >
-      <PanelHeader
-        title={<span id="controller-title">{sheetLabel}</span>}
-        subtitle={
-          resolved.mstp
-            ? resolved.mstp.name || "MS/TP-Gerät"
-            : resolved.controller
-              ? resolved.controller.description || "Ohne SPS-Beschreibung"
-              : undefined
-        }
-        actions={
-          <div className="app-actions app-controller-actions">
-            {resolved.controller && !resolved.mstp ? (
-              <Link
-                className="il-btn il-btn-sm"
-                to="/m/$tenantId/anlagen/$group/$cabinet/$controller/planung/$section"
-                params={{ tenantId, group, cabinet, controller: gaDevice, section: "kanaele" }}
-              >
-                SPS-Planung öffnen
-              </Link>
-            ) : null}
-            {resolved.controller && !resolved.mstp ? (
-              <Button size="sm" onClick={() => setHeaderOpen(true)}>
-                Kopfdaten
-              </Button>
-            ) : null}
-            {data?.canEdit.length || draft.canUndo || draft.canRedo ? (
-              <>
-                <Button
-                  variant="ghost"
-                  aria-disabled={!canUndo}
-                  tabIndex={canUndo ? 0 : -1}
-                  aria-keyshortcuts="Control+Z Meta+Z"
-                  title="Entwurf rückgängig machen (Strg+Z oder ⌘Z ausserhalb von Textfeldern)"
-                  onClick={() => moveHistory("undo")}
-                >
-                  Rückgängig
-                </Button>
-                <Button
-                  variant="ghost"
-                  aria-disabled={!canRedo}
-                  tabIndex={canRedo ? 0 : -1}
-                  aria-keyshortcuts="Control+Y Control+Shift+Z Meta+Shift+Z"
-                  title="Entwurf wiederholen (Strg+Y oder ⇧⌘Z ausserhalb von Textfeldern)"
-                  onClick={() => moveHistory("redo")}
-                >
-                  Wiederholen
-                </Button>
-              </>
-            ) : null}
-            {draft.dirtyCount > 0 ? (
-              <Button
-                variant="ghost"
-                disabled={saveAll.isPending}
-                onClick={() => setDiscardRequested(true)}
-              >
-                Verwerfen
-              </Button>
-            ) : null}
-            <Button
-              variant="primary"
-              ref={saveButton}
-              aria-keyshortcuts="Control+S Meta+S"
-              title="Alle speichern (Strg+S oder ⌘S)"
-              aria-disabled={!canSave}
-              tabIndex={canSave ? 0 : -1}
-              onClick={() => {
-                if (!canSave) {
-                  return;
-                }
-                const invalid = saveButton.current
-                  ?.closest(".app-view")
-                  ?.querySelector<HTMLInputElement>(".app-device-body input[data-format-error]");
-                if (invalid) {
-                  if (invalid === document.activeElement) {
-                    showDraftError(
-                      (invalid.getAttribute("aria-label") ?? "Meldeklasse") +
-                        ". " +
-                        (invalid.dataset["formatError"] ?? NC_FORMAT_ERROR),
-                    );
-                  } else {
-                    invalid.focus();
-                  }
-                  // Auch eine bereits fokussierte Meldeklasse kann seitlich ausser Sicht sein.
-                  invalid.scrollIntoView?.({ inline: "nearest", block: "nearest" });
-                  return;
-                }
-                // Nichts wird still überschrieben: erst pro Konflikt wählen (FA-708, T-15).
-                if (conflictTotal > 0) {
-                  showDraftError(
-                    `Bitte zuerst bei ${conflictTotal} ${conflictTotal === 1 ? "Konflikt" : "Konflikten"} wählen: «Meins behalten» oder «Neuen übernehmen».`,
-                  );
-                  document.querySelector<HTMLElement>(".app-conflict button")?.focus();
-                  return;
-                }
-                draft.beginSave();
-                saveAll.mutate();
-              }}
-            >
-              Alle speichern
-              {draft.dirtyCount > 0 ? ` (${draft.dirtyCount.toLocaleString("de-CH")})` : ""}
-            </Button>
-            {canCreate ? (
-              <Button variant="accent" onClick={() => setOverlay({ kind: "create" })}>
-                Feldgerät anlegen
-              </Button>
-            ) : null}
-          </div>
-        }
+      <Breadcrumb
+        items={[
+          { label: "Gebäudegruppe " + group },
+          { label: resolved.cabinet?.name || cabinet },
+          { label: sheetLabel, kind: selectedPlant === undefined ? "current" : "sps" },
+          ...(selectedPlant === undefined
+            ? []
+            : [{ label: "Anlage " + selectedPlant, kind: "current" as const }]),
+        ]}
       />
+      <header className="app-controller-header">
+        <div>
+          <h1 id="controller-title">{sheetLabel}</h1>
+          <p>
+            {resolved.mstp
+              ? resolved.mstp.name || "MS/TP-Gerät"
+              : resolved.controller?.description === resolved.cabinet?.name && resolved.controller
+                ? "SPS-Steuerung"
+                : resolved.controller?.description || "Ohne SPS-Beschreibung"}
+            {review.data ? " · " + statusLabel(review.data.controller.status) : null}
+          </p>
+        </div>
+        <div className="app-actions app-controller-actions">
+          {resolved.controller && !resolved.mstp ? (
+            <Link
+              className="il-btn"
+              to="/m/$tenantId/anlagen/$group/$cabinet/$controller/planung/$section"
+              params={{ tenantId, group, cabinet, controller: gaDevice, section: "kanaele" }}
+            >
+              <Icon name="external" /> SPS-Planung öffnen
+            </Link>
+          ) : null}
+          {resolved.controller && !resolved.mstp ? (
+            <Button icon="document" onClick={() => setHeaderOpen(true)}>
+              Kopfdaten
+            </Button>
+          ) : null}
+          {data?.canEdit.length || draft.canUndo || draft.canRedo ? (
+            <span className="app-history-actions" role="group" aria-label="Entwurfsverlauf">
+              <IconButton
+                icon="undo"
+                label="Rückgängig"
+                aria-disabled={!canUndo}
+                tabIndex={canUndo ? 0 : -1}
+                aria-keyshortcuts="Control+Z Meta+Z"
+                title="Entwurf rückgängig machen (Strg+Z oder ⌘Z ausserhalb von Textfeldern)"
+                onClick={() => moveHistory("undo")}
+              />
+              <IconButton
+                icon="redo"
+                label="Wiederholen"
+                aria-disabled={!canRedo}
+                tabIndex={canRedo ? 0 : -1}
+                aria-keyshortcuts="Control+Y Control+Shift+Z Meta+Shift+Z"
+                title="Entwurf wiederholen (Strg+Y oder ⇧⌘Z ausserhalb von Textfeldern)"
+                onClick={() => moveHistory("redo")}
+              />
+            </span>
+          ) : null}
+          {draft.dirtyCount > 0 ? (
+            <Button
+              variant="ghost"
+              disabled={saveAll.isPending}
+              onClick={() => setDiscardRequested(true)}
+            >
+              Verwerfen
+            </Button>
+          ) : null}
+          {canCreate ? (
+            <Button
+              icon="plus"
+              className="app-create-device"
+              onClick={() => setOverlay({ kind: "create" })}
+            >
+              Feldgerät anlegen
+            </Button>
+          ) : null}
+          <Button
+            variant={canSave ? "primary" : "accent"}
+            className="app-save-device"
+            ref={saveButton}
+            aria-keyshortcuts="Control+S Meta+S"
+            title="Alle speichern (Strg+S oder ⌘S)"
+            aria-disabled={!canSave}
+            tabIndex={canSave ? 0 : -1}
+            onClick={() => {
+              if (!canSave) {
+                return;
+              }
+              const invalid = saveButton.current
+                ?.closest(".app-view")
+                ?.querySelector<HTMLInputElement>(".app-device-body input[data-format-error]");
+              if (invalid) {
+                if (invalid === document.activeElement) {
+                  showDraftError(
+                    (invalid.getAttribute("aria-label") ?? "Meldeklasse") +
+                      ". " +
+                      (invalid.dataset["formatError"] ?? NC_FORMAT_ERROR),
+                  );
+                } else {
+                  invalid.focus();
+                }
+                // Auch eine bereits fokussierte Meldeklasse kann seitlich ausser Sicht sein.
+                invalid.scrollIntoView?.({ inline: "nearest", block: "nearest" });
+                return;
+              }
+              // Nichts wird still überschrieben: erst pro Konflikt wählen (FA-708, T-15).
+              if (conflictTotal > 0) {
+                showDraftError(
+                  `Bitte zuerst bei ${conflictTotal} ${conflictTotal === 1 ? "Konflikt" : "Konflikten"} wählen: «Meins behalten» oder «Neuen übernehmen».`,
+                );
+                document.querySelector<HTMLElement>(".app-conflict button")?.focus();
+                return;
+              }
+              draft.beginSave();
+              saveAll.mutate();
+            }}
+          >
+            Alle speichern
+            {draft.dirtyCount > 0 ? ` (${draft.dirtyCount.toLocaleString("de-CH")})` : ""}
+          </Button>
+        </div>
+      </header>
       {data?.canEdit.length || draft.dirtyCount > 0 ? (
         <DraftStatus fields={draft.dirtyCount} saving={saveAll.isPending} />
       ) : null}
@@ -825,19 +840,6 @@ function ControllerWorkspace() {
             (selectedPlant ? " · Anlage " + selectedPlant : "")
           : "Controller") + " · InfraLink"}
       </title>
-      <Breadcrumb
-        items={[
-          { label: group, kind: "code" },
-          {
-            label: resolved.cabinet ? `${cabinet} ${resolved.cabinet.name}` : cabinet,
-            kind: "code",
-          },
-          { label: gaDevice, kind: "sps" },
-          ...(selectedPlant === undefined
-            ? []
-            : [{ label: "Anlage " + selectedPlant, kind: "current" as const }]),
-        ]}
-      />
       {withBus && resolved.controller ? (
         <nav className="app-chips app-sheet-links" aria-label="GA-Blätter">
           {[
@@ -871,6 +873,7 @@ function ControllerWorkspace() {
       ) : null}
       {resolved.mstp || controllerId === undefined || review.data === undefined ? null : (
         <ReviewBar
+          editing={canSave}
           acceptanceLink={
             <Link
               className="il-btn"
@@ -949,6 +952,7 @@ function ControllerWorkspace() {
             ]}
           />
           <TypeRail
+            compact
             counts={counters.types}
             active={search.typ}
             onSelect={(type) =>
@@ -985,69 +989,46 @@ function ControllerWorkspace() {
               setText(event.target.value);
             }}
           />
-          <div className="app-chips" role="group" aria-label="Objekttyp">
-            {BACNET_TYPES.map((type) => (
-              <Chip
-                key={type}
-                active={search.typ === type}
-                onClick={() =>
-                  void navigate({
-                    search: (previous) => ({
-                      ...previous,
-                      typ: previous.typ === type ? undefined : type,
-                    }),
-                    replace: true,
-                  })
-                }
-              >
-                {type}
-              </Chip>
-            ))}
-          </div>
           <div className="app-object-filters">
-            <Field
-              label="Anlage"
-              value={search.plantId ?? ""}
-              options={[
-                { value: "", label: "Alle Anlagen" },
-                ...(search.plantId && !plants.has(search.plantId)
-                  ? [{ value: search.plantId, label: "Anlage nicht zugeordnet" }]
-                  : []),
-                ...[...plants]
-                  .toSorted((a, b) => a[1] - b[1])
-                  .map(([value, code]) => ({ value, label: String(code) })),
-              ]}
-              onChange={(event) => changeFilter({ plantId: event.target.value || undefined })}
-            />
-            <Field
-              label="Zuständigkeit"
-              value={search.responsibility ?? ""}
-              options={[
-                { value: "", label: "Alle" },
-                { value: "P", label: "P · Planer" },
-                { value: "U", label: "U · Unternehmer" },
-              ]}
-              onChange={(event) => {
-                const value = event.target.value;
-                changeFilter({
-                  responsibility: isOneOf(RESPONSIBILITIES, value) ? value : undefined,
-                });
-              }}
-            />
-            <div className="app-chips" role="group" aria-label="Weitere Objektfilter">
-              <Chip
-                active={search.deviation === true}
-                onClick={() => changeFilter({ deviation: search.deviation ? undefined : true })}
-              >
-                Abweichungen
-              </Chip>
-              <Chip
-                active={search.errors === true}
-                onClick={() => changeFilter({ errors: search.errors ? undefined : true })}
-              >
-                Fehler
-              </Chip>
+            <div className="app-object-selects">
+              <Field
+                label="Anlage"
+                value={search.plantId ?? ""}
+                options={[
+                  { value: "", label: "Alle Anlagen" },
+                  ...(search.plantId && !plants.has(search.plantId)
+                    ? [{ value: search.plantId, label: "Anlage nicht zugeordnet" }]
+                    : []),
+                  ...[...plants]
+                    .toSorted((a, b) => a[1] - b[1])
+                    .map(([value, code]) => ({ value, label: String(code) })),
+                ]}
+                onChange={(event) => changeFilter({ plantId: event.target.value || undefined })}
+              />
+              <Field
+                label="Zuständigkeit"
+                value={search.responsibility ?? ""}
+                options={[
+                  { value: "", label: "Alle" },
+                  { value: "P", label: "P · Planer" },
+                  { value: "U", label: "U · Unternehmer" },
+                ]}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  changeFilter({
+                    responsibility: isOneOf(RESPONSIBILITIES, value) ? value : undefined,
+                  });
+                }}
+              />
             </div>
+            {controllerId === undefined ? null : (
+              <ObjectFlagFilters
+                filter={filter}
+                tenantId={tenantId}
+                controllerId={controllerId}
+                onChange={changeFilter}
+              />
+            )}
             <Button
               variant="ghost"
               size="sm"

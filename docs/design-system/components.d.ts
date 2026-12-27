@@ -1,6 +1,6 @@
 import type * as React from 'react';
 export type BacnetType = 'AI'|'AO'|'AV'|'BI'|'BO'|'BV'|'MI'|'MO'|'MV'|'CA'|'EE'|'LP'|'NC'|'SC'|'TL';
-export type IconName = 'menu'|'plus'|'search'|'chevron'|'copy'|'trash'|'close'|'spec'|'building'|'cabinet'|'sps'|'system'|'catalog';
+export type IconName = 'menu'|'plus'|'search'|'chevron'|'copy'|'trash'|'close'|'spec'|'building'|'cabinet'|'sps'|'system'|'catalog'|'network'|'bell'|'help'|'collapse'|'undo'|'redo'|'external'|'document'|'warning'|'settings'|'arrow'|'folder';
 export interface IconProps { name: IconName; label?: string; className?: string }
 export declare function Icon(props: IconProps): React.ReactElement;
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> { variant?: 'secondary'|'primary'|'accent'|'ghost'|'danger'; size?: 'md'|'sm'; icon?: IconName }
@@ -23,7 +23,7 @@ export interface FlagProps { kind?: 'hw'|'alarm'|'u'|'deviation'; children?: Rea
 export declare function Flag(props: FlagProps): React.ReactElement;
 export interface TagProps { variant?: 'code'|'count'; className?: string; children?: React.ReactNode }
 export declare function Tag(props: TagProps): React.ReactElement;
-export interface TypeRailProps { counts: Partial<Record<BacnetType, number>>; active?: BacnetType; onSelect?: (type: BacnetType) => void }
+export interface TypeRailProps { compact?: boolean; counts: Partial<Record<BacnetType, number>>; active?: BacnetType; onSelect?: (type: BacnetType) => void }
 export declare function TypeRail(props: TypeRailProps): React.ReactElement;
 export interface MetaItem { label: string; value: string; editable?: boolean; dirty?: boolean; tone?: 'ok'|'bad'|'accent' }
 export interface MetaBarProps { items: MetaItem[] }
@@ -36,7 +36,7 @@ export interface BreadcrumbProps { items: { label: string; kind?: 'code'|'sps'|'
 export declare function Breadcrumb(props: BreadcrumbProps): React.ReactElement;
 export interface PanelHeaderProps { label?: string; title?: React.ReactNode; subtitle?: string; actions?: React.ReactNode }
 export declare function PanelHeader(props: PanelHeaderProps): React.ReactElement;
-export interface FieldDeviceRowProps { code: string; name: string; subtitle?: string; objectCount?: number; open?: boolean; defaultOpen?: boolean; onToggle?: (open: boolean) => void; onSpec?: () => void; onDuplicate?: () => void; onDelete?: () => void; children?: React.ReactNode }
+export interface FieldDeviceRowProps { responsibility?: "P" | "U"; layout?: "table" | "list"; code: string; name: string; subtitle?: string; objectCount?: number; open?: boolean; defaultOpen?: boolean; onToggle?: (open: boolean) => void; onSpec?: () => void; onDuplicate?: () => void; onDelete?: () => void; children?: React.ReactNode }
 export declare function FieldDeviceRow(props: FieldDeviceRowProps): React.ReactElement;
 export interface ObjectRow { /** Schlüssel der Zeile; ohne Angabe der Object Name. */ id?: string; type: BacnetType; address: string; name: string; description: string; stateText?: string; nc?: number; hw?: Partial<Record<'DO'|'AO'|'DI'|'AI', number>>; alarm?: boolean; role?: 'P'|'U'; deviation?: boolean; optional?: boolean; active?: boolean }
 export type ObjectEditColumn = 'description' | 'stateText' | 'nc';

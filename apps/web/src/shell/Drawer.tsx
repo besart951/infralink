@@ -1,5 +1,5 @@
 import type { ReactNode, RefObject } from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { IconButton } from "../design-system/index.ts";
 
 /** Desktop-Spalten behalten ihren Zustand unabhängig von den temporären Schubladen. */
@@ -22,19 +22,35 @@ export function usePanel(query: string) {
     media.addEventListener("change", resize);
     return () => media.removeEventListener("change", resize);
   }, [media, close]);
+  // Der Auslöser der Desktop-Spalte ist nur im eingeklappten Zustand sichtbar.
+  // Beim ersten Laden und nach Grössenänderungen keinen Fokus aus der Seite ziehen.
+  const moveFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (!moveFocus.current) {
+      return;
+    }
+    moveFocus.current = false;
+    if (expanded) {
+      ref.current?.querySelector<HTMLButtonElement>(".app-drawer-close")?.focus();
+    } else {
+      trigger.current?.focus();
+    }
+  }, [expanded]);
   const toggle = () => {
     if (compact) {
       setDrawerOpen((value) => !value);
     } else {
+      moveFocus.current = true;
       setExpanded((value) => !value);
     }
   };
   const open = compact ? drawerOpen : expanded;
   return {
     trigger,
+    compact,
     open,
     toggle,
-    drawer: { ref, visible: open, open: drawerOpen, onClose: close, trigger },
+    drawer: { ref, visible: open, open: drawerOpen, onClose: close, onCollapse: toggle, trigger },
     onNavigate: () => {
       if (drawerOpen) {
         close();
@@ -53,6 +69,7 @@ type DrawerProps = {
   readonly element: "nav" | "aside";
   readonly open: boolean;
   readonly onClose: () => void;
+  readonly onCollapse: () => void;
   /** Auslöser, an den der Fokus beim Schliessen zurückgeht. */
   readonly trigger: RefObject<HTMLButtonElement | null>;
   readonly children: ReactNode;
@@ -61,7 +78,7 @@ type DrawerProps = {
 /**
  * Seitenleiste, die unter dem Breakpoint zur Schublade wird (Modern Web Guidance «navigation-drawer», Variante
  * «drawer that also acts as a sidebar»): offen holt sie den Fokus, Esc und ein Klick daneben schliessen, der Fokus
- * geht zurück zum Auslöser. Über dem Breakpoint ist sie eine einblendbare Spalte und der Schliessen-Knopf verborgen.
+ * geht zurück zum Auslöser. Über dem Breakpoint klappt die seitliche Taste die eigene Spalte ein.
  */
 export function Drawer({
   ref,
@@ -72,6 +89,7 @@ export function Drawer({
   visible,
   open,
   onClose,
+  onCollapse,
   trigger,
   children,
 }: DrawerProps) {
@@ -111,11 +129,15 @@ export function Drawer({
     <Element hidden={!visible} id={id} ref={ref} className={className} aria-label={label}>
       <IconButton
         className="app-drawer-close"
-        icon="close"
-        label={`${label} schliessen`}
+        icon={open ? "close" : "collapse"}
+        label={open ? `${label} schliessen` : `${label} einklappen`}
         onClick={() => {
-          onClose();
-          trigger.current?.focus();
+          if (open) {
+            onClose();
+            trigger.current?.focus();
+            return;
+          }
+          onCollapse();
         }}
       />
       {children}

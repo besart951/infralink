@@ -557,3 +557,22 @@ test("PR-16 #241 · Gerätetext ersetzt in der Liste keine offene Nummer", () =>
   setup(undefined, undefined, false, undefined, null);
   expect(screen.getByText(/Raum-Nr. offen/)).toBeTruthy();
 });
+
+test("FA-551, FA-552: Die Geräteübersicht trennt ID, System und Variante, Aufklappen erhält die Objektansicht", async () => {
+  setup();
+  const list = screen.getByRole("table", { name: "Feldgeräte" });
+  expect([...list.querySelectorAll(":scope > thead th")].map((th) => th.textContent)).toEqual([
+    "Feldgerät (ID)",
+    "Zuständigkeit / System",
+    "Typ / Variante",
+    "Objekte",
+  ]);
+  expect(screen.getByRole("cell", { name: "P · B015_228_2111_BAA" })).toBeDefined();
+  const button = screen.getByRole("button", {
+    name: "R03Vtl32 B015_228_2111_BAA_R03Vtl32",
+    expanded: true,
+  });
+  expect(await screen.findByRole("region", { name: /Objekte von/ })).toBeDefined();
+  fireEvent.click(button);
+  expect(button.getAttribute("aria-expanded")).toBe("false");
+});

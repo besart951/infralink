@@ -1,6 +1,13 @@
 import { useState } from "react";
 import type { ObjectColumn } from "../../design-system/index.ts";
-import { Button, IconButton, Dialog, Field, OBJECT_COLUMNS } from "../../design-system/index.ts";
+import {
+  Button,
+  Icon,
+  IconButton,
+  Dialog,
+  Field,
+  OBJECT_COLUMNS,
+} from "../../design-system/index.ts";
 import type { ControllerSearch } from "./controller-search.ts";
 import type { NamedView, ObjectView } from "./object-views.ts";
 import { IDENTITY_COLUMN, readViews, writeViews } from "./object-views.ts";
@@ -18,7 +25,7 @@ export function ObjectViews(props: Props) {
   return (
     <>
       <Button size="sm" onClick={() => setOpen(true)} aria-haspopup="dialog">
-        Ansichten verwalten
+        Ansichten verwalten <Icon name="settings" />
       </Button>
       {open ? <ViewDialog {...props} onClose={() => setOpen(false)} /> : null}
     </>

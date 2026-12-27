@@ -50,6 +50,10 @@ test("FA-551, FA-555: Spalten unabhängig umschalten, Eingabe und Fokus erhalten
   button.focus();
   await user.keyboard("{Enter}");
   expect(screen.getByDisplayValue("Test")).toBe(search);
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Explorer einklappen" }));
+  await user.keyboard("{Enter}");
+  expect(document.activeElement).toBe(button);
+  await user.keyboard("{Enter}");
   await user.click(search);
   await user.keyboard("{Escape}");
   expect(document.activeElement).toBe(search);
