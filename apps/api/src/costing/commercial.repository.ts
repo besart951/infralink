@@ -1,15 +1,9 @@
 import { and, count, desc, asc, eq, inArray, sql } from "drizzle-orm";
-import {
-  tenantMembers,
-  companies,
-  projectMembers,
-  fieldDevices,
-  bacnetObjects,
-  functionReports,
-} from "../db/schema/index.ts";
+import { fieldDevices, bacnetObjects, functionReports } from "../db/schema/index.ts";
 import { recordLiveEvent } from "../db/change-log.ts";
 import type { TenantTx } from "../db/database.ts";
 import type { TenantContext } from "../tenancy/tenant-context.ts";
+import { projectIdentity } from "../db/project-identity.ts";
 export type CostScope = {
   tenantId: string;
   projectId: string;
@@ -20,52 +14,21 @@ export type CostScope = {
 export class CommercialRepository {
   /** Der bestätigte Mandant kommt aus TenantGuard, die Zuordnung erneut aus genau dieser Transaktion. */
   async scope(tx: TenantTx, ctx: TenantContext, projectId: string, write: boolean) {
-    const { tenantId, userId, member } = ctx;
-    const query = tx
-      .select({ name: companies.name, by: tenantMembers.displayName })
-      .from(tenantMembers)
-      .innerJoin(
-        companies,
-        and(
-          eq(companies.id, tenantMembers.companyId),
-          eq(companies.tenantId, tenantMembers.tenantId),
-        ),
-      )
-      .where(
-        and(
-          eq(tenantMembers.tenantId, tenantId),
-          eq(tenantMembers.userId, userId),
-          eq(tenantMembers.companyId, member.companyId),
-          eq(companies.type, member.companyType),
-          eq(tenantMembers.isAdmin, member.isAdmin),
-        ),
-      );
-    const [identity] = await (write ? query.for("share") : query);
-    if (!identity) {
+    const { tenantId, member } = ctx;
+    const identity = await projectIdentity(tx, ctx, projectId, write);
+    if (!identity?.role || identity.role === "read-only") {
       return null;
     }
     const customer = member.companyType === "owner",
       companyId = member.companyId;
-    if (write && !customer) {
-      const [assignment] = await tx
-        .select({ access: projectMembers.access })
-        .from(projectMembers)
-        .where(
-          and(
-            eq(projectMembers.tenantId, tenantId),
-            eq(projectMembers.userId, userId),
-            eq(projectMembers.projectId, projectId),
-          ),
-        )
-        .for("share");
-      if (assignment?.access !== "edit") {
-        return null;
-      }
-    }
     await tx.execute(
       sql`select set_config('app.cost_company',${customer ? "" : companyId},true),set_config('app.cost_customer',${customer ? "yes" : "no"},true)`,
     );
-    return { key: { tenantId, projectId, companyId, customer }, ...identity };
+    return {
+      key: { tenantId, projectId, companyId, customer },
+      name: identity.name,
+      by: identity.by,
+    };
   }
   async counts(tx: TenantTx, { tenantId, projectId }: CostScope, ids: Array<string>) {
     if (!ids.length) {

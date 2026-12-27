@@ -647,10 +647,13 @@ export class RealtimeHub implements OnApplicationBootstrap, BeforeApplicationShu
       await this.realtime.removePresence(tx, connection.id);
       return true;
     });
-    // FA-820 · Ein Rechteentzug kann selbst nur für Admins sichtbar sein.
+    // FA-820, FA-821 · Ein Rechteentzug kann selbst nur für Admins sichtbar sein.
     if (
       previous.member.companyId !== connection.member.companyId ||
       previous.member.companyType !== connection.member.companyType ||
+      [...(previous.inspectionCabinets ?? [])].some(([projectId, ids]) =>
+        [...ids].some((id) => !connection.viewer.inspectionCabinets?.get(projectId)?.has(id)),
+      ) ||
       [...(previous.costProjectIds ?? [])].some((id) => !connection.viewer.costProjectIds?.has(id))
     ) {
       this.send(connection, { type: "reset", cursor: formatCursor(connection.cursor) });

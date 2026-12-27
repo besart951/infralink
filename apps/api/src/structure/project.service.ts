@@ -1,5 +1,5 @@
 import type { ProjectStatus, Result } from "@infralink/domain";
-import { canManageProjects, costProjectAccess, err, ok } from "@infralink/domain";
+import { canManageProjects, activeProjectAccess, err, ok } from "@infralink/domain";
 import { Injectable } from "@nestjs/common";
 import { DatabaseClient } from "../db/database.client.ts";
 import type { TenantTx } from "../db/database.ts";
@@ -65,7 +65,7 @@ export class ProjectService {
         costing:
           context.member.companyType === "owner"
             ? "offers"
-            : costProjectAccess(row.status, own?.get(row.id))
+            : activeProjectAccess(row.status, own?.get(row.id))
               ? "firm"
               : null,
       }));

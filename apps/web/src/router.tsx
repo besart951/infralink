@@ -1,4 +1,5 @@
 import { api } from "./api/client.ts";
+import { inspectionSearch } from "./pages/inspections/inspection-search.ts";
 import { parseControllerSearch } from "./pages/controller/controller-search.ts";
 import type { QueryClient } from "@tanstack/react-query";
 import {
@@ -199,6 +200,7 @@ const cabinetRoute = createRoute({
 const engineeringRoute = createRoute({
   getParentRoute: () => tenantRoute,
   path: "/anlagen/$group/$cabinet/$controller/planung/$section",
+  validateSearch: inspectionSearch,
   component: lazyRouteComponent(
     () => import("./pages/engineering/EngineeringPage.tsx"),
     "EngineeringPage",

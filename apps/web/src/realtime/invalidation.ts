@@ -66,7 +66,7 @@ export function invalidationsFor(tenantId: string, event: LiveEvent): ReadonlyAr
       { kind: "prefix", key: catalogKey(tenantId) },
     ];
   }
-  if (event.entity === "sps_handover") {
+  if (event.entity === "sps_handover" || event.entity === "inspection_round") {
     return [handover];
   }
   if (REVIEW.has(event.entity)) {

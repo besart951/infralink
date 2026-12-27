@@ -18,6 +18,10 @@ import { costEstimates } from "./cost-estimates.ts";
 export * from "./cost-estimates.ts";
 import { customerOffers } from "./customer-offers.ts";
 export * from "./customer-offers.ts";
+import { inspectionRounds } from "./inspection-rounds.ts";
+export * from "./inspection-rounds.ts";
+import { inspectionPhotos } from "./inspection-photos.ts";
+export * from "./inspection-photos.ts";
 import { labelProfiles } from "./labels.ts";
 export * from "./labels.ts";
 import { projectSchematics } from "./schematics.ts";
@@ -103,6 +107,8 @@ export const schema = {
   priceBooks,
   costEstimates,
   customerOffers,
+  inspectionRounds,
+  inspectionPhotos,
   labelProfiles,
   projectControlCabinets,
   projectTemplates,
