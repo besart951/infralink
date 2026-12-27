@@ -29,3 +29,7 @@ Begriffe für den Weg vom Prinzipschema zur geprüften GA-Objektliste. Das [Glos
 **Fundstelle** bezeichnet eine Position auf einer bestimmten Planseite. Mehrere Fundstellen können dasselbe bestätigte Feldgerät zeigen.
 
 **Beschriftungsprofil** ist eine freigegebene Regel für eine zusätzliche Anzeige an einem Feldgerät. Es benennt Zweck, Geltungsbereich, Teile und die massgebende Quelle mit ihrem Stand. Der offizielle Gerätename bleibt erhalten.
+
+**Hardwarepunkt** ist eine einzelne geforderte Verbindung eines BACnet-Objekts. Der Typ und die laufende Nummer innerhalb des Typs unterscheiden beispielsweise DI 1, DI 2 und DI 3 desselben Objekts.
+
+**Kanal** ist ein Anschluss mit einem festgelegten Typ an einem bestimmten Modul der SPS. Jeder Kanal kann frei, für Reserve vorgesehen oder mit einem **Hardwarepunkt** belegt sein.

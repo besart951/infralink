@@ -32,6 +32,8 @@ export function configureApp(app: INestApplication): void {
   // FA-514: Bis zu 20'000 UUIDs mit Version. Für alle anderen Routen gilt das Standardlimit.
   // Separater Router, sonst hält Nest den lokalen Parser für den globalen JSON-Parser.
   const largeBodies = Router()
+    // FA-816: Einzelne Verbindungen der gesamten SPS in einer Transaktion.
+    .put("/controllers/:id/hardware", json({ limit: "10mb" }))
     .post("/controllers/:id/objects/bulk", json({ limit: "1mb" }))
     // FA-804 · Fundstellen und Polygone eines gesamten Plans gemeinsam speichern.
     .post("/projects/:projectId/schematics/:id/activate", json({ limit: "2mb" }))

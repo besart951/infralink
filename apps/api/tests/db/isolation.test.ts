@@ -605,6 +605,8 @@ describe("Metatest: jede Tabelle ist mandantengetrennt", () => {
       ["project_schematic", "S,I"],
       // FA-815: Ergänzen statt Ändern einer veröffentlichten Fassung.
       ["label_profile", "S,I"],
+      ["hardware_reduction", "S,I"],
+      ["hardware_plan", "S,I"],
     ]);
     const wrong = rows.filter((row) => row.privileges !== (exceptions.get(row.table) ?? "S,I,U,D"));
     expect(wrong).toEqual([]);

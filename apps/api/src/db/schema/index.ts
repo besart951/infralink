@@ -1,3 +1,7 @@
+import { hardwarePlans } from "./hardware.ts";
+export * from "./hardware.ts";
+import { hardwareReductions } from "./hardware-reductions.ts";
+export * from "./hardware-reductions.ts";
 import { labelProfiles } from "./labels.ts";
 export * from "./labels.ts";
 import { projectSchematics } from "./schematics.ts";
@@ -73,6 +77,8 @@ export const schema = {
   exportJobs,
   projects,
   projectSchematics,
+  hardwarePlans,
+  hardwareReductions,
   labelProfiles,
   projectControlCabinets,
   projectTemplates,

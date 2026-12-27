@@ -697,6 +697,15 @@ function ControllerWorkspace() {
         actions={
           <div className="app-actions app-controller-actions">
             {resolved.controller && !resolved.mstp ? (
+              <Link
+                className="il-btn il-btn-sm"
+                to="/m/$tenantId/anlagen/$group/$cabinet/$controller/planung/$section"
+                params={{ tenantId, group, cabinet, controller: gaDevice, section: "kanaele" }}
+              >
+                SPS-Planung öffnen
+              </Link>
+            ) : null}
+            {resolved.controller && !resolved.mstp ? (
               <Button size="sm" onClick={() => setHeaderOpen(true)}>
                 Kopfdaten
               </Button>
