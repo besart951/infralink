@@ -38,7 +38,8 @@ services:
     build:
       context: .
       dockerfile: apps/api/Dockerfile
-    command: ["node", "dist/migrate-cli.mjs"]
+    # Nur leere Erstinstallation. Updates über deploy/release-lib.sh mit Rücksicherungsnachweis.
+    command: ["node", "dist/migrate-cli.mjs", "--target", "db:5432/infralink", "--from", "empty"]
     environment:
       MIGRATION_DATABASE_URL: postgres://infralink:${OWNER_DB_PASSWORD}@db:5432/infralink
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:?APP_DB_PASSWORD in .env.production setzen}

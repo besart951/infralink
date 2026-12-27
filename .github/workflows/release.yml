@@ -6,6 +6,10 @@ on:
         description: Vollständige SHA des freigegebenen main-Stands
         required: true
         type: string
+      migration_from:
+        description: Bestätigter Ausgangsstand der Datenbank (vier Ziffern)
+        required: true
+        type: string
       maintenance:
         description: Referenz des angekündigten Wartungsfensters
         required: true
@@ -41,6 +45,7 @@ jobs:
       - name: Release über verifizierte SSH-Verbindung bereitstellen
         shell: bash
         env:
+          EXPECTED_FROM: ${{ inputs.migration_from }}
           TARGET: ${{ secrets.RELEASE_SSH_TARGET }}
           KNOWN_HOSTS: ${{ secrets.RELEASE_KNOWN_HOSTS }}
           IDENTITY: ${{ secrets.RELEASE_SSH_KEY }}
@@ -48,6 +53,7 @@ jobs:
           set -euo pipefail
           umask 077
           [[ "$TARGET" =~ ^infralink@[A-Za-z0-9.-]+$ && "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$EXPECTED_FROM" =~ ^[0-9]{4}$ ]]
           key="$RUNNER_TEMP/identity"
           hosts="$RUNNER_TEMP/hosts"
           trap 'rm -f "$key" "$hosts"' EXIT
@@ -57,4 +63,4 @@ jobs:
           path="/srv/infralink/releases/$GITHUB_SHA"
           git archive "$GITHUB_SHA" | ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes \
             -o UserKnownHostsFile="$hosts" -o IdentitiesOnly=yes -i "$key" "$TARGET" \
-            "set -eu; umask 077; mkdir '$path'; cd '$path'; umask 022; tar -xf -; bash deploy/operate.sh deploy"
+            "set -eu; umask 077; mkdir '$path'; cd '$path'; umask 022; tar -xf -; bash deploy/operate.sh deploy '$EXPECTED_FROM'"
