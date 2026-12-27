@@ -5,6 +5,8 @@
 **/coverage
 .git
 **/.env
+**/compose.local.yaml
+**/*.dump
 **/.env.*
 !.env.example
 **/*.xlsx

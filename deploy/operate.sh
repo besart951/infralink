@@ -19,10 +19,11 @@ flock -w 1800 9
 dc config --quiet
 case "${1:-}" in
   deploy)
+    [[ "${2:-}" =~ ^[0-9]{4}$ ]] || { echo "Ausgangsstand fehlt" >&2; exit 2; }
     require_window
     dc build migrate web backup
     require_window
-    update_stack
+    update_stack "$2"
     ln -s "$PWD" "$base/new-$version"
     mv -Tf "$base/new-$version" "$base/current"
     echo "Release $version bereit"

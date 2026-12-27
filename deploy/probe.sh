@@ -54,12 +54,28 @@ backup init
 if dc run -T --rm --no-deps -e PGDATABASE=nicht_vorhanden backup save >/dev/null 2>&1; then
   echo "Fehlerhafter Dump wurde akzeptiert" >&2; exit 1
 fi
-backup save
+snapshot=$(backup save-id)
 if dc run -T --rm --no-deps -e RESTIC_PASSWORD=falsches-testpasswort backup list >/dev/null 2>&1; then
   echo "Falsches Repository-Passwort wurde akzeptiert" >&2; exit 1
 fi
-backup verify
-update_stack
+from=$(dc exec -T db psql -XAt -U infralink -d infralink -c "select lpad((count(*)-1)::text,4,'0') from drizzle.__drizzle_migrations")
+# T-31. Fehlbedienung muss vor dem Stopp des laufenden Dienstes auffallen.
+if update_stack 9999; then
+  echo "Falscher Ausgangsstand wurde akzeptiert" >&2; exit 1
+fi
+dc exec -T api node -e 'fetch("http://127.0.0.1:3000/ready").then(r=>{ if(!r.ok)process.exit(1) })'
+migration=(node dist/migrate-cli.mjs --target db:5432/infralink --from "$from")
+if dc run -T --rm --no-deps migrate "${migration[@]}"; then
+  echo "Migration ohne Sicherung wurde akzeptiert" >&2; exit 1
+fi
+proof=$(backup verify db:5432/infralink)
+dc exec -T db psql -Xq -U infralink -d infralink -v ON_ERROR_STOP=1 \
+  -c "INSERT INTO tenant (name, naming_scheme) VALUES ('Änderung nach Sicherung', '{}')"
+if printf '%s\n' "$proof" | dc run -T --rm --no-deps migrate "${migration[@]}" --proof - --snapshot "$snapshot"; then
+  echo "Geänderter Datenstand wurde akzeptiert" >&2; exit 1
+fi
+echo "OK – Falscher Ausgangsstand, fehlender Nachweis und überholte Sicherung abgewiesen"
+update_stack "$from"
 [[ $(dc exec -T db psql -XAt -U infralink -d infralink -c "select count(*) from tenant where name='Wiederherstellungsprobe'") == 1 ]]
 echo "OK – Wiederholte Migration erhielt den Testdatensatz"
 
@@ -94,7 +110,7 @@ dc stop api
 probe
 probe
 assert_mail 1
-dc start --wait api
+restart_stopped api
 probe
 assert_mail 2
 # Erholt sich die API vor dem SMTP-Server, bleiben Alarm und Entwarnung in dieser Reihenfolge fällig.
@@ -103,7 +119,7 @@ if dc run -T --rm --no-deps -e SMTP_PORT=1 monitor node dist/monitor-cli.mjs pro
   echo "SMTP-Ausfall wurde übersehen" >&2; exit 1
 fi
 assert_mail 2
-dc start --wait api
+restart_stopped api
 probe
 assert_mail 4
 probe

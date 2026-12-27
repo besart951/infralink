@@ -15,22 +15,31 @@ require_window() {
   fi
 }
 
+# Compose start berücksichtigt abhängige Dienste und würde die Erstinstallation erneut starten.
+restart_stopped() {
+  dc up -d --no-deps --no-recreate --no-build --wait --wait-timeout 180 "$@"
+}
+
 update_stack() {
   # Ausschliesslich bestehenden Datenbestand aktualisieren. Keine Ersteinrichtung im Fehlerfall.
-  dc exec -T db psql -Xq -v ON_ERROR_STOP=1 -U infralink -d infralink \
-    -c 'SELECT 1 FROM public.tenant LIMIT 0' >/dev/null
-  dc stop web api maintenance
+  [[ "${1:-}" =~ ^[0-9]{4}$ ]] || return 1
+  local target=db:5432/infralink proof snapshot
+  local -a migration=(node dist/migrate-cli.mjs --target "$target" --from "$1")
+  dc run -T --rm --no-deps migrate "${migration[@]}" --check || return 1
+  require_window || return 1
+  dc stop web api maintenance || return 1
   # Vor der ersten Schemaänderung kann der alte Stand gefahrlos wieder gestartet werden.
-  if ! dc run -T --rm --no-deps backup save ||
-     ! dc run -T --rm --no-deps backup verify ||
+  if ! snapshot=$(dc run -T --rm --no-deps backup save-id) ||
+     ! proof=$(dc run -T --rm --no-deps backup verify "$target") ||
+     [[ -z "$proof" ]] ||
      ! require_window; then
-    dc start api maintenance web
+    restart_stopped api maintenance web || return 1
     echo "Sicherung oder Wartungsfenster nicht bestätigt. Keine Migration." >&2
     return 1
   fi
   # Ab hier kein automatischer Rücksprung auf ein potenziell inkompatibles Datenbankschema.
-  dc run -T --rm --no-deps migrate
-  dc up -d --no-deps --no-build --wait --wait-timeout 180 api maintenance
-  dc up -d --no-deps --no-build --wait --wait-timeout 90 web
+  printf '%s\n' "$proof" | dc run -T --rm --no-deps migrate "${migration[@]}" --proof - --snapshot "$snapshot" || return 1
+  dc up -d --no-deps --no-build --wait --wait-timeout 180 api maintenance || return 1
+  dc up -d --no-deps --no-build --wait --wait-timeout 90 web || return 1
   dc exec -T api node -e 'fetch("http://127.0.0.1:3000/ready").then(r=>{ if(!r.ok)process.exit(1) })'
 }

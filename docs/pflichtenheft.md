@@ -575,7 +575,8 @@ Die Zielwerte sind von der MTE bestätigt. Lizenz- und Hostingmodell sind entsch
 - Ausbau bei Wachstum: Datenbank auf eigenen VPS, mehrere App-Instanzen hinter einem Load Balancer; die Live-Updates funktionieren auch über mehrere Instanzen
 - Support-Stufen (z. B. Basis und Premium) mit Reaktionszeiten sind Teil des Abo-/Lizenzvertrags
 - Verfügbarkeit während der Geschäftszeiten Mo–Fr 07:00–19:00 mindestens 99.5 % pro Monat
-- Updates ohne Datenverlust; Wartungsfenster ausserhalb der Geschäftszeiten angekündigt
+- Updates ohne Datenverlust. Wartungsfenster ausserhalb der Geschäftszeiten ankündigen.
+- Vor dem ersten Schreibzugriff prüfen der Migrationsbefehl und der Bereitstellungsablauf das ausdrücklich erwartete Ziel und den Ausgangsstand. Für bestehende Datenbanken ist eine zum Bestand passende, geprüfte Sicherung erforderlich. Die Freigabe für einen leeren Testcontainer oder eine leere Erstinstallation gilt nie für einen bestehenden Datenbestand. Die Prüfung gilt auch für das Setzen von Rollenpasswörtern (#92, T-31, ADR 0020).
 - Überwachung von Fehlern und Antwortzeiten
 - Vollständiger Datenexport eines Mandanten jederzeit möglich (JSON), damit kein Anbieter-Lock-in entsteht
 
@@ -626,6 +627,7 @@ Referenz für alle Tests ist Schaltschrank 228 1111 00 «Klimazentrale Busgate S
 | T-28 | [#267](https://github.com/besart951/infralink/issues/267) · Mobile Inbetriebnahmeprotokolle aus geprüften Projektdaten erzeugen | FA-821 · PDF und Excel je Prüfstand ausgeben und wieder öffnen. Keine automatische Prüfung oder direkte Anlagenkommunikation. |
 | T-29 | [#268](https://github.com/besart951/infralink/issues/268) · Mängel und Restarbeiten in die technische SPS-Abnahme einbeziehen | FA-822 · Serverseitig in den bisherigen Statusübergang integrieren. Frühere Fachregeln und alleinige Berechtigung des Bauherrn erhalten, Restarbeiten nach Abnahme nachverfolgen. |
 | T-30 | [#269](https://github.com/besart951/infralink/issues/269) · Gesamtablauf von der Planrevision bis zur Abnahme prüfen | T-20 bis T-30 · Regression der B5-Excel-Referenz, isolierte Sicherung und Wiederherstellung, CI und lokaler Stand dokumentieren. Keine Produktivumstellung. |
+| T-31 | [#92](https://github.com/besart951/infralink/issues/92) · Migration und Bereitstellung | Falsches Ziel, falscher Ausgangsstand, lückenhaftes Journal oder fehlende bzw. unpassende Sicherung stoppen vor dem ersten Schreibzugriff. Erstinstallation nur bei leerer Datenbank. Geprüftes Update erhält die Daten und den Anwendungszugriff. | 7.2, 7.5 |
 
 ### 8.2 Validierung
 

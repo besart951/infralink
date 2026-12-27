@@ -62,11 +62,39 @@ Die Sicherungen starten täglich um 00.20 und 12.20 Uhr, die Wiederherstellungsp
 
 4. Eigentümer, RLS, Rechte, Migrationen, Konten, Objektzahlen und letzte Revision anhand des Kontrollstands prüfen. Rollenpasswörter beim Start des passenden Releases setzen. Ausstehende Hintergrundaufträge und aktive Sitzungen prüfen. Web, API, Anmeldung und Projektzugriffe testen. Erst nach Freigabe umschalten. Datenverlust ab dem letzten gesicherten Commit der Datenbank und Zeit bis zur vollständigen Wiederaufnahme messen. Ziele sind höchstens 24 Stunden bzw. acht Stunden.
 
+## Lokale Migration (#92, T-31)
+
+Ziel und erwartete Versionsnummer vorab aus dem freigegebenen Auftrag bzw. dem zuletzt geprüften Stand bestimmen. Die Adresse muss Host, Port und Datenbank enthalten. Der Beispielaufruf verwendet die Standardinstallation auf Port 5432 und den Ausgangsstand 0040. Keine der Angaben aus der aktuellen Verbindungsadresse oder automatisch aus der laufenden Datenbank ableiten. Auch eine reine Wiederholung setzt Rollenpasswörter und braucht den Nachweis.
+
+1. Ziel des lokalen Compose-Projekts mit `docker compose port db 5432` prüfen. `--check` liest Ziel, Eigentümer und vollständiges Journal vor dem Anhalten der Anwendung. Nur `--from empty` akzeptiert eine leere Datenbank ohne Anwendungsrollen. Bei einem Fehler die Ursache klären.
+2. Anwendung und alle Schreiber einschliesslich Wartung anhalten. Lokalen Dump in ein **geschütztes Verzeichnis ausserhalb des Repositories** schreiben. Das Beispiel verwendet Bash, eine leere Variable wird abgewiesen. Leere Testinstallationen benötigen keinen Dump.
+3. Den Dump in einem frischen Container ohne Netz wiederherstellen und prüfen. Der Migrationsbefehl gleicht den Nachweis mit der Prüfsumme der Dump-Datei ab. Stand, Tabelleninhalte und Sequenzen müssen weiterhin übereinstimmen. Die Sicherung muss jünger als 24 Stunden sein. Die Dateivariante ist nur für die lokale Probe mit vertrauenswürdigen Dateien bestimmt. Die aufbewahrte Sicherung und die Nachweisdatei gegen Änderung schützen.
+
+```sh
+set -euo pipefail
+umask 077
+: "${BACKUP_DIR:?Geschütztes Verzeichnis angeben}"
+target=127.0.0.1:5432/infralink
+from=0040
+vp run --filter @infralink/api db:migrate -- --target "$target" --from "$from" --check
+docker build -f deploy/backup.Dockerfile -t infralink-backup:local .
+# Hier die Schreiber stoppen. Ein neues Verzeichnis für jeden Stand verwenden.
+dir=$(mktemp -d "$BACKUP_DIR/stand.XXXXXXXX")
+docker compose exec -T db pg_dump --no-password -U infralink -d infralink -Fc > "$dir/source.dump"
+docker run --rm --network none --read-only --tmpfs /tmp:mode=1777 \
+  --tmpfs /var/lib/postgresql:mode=0700,uid=999,gid=999 \
+  --mount "type=bind,src=$dir/source.dump,dst=/source.dump,readonly" \
+  -e LOCAL_DRILL=yes infralink-backup:local verify-file "$target" > "$dir/proof.json"
+vp run --filter @infralink/api db:migrate -- --target "$target" --from "$from" --proof "$dir/proof.json" --backup "$dir/source.dump"
+```
+
+Der Nutzer `postgres` im Prüfcontainer braucht Lesezugriff auf den schreibgeschützten Dump. Bei getrennten Benutzerkennungen den Zugriff gezielt gewähren, beispielsweise per ACL. Den Schutz des Verzeichnisses beibehalten. Nach erfolgreicher Migration Dienst, Anmeldung und Daten prüfen. Bei einer Abweichung am Nachweis den Zustand klären und erneut sichern. Eine Migration mit einer anderen Umgebungsdatei direkt mit `node --env-file=<Datei> apps/api/dist/migrate-cli.mjs` und denselben Argumenten starten, nachdem `vp run --filter @infralink/api build` erfolgreich war. Ein Shell-Override kann beim Paketaufruf entfallen.
+
 ## Bereitstellung (#92)
 
-Die manuelle [GitHub-Aktion](../.github/workflows/release.yml) erwartet einen erfolgreichen Push-Lauf der CI für exakt die aktuelle SHA von `main`, die SHA als Eingabe und die Referenz des angekündigten Wartungsfensters. Erst nach Freigabe die Umgebung `production` mit geschütztem Branch und erforderlicher Prüfung einrichten. Dort `RELEASE_SSH_TARGET` in der Form `infralink@hostname`, `RELEASE_KNOWN_HOSTS` mit separat geprüftem Hostschlüssel und `RELEASE_SSH_KEY` setzen. Erst dann darf der Betrieb die Repository-Variable `INFRALINK_RELEASES_ENABLED` auf `true` setzen.
+Die manuelle [GitHub-Aktion](../.github/workflows/release.yml) erwartet einen erfolgreichen Push-Lauf der CI für exakt die aktuelle SHA von `main`, die SHA als Eingabe, den unabhängig bestätigten vierstelligen Ausgangsstand der Datenbank und die Referenz des angekündigten Wartungsfensters. Erst nach Freigabe die Umgebung `production` mit geschütztem Branch und erforderlicher Prüfung einrichten. Dort `RELEASE_SSH_TARGET` in der Form `infralink@hostname`, `RELEASE_KNOWN_HOSTS` mit separat geprüftem Hostschlüssel und `RELEASE_SSH_KEY` setzen. Erst dann darf der Betrieb die Repository-Variable `INFRALINK_RELEASES_ENABLED` auf `true` setzen.
 
-Der Zielrechner baut die Images vor der Unterbrechung. Vor dem Stopp und vor der Migration wird das Zeitfenster in Europe/Zurich geprüft. Bei fehlgeschlagener Sicherung vor der Migration startet der alte Stand wieder. Nach einer fehlgeschlagenen Migration den Zustand prüfen und nach obigem Rückfallplan handeln. Ein erneuter Versuch mit derselben SHA setzt voraus, dass der Betrieb den fehlgeschlagenen Release überprüft und separat archiviert hat. Keine alte Version ungeprüft gegen ein neueres Schema starten. Nach erfolgreichem Start die externe HTTPS-Probe und einen berechtigten Testzugriff kontrollieren.
+Der Zielrechner baut die Images vor der Unterbrechung. Der Ablauf prüft das festgelegte interne Ziel `db:5432/infralink` und den vorgegebenen Stand vor dem Dienststopp. Der Sicherungsprozess übergibt den Nachweis der Rücksicherung über die Standardeingabe. Seine Snapshot-ID muss der separat übermittelten ID des Sicherungslaufs entsprechen. Der Befehl prüft Ziel, Stand und Daten in derselben Verbindung wie die anschliessende Migration. Vor dem Stopp und vor der Migration wird das Zeitfenster in Europe/Zurich geprüft. Bei fehlgeschlagener Sicherung vor der Migration startet der alte Stand wieder. Für einen separaten Neustart bestehender Dienste die Compose-Optionen `up -d --no-deps --no-recreate --no-build --wait api maintenance web` nutzen, damit die Einrichtungsaufgabe für eine leere Datenbank ausbleibt. Nach einer fehlgeschlagenen Migration den Zustand prüfen und nach obigem Rückfallplan handeln. Ein erneuter Versuch mit derselben SHA setzt voraus, dass der Betrieb den fehlgeschlagenen Release überprüft und separat archiviert hat. Keine alte Version ungeprüft gegen ein neueres Schema starten. Nach erfolgreichem Start die externe HTTPS-Probe und einen berechtigten Testzugriff kontrollieren.
 
 ## Überwachung (#94)
 

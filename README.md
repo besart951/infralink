@@ -24,7 +24,8 @@ Voraussetzungen: [Vite+](https://viteplus.dev) (`vp`), Docker.
 vp install                 # Abhängigkeiten
 cp .env.example .env       # Werte setzen, v. a. POSTGRES_PASSWORD
 docker compose up -d       # PostgreSQL
-vp run --filter @infralink/api db:migrate   # Migrationen als Eigentümer, setzt das Passwort von infralink_app
+# Nur beim ersten Start einer leeren Instanz. Gewünschtes Ziel unabhängig von .env prüfen.
+vp run --filter @infralink/api db:migrate -- --target 127.0.0.1:5432/infralink --from empty
 vp run dev                 # Frontend und Backend
 vp run ready               # Format, Lint, Typen, Tests und Build wie in der CI
 ```
@@ -48,7 +49,7 @@ Für die optionale automatische Anmeldung (FA-103) in der lokalen `.env` die Wer
 
 Mit beiden Einstellungen startet die automatische Anmeldung unter <http://localhost:5173> beim Aufruf eines geschützten Bereichs. Ist sie ausgeschaltet oder schlägt sie fehl, öffnet sich das Anmeldeformular. Eingeladene Personen können einen Magic Link anfordern oder sich bei eingerichteter Entra ID mit Microsoft anmelden. Die [Anmeldeseite](http://localhost:5173/anmelden) startet selbst keinen automatischen Versuch.
 
-Beim Aktualisieren eines bestehenden Projekts die Datenbank sichern und nur die Migrationen ausführen. `docker compose down -v` löscht das lokale Datenbankvolume und ist nur für einen vollständigen Neustart mit leeren Entwicklungsdaten gedacht.
+Für einen bestehenden Stand [Datenbank sichern, Rücksicherung prüfen und mit Nachweis migrieren](docs/betrieb.md#lokale-migration-92-t-31). `docker compose down -v` löscht das lokale Datenbankvolume und ist nur für einen vollständigen Neustart mit leeren Entwicklungsdaten gedacht.
 
 ### B5-Rückvergleich (T-03)
 
@@ -99,7 +100,7 @@ SQL-Migrationen. In Produktion ist die Eigentümerrolle `infralink` kein Superus
 
 [Lokale Betriebsprobe, Sicherung, Überwachung, Update und Rückfall](docs/betrieb.md) · [ADR 0009](docs/adr/0009-betriebspruefungen.md)
 
-Infomaniak-VPS mit Docker Compose (ADR 0001 Abschnitt 4). Ein Befehl startet die ganze Umgebung:
+Infomaniak-VPS mit Docker Compose (ADR 0001 Abschnitt 4). Nur für eine leere Erstinstallation die ganze Umgebung starten. Bestehende Installationen über die geschützte Aktualisierung betreiben.
 
 ```sh
 cp .env.production.example .env.production   # Werte setzen; nie committen

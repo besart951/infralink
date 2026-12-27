@@ -30,7 +30,15 @@ export async function startTestDatabase(): Promise<TestDatabase> {
     "postgres:18-alpine",
   ).start();
   const ownerUrl = container.getConnectionUri();
-  await runMigrations(ownerUrl);
+  const installed = await runMigrations(ownerUrl, {
+    target:
+      container.getHost() + ":" + container.getMappedPort(5432) + "/" + container.getDatabase(),
+    from: "empty",
+  });
+  if (!installed.ok) {
+    await container.stop();
+    throw new Error(installed.error);
+  }
 
   const admin = new pg.Pool({ connectionString: ownerUrl });
   await admin.query(`alter role infralink_app with login password '${APP_PASSWORD}'`);
