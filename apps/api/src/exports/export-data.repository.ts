@@ -31,6 +31,7 @@ import {
   materialReports,
   inspectionRounds,
   inspectionPhotos,
+  acceptanceEntries,
   projectSchematics,
   projects,
   rooms,
@@ -77,6 +78,7 @@ export type TenantData = {
     Omit<Row<typeof inspectionPhotos>, "content"> & { jpegBase64: string }
   >;
   readonly inspectionRounds: ReadonlyArray<Row<typeof inspectionRounds>>;
+  readonly acceptanceEntries: ReadonlyArray<Row<typeof acceptanceEntries>>;
   readonly projectSchematics: ReadonlyArray<
     Omit<Row<typeof projectSchematics>, "original"> & { readonly originalBase64: string }
   >;
@@ -209,6 +211,10 @@ export class ExportDataRepository {
         .select()
         .from(inspectionRounds)
         .where(eq(inspectionRounds.tenantId, tenantId)),
+      acceptanceEntries: await tx
+        .select()
+        .from(acceptanceEntries)
+        .where(eq(acceptanceEntries.tenantId, tenantId)),
       projectSchematics: plans.map(({ original, ...plan }) => ({
         ...plan,
         originalBase64: original.toString("base64"),

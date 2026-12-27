@@ -64,6 +64,8 @@ function httpError(error: ReviewError): never {
         "VERSION_CONFLICT",
         "Der Stand wurde inzwischen geändert. Bitte neu laden.",
       );
+    case "ACCEPTANCE_BLOCKED":
+      throw apiError(422, error.code, "Abnahme gesperrt. " + error.reason);
     case "RULES":
       throw apiError(
         422,
@@ -227,7 +229,14 @@ export class ReviewController {
     @Body({ schema: actionBody }) body: ActionBody,
   ): Promise<Dto<typeof actionResultSchema>> {
     const result = unwrap(
-      await this.reviews.act(context, id, body.action, body.version, body.revisionName),
+      await this.reviews.act(
+        context,
+        id,
+        body.action,
+        body.version,
+        body.revisionName,
+        body.acceptanceToken,
+      ),
     );
     return {
       status: result.status,

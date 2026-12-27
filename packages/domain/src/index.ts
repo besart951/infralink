@@ -42,3 +42,4 @@ export * from "./material-sheets.ts";
 export * from "./price-book.ts";
 export * from "./costing.ts";
 export * from "./inspections.ts";
+export * from "./acceptance.ts";

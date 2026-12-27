@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { acceptanceQuery } from "../../api/acceptance-queries.ts";
+import { cleanup, fireEvent, render, screen, within, act } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, test } from "vite-plus/test";
 import type { ReviewStateDto } from "../../api/review-queries.ts";
 import { Toaster } from "../../feedback/toaster.tsx";
@@ -194,4 +195,64 @@ describe("Status und Übergänge (FA-701, FA-702)", () => {
     expect(screen.getByText("Offen · Objektabweichungen: 1 · Varianten: 0")).toBeDefined();
     expect(screen.getByText(/1 Abweichung ist noch nicht bestätigt/)).toBeDefined();
   });
+});
+
+test("FA-822 · Abnahmedialog bindet Bestätigung an die angezeigte Prüfbasis", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  const { queryKey } = acceptanceQuery({ tenantId: "t1", controllerId: "c1" });
+  const receipt = {
+    token: "a",
+    owner: true,
+    required: true,
+    open: 1,
+    blocked: 1,
+    overdue: 0,
+    blocks: ["Ventil · Kritischer Mangel offen."],
+    sources: [{ id: "sps", name: "Übergabe A", version: 3 }],
+    items: [],
+    coverage: [],
+    criteria: {
+      version: 2,
+      sourceId: "sps",
+      reference: "Prüfplan 228",
+      kinds: ["device"],
+      allowMajor: false,
+    },
+  };
+  const set = (data: typeof receipt) => client.setQueryData<unknown>([...queryKey], data);
+  set(receipt);
+  const rendered = render(
+    reviewView(
+      state({
+        controller: { id: "c1", version: 6, status: "review-phase-5" },
+        actions: ["accept"],
+      }),
+      client,
+      false,
+    ),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Abnehmen" }));
+  const dialog = within(screen.getByRole("dialog"));
+  expect(await dialog.findByText(/Kritischer Mangel offen/)).toBeTruthy();
+  const confirm = () => dialog.getByRole("button", { name: "Abnehmen" });
+  expect(confirm().hasAttribute("disabled")).toBe(true);
+  const allowed = { ...receipt, token: "b", blocked: 0, blocks: [] };
+  act(() => {
+    set(allowed);
+  });
+  fireEvent.click(await dialog.findByRole("switch", { name: /Stand geprüft/ }));
+  expect(confirm().hasAttribute("disabled")).toBe(false);
+  act(() => {
+    set({ ...allowed, token: "c", criteria: { ...allowed.criteria, reference: "Prüfplan 229" } });
+  });
+  expect(await dialog.findByText(/Prüfplan 229/)).toBeTruthy();
+  expect(confirm().hasAttribute("disabled")).toBe(true);
+  rendered.rerender(
+    reviewView(
+      state({ controller: { id: "c1", version: 7, status: "execution-phase-5" }, actions: [] }),
+      client,
+      false,
+    ),
+  );
+  expect(screen.queryByRole("button", { name: "Abnehmen" })).toBeNull();
 });

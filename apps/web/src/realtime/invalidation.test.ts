@@ -135,3 +135,12 @@ test("FA-820 · Geschützte Firmenstände, Aktualisierung der Kalkulationsgrundl
     });
   }
 });
+
+test("FA-822 · Prüfung, Entscheid und Mitgliederwechsel aktualisieren die Abnahme", () => {
+  for (const name of ["acceptance_entry", "inspection_round", "tenant_member"]) {
+    expect(invalidationsFor(T, event(name))).toContainEqual({
+      kind: "prefix",
+      key: ["tenant", T, "structure", "handovers"],
+    });
+  }
+});

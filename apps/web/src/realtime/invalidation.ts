@@ -66,7 +66,11 @@ export function invalidationsFor(tenantId: string, event: LiveEvent): ReadonlyAr
       { kind: "prefix", key: catalogKey(tenantId) },
     ];
   }
-  if (event.entity === "sps_handover" || event.entity === "inspection_round") {
+  if (
+    event.entity === "sps_handover" ||
+    event.entity === "inspection_round" ||
+    event.entity === "acceptance_entry"
+  ) {
     return [handover];
   }
   if (REVIEW.has(event.entity)) {
@@ -117,6 +121,7 @@ export function invalidationsFor(tenantId: string, event: LiveEvent): ReadonlyAr
       { kind: "prefix", key: ["me", "tenants"] },
       costing,
       materials,
+      handover,
     ];
   }
   // Unbekannte Art: lieber alles des Mandanten neu laden als etwas verpassen.

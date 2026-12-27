@@ -55,3 +55,7 @@ Die **Preis- und Leistungsliste** ist eine firmeninterne Fassung mit Gültigkeit
 Ein **Prüfpunkt** ist ein einzeln beurteilbarer Eintrag einer gespeicherten SPS-Übergabe. Ein Feldgerät, sein BACnet-Objekt und jeder einzelne Anschluss sind getrennte Prüfpunkte.
 
 Ein **Prüfprotokoll** gehört zu genau einer Übergabe. Jede Sammelspeicherung erhält eine fortlaufende **Prüfstandsnummer** innerhalb dieses Protokolls. Eine **Nachprüfung** ist ein weiterer Eintrag zum selben Prüfpunkt. Der damalige Befund bleibt im Verlauf sichtbar.
+
+**Prüfkriterien** (FA-822) benennen eine gespeicherte SPS-Übergabe, die Fachquelle mit Stand und die je Prüfpunkt zu beurteilenden Prüfarten. Nur die Bauherrschaft kann eine Fassung freigeben.
+
+Ein **Mangel** entsteht bei einem negativen oder blockierten Prüfpunkt oder aus einer manuellen Meldung. Seine Identität bleibt bei einer Nachprüfung erhalten. Eine **Restarbeit** bleibt auch nach der Abnahme offen. Ein begründeter **Bauherrenentscheid** zu einem wesentlichen Mangel erlaubt unter den freigegebenen Kriterien die Abnahme, ohne den Mangel zu schliessen.

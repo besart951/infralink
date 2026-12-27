@@ -24,6 +24,10 @@ export const actionBody = z.strictObject({
   version,
   /** Name der Revision bei Freigabe oder Abnahme; ohne Angabe ein Vorschlag wie «Rev. A Freigabe Phase 3». */
   revisionName: name.optional(),
+  acceptanceToken: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
 });
 export type ActionBody = z.infer<typeof actionBody>;
 
