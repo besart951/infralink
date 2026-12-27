@@ -174,11 +174,14 @@ export class ProjectRepository {
 
   /** Projekte, denen das Konto zugewiesen ist. */
   async idsOfMember(tx: TenantTx, userId: string): Promise<ReadonlyArray<string>> {
+    return [...(await this.assignmentsOfMember(tx, userId)).keys()];
+  }
+  async assignmentsOfMember(tx: TenantTx, userId: string) {
     const rows = await tx
-      .select({ id: projectMembers.projectId })
+      .select({ id: projectMembers.projectId, access: projectMembers.access })
       .from(projectMembers)
       .where(eq(projectMembers.userId, userId));
-    return rows.map((row) => row.id);
+    return new Map(rows.map((r) => [r.id, r.access]));
   }
 
   async create(

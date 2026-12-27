@@ -631,6 +631,7 @@ export class RealtimeHub implements OnApplicationBootstrap, BeforeApplicationShu
       connection.socket.close(4403, "Kein Zugriff mehr");
       return;
     }
+    const previous = connection.viewer;
     connection.member = {
       userId: connection.userId,
       companyId: membership.companyId,
@@ -646,6 +647,14 @@ export class RealtimeHub implements OnApplicationBootstrap, BeforeApplicationShu
       await this.realtime.removePresence(tx, connection.id);
       return true;
     });
+    // FA-820 · Ein Rechteentzug kann selbst nur für Admins sichtbar sein.
+    if (
+      previous.member.companyId !== connection.member.companyId ||
+      previous.member.companyType !== connection.member.companyType ||
+      [...(previous.costProjectIds ?? [])].some((id) => !connection.viewer.costProjectIds?.has(id))
+    ) {
+      this.send(connection, { type: "reset", cursor: formatCursor(connection.cursor) });
+    }
     if (lost && controllerId !== null) {
       connection.controllerId = null;
       await this.notifyPresence(connection.tenantId, [controllerId]);

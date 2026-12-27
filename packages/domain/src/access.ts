@@ -1,6 +1,6 @@
 import type { Result } from "./result.ts";
 import { err, ok } from "./result.ts";
-import type { CompanyType, Role } from "./values.ts";
+import type { CompanyType, Role, ProjectStatus } from "./values.ts";
 import { assertNever } from "./values.ts";
 
 /**
@@ -12,6 +12,11 @@ import { assertNever } from "./values.ts";
 export const PROJECT_ACCESS = ["edit", "read-only"] as const;
 /** Zuweisung zu einem Projekt: mit den Rechten der eigenen Rolle oder nur lesend. */
 export type ProjectAccess = (typeof PROJECT_ACCESS)[number];
+
+/** FA-820 · Externe Firmen sehen die eigenen internen Stände nur im offenen Projekt mit Bearbeitungszugriff. */
+export function costProjectAccess(status: ProjectStatus, access: ProjectAccess | undefined) {
+  return status === "open" && access === "edit";
+}
 
 /** Mitgliedschaft eines Benutzers in einem Mandanten über seine Firma. */
 export type Member = {

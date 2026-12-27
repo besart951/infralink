@@ -41,3 +41,23 @@ describe("Live-Ereignisse nur an Berechtigte (T-14, Pflichtenheft 7.4)", () => {
     expect(visibilityOf("tenant", null)).toEqual({ kind: "tenant" });
   });
 });
+
+test("FA-820 T-27 · Firmeninterne Ereignisse bleiben bei der Firma. Bauherr erhält erst die Freigabe.", () => {
+  const planner = { ...viewer({}, ["k"]), costProjectIds: new Set(["p"]) };
+  const owner = viewer({ companyType: "owner", isAdmin: true });
+  const other = { ...planner, member: { ...planner.member, companyId: "other" } };
+  const internal = visibilityOf("cost", "c", "p");
+  const released = visibilityOf("offer", "c", "p");
+  const prices = visibilityOf("price-book", "c", null);
+  for (const event of [internal, prices]) {
+    expect(canSeeEvent(planner, event)).toBe(true);
+    expect(canSeeEvent(owner, event)).toBe(false);
+    expect(canSeeEvent(other, event)).toBe(false);
+    expect(canSeeEvent(viewer({}, ["k"]), event)).toBe(false);
+  }
+  expect(canSeeEvent(planner, visibilityOf("cost", "c", "elsewhere"))).toBe(false);
+  expect(canSeeEvent(owner, released)).toBe(true);
+  expect(canSeeEvent(planner, released)).toBe(true);
+  expect(canSeeEvent(other, released)).toBe(false);
+  expect(canSeeEvent(owner, visibilityOf("cost", null, null))).toBe(false);
+});

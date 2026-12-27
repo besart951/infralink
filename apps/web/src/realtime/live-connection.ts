@@ -13,7 +13,7 @@ export type LiveSocket = {
   send(data: string): void;
   close(): void;
   addEventListener(type: "message", listener: (event: MessageEvent) => void): void;
-  addEventListener(type: "close", listener: () => void): void;
+  addEventListener(type: "close", listener: (event: CloseEvent) => void): void;
 };
 
 type SocketFactory = (url: string) => LiveSocket;
@@ -31,6 +31,10 @@ export class LiveConnection {
   private attempt = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private closed = false;
+  private revoked = false;
+  get accessLost() {
+    return this.revoked;
+  }
   private readonly cancelledLocks = new Set<string>();
   private readonly listeners = new Set<Listener>();
   private readonly statusListeners = new Set<(status: LiveStatus) => void>();
@@ -101,11 +105,12 @@ export class LiveConnection {
         this.receive(event);
       }
     });
-    socket.addEventListener("close", () => {
+    socket.addEventListener("close", (event) => {
       if (this.socket !== socket) {
         return;
       }
       this.socket = undefined;
+      this.revoked = event.code === 4403 || event.code === 4401;
       this.setStatus("offline");
       if (!this.closed) {
         const delay = BACKOFF_MS[Math.min(this.attempt, BACKOFF_MS.length - 1)] ?? 10_000;
@@ -123,6 +128,7 @@ export class LiveConnection {
     switch (message.type) {
       case "ready": {
         this.attempt = 0;
+        this.revoked = false;
         const previous = this.lastCursor;
         this.lastCursor = message.cursor;
         this.setStatus("live");

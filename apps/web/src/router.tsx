@@ -131,6 +131,11 @@ const projectsRoute = createRoute({
 });
 
 type PlanSearch = { filter?: "all" | "conflicts"; offset?: number };
+const costRoute = createRoute({
+  getParentRoute: () => tenantRoute,
+  path: "/projekte/$projectId/kalkulation",
+  component: lazyRouteComponent(() => import("./pages/costing/CostPage.tsx"), "CostPage"),
+});
 const materialRoute = createRoute({
   getParentRoute: () => tenantRoute,
   path: "/projekte/$projectId/material",
@@ -215,6 +220,7 @@ export const routeTree = rootRoute.addChildren([
     structureRoute,
     projectsRoute,
     materialRoute,
+    costRoute,
     schematicsRoute,
     schematicRoute,
     comparisonRoute,

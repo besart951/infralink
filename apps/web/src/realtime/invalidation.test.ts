@@ -119,3 +119,19 @@ test("FA-819 · Der Materialauszug folgt Projektquellen und Artikelfreigaben", (
   }
   expect(isDeviceQuery(T, ["tenant", T, "structure", "materials", "p", "devices"])).toBe(true);
 });
+
+test("FA-820 · Geschützte Firmenstände, Aktualisierung der Kalkulationsgrundlagen und Firmenwechsel", () => {
+  for (const name of [
+    "price_book",
+    "cost_estimate",
+    "customer_offer",
+    "function_report",
+    "material_report",
+    "tenant_member",
+  ]) {
+    expect(invalidationsFor(T, event(name))).toContainEqual({
+      kind: "prefix",
+      key: ["tenant", T, "structure", "costing"],
+    });
+  }
+});

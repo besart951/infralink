@@ -1,6 +1,8 @@
+import { costProjectAccess } from "@infralink/domain";
 import type { PresenceEntry } from "@infralink/domain";
 import { Injectable } from "@nestjs/common";
 import { and, eq, gt, inArray, isNotNull, lte, sql } from "drizzle-orm";
+import { currentTenant } from "../db/schema/columns.ts";
 import { memberName } from "./member-name.ts";
 import type { TenantTx } from "../db/database.ts";
 import {
@@ -10,10 +12,12 @@ import {
   presence,
   projectControlCabinets,
   projectMembers,
+  projects as projectTable,
   spsControllers,
 } from "../db/schema/index.ts";
 
 export type ViewerScope = {
+  readonly costProjectIds: ReadonlySet<string>;
   readonly projectIds: ReadonlySet<string>;
   readonly cabinetIds: ReadonlySet<string>;
   readonly buildingGroupIds: ReadonlySet<string>;
@@ -27,9 +31,20 @@ export class RealtimeRepository {
   /** Projekte, Schaltschränke und Gebäudegruppen, die ein Konto über Projektzuweisungen sieht (FA-302). */
   async viewerScope(tx: TenantTx, userId: string): Promise<ViewerScope> {
     const projects = await tx
-      .select({ id: projectMembers.projectId })
+      .select({
+        id: projectMembers.projectId,
+        access: projectMembers.access,
+        status: projectTable.status,
+      })
       .from(projectMembers)
-      .where(eq(projectMembers.userId, userId));
+      .innerJoin(
+        projectTable,
+        and(
+          eq(projectTable.id, projectMembers.projectId),
+          eq(projectTable.tenantId, projectMembers.tenantId),
+        ),
+      )
+      .where(and(eq(projectMembers.tenantId, currentTenant), eq(projectMembers.userId, userId)));
     const projectIds = projects.map((row) => row.id);
     const cabinets =
       projectIds.length === 0
@@ -47,6 +62,9 @@ export class RealtimeRepository {
             .where(inArray(projectControlCabinets.projectId, projectIds));
     return {
       projectIds: new Set(projectIds),
+      costProjectIds: new Set(
+        projects.filter((p) => costProjectAccess(p.status, p.access)).map((p) => p.id),
+      ),
       cabinetIds: new Set(cabinets.map((row) => row.id)),
       buildingGroupIds: new Set(cabinets.map((row) => row.groupId)),
     };

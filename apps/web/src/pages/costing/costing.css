@@ -1,0 +1,80 @@
+.app-cost .app-cost-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+  align-items: start;
+  gap: var(--space-3);
+}
+.app-cost :is(fieldset, legend, .il-field, .il-search, .app-cost-grid > *, search) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.app-cost fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.app-cost fieldset legend {
+  margin-block-end: var(--space-2);
+  font-weight: 600;
+}
+.app-cost-entry {
+  padding-block: var(--space-2);
+  border-block-start: thin solid var(--line);
+}
+.app-cost :is(p, strong, span, legend, dd, .il-tag) {
+  overflow-wrap: anywhere;
+}
+.app-cost :is(input, select):user-invalid {
+  border-color: var(--bad);
+}
+.app-cost [role="alert"] {
+  color: var(--bad);
+}
+.app-cost-totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(8rem, 100%), 1fr));
+  gap: var(--space-3);
+  padding-block: var(--space-3);
+  margin: 0;
+  border-block: thin solid var(--line);
+}
+.app-cost-totals dt {
+  color: var(--ink-muted);
+}
+.app-cost-totals dd {
+  font-variant-numeric: tabular-nums;
+  margin: var(--space-1) 0 0;
+}
+.app-cost-totals div:last-child dd {
+  font-weight: 600;
+}
+.app-cost-radio {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.app-cost-radio label {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+@media (pointer: coarse) {
+  .app-cost :is(.il-input, .il-select, .il-btn, .il-chip, .app-cost-radio label) {
+    min-block-size: 3rem;
+  }
+  .app-cost :is(.il-input, .il-select) {
+    font-size: max(1rem, 1em);
+  }
+}
+
+.app-cost .app-eng-sheet :is(td, th):is(:nth-child(2), :nth-child(3), :nth-child(4)) {
+  word-break: normal;
+  overflow-wrap: normal;
+  min-inline-size: 6rem;
+}
+.app-cost .app-eng-sheet :is(td, th):first-child {
+  min-inline-size: 10rem;
+}
+.app-cost .app-eng-sheet :is(td, th):nth-child(5) {
+  min-inline-size: 14rem;
+}

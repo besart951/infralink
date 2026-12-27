@@ -12,6 +12,12 @@ import { articles } from "./articles.ts";
 export * from "./articles.ts";
 import { materialReports } from "./material-reports.ts";
 export * from "./material-reports.ts";
+import { priceBooks } from "./price-books.ts";
+export * from "./price-books.ts";
+import { costEstimates } from "./cost-estimates.ts";
+export * from "./cost-estimates.ts";
+import { customerOffers } from "./customer-offers.ts";
+export * from "./customer-offers.ts";
 import { labelProfiles } from "./labels.ts";
 export * from "./labels.ts";
 import { projectSchematics } from "./schematics.ts";
@@ -94,6 +100,9 @@ export const schema = {
   spsHandovers,
   articles,
   materialReports,
+  priceBooks,
+  costEstimates,
+  customerOffers,
   labelProfiles,
   projectControlCabinets,
   projectTemplates,

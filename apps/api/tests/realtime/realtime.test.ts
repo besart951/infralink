@@ -1,7 +1,7 @@
-import type { ClientMessage, ServerMessage } from "@infralink/domain";
+import type { ServerMessage } from "@infralink/domain";
 import type TestAgent from "supertest/lib/agent.js";
 import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
-import WebSocket from "ws";
+import { connect, isReady, eventFor } from "../support/live-client.ts";
 import {
   catalogImportReportSchema,
   catalogVersionSchema,
@@ -21,92 +21,10 @@ import { master } from "../support/reference-master.ts";
  * Unterbruch (FA-707), Sperre pro Feldgerät (T-13) und Präsenz (Pflichtenheft 7.4).
  */
 
-/** Nachrichten des Tests; «lock» ohne Gerät prüft die Ablehnung ungültiger Nachrichten. */
-type Outgoing = ClientMessage | { readonly type: "lock" };
-
-type Client = {
-  readonly socket: WebSocket;
-  readonly messages: Array<ServerMessage>;
-  send(message: Outgoing): void;
-  waitFor<T extends ServerMessage>(
-    match: (message: ServerMessage) => message is T,
-    ms?: number,
-  ): Promise<T>;
-  close(): Promise<void>;
-};
-
 let h: Harness;
 let owner: TestAgent;
 let planner: TestAgent;
 const ids = { group: "", cabinet: "", plant: "", controller: "", device: "", project: "" };
-
-function isMessage(value: unknown): value is ServerMessage {
-  return typeof value === "object" && value !== null && "type" in value;
-}
-
-function connect(
-  email: string | undefined,
-  origin = WEB_ORIGIN,
-  tenant = h.tenant,
-): Promise<Client> {
-  const headers = email === undefined ? { origin } : { origin, cookie: h.cookieOf(email) };
-  const socket = new WebSocket(`ws://${h.baseUrl}/realtime?tenant=${tenant}`, { headers });
-  const messages: Array<ServerMessage> = [];
-  const waiters: Array<() => void> = [];
-  socket.on("message", (data) => {
-    const value: unknown = JSON.parse(String(data));
-    if (isMessage(value)) {
-      messages.push(value);
-      for (const wake of waiters.splice(0)) {
-        wake();
-      }
-    }
-  });
-  const client: Client = {
-    socket,
-    messages,
-    send: (message) => socket.send(JSON.stringify(message)),
-    waitFor: async (match, ms = 1000) => {
-      const deadline = Date.now() + ms;
-      for (;;) {
-        const found = messages.find(match);
-        if (found !== undefined) {
-          return found;
-        }
-        const left = deadline - Date.now();
-        if (left <= 0) {
-          throw new Error(`Nachricht nicht innert ${ms} ms: ${JSON.stringify(messages)}`);
-        }
-        await new Promise<void>((resolve) => {
-          waiters.push(resolve);
-          setTimeout(resolve, left);
-        });
-      }
-    },
-    close: () =>
-      new Promise((resolve) => {
-        socket.once("close", () => resolve());
-        socket.close();
-      }),
-  };
-  return new Promise((resolve, reject) => {
-    socket.once("unexpected-response", (_request, response) =>
-      reject(new Error(`HTTP ${response.statusCode}`)),
-    );
-    socket.once("error", reject);
-    socket.once("message", () => resolve(client));
-  });
-}
-
-const isReady = (message: ServerMessage): message is Extract<ServerMessage, { type: "ready" }> =>
-  message.type === "ready";
-
-function eventFor(entity: string, entityId?: string) {
-  return (message: ServerMessage): message is Extract<ServerMessage, { type: "event" }> =>
-    message.type === "event" &&
-    message.event.entity === entity &&
-    (entityId === undefined || message.event.entityId === entityId);
-}
 
 const isLockResult = (
   message: ServerMessage,
@@ -221,12 +139,14 @@ afterAll(async () => {
 
 describe("Live-Verbindung (#66)", () => {
   test("ohne Anmeldung, fremde Herkunft oder fremder Mandant abgewiesen", async () => {
-    await expect(connect(undefined)).rejects.toThrow("HTTP 401");
-    await expect(connect("mte@fzag.example", "https://evil.example")).rejects.toThrow("HTTP 403");
+    await expect(connect(h, undefined)).rejects.toThrow("HTTP 401");
+    await expect(connect(h, "mte@fzag.example", "https://evil.example")).rejects.toThrow(
+      "HTTP 403",
+    );
     await expect(
-      connect("mte@fzag.example", WEB_ORIGIN, "00000000-0000-4000-8000-000000000000"),
+      connect(h, "mte@fzag.example", WEB_ORIGIN, "00000000-0000-4000-8000-000000000000"),
     ).rejects.toThrow("HTTP 403");
-    const client = await connect("mte@fzag.example");
+    const client = await connect(h, "mte@fzag.example");
     expect((await client.waitFor(isReady)).cursor).toMatch(/^\d+:\d+$/);
     client.send({ type: "lock" });
     expect(await client.waitFor((m): m is ServerMessage => m.type === "error")).toMatchObject({
@@ -238,9 +158,9 @@ describe("Live-Verbindung (#66)", () => {
 
 describe("Live-Updates nur an Berechtigte (T-14, FA-707)", () => {
   test("B sieht Gruppenname und Description innert 1 s, C ohne Projektzugriff nichts", async () => {
-    const a = await connect("mte@fzag.example");
-    const b = await connect("planer@planer.example");
-    const c = await connect("fremd@planer.example");
+    const a = await connect(h, "mte@fzag.example");
+    const b = await connect(h, "planer@planer.example");
+    const c = await connect(h, "fremd@planer.example");
     await Promise.all([a, b, c].map((client) => client.waitFor(isReady)));
     const started = Date.now();
     const renamed = await h.call(owner, "patch", `/building-groups/${ids.group}`, {
@@ -275,7 +195,7 @@ describe("Live-Updates nur an Berechtigte (T-14, FA-707)", () => {
   });
 
   test("nach Unterbruch holt der Client verpasste Änderungen nach", async () => {
-    const first = await connect("planer@planer.example");
+    const first = await connect(h, "planer@planer.example");
     const seen = (await first.waitFor(isReady)).cursor;
     await first.close();
     const west = await h.call(owner, "patch", `/building-groups/${ids.group}`, {
@@ -284,7 +204,7 @@ describe("Live-Updates nur an Berechtigte (T-14, FA-707)", () => {
       version: 2,
     });
     expect(west.status).toBe(200);
-    const again = await connect("planer@planer.example");
+    const again = await connect(h, "planer@planer.example");
     await again.waitFor(isReady);
     again.send({ type: "resume", after: seen });
     const missed = await again.waitFor(eventFor("building_group", ids.group));
@@ -295,7 +215,7 @@ describe("Live-Updates nur an Berechtigte (T-14, FA-707)", () => {
       code: "INVALID",
     });
     await again.close();
-    const fresh = await connect("planer@planer.example");
+    const fresh = await connect(h, "planer@planer.example");
     await fresh.waitFor(isReady);
     // Alles seit Beginn: liegt vor dem Aufräumen der Outbox, also nachholbar statt Neuladen.
     fresh.send({ type: "resume", after: "0:0" });
@@ -306,8 +226,8 @@ describe("Live-Updates nur an Berechtigte (T-14, FA-707)", () => {
 
 describe("Sperre pro Feldgerät (T-13, FA-706)", () => {
   test("A sperrt per Fokus; B sieht die Sperre, kann nicht sperren und nicht speichern", async () => {
-    const a = await connect("mte@fzag.example");
-    const b = await connect("planer@planer.example");
+    const a = await connect(h, "mte@fzag.example");
+    const b = await connect(h, "planer@planer.example");
     await Promise.all([a.waitFor(isReady), b.waitFor(isReady)]);
     a.send({ type: "lock", fieldDeviceId: ids.device });
     expect(await a.waitFor(isLockResult)).toMatchObject({ ok: true });
@@ -372,7 +292,7 @@ describe("Sperre pro Feldgerät (T-13, FA-706)", () => {
 
 describe("Sperre nur für Bearbeitende (Review M8)", () => {
   test("wer nur liest, sperrt nicht und blockiert niemanden", async () => {
-    const reader = await connect("leser@planer.example");
+    const reader = await connect(h, "leser@planer.example");
     await reader.waitFor(isReady);
     reader.send({ type: "lock", fieldDeviceId: ids.device });
     expect(await reader.waitFor(isLockResult)).toMatchObject({ ok: false, holder: null });
@@ -382,9 +302,9 @@ describe("Sperre nur für Bearbeitende (Review M8)", () => {
 
 describe("Präsenz (Pflichtenheft 7.4)", () => {
   test("FA-101, FA-706 #238: Präsenz am Controller verwendet denselben Mandantennamen wie die Sperre", async () => {
-    const a = await connect("mte@fzag.example");
-    const b = await connect("planer@planer.example");
-    const c = await connect("fremd@planer.example");
+    const a = await connect(h, "mte@fzag.example");
+    const b = await connect(h, "planer@planer.example");
+    const c = await connect(h, "fremd@planer.example");
     await Promise.all([a, b, c].map((client) => client.waitFor(isReady)));
     a.send({ type: "view", controllerId: ids.controller, fieldDeviceId: ids.device });
     b.send({ type: "view", controllerId: ids.controller, fieldDeviceId: null });
