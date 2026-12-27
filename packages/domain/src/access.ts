@@ -18,6 +18,15 @@ export function activeProjectAccess(status: ProjectStatus, access: ProjectAccess
   return status === "open" && access === "edit";
 }
 
+/** FA-822 · Nur die Bauherrschaft kann eine vorhandene Prüfbasis vor der Abnahme freigeben. */
+export function canApproveCriteria(view: {
+  readonly owner: boolean;
+  readonly accepted: boolean;
+  readonly previewId: string | null;
+}): boolean {
+  return view.owner && !view.accepted && view.previewId !== null;
+}
+
 /** Mitgliedschaft eines Benutzers in einem Mandanten über seine Firma. */
 export type Member = {
   readonly userId: string;

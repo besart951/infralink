@@ -33,6 +33,11 @@ export type HwPoint = (typeof HW_POINTS)[number];
  */
 export type HwPointCounts = Readonly<Partial<Record<HwPoint, number>>>;
 
+/** PR-20 · Gleiche Anzahl je Typ in AP–AS. Die Vorlage lässt Nullwerte aus, die Datenbank liefert sie mit. */
+export function sameHwPoints(a: HwPointCounts, b: HwPointCounts): boolean {
+  return HW_POINTS.every((point) => (a[point] ?? 0) === (b[point] ?? 0));
+}
+
 /** Summe aller HW-Punkte eines Objekts. */
 export function totalHwPoints(counts: HwPointCounts): number {
   return HW_POINTS.reduce((sum, point) => sum + (counts[point] ?? 0), 0);

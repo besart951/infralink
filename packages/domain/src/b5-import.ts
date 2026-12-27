@@ -19,7 +19,7 @@ import { buildDeviceName, formatGaDevice } from "./naming.ts";
 import type { Result } from "./result.ts";
 import { err, ok } from "./result.ts";
 import type { HwPointCounts } from "./values.ts";
-import { HW_POINTS } from "./values.ts";
+import { HW_POINTS, sameHwPoints } from "./values.ts";
 
 /** FA-205, FA-209: Die beiden letzten Stellen unterscheiden das eigene Blatt und das konkrete Busgerät. */
 export type B5GaDevice = {
@@ -477,7 +477,7 @@ function planObjectValues(
     if (differs(object.refObject, base.refObject)) {
       change.refObject = object.refObject ?? null;
     }
-    if (hwPointsText(object.hwPoints) !== hwPointsText(base.hwPoints)) {
+    if (!sameHwPoints(object.hwPoints, base.hwPoints)) {
       change.hwPoints = object.hwPoints;
     }
     if (differs(object.unit, base.unit)) {

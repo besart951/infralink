@@ -1,6 +1,5 @@
 import type { BacnetObject, ObjectDataTemplate, TemplateObject } from "./model.ts";
-import type { HwPointCounts } from "./values.ts";
-import { HW_POINTS, isOneOf } from "./values.ts";
+import { sameHwPoints, isOneOf } from "./values.ts";
 import { objectAddress } from "./template.ts";
 
 /** Felder, die pro Objekt gegenüber der Vorlage überschrieben werden dürfen (FA-505, FA-506). */
@@ -77,11 +76,6 @@ const COMPARED_TEMPLATE_FIELDS = [
   "responsibility",
 ] as const satisfies ReadonlyArray<keyof TemplateObject>;
 type ComparedTemplateField = (typeof COMPARED_TEMPLATE_FIELDS)[number];
-
-/** Gleiche Anzahl pro HW-Typ, unabhängig von der Reihenfolge. */
-function sameHwPoints(a: HwPointCounts, b: HwPointCounts): boolean {
-  return HW_POINTS.every((point) => (a[point] ?? 0) === (b[point] ?? 0));
-}
 
 /** Änderung zwischen zwei Vorlagenversionen. */
 export type TemplateChange =

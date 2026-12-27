@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectNormalExcelStyle } from "../../test/excel.ts";
 import { degrees, PDFDocument } from "pdf-lib";
 import readXlsxFile from "read-excel-file/node";
 import { expect, test } from "vite-plus/test";
@@ -111,7 +112,9 @@ const plan: PlanData = {
 
 test("T-19 FA-807 · Arbeitsmappe wieder öffnen, Plan-BMK als Text und tatsächliche Objekte einmal zählen", async () => {
   const blob = await planWorkbook(plan);
-  const book = await readXlsxFile(await blob.arrayBuffer());
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  expectNormalExcelStyle(bytes);
+  const book = await readXlsxFile(bytes.buffer);
   const tab = (name: string) => book.find((s) => s.sheet === name)?.data ?? [];
   expect(tab("Positionen")).toHaveLength(4);
   expect(tab("Positionen")[1]).toContain("=1+1");

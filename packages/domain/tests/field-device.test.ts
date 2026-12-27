@@ -529,3 +529,41 @@ describe("Rechte am Feldgerät (Pflichtenheft 2.3)", () => {
     expect(objectScope("U")).toBe("u-object");
   });
 });
+
+test("PR-20, FA-104, FA-405, T-30 · Fehlende Nullen in AP–AS ändern weder Objekt noch Vorlagenabweichung", () => {
+  const result = room();
+  const ao = result.ok ? result.value.objects[0] : undefined;
+  if (!ao) {
+    throw new Error("Stellsignal fehlt");
+  }
+  const saved = { ...ao, hwPoints: { DO: 0, AO: 1, DI: 0, AI: 0 } };
+  const device = {
+    plantId: "2111",
+    systemPart: "R03",
+    apparatus: "Vtl",
+    position: 32,
+    roomNumber: "1-146",
+    textIndividual: "1-146",
+    responsibility: "P" as const,
+    enabledOptionals: [],
+    bmk: undefined,
+    placeholderValues: {},
+    specification: {},
+  };
+  const installed = { ...device, specification: { model: "MV-30" } };
+  expect.soft([...editScopesOf(device, installed, [saved], [ao])]).toEqual(["execution-data"]);
+  const changes = changedValues(saved, ao, "1-146");
+  expect.soft(changes.hwPoints).toBeUndefined();
+  const template = {
+    ...aaaVtlNN,
+    version: 2,
+    objects: aaaVtlNN.objects.map((item) =>
+      item.type === "AO" ? { ...item, hwPoints: { AO: 1, DI: 1 } } : item,
+    ),
+  };
+  const updated = room({ template, objectValues: { AO01: changes } });
+  expect.soft(updated.ok && updated.value.objects[0]?.hwPoints).toEqual({ AO: 1, DI: 1 });
+  const moved = { ...ao, hwPoints: { DI: 1 } };
+  expect([...editScopesOf(device, device, [saved], [moved])]).toEqual(["p-object"]);
+  expect(changedValues(moved, ao, "1-146").hwPoints).toEqual({ DI: 1 });
+});

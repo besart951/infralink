@@ -100,7 +100,7 @@ export function projectPlanSummary(plans: ReadonlyArray<Sheet>) {
 }
 
 import type { RevisionDecision } from "./schematic-revision.ts";
-import { HW_POINTS } from "./values.ts";
+import { sameHwPoints } from "./values.ts";
 import type { HwPointCounts } from "./values.ts";
 type PairSource = {
   id: string;
@@ -208,7 +208,7 @@ export function snapshotDifference(archive: SavedDevice, now: SavedDevice) {
         changes.push(a.objectName + " · " + label);
       }
     }
-    if (HW_POINTS.some((k) => a.hwPoints[k] !== b.hwPoints[k])) {
+    if (!sameHwPoints(a.hwPoints, b.hwPoints)) {
       changes.push(a.objectName + " · Hardware");
     }
   }

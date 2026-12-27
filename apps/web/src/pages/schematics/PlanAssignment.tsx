@@ -1,3 +1,4 @@
+import { itemCount } from "./plan-edit.ts";
 import { hardwareLabel } from "../hardware-label.ts";
 import type { PlanPosition } from "@infralink/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -267,7 +268,7 @@ export function PlanAssignment({ scope, version, position, onClose, onStateChang
                   <>
                     <p>
                       {selected.templateLabel} · Version {selected.templateVersion} ·{" "}
-                      {detail.objects.length} Objekte. Das Gerät bleibt unverändert.
+                      {itemCount(detail.objects.length, "Objekt")}. Das Gerät bleibt unverändert.
                     </p>
                     {selected.lockedBy ? (
                       <p role="alert">Wird bearbeitet von {selected.lockedBy.name}.</p>

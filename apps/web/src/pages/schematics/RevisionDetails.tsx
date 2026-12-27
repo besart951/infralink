@@ -70,7 +70,7 @@ export function Affected({
   return (
     <details className="rev-changes">
       <summary>
-        {label} · {device.name} · {device.objects.length} Objekte
+        {label} · {device.name} · {itemCount(device.objects.length, "Objekt")}
       </summary>
       {device.objects.map((o) => (
         <p key={o.id}>

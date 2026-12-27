@@ -2,7 +2,9 @@ import { airflowBalance, centralFlows, HW_POINTS, planIo, planQuestions } from "
 import writeXlsxFile from "write-excel-file/browser";
 import type { Row, SheetData } from "write-excel-file/browser";
 import type { LinkedDevice, PlanData } from "../../api/plan-queries.ts";
+import { normalizeExcelWorkbook } from "../../exports/tabular.ts";
 import { positionStatus, refNumber } from "./plan-edit.ts";
+import { caseState, revisionState } from "./plan-review.ts";
 
 function sheet(name: string, columns: Array<string>, rows: SheetData) {
   const headings: Row = columns.map((value) => ({
@@ -28,8 +30,7 @@ function sheet(name: string, columns: Array<string>, rows: SheetData) {
 }
 
 /** FA-807 · Keine Formeln aus unkontrollierten Plantexten, keine Daten in B5 oder EDE übertragen. */
-import { caseState, revisionState } from "./plan-review.ts";
-export function planWorkbook(plan: PlanData) {
+export async function planWorkbook(plan: PlanData) {
   const { drawing, links } = plan;
   const io = planIo(
     drawing.positions,
@@ -181,7 +182,7 @@ export function planWorkbook(plan: PlanData) {
       ]);
     }
   }
-  return writeXlsxFile([
+  const blob = await writeXlsxFile([
     sheet(
       "Planungsstand",
       ["InfraLink · Prüfausgabe", "Wert"],
@@ -315,4 +316,5 @@ export function planWorkbook(plan: PlanData) {
       questions,
     ),
   ]).toBlob();
+  return normalizeExcelWorkbook(blob);
 }

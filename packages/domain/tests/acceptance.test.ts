@@ -1,6 +1,7 @@
 import { expect, it } from "vite-plus/test";
 import {
   requiredInspections,
+  criteriaForRevision,
   defectHold,
   decideDefect,
   examineSource,
@@ -50,6 +51,7 @@ it("FA-822 · Einzelentscheid nur im erlaubten Geltungsbereich der Kriterienfass
   const major = { ...valve, severity: "major", exception: 4 } as const;
   expect(defectHold({ ...major, exception: null }, criteria, team)).toMatch(/Entscheid/);
   expect(defectHold(major, null, team)).toMatch(/Behebung/);
+  expect(defectHold(major, null, team)).toMatch(/Ohne gültigen Einzelentscheid/);
   expect(defectHold(major, { ...criteria, allowMajor: false }, team)).toMatch(/Behebung/);
   expect(defectHold(major, { ...criteria, version: 5 }, team)).toMatch(/Entscheid/);
   expect(defectHold({ ...major, due: null }, criteria, team)).toMatch(/Frist/);
@@ -231,4 +233,44 @@ it("FA-822 · Einzelentscheid ohne Restarbeit zulässig, vereinbarte Frist und Z
     ).toMatchObject({ ok: false, error: "TRACKING" });
     expect(decideDefect(task, { ...assess, severity }, accepted).ok).toBe(true);
   }
+});
+
+it("T-30 · FA-822 · Nachweis, Freigabe und Einzelentscheid gehören zur jeweiligen Abnahmerevision", () => {
+  const sources = new Set(["u3", "u5"]);
+  const approval = { version: 4, record: { kind: "criteria" as const, criteria } };
+  const receipt = {
+    version: 6,
+    record: {
+      kind: "receipt" as const,
+      revision: 1,
+      name: "B",
+      criteria,
+      coverage: [],
+      rounds: [],
+      items: [],
+    },
+  };
+  const old = [approval, receipt];
+  const open = { ...valve, severity: "major" as const, exception: 4 };
+  expect(criteriaForRevision("review-phase-5", [approval], sources)).toEqual(criteria);
+  expect(criteriaForRevision("accepted", old, sources)).toEqual(criteria);
+  expect(criteriaForRevision("accepted", old, new Set(["u5"]))).toBeNull();
+  expect(criteriaForRevision("draft", old, sources)).toBeNull();
+  expect(criteriaForRevision("execution-phase-5", old, sources)).toBeNull();
+  expect(criteriaForRevision("review-phase-5", old, sources)).toBeNull();
+  const legacy = { ...approval, version: 7 };
+  expect(criteriaForRevision("accepted", [...old, legacy], sources)).toEqual(criteria);
+  expect(criteriaForRevision("review-phase-5", [...old, legacy], sources)).toBeNull();
+  const reissued = { ...approval.record, previousReceiptVersion: receipt.version };
+  const wrongLink = { ...reissued, previousReceiptVersion: receipt.version - 1 };
+  expect(
+    criteriaForRevision("review-phase-5", [...old, { record: wrongLink, version: 8 }], sources),
+  ).toBeNull();
+  const renewed = criteriaForRevision(
+    "review-phase-5",
+    [...old, legacy, { record: reissued, version: 8 }],
+    sources,
+  );
+  expect(renewed).toEqual({ ...criteria, version: 8 });
+  expect(defectHold(open, renewed, team)).toMatch(/Entscheid/);
 });

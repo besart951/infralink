@@ -1,4 +1,4 @@
-import { unzipSync } from "fflate";
+import { strFromU8, unzipSync } from "fflate";
 import type TestAgent from "supertest/lib/agent.js";
 import readXlsxFile, { readSheet } from "read-excel-file/node";
 import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
@@ -197,6 +197,10 @@ describe("Exporte (Pflichtenheft Kapitel 6)", () => {
     const file = await download(h, planner, job);
     expect(file.type).toContain("spreadsheetml");
     expect(file.disposition).toContain("E_228_1111_42_GA-Objektliste_");
+    // T-30 · Auch ein unabhängiger Leser findet den integrierten Excel-Stil.
+    const styles = strFromU8(unzipSync(file.content)["xl/styles.xml"] ?? new Uint8Array());
+    expect(styles).toContain('name="Normal"');
+    expect(styles).toContain('builtinId="0"');
     const sheets = (await readXlsxFile(file.content)).map((sheet) => sheet.sheet);
     expect(sheets).toEqual([
       "Projekt Controller BAA",

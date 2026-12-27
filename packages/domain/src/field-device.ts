@@ -20,7 +20,7 @@ import type { CabinetAssignment } from "./structure-access.ts";
 import type { OpenPlaceholder } from "./template.ts";
 import { countPlaceholders, expandFieldDevice, objectAddress } from "./template.ts";
 import type { BacnetObjectType, HwPointCounts, Responsibility, Role } from "./values.ts";
-import { addressWidth, totalHwPoints } from "./values.ts";
+import { addressWidth, totalHwPoints, sameHwPoints } from "./values.ts";
 import type { EditScope } from "./workflow.ts";
 
 /**
@@ -546,7 +546,6 @@ export function editScopesOf(
       "notificationClass",
       "alarmDefinition",
       "refObject",
-      "hwPoints",
       "unit",
       "gmsVisible",
       "responsibility",
@@ -568,6 +567,7 @@ export function editScopesOf(
     // Text-Individuell und Description folgen dem Gerät; nur eigene Abweichungen zählen als Objektänderung.
     if (
       overridden(previous, "alarmDefinition") !== overridden(object, "alarmDefinition") ||
+      !sameHwPoints(previous.hwPoints, object.hwPoints) ||
       changed.some(
         (field) =>
           field !== "textIndividual" &&
@@ -612,7 +612,9 @@ export function changedValues(
     alarmDefinition: differs("alarmDefinition") ? now.alarmDefinition : undefined,
     gmsVisible: differs("gmsVisible") ? now.gmsVisible : undefined,
     refObject: differs("refObject") ? now.refObject : undefined,
-    hwPoints: differs("hwPoints") ? now.hwPoints : undefined,
+    hwPoints: sameHwPoints(stored.hwPoints, previousTemplate.hwPoints)
+      ? undefined
+      : stored.hwPoints,
     unit: differs("unit") ? now.unit : undefined,
     remark: differs("remark") ? now.remark : undefined,
     bmk: differs("bmk") ? now.bmk : undefined,
