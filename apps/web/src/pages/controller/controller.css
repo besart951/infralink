@@ -1,0 +1,526 @@
+/* Der Controller ist ein Arbeitsbereich. Auf kleinen Breiten brechen nur seine Aktionsgruppen um. */
+.app-controller {
+  container: controller / inline-size;
+  gap: var(--space-2);
+  color: var(--ink-soft);
+}
+.app-controller .il-crumbs {
+  color: var(--ink-muted);
+  overflow-wrap: anywhere;
+  font-size: var(--text-note);
+}
+.app-controller .il-crumbs li + li::before {
+  content: "›";
+  margin-inline-end: var(--space-2);
+  color: var(--ink-faint);
+}
+.app-controller .il-crumb-current {
+  font-weight: 400;
+  color: var(--ink-soft);
+}
+.app-controller-header {
+  display: grid;
+  gap: var(--space-2);
+  padding-block-end: var(--space-2);
+  border-block-end: 1px solid var(--line);
+}
+.app-controller-header :is(h1, p) {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.app-controller-header h1 {
+  font-size: var(--text-heading);
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.3;
+}
+.app-controller-header p {
+  font-size: var(--text-body);
+  color: var(--ink-muted);
+}
+.app-controller-actions {
+  min-inline-size: 0;
+  align-items: center;
+  justify-content: flex-start;
+}
+.app-controller-actions .app-create-device {
+  margin-inline-start: auto;
+}
+.app-controller-actions > .app-save-device:not(.app-create-device + .app-save-device) {
+  margin-inline-start: auto;
+}
+:is(.app-controller-actions, .app-review-bar, .app-object-filters)
+  .il-btn:not(dialog *, .il-btn-primary, .il-btn-ghost, .il-btn-accent),
+.app-controller-actions .il-iconbtn {
+  background: var(--bg-panel);
+  border-color: var(--line);
+  color: var(--ink);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--ink) 6%, transparent);
+}
+:is(.app-controller-actions, .app-review-bar, .app-object-filters)
+  .il-btn:not(dialog *, .il-btn-primary, .il-btn-accent):hover,
+.app-controller-actions .il-iconbtn:hover {
+  background: var(--bg-hover);
+  border-color: var(--line-strong);
+}
+.app-history-actions {
+  display: inline-flex;
+}
+.app-controller-actions .il-iconbtn:has(+ .il-iconbtn) {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+.app-controller-actions .il-iconbtn + .il-iconbtn {
+  border-inline-start: 0;
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+.app-controller-actions .il-iconbtn[aria-disabled="true"] {
+  color: var(--ink-faint);
+  cursor: default;
+}
+.app-controller-actions .app-save-device[aria-disabled="true"] {
+  color: var(--on-accent);
+  opacity: 1;
+  background: color-mix(in srgb, var(--accent) 84%, var(--ink-muted));
+  cursor: default;
+}
+.app-controller > .il-draft-status {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  box-sizing: border-box;
+  border: 1px solid color-mix(in srgb, var(--warn) 30%, var(--bg-panel));
+  border-radius: var(--radius-md);
+  color: color-mix(in srgb, var(--warn) 55%, var(--ink));
+  background: color-mix(in srgb, var(--warn-dark) 9%, var(--bg-panel));
+  padding: calc(var(--space-1) * 1.5) var(--space-3);
+  font-size: var(--text-note);
+}
+.app-controller > .il-draft-status[data-dirty="true"] {
+  background: var(--warn-soft);
+  border-color: var(--warn);
+}
+.app-controller > .il-draft-status strong {
+  font-weight: 500;
+}
+.app-controller .app-review-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(40%);
+  align-items: start;
+  gap: 0 var(--space-2);
+}
+.app-controller .app-review-bar > .app-actions {
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--space-1);
+}
+.app-controller .app-review-bar > :is(.app-actions, .app-controller-exports) > .il-btn {
+  height: var(--size-control-sm);
+  font-size: var(--text-note);
+  padding-inline: var(--space-2);
+}
+.app-controller .il-meta {
+  font: inherit;
+  font-size: var(--text-note);
+  gap: var(--space-1) var(--space-3);
+  font-variant-numeric: tabular-nums;
+}
+.app-controller .il-meta-value {
+  color: var(--ink);
+  font-weight: 500;
+}
+.app-controller .app-review-bar .il-meta > span:first-child .il-meta-value {
+  display: inline-block;
+  background: var(--bg-hover);
+  border-radius: var(--radius-pill);
+  padding-inline: var(--space-2);
+  border: 1px solid var(--line);
+}
+.app-controller .il-meta-value.il-meta-ok {
+  color: var(--ok);
+}
+.app-controller .il-meta-value.il-meta-bad {
+  color: var(--bad);
+}
+.app-controller .il-meta-label {
+  color: var(--ink-muted);
+}
+.app-controller .app-review-bar > .il-meta {
+  grid-row: 1/3;
+  align-items: center;
+  row-gap: var(--space-1);
+}
+.app-controller-exports {
+  display: flex;
+  gap: var(--space-1);
+  grid-column: 2;
+  justify-content: flex-end;
+}
+.app-controller-exports > .il-btn {
+  color: var(--accent-ink);
+  padding-inline: var(--space-1);
+}
+.app-controller > .il-meta {
+  font-size: var(--text-body);
+  align-items: baseline;
+}
+.app-controller > .il-meta > :nth-child(n + 3) {
+  font-size: var(--text-note);
+}
+.app-controller > .il-rail {
+  gap: var(--space-2);
+  align-items: center;
+  overflow: visible;
+  background: var(--bg-panel);
+  padding: var(--space-1);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+.app-controller > .il-rail > .il-rail-seg {
+  flex: none;
+  gap: var(--space-1);
+  min-inline-size: max-content;
+  font: inherit;
+  font-weight: 500;
+  font-size: var(--text-note);
+  border-radius: var(--radius-sm);
+  border: 1px solid color-mix(in srgb, currentColor 20%, var(--bg-panel));
+  background: color-mix(in srgb, currentColor 9%, var(--bg-panel));
+  padding-inline: var(--space-1);
+  font-variant-numeric: tabular-nums;
+}
+.app-controller .il-rail-seg b {
+  font-weight: 500;
+}
+.app-controller .il-rail-seg:is(:hover, [aria-pressed="true"]) {
+  border-color: currentColor;
+}
+.app-controller .il-rail-seg[aria-pressed="true"] {
+  box-shadow: inset 0 -2px currentColor;
+}
+.app-controller .app-filterbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+.app-controller .app-review-bar .il-meta {
+  align-content: center;
+}
+.app-controller .app-review-bar .il-meta > span {
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+.app-main:has(.app-device-list) {
+  scroll-padding-block-start: var(--space-indent);
+}
+.app-controller .app-filterbar .il-search {
+  width: min(100%, 14rem);
+}
+.app-controller .app-object-filters {
+  align-items: center;
+}
+.app-object-selects {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  flex-wrap: wrap;
+}
+.app-object-selects .il-field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex-direction: row;
+  min-inline-size: 0;
+  padding-inline-start: var(--space-2);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line);
+  background: var(--bg-panel);
+}
+.app-object-selects .il-field label {
+  font-size: var(--text-note);
+  margin: 0;
+  font-weight: 400;
+  color: var(--ink-muted);
+}
+.app-object-selects .il-field label::after {
+  content: ":";
+}
+.app-object-selects .il-field .il-select {
+  flex: 1;
+  min-inline-size: 0;
+  background-color: transparent;
+  border: 0;
+  font-size: var(--text-note);
+  color: var(--ink);
+  padding: var(--space-1);
+  min-block-size: var(--size-control-sm);
+}
+.app-object-selects .il-field:first-child {
+  inline-size: min(100%, 13rem);
+}
+.app-object-filters .il-chip {
+  font-size: var(--text-note);
+  border-radius: var(--radius-pill);
+}
+.app-controller .app-device-list {
+  position: relative;
+  min-inline-size: 0;
+  container: devices / inline-size;
+}
+.app-device-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+  background: var(--bg-panel);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--line);
+  font-size: var(--text-body);
+  color: var(--ink);
+}
+.app-device-table .app-col-equipment {
+  width: 18%;
+}
+.app-device-table .app-col-system {
+  width: 27%;
+}
+.app-device-table .app-col-total {
+  width: 13%;
+}
+.app-device-table > thead th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  text-align: start;
+  font-weight: 500;
+  font-size: var(--text-note);
+  padding: var(--space-1) var(--space-2);
+  background: var(--bg-inset);
+  color: var(--ink-soft);
+  border-block-end: 1px solid var(--line);
+}
+.app-device-table > thead th:first-child {
+  padding-inline-start: calc(var(--space-6) + var(--space-2));
+  border-start-start-radius: var(--radius-lg);
+}
+.app-device-table > thead th:last-child {
+  text-align: end;
+  padding-inline-end: var(--space-3);
+  border-start-end-radius: var(--radius-lg);
+}
+.app-device-table > .il-fd {
+  background: transparent;
+}
+.app-device-table .il-fd-head {
+  display: table-row;
+  cursor: pointer;
+}
+.app-device-table .il-fd-head > * {
+  text-align: start;
+  font: inherit;
+  vertical-align: middle;
+  padding: calc(var(--space-1) * 0.75) var(--space-2);
+  border-block-end: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.app-device-table > .il-fd:last-child .il-fd-head > * {
+  border-block-end: 0;
+}
+.app-device-table .il-fd-head:is(:hover, :focus-within) {
+  background: var(--bg-hover);
+}
+.app-device-table .il-fd-head:has([aria-expanded="true"]) {
+  background: var(--accent-soft);
+}
+.app-device-table .il-fd-toggle {
+  font: inherit;
+  gap: var(--space-2);
+  align-items: center;
+  flex-wrap: nowrap;
+  font-weight: 500;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.app-device-table .il-fd-sub {
+  color: var(--ink-soft);
+}
+.app-device-table .il-fd-count {
+  position: relative;
+  text-align: end;
+  padding-inline-end: var(--space-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.app-device-table .il-fd-tools {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: var(--space-1);
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+}
+.app-device-table .il-fd-actions {
+  background: var(--bg-hover);
+  padding-inline: var(--space-1);
+  border-radius: var(--radius-sm);
+}
+.app-device-table .il-fd-head:is(:hover, :focus-within) .il-fd-actions {
+  pointer-events: auto;
+  opacity: 1;
+}
+.app-device-table .il-fd-detail > td {
+  padding: 0;
+}
+.app-device-table .il-fd-body {
+  padding: var(--space-2);
+  border-block-start: 0;
+}
+@container controller (width < 50rem) {
+  .app-controller > .il-rail {
+    gap: var(--space-1);
+  }
+}
+@container controller (width < 40rem) {
+  .app-controller .app-review-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .app-controller .app-review-bar > .app-actions {
+    justify-content: flex-start;
+  }
+  .app-controller .app-review-bar {
+    row-gap: var(--space-1);
+  }
+}
+@container devices (width < 37rem) {
+  .app-device-table,
+  .app-device-table > .il-fd,
+  .app-device-table .il-fd-detail,
+  .app-device-table .il-fd-detail > td {
+    display: block;
+    box-sizing: border-box;
+  }
+  .app-device-table > thead {
+    position: absolute;
+    clip-path: inset(50%);
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+  }
+  .app-device-table .il-fd-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: var(--space-2);
+    gap: var(--space-1);
+    border-block-end: 1px solid var(--line);
+  }
+  .app-device-table .il-fd-head > * {
+    padding: 0;
+    border: 0;
+    min-width: 0;
+  }
+  .app-device-table .il-fd-count {
+    grid-area: 1/2;
+    align-self: center;
+    min-inline-size: calc(3 * var(--size-control-sm) + var(--space-3));
+  }
+  .app-device-table .il-fd-system,
+  .app-device-table .il-fd-sub {
+    grid-column: 1/-1;
+    padding-inline-start: var(--space-6);
+    color: var(--ink-muted);
+  }
+}
+@media (hover: none), (pointer: coarse) {
+  .app-device-table .il-fd-tools {
+    position: static;
+    justify-content: flex-end;
+    pointer-events: auto;
+  }
+  .app-device-table .il-fd-actions {
+    opacity: 1;
+    background: none;
+    padding: 0;
+  }
+  .app-device-table .app-col-total {
+    width: 22%;
+  }
+  .app-controller .app-review-bar > :is(.app-actions, .app-controller-exports) > .il-btn,
+  .app-controller .app-object-filters :is(.il-btn, .il-chip),
+  .app-controller > .il-rail > .il-rail-seg,
+  .app-controller-actions .il-btn,
+  .app-device-table .il-fd-toggle {
+    min-block-size: var(--space-indent);
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .app-device-table .il-fd-head:is(:hover, :focus-within) .il-fd-count > span {
+    opacity: 0;
+  }
+  .app-controller-actions :is(.il-btn, .il-iconbtn),
+  .app-controller .app-filterbar :is(.il-search .il-input, .il-btn) {
+    block-size: calc(var(--size-control-sm) + var(--space-1) / 2);
+    font-size: var(--text-note);
+  }
+  .app-controller-actions .il-iconbtn {
+    inline-size: calc(var(--size-control-sm) + var(--space-1) / 2);
+  }
+  .app-controller-actions .il-btn {
+    padding-inline: var(--space-2);
+  }
+  .app-controller .app-filterbar .il-search .il-input {
+    padding-block: var(--space-1);
+    background: var(--bg-panel);
+  }
+  .app-controller .app-device-table > thead th {
+    font-size: var(--text-micro);
+    padding-block: calc(var(--space-1) * 1.5);
+  }
+  .app-controller .app-device-table {
+    font-size: var(--text-note);
+  }
+}
+
+@container controller (width < 32rem) {
+  .app-controller .app-filterbar .il-search {
+    width: 100%;
+  }
+  .app-controller .app-object-selects .il-field {
+    inline-size: 100%;
+    box-sizing: border-box;
+  }
+  .app-controller .app-controller-actions {
+    gap: var(--space-1);
+  }
+  .app-controller-actions .app-create-device,
+  .app-controller-actions > .app-save-device:not(.app-create-device + .app-save-device) {
+    margin-inline-start: 0;
+  }
+  .app-controller > .il-meta {
+    display: grid;
+    grid-template-columns: repeat(4, auto);
+    justify-content: start;
+  }
+  .app-controller > .il-meta > :nth-child(-n + 2) {
+    grid-column: span 2;
+  }
+}
+
+@container controller (width < 24rem) {
+  .app-controller .app-controller-actions > .il-btn {
+    padding-inline: var(--space-1);
+  }
+  .app-controller .app-controller-actions > .app-create-device .il-icon {
+    display: none;
+  }
+  .app-controller .app-review-bar .il-meta {
+    column-gap: var(--space-2);
+  }
+  .app-controller > .il-meta {
+    column-gap: var(--space-1);
+  }
+}

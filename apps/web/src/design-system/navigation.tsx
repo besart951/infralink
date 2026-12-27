@@ -51,8 +51,24 @@ export function TreeNode({
 }: TreeNodeProps) {
   const level = levelOf(kind);
   const leaf = kind === "system";
+  const ref = useRef<HTMLDivElement>(null);
+  // Details werden nach dem Baum geladen. Den Direkteinstieg sichtbar halten, ohne die Suche zu stören.
+  useEffect(() => {
+    const item = ref.current;
+    const tree = item?.closest<HTMLElement>('[role="tree"]');
+    if (!selected || !item || !tree || tree.contains(document.activeElement)) {
+      return;
+    }
+    setTabStop(tree, item);
+    const box = tree.getBoundingClientRect(),
+      row = item.getBoundingClientRect();
+    if (row.top < box.top || row.bottom > box.bottom) {
+      item.scrollIntoView({ block: "center" });
+    }
+  }, [selected]);
   return (
     <div
+      ref={ref}
       role="treeitem"
       tabIndex={-1}
       aria-level={level + 1}
@@ -75,7 +91,7 @@ export function TreeNode({
           <Icon name="chevron" />
         </span>
       )}
-      <Icon name={kind} className={`il-icon-${kind}`} />
+      <Icon name={leaf ? "folder" : kind} className={`il-icon-${kind}`} />
       {code === undefined ? null : <span className="il-tree-code">{code}</span>}
       <span className="il-tree-name">{name}</span>
       {count === undefined ? null : <span className="il-tree-count">{count}</span>}
@@ -99,10 +115,14 @@ function focusItem(tree: HTMLElement, target: HTMLElement | undefined): void {
   if (target === undefined) {
     return;
   }
+  setTabStop(tree, target);
+  target.focus();
+}
+
+function setTabStop(tree: HTMLElement, target: HTMLElement) {
   for (const item of items(tree)) {
     item.tabIndex = item === target ? 0 : -1;
   }
-  target.focus();
 }
 
 /**

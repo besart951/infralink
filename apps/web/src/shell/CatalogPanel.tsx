@@ -1,12 +1,13 @@
 import { isOneOf, objectAddress, searchTemplates } from "@infralink/domain";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useDeferredValue, useMemo, useState } from "react";
+import { useDeferredValue, useMemo, useState, useLayoutEffect, useRef } from "react";
 import type { TemplateDto } from "../api/catalog-queries.ts";
 import { currentCatalogQuery } from "../api/catalog-queries.ts";
 import type { TemplateObject } from "../design-system/index.ts";
 import {
   BACNET_TYPES,
+  Button,
   Chip,
   EmptyState,
   PanelHeader,
@@ -87,7 +88,7 @@ export function CatalogPanel({ tenantId }: { readonly tenantId: string }) {
         subtitle={
           catalog.data === undefined
             ? undefined
-            : `${catalog.data.version.label} · ${catalog.data.templates.length} Vorlagen`
+            : `${catalog.data.version.label.replace(/^Beilage B5 /, "")} · ${catalog.data.templates.length} Vorlagen`
         }
       />
       <div className="app-panel-search">
@@ -114,22 +115,42 @@ export function CatalogPanel({ tenantId }: { readonly tenantId: string }) {
         </div>
       )}
       {catalog.isPending ? <progress aria-label="Katalog wird geladen" /> : null}
-      <p className="app-panel-count" role="status">
+      <p className={query || category ? "app-panel-count" : "il-visually-hidden"} role="status">
         {catalog.isPending
           ? ""
-          : `${hits.length} ${hits.length === 1 ? "Vorlage" : "Vorlagen"}${hits.length > CARD_LIMIT ? `, erste ${CARD_LIMIT} angezeigt` : ""}`}
+          : hits.length.toLocaleString("de-CH") + (hits.length === 1 ? " Vorlage" : " Vorlagen")}
       </p>
-      <div className="app-template-list">
-        {hits.slice(0, CARD_LIMIT).map((template) => (
-          <TemplateCard
-            key={template.pattern}
-            category={template.category}
-            pattern={template.pattern}
-            title={template.title}
-            objects={cardObjects(template)}
-          />
-        ))}
-      </div>
+      <CatalogResults key={JSON.stringify([tenantId, deferredQuery, category])} hits={hits} />
     </>
+  );
+}
+
+function CatalogResults({ hits }: { readonly hits: ReadonlyArray<TemplateDto> }) {
+  const [limit, setLimit] = useState(CARD_LIMIT);
+  const list = useRef<HTMLDivElement>(null);
+  const shown = Math.min(hits.length, limit);
+  useLayoutEffect(() => {
+    if (limit > CARD_LIMIT) {
+      const cards = list.current?.querySelectorAll<HTMLButtonElement>(".il-tpl-head");
+      cards?.[limit - CARD_LIMIT]?.focus();
+    }
+  }, [limit]);
+  return (
+    <div className="app-template-list" ref={list}>
+      {hits.slice(0, limit).map((template) => (
+        <TemplateCard
+          key={template.pattern}
+          category={template.category}
+          pattern={template.pattern}
+          title={template.title}
+          objects={cardObjects(template)}
+        />
+      ))}
+      {shown < hits.length ? (
+        <Button onClick={() => setLimit((value) => value + CARD_LIMIT)}>
+          Weitere Vorlagen ({shown} von {hits.length})
+        </Button>
+      ) : null}
+    </div>
   );
 }

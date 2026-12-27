@@ -38,7 +38,7 @@ function hide(menu: HTMLElement | null) {
 }
 
 /**
- * App-Rahmen wie im Prototyp (#34): Header 48 px, Explorer 288 px, Hauptspalte, Katalog 360 px. Unter 1280 px wird
+ * App-Rahmen wie im Prototyp (#34): Header 48 px, Explorer 288 px, Hauptspalte, Katalog 360 px. Unter 1160 px wird
  * der Katalog, unter 1000 px auch der Explorer zur Schublade. Die Hauptspalte wird pro Mandant neu aufgebaut, damit
  * kein Entwurf in einen anderen Mandanten mitgeht.
  */
@@ -48,15 +48,25 @@ export function AppShell() {
   const tenants = useQuery(tenantsQuery);
   const current = tenants.data?.find((tenant) => tenant.tenantId === tenantId);
   const explorer = usePanel("(width < 1000px)");
-  const catalog = usePanel("(width < 1280px)");
+  const catalog = usePanel("(width < 1160px)");
   const tenantMenu = useRef<HTMLDivElement>(null);
   const userMenu = useRef<HTMLDivElement>(null);
+  const account = session.data?.user.name.trim() || "Konto";
+  const initials = account
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => Array.from(part)[0])
+    .join("")
+    .toLocaleUpperCase("de-CH");
   const userMenuId = useId();
   const tenantMenuId = useId();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const router = useRouter();
   const signOutAttempt = useRef(0);
+  const inStructure = useRouterState({
+    select: (s) => s.matches.some((m) => m.routeId.includes("/anlagen/")),
+  });
   const wideWorkspace = useRouterState({
     select: (state) =>
       state.matches.some(
@@ -83,6 +93,27 @@ export function AppShell() {
     queryClient.setQueryData(sessionQuery.queryKey, null);
   }
 
+  const sections = (
+    <nav className="app-header-nav" aria-label="Bereiche">
+      <Link
+        to="/m/$tenantId/struktur"
+        params={{ tenantId }}
+        data-section={inStructure || undefined}
+        className="il-btn il-btn-ghost"
+      >
+        Struktur
+      </Link>
+      <Link to="/m/$tenantId/projekte" params={{ tenantId }} className="il-btn il-btn-ghost">
+        Projekte
+      </Link>
+      <Link to="/m/$tenantId/katalog" params={{ tenantId }} className="il-btn il-btn-ghost">
+        Kataloge
+      </Link>
+      <Link to="/m/$tenantId/verwaltung" params={{ tenantId }} className="il-btn il-btn-ghost">
+        Firmen und Benutzer
+      </Link>
+    </nav>
+  );
   return (
     <RealtimeProvider key={tenantId} tenantId={tenantId}>
       <div
@@ -94,6 +125,7 @@ export function AppShell() {
           {wideWorkspace ? null : (
             <IconButton
               ref={explorer.trigger}
+              className="app-explorer-trigger"
               icon="menu"
               label={
                 explorer.open
@@ -107,7 +139,7 @@ export function AppShell() {
           )}
           <Link to="/m/$tenantId" params={{ tenantId }} className="app-brand">
             <span className="app-brand-mark" aria-hidden="true">
-              <Icon name="sps" />
+              <Icon name="network" />
             </span>
             <span className="app-header-text">InfraLink</span>
           </Link>
@@ -141,30 +173,13 @@ export function AppShell() {
               ))}
             </ul>
           </div>
-          <LiveStatusBadge />
-          <nav className="app-header-nav" aria-label="Bereiche">
-            <Link to="/m/$tenantId/struktur" params={{ tenantId }} className="il-btn il-btn-ghost">
-              Struktur
-            </Link>
-            <Link to="/m/$tenantId/projekte" params={{ tenantId }} className="il-btn il-btn-ghost">
-              Projekte
-            </Link>
-            <Link to="/m/$tenantId/katalog" params={{ tenantId }} className="il-btn il-btn-ghost">
-              Kataloge
-            </Link>
-            <Link
-              to="/m/$tenantId/verwaltung"
-              params={{ tenantId }}
-              className="il-btn il-btn-ghost"
-            >
-              Firmen und Benutzer
-            </Link>
-          </nav>
+          {explorer.compact ? null : sections}
           <div className="app-header-end">
             {wideWorkspace ? null : (
               <Button
                 ref={catalog.trigger}
-                variant="accent"
+                className="app-catalog-trigger"
+                variant="ghost"
                 icon="catalog"
                 aria-label={
                   catalog.open ? "Ausblenden von AT Funktionen" : "Einblenden von AT Funktionen"
@@ -176,18 +191,18 @@ export function AppShell() {
                 <span className="app-header-text">AT Funktionen</span>
               </Button>
             )}
+            <HeaderUtilities />
             <button
               type="button"
-              className="il-btn il-btn-ghost"
+              className="il-btn app-account-avatar"
               popoverTarget={userMenuId}
-              aria-label={`Konto ${session.data?.user.name ?? ""}`.trim()}
+              title={account}
             >
-              <span className="app-header-text app-header-ellipsis">
-                {session.data?.user.name ?? "Konto"}
-              </span>
-              <Icon name="chevron" className="app-menu-chev" />
+              <span className="il-visually-hidden">Konto {account} </span>
+              {initials}
             </button>
             <div id={userMenuId} ref={userMenu} popover="auto" className="app-menu app-menu-end">
+              <strong>{session.data?.user.name}</strong>
               <p className="app-menu-account">{session.data?.user.email}</p>
               <ul className="app-menu-list">
                 <li>
@@ -207,6 +222,7 @@ export function AppShell() {
               </button>
             </div>
           </div>
+          {explorer.compact ? sections : null}
         </header>
         {wideWorkspace ? null : (
           <Drawer
@@ -238,12 +254,51 @@ export function AppShell() {
   );
 }
 
-/** Zeigt nur einen Unterbruch: dann erscheinen Änderungen anderer erst nach dem Wiederverbinden (FA-707). */
-function LiveStatusBadge() {
+function HeaderUtilities() {
   const status = useLiveStatus();
+  const updates = useId();
+  const help = useId();
   return (
-    <span className="app-live-status" role="status">
-      {status === "offline" ? <Flag kind="alarm">Live-Verbindung unterbrochen</Flag> : null}
-    </span>
+    <>
+      <span role="status" className="app-live-status">
+        {status === "offline" ? <Flag kind="alarm">Live-Verbindung unterbrochen</Flag> : null}
+      </span>
+      <IconButton
+        icon="bell"
+        label="Meldungen und Live-Verbindung"
+        className="app-bell"
+        data-alert={status === "offline"}
+        popoverTarget={updates}
+      />
+      <div id={updates} popover="auto" className="app-menu app-menu-end app-help">
+        <strong>Meldungen</strong>
+        {status === "offline" ? (
+          <p>
+            Die Live-Verbindung ist unterbrochen. Änderungen anderer erscheinen wieder, sobald die
+            Verbindung steht.
+          </p>
+        ) : status === "live" ? (
+          <p>Live-Verbindung aktiv. Änderungen anderer werden automatisch angezeigt.</p>
+        ) : (
+          <p>Die Live-Verbindung wird aufgebaut …</p>
+        )}
+      </div>
+      <IconButton icon="help" label="Hilfe zur Bedienung" popoverTarget={help} />
+      <div id={help} popover="auto" className="app-menu app-menu-end app-help">
+        <strong>Hilfe zur Bedienung</strong>
+        <p>
+          Im Anlagen-Explorer mit den Pfeiltasten navigieren. Mit der Eingabetaste einen Schrank,
+          Controller oder eine Anlage öffnen.
+        </p>
+        <p>
+          In der Controlleransicht nach Object Name oder Description suchen. Ein Klick auf einen
+          Objekttyp filtert die Liste.
+        </p>
+        <p>
+          Mit Fokus in der Controlleransicht ausserhalb eines Dialogs speichern Sie mit{" "}
+          <kbd>Strg + S</kbd> oder <kbd>⌘ + S</kbd>. Entwürfe bleiben nur in diesem Tab.
+        </p>
+      </div>
+    </>
   );
 }

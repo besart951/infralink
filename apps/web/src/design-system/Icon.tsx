@@ -15,10 +15,36 @@ const ICON_NAMES = [
   "sps",
   "system",
   "catalog",
+  "network",
+  "bell",
+  "help",
+  "collapse",
+  "undo",
+  "redo",
+  "external",
+  "document",
+  "warning",
+  "settings",
+  "arrow",
+  "folder",
 ] as const;
 export type IconName = (typeof ICON_NAMES)[number];
 
 const PATHS: Readonly<Record<IconName, string>> = {
+  network:
+    "M9 10l6-4M9 14l6 4M8.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0ZM22 4.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0ZM22 19.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0Z",
+  bell: "M5 10a7 7 0 0 1 14 0c0 4 1.2 5.8 2 7H3c1-1.2 2-3 2-7Zm5 10a2.5 2.5 0 0 0 4 0M12 1v2",
+  help: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM9 9a3 3 0 1 1 5 2.2c-1.5 1-2 1.3-2 2.8m0 3h.02",
+  collapse: "m11 6-6 6 6 6m8-12-6 6 6 6",
+  undo: "M9 5l-6 6 6 6m-6-6h12a6 6 0 0 1 0 12h-4",
+  redo: "m15 5 6 6-6 6m6-6H9a6 6 0 0 0 0 12h4",
+  external: "M14 3h7v7m0-7L11 13M9 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-4",
+  document: "M5 3h9l5 5v13H5Zm9 0v6h5M9 13h6m-6 4h6",
+  warning: "M11 4a1.2 1.2 0 0 1 2 0l9 15a1.2 1.2 0 0 1-1 2H3a1.2 1.2 0 0 1-1-2ZM12 9v5m0 3h.01",
+  settings:
+    "M10 2h4l1 3 3 1 3-1 2 4-2 2v3l1 2-2 3-3-1-2 2-1 2h-4l-1-2-2-2-3 1-2-3 1-2v-3L1 9l2-4 3 1 3-1Zm6 10a4 4 0 1 1-8 0 4 4 0 1 1 8 0Z",
+  arrow: "M4 12h16m-7-7 7 7-7 7",
+  folder: "M3 6a1 1 0 0 1 1-1h6l2 2h8a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1Z",
   menu: "M4 6h16M4 12h16M4 18h16",
   plus: "M12 4v16m8-8H4",
   search: "M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z",

@@ -331,7 +331,7 @@ function GroupNode({ tenantId, projectId, group, open, onToggle, onNavigate }: G
     <>
       <TreeNode
         kind="building"
-        code={String(group.number).padStart(3, "0")}
+        code={group.name === "Gebäudegruppe " + groupKey ? undefined : groupKey}
         name={group.sector ? `${group.name} · Sektor ${group.sector}` : group.name}
         count={countLabel(group.counts)}
         open={expanded}
@@ -427,8 +427,8 @@ function CabinetNode({ tenantId, groupNumber, cabinet, open, onToggle, onNavigat
               <ControllerNodes
                 key={controller.id}
                 label={
-                  controller.description === ""
-                    ? `Controller ${controller.letter}`
+                  controller.description === "" || controller.description === cabinet.name
+                    ? `Controller ${direct}`
                     : controller.description
                 }
                 letter={controller.letter}

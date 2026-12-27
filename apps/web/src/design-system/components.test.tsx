@@ -335,7 +335,21 @@ function Explorer() {
   );
 }
 
+const delayedTree = (loaded: boolean) => (
+  <Tree label="Anlagen">
+    <TreeNode kind="building" name="Gebäudegruppe 228" open />
+    {loaded ? <TreeNode kind="sps" code="AAA" name="Klimazentrale" selected /> : null}
+  </Tree>
+);
+
 describe("Tree: Tastatur nach WAI-ARIA (#36)", () => {
+  test("FA-551 · ein nachgeladener Direkteinstieg wird ohne Fokuswechsel zum einzigen Tab-Stopp", () => {
+    const { rerender } = render(delayedTree(false));
+    const focus = document.activeElement;
+    rerender(delayedTree(true));
+    expect(screen.getAllByRole("treeitem").map((item) => item.tabIndex)).toEqual([-1, 0]);
+    expect(document.activeElement).toBe(focus);
+  });
   test("rechts auf einem aufgeklappten Knoten ohne Kinder bleibt der Fokus stehen", async () => {
     const user = userEvent.setup();
     render(
@@ -398,4 +412,14 @@ describe("Tree: Tastatur nach WAI-ARIA (#36)", () => {
     await user.keyboard("{Enter}");
     expect(activated).toEqual(["1111"]);
   });
+});
+
+test("FA-551: Der aktive Typfilter bleibt auch bei null Treffern per Tastatur erreichbar", async () => {
+  const change = vi.fn();
+  const user = userEvent.setup();
+  render(<TypeRail counts={{ AI: 5 }} active="AO" onSelect={change} />);
+  const current = screen.getByRole("button", { name: /0 AO/, pressed: true });
+  current.focus();
+  await user.keyboard("{Enter}");
+  expect(change).toHaveBeenCalledExactlyOnceWith("AO");
 });

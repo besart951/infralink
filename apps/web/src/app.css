@@ -11,8 +11,8 @@ body {
 
 .app-shell {
   display: grid;
-  --explorer-width: var(--size-explorer);
-  --catalog-width: var(--size-catalog);
+  --explorer-width: min(19.1vw, var(--size-explorer));
+  --catalog-width: min(24.4vw, var(--size-catalog));
   grid-template-columns: var(--explorer-width) minmax(0, 1fr) var(--catalog-width);
   grid-template-rows: minmax(var(--size-header), auto) minmax(0, 1fr);
   grid-template-areas:
@@ -418,7 +418,6 @@ body {
   overflow-wrap: anywhere;
 }
 
-.app-controller > .il-panel-header,
 .app-cabinet > .il-panel-header,
 .app-cabinet > .il-panel-header .app-actions {
   flex-wrap: wrap;
@@ -426,12 +425,6 @@ body {
   overflow-wrap: anywhere;
 }
 
-.app-controller > .il-panel-header > div:first-child {
-  flex: 1 1 18ch;
-  min-inline-size: 0;
-}
-
-.app-controller > .il-crumbs,
 .app-cabinet > .il-meta {
   overflow-wrap: anywhere;
 }
@@ -549,8 +542,8 @@ body {
   min-inline-size: 0;
 }
 
-/* Unter 1280 px wird der Katalog zur Schublade über der Hauptspalte. */
-@media (width < 1280px) {
+/* Unter 1160 px wird der Katalog zur Schublade über der Hauptspalte. */
+@media (width < 1160px) {
   .app-shell {
     grid-template-columns: var(--explorer-width) minmax(0, 1fr);
     grid-template-areas:
@@ -917,10 +910,11 @@ body {
   vertical-align: top;
 }
 
-/* Auch nach dem Ausschalten im Entwurf bleibt der gespeicherte Vergleich bedienbar. */
-.il-table tr[data-off="true"] td:has(> .app-flag-info),
-.il-table tr[data-off="true"] .app-flag-details td {
-  opacity: 1;
+.app-object-inactive {
+  display: block;
+  font-family: var(--font-sans);
+  font-size: var(--text-micro);
+  color: var(--ink-muted);
 }
 .app-flag-info .il-flag {
   color: var(--ink);
@@ -1578,7 +1572,6 @@ body {
     overflow-wrap: anywhere;
   }
   .app-objects tr[data-off="true"] td.il-td-name {
-    opacity: 1;
     color: var(--ink-faint);
   }
   .app-objects th.app-name-heading {

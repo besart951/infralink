@@ -1,3 +1,4 @@
+import { ObjectFlagFilters } from "./ObjectFlagFilters.tsx";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -242,4 +243,29 @@ test("FA-552 #138: Objekt und Aktionen bleiben ohne Description erreichbar", asy
   expect(screen.getByRole("button", { name: "Öffnen Test1" })).toBeTruthy();
   await user.click(box(1));
   expect(screen.getByText("1 von 4 ausgewählt")).toBeTruthy();
+});
+
+test("FA-552 · die Zähler beziehen sich auf die gefilterten Objekte, auch bei aktivem zweitem Filter", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  const filter = { q: "Vtl", mstpDeviceId: "direct", deviation: true };
+  for (const [extra, total] of [
+    [{}, 7],
+    [{ errors: true }, 0],
+  ] as const) {
+    client.setQueryData(
+      [...devicesKey("t", "c"), "objects", { ...filter, ...extra, offset: 0, limit: 1 }],
+      { total, rows: [] },
+    );
+  }
+  const change = vi.fn();
+  render(
+    <QueryClientProvider client={client}>
+      <ObjectFlagFilters tenantId="t" controllerId="c" filter={filter} onChange={change} />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Abweichungen (7)", pressed: true }));
+  expect(change).toHaveBeenLastCalledWith({ deviation: undefined });
+  await user.click(screen.getByRole("button", { name: "Fehler (0)", pressed: false }));
+  expect(change).toHaveBeenLastCalledWith({ errors: true });
 });

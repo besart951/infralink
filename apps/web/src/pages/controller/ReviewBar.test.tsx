@@ -119,6 +119,7 @@ describe("Status und Übergänge (FA-701, FA-702)", () => {
     expect(screen.getByText("Entwurf")).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "Zur Prüfung einreichen" }));
     expect(screen.getByRole("alert").textContent).toContain("1 Fehler");
+    expect(screen.getByRole("region", { name: "Blockierende Prüffehler" }).tabIndex).toBe(0);
     expect(screen.getByText("Für Anlageteil Raum/Zone fehlt die Raum-Nr.")).toBeDefined();
     // PR-15 blockiert erst die Abnahme (T-08), nicht Phase 3.
     expect(screen.queryByText(/Offener Platzhalter/)).toBeNull();

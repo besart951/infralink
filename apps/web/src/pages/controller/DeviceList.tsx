@@ -194,63 +194,84 @@ export function DeviceList({
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   return (
     <div className="app-device-list" aria-busy={saving}>
-      {devices.map((device) => {
-        const isOpen =
-          target?.deviceId === device.id ||
-          open.has(device.id) ||
-          [...draft.changes.keys()].some((key) => key.startsWith(`${device.id}/`));
-        return (
-          <FieldDeviceRow
-            key={device.id}
-            code={`${device.systemPart}${device.apparatus}${String(device.position).padStart(2, "0")}`}
-            name={device.name}
-            subtitle={subtitle(device)}
-            objectCount={device.objectCount}
-            open={isOpen}
-            onToggle={(next) =>
-              target?.deviceId === device.id
-                ? onBack()
-                : setOpen((current) => {
-                    const updated = new Set(current);
-                    if (next) {
-                      updated.add(device.id);
-                    } else {
-                      updated.delete(device.id);
-                    }
-                    return updated;
-                  })
-            }
-            onSpec={saving ? undefined : () => actions.onSpec(device)}
-            onDuplicate={
-              !saving && canEdit.includes("structure")
-                ? () => actions.onDuplicate(device)
-                : undefined
-            }
-            onDelete={
-              !saving && canEdit.includes("structure") ? () => actions.onDelete(device) : undefined
-            }
-          >
-            <DeviceFlags device={device} userId={userId} />
-            <DeviceBody
-              onLabels={openLabels}
-              saving={saving}
-              phaseLocked={phaseLocked}
-              target={target?.deviceId === device.id ? target : undefined}
-              lockedBy={
-                device.lockedBy !== null && device.lockedBy.userId !== userId
-                  ? device.lockedBy
+      <table className="app-device-table">
+        <caption className="il-visually-hidden">Feldgeräte</caption>
+        <colgroup>
+          <col className="app-col-equipment" />
+          <col className="app-col-system" />
+          <col />
+          <col className="app-col-total" />
+        </colgroup>
+        <thead>
+          <tr>
+            <th scope="col">Feldgerät (ID)</th>
+            <th scope="col">Zuständigkeit / System</th>
+            <th scope="col">Typ / Variante</th>
+            <th scope="col">Objekte</th>
+          </tr>
+        </thead>
+        {devices.map((device) => {
+          const isOpen =
+            target?.deviceId === device.id ||
+            open.has(device.id) ||
+            [...draft.changes.keys()].some((key) => key.startsWith(`${device.id}/`));
+          return (
+            <FieldDeviceRow
+              layout="table"
+              key={device.id}
+              code={`${device.systemPart}${device.apparatus}${String(device.position).padStart(2, "0")}`}
+              name={device.name}
+              responsibility={device.responsibility}
+              subtitle={subtitle(device)}
+              objectCount={device.objectCount}
+              open={isOpen}
+              onToggle={(next) =>
+                target?.deviceId === device.id
+                  ? onBack()
+                  : setOpen((current) => {
+                      const updated = new Set(current);
+                      if (next) {
+                        updated.add(device.id);
+                      } else {
+                        updated.delete(device.id);
+                      }
+                      return updated;
+                    })
+              }
+              onSpec={saving ? undefined : () => actions.onSpec(device)}
+              onDuplicate={
+                !saving && canEdit.includes("structure")
+                  ? () => actions.onDuplicate(device)
                   : undefined
               }
-              tenantId={tenantId}
-              controllerId={controllerId}
-              device={device}
-              draft={draft}
-              issue={issues.get(device.id)}
-              actions={actions}
-            />
-          </FieldDeviceRow>
-        );
-      })}
+              onDelete={
+                !saving && canEdit.includes("structure")
+                  ? () => actions.onDelete(device)
+                  : undefined
+              }
+            >
+              <DeviceFlags device={device} userId={userId} />
+              <DeviceBody
+                onLabels={openLabels}
+                saving={saving}
+                phaseLocked={phaseLocked}
+                target={target?.deviceId === device.id ? target : undefined}
+                lockedBy={
+                  device.lockedBy !== null && device.lockedBy.userId !== userId
+                    ? device.lockedBy
+                    : undefined
+                }
+                tenantId={tenantId}
+                controllerId={controllerId}
+                device={device}
+                draft={draft}
+                issue={issues.get(device.id)}
+                actions={actions}
+              />
+            </FieldDeviceRow>
+          );
+        })}
+      </table>
       {labelsFor ? (
         <LabelDialog
           scope={{ tenantId, controllerId, deviceId: labelsFor }}

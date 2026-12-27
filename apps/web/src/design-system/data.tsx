@@ -31,6 +31,9 @@ const COLORED_TYPES: ReadonlySet<BacnetType> = new Set([
   "MI",
   "MO",
   "MV",
+  "CA",
+  "EE",
+  "SC",
 ]);
 
 function typeClass(type: BacnetType): string {
@@ -67,18 +70,19 @@ export function Tag({ variant, className, children }: TagProps) {
 }
 
 export type TypeRailProps = {
+  compact?: boolean;
   counts: Partial<Record<BacnetType, number>>;
   active?: BacnetType;
   onSelect?: (type: BacnetType) => void;
 };
 
-/** InfraLink Design System: TypeRail. Breite der Segmente nach Anzahl; Klick filtert nach Typ. */
-export function TypeRail({ counts, active, onSelect }: TypeRailProps) {
+/** InfraLink Design System: TypeRail. Kompakte Chips oder Breite nach Anzahl; Klick filtert nach Typ. */
+export function TypeRail({ counts, active, onSelect, compact = false }: TypeRailProps) {
   return (
     <div className="il-rail" role="group" aria-label="Objekttypen">
       {BACNET_TYPES.flatMap((type) => {
-        const count = counts[type];
-        if (count === undefined || count === 0) {
+        const count = counts[type] ?? 0;
+        if (count === 0 && active !== type) {
           return [];
         }
         return [
@@ -86,13 +90,12 @@ export function TypeRail({ counts, active, onSelect }: TypeRailProps) {
             key={type}
             type="button"
             className={cx("il-rail-seg", typeClass(type))}
-            style={{ flex: count }}
+            style={compact ? undefined : { flexGrow: count }}
             title={`${type}: ${count}`}
             aria-pressed={active === type}
             onClick={onSelect === undefined ? undefined : () => onSelect(type)}
           >
-            <b>{count}</b>
-            {type}
+            <b>{count}</b> {type}
           </button>,
         ];
       })}
