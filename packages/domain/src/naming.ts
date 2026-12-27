@@ -282,3 +282,35 @@ export function parseObjectName(
   }
   return ok({ ...parts });
 }
+
+/** FA-805, FA-819 · Gleiches Namensschema für verknüpfte und frei gewählte Geräte im Projekt. */
+export function projectDeviceName(
+  d: {
+    controllerLetter: string;
+    mstpLetter: string | null;
+    mstpType: string | null;
+    iwsLetter: string | null;
+    iwsNumber: number | null;
+    buildingGroup: number;
+    plantCode: number;
+    systemPart: string;
+    apparatus: string;
+    position: number;
+  },
+  scheme: NamingScheme,
+) {
+  const ga = formatGaDevice(d.controllerLetter, d.mstpLetter ?? undefined, d.mstpType ?? undefined);
+  const name = buildFieldDeviceName(
+    {
+      iws: { letter: d.iwsLetter ?? "", number: d.iwsNumber ?? 0 },
+      buildingGroup: d.buildingGroup,
+      plant: d.plantCode,
+      gaDevice: ga.ok ? ga.value : "",
+      systemPart: d.systemPart,
+      apparatus: d.apparatus,
+      position: d.position,
+    },
+    scheme,
+  );
+  return name.ok ? name.value : "";
+}

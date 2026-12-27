@@ -4,12 +4,9 @@ import {
   projectPlanSummary,
   SITE_PAGE_SIZE,
   reconcileRevision,
-  buildFieldDeviceName,
-  formatGaDevice,
+  projectDeviceName,
   cabinetRole,
   err,
-  mayEditProjectTemplates,
-  mayReadHistory,
   ok,
 } from "@infralink/domain";
 import { Injectable } from "@nestjs/common";
@@ -21,6 +18,7 @@ import { FieldDeviceService } from "../devices/field-device.service.ts";
 import type { FieldDeviceError } from "../devices/field-device.service.ts";
 import { LockRepository } from "../realtime/lock.repository.ts";
 import { ObjectNameRepository } from "../structure/object-names.repository.ts";
+import { projectAccess } from "../structure/project-access.ts";
 import { ProjectRepository } from "../structure/project.repository.ts";
 import type { TenantContext } from "../tenancy/tenant-context.ts";
 import { planRevision, SchematicRepository } from "./schematic.repository.ts";
@@ -139,22 +137,14 @@ export class SchematicService {
     work: (tx: TenantTx, canEdit: boolean, canReadHistory: boolean) => Promise<Outcome<T>>,
   ): Promise<Outcome<T>> {
     const action = async (tx: TenantTx): Promise<Outcome<T>> => {
-      const project = await this.projects.find(tx, projectId, write);
-      if (!project) {
+      const access = await projectAccess(this.projects, tx, context, projectId, write);
+      if (!access) {
         return err({ code: "NOT_FOUND" });
       }
-      const role = cabinetRole(
-        context.member,
-        await this.projects.assignmentsForProject(tx, context.userId, projectId),
-      );
-      if (!role) {
-        return err({ code: "NOT_FOUND" });
-      }
-      const canEdit = mayEditProjectTemplates(role, project.phase, project.status);
-      if (write && !canEdit) {
+      if (write && !access.canEdit) {
         return err({ code: "FORBIDDEN" });
       }
-      return work(tx, canEdit, mayReadHistory(role));
+      return work(tx, access.canEdit, access.canReadHistory);
     };
     return write
       ? inTenantResult(this.database.db, context.tenantId, action)
@@ -307,31 +297,14 @@ export class SchematicService {
     ids: Array<string>,
   ) {
     const scheme = await this.names.namingScheme(tx, context.tenantId);
-    const devices = ids.length ? await this.plans.linked(tx, projectId, ids) : [];
+    const devices = ids.length ? await this.plans.linked(tx, context.tenantId, projectId, ids) : [];
     return new Map(
       devices.map((d) => {
-        const ga = formatGaDevice(
-          d.controllerLetter,
-          d.mstpLetter ?? undefined,
-          d.mstpType ?? undefined,
-        );
-        const name = buildFieldDeviceName(
-          {
-            iws: { letter: d.iwsLetter ?? "", number: d.iwsNumber ?? 0 },
-            buildingGroup: d.buildingGroup,
-            plant: d.plantCode,
-            gaDevice: ga.ok ? ga.value : "",
-            systemPart: d.systemPart,
-            apparatus: d.apparatus,
-            position: d.position,
-          },
-          scheme,
-        );
         return [
           d.id,
           {
             ...d,
-            name: name.ok ? name.value : "",
+            name: projectDeviceName(d, scheme),
             roomNumber: d.roomNumberConfirmed ? d.roomNumber : null,
           },
         ] as const;

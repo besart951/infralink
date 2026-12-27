@@ -9,7 +9,10 @@ import {
 } from "../db/schema/index.ts";
 
 export type EngineeringScope = { tenantId: string; projectId: string; controllerId: string };
-function controllerName(row: { group: number; plant: number; suffix: number }, letter: string) {
+export function controllerName(
+  row: { group: number; plant: number; suffix: number },
+  letter: string,
+) {
   return [
     String(row.group).padStart(3, "0"),
     String(row.plant).padStart(4, "0"),

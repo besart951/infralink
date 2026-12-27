@@ -1,15 +1,5 @@
 import { z } from "zod";
-const sheet = z.object({
-  name: z.string(),
-  columns: z.array(z.string()),
-  rows: z.array(
-    z.object({
-      id: z.string(),
-      label: z.string(),
-      values: z.array(z.union([z.number(), z.string()]).nullable()),
-    }),
-  ),
-});
+import { sheet, pagedSheet } from "../http/sheet-page.ts";
 export const handoverMeta = z.object({
   id: z.uuid(),
   name: z.string(),
@@ -28,7 +18,7 @@ export const handoverView = z.object({
   version: z.int(),
   canSave: z.boolean(),
   fingerprint: z.string(),
-  sheets: z.array(sheet.extend({ count: z.int(), matches: z.int(), offset: z.int() })),
+  sheets: z.array(pagedSheet),
   history: z.array(
     handoverMeta.extend({
       by: z.string(),

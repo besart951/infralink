@@ -1,0 +1,33 @@
+.app-mat-fields,
+.app-mat-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
+  align-items: start;
+  gap: var(--space-3);
+  margin: 0;
+}
+.app-mat-fields > *,
+.app-mat-fields .il-search {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.app-mat-details {
+  padding-block: var(--space-3);
+  border-block: thin solid var(--line);
+}
+.app-mat-details dt {
+  color: var(--ink-muted);
+}
+.app-mat-details dd {
+  margin: var(--space-1) 0 0;
+  overflow-wrap: anywhere;
+}
+.app-eng-work fieldset.app-mat-name {
+  flex: 1 1 16rem;
+  min-inline-size: 0;
+  padding: 0;
+  border: 0;
+}
+.app-mat-fields :is(select, input):user-invalid {
+  border-color: var(--bad);
+}

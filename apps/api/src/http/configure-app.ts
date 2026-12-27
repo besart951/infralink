@@ -32,6 +32,8 @@ export function configureApp(app: INestApplication): void {
   // FA-514: Bis zu 20'000 UUIDs mit Version. Für alle anderen Routen gilt das Standardlimit.
   // Separater Router, sonst hält Nest den lokalen Parser für den globalen JSON-Parser.
   const largeBodies = Router()
+    // FA-819 · Nur der atomare Projektauszug darf bis zu 20 MiB umfassen.
+    .put("/projects/:projectId/materials", json({ limit: "20mb" }))
     // FA-816: Einzelne Verbindungen der gesamten SPS in einer Transaktion.
     .put("/controllers/:id/functions", json({ limit: "4mb" }))
     .post("/controllers/:id/functions/blocks", json({ limit: "2mb" }))

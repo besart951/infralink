@@ -1,5 +1,6 @@
 import type { LiveEvent } from "@infralink/domain";
 import type { QueryKey } from "@tanstack/react-query";
+import { materialKey } from "../api/material-queries.ts";
 import { handoverKey } from "../api/handover-queries.ts";
 import { labelKey } from "../api/label-queries.ts";
 import { catalogKey } from "../api/catalog-queries.ts";
@@ -77,8 +78,16 @@ export function invalidationsFor(tenantId: string, event: LiveEvent): ReadonlyAr
   if (event.entity === "label_profile") {
     return [{ kind: "prefix", key: labelKey(tenantId) }];
   }
+  const materials: Invalidation = { kind: "prefix", key: materialKey(tenantId) };
+  if (event.entity === "article" || event.entity === "material_report") {
+    return [materials];
+  }
   if (event.entity === "project_schematic") {
-    return [{ kind: "prefix", key: [...structureKey(tenantId), "schematics"] }, handover];
+    return [
+      { kind: "prefix", key: [...structureKey(tenantId), "schematics"] },
+      handover,
+      materials,
+    ];
   }
   if (event.entity === "project_template") {
     // Projektvorlagen: Liste im Projekt, «veraltet» an Geräten, Bestätigung in der Prüfansicht (ADR 0006).
@@ -98,6 +107,7 @@ export function invalidationsFor(tenantId: string, event: LiveEvent): ReadonlyAr
       { kind: "prefix", key: ["tenant", tenantId, "members"] },
       { kind: "prefix", key: ["tenant", tenantId, "companies"] },
       { kind: "prefix", key: ["me", "tenants"] },
+      materials,
     ];
   }
   // Unbekannte Art: lieber alles des Mandanten neu laden als etwas verpassen.
