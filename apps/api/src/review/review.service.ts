@@ -28,6 +28,8 @@ import {
   suggestRevisionName,
 } from "@infralink/domain";
 import { Injectable } from "@nestjs/common";
+import { AcceptanceService } from "../acceptance/acceptance.service.ts";
+import type { PendingAcceptance } from "../acceptance/acceptance.service.ts";
 import { HandoversService } from "../handovers/handovers.service.ts";
 import { ProjectTemplateService } from "../project-templates/project-template.service.ts";
 import type { ProjectTemplateView } from "../project-templates/project-template.service.ts";
@@ -49,6 +51,7 @@ import type {
 import { HISTORY_LIMIT, ReviewRepository, summaryOf } from "./review.repository.ts";
 
 export type ReviewError =
+  | { readonly code: "ACCEPTANCE_BLOCKED"; readonly reason: string }
   | { readonly code: "NOT_FOUND" }
   | { readonly code: "FORBIDDEN" }
   | { readonly code: "INVALID_TRANSITION"; readonly status: ControllerStatus }
@@ -168,6 +171,7 @@ export class ReviewService {
     private readonly controllers: ControllerRepository,
     private readonly reviews: ReviewRepository,
     private readonly handovers: HandoversService,
+    private readonly acceptance: AcceptanceService,
     private readonly templates: ProjectTemplateService,
   ) {}
 
@@ -226,6 +230,7 @@ export class ReviewService {
     action: ControllerAction,
     expectedVersion: number,
     revisionName: string | undefined,
+    acceptanceToken?: string,
   ): Promise<Result<ActionResult, ReviewError>> {
     return this.run(context, async (tx) => {
       // Zuerst Zugriff prüfen, dann sperren und lesen: Änderungen an Feldgeräten warten, bis Status und Revision
@@ -257,6 +262,19 @@ export class ReviewService {
         if (blocking.length > 0) {
           return err({ code: "RULES", findings: blocking });
         }
+      }
+      let approved: PendingAcceptance | null = null;
+      if (action === "accept") {
+        const checkAcceptance = await this.acceptance.check(
+          tx,
+          context,
+          controllerId,
+          acceptanceToken,
+        );
+        if (!checkAcceptance.ok) {
+          return checkAcceptance;
+        }
+        approved = checkAcceptance.value;
       }
       const updated = await this.controllers.setStatus(
         tx,
@@ -298,6 +316,18 @@ export class ReviewService {
           ))
         ) {
           return err({ code: "VERSION_CONFLICT" });
+        }
+        if (approved) {
+          const receipt = await this.acceptance.receipt(
+            tx,
+            context,
+            controllerId,
+            approved,
+            created,
+          );
+          if (!receipt.ok) {
+            return err({ code: "VERSION_CONFLICT" });
+          }
         }
         revision = summaryOf(created);
       }

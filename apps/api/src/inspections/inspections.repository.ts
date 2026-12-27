@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import type { InspectionAnswer, InspectionEntry } from "@infralink/domain";
 import { inspectionRounds as rounds, inspectionPhotos as photos } from "../db/schema/index.ts";
 import type { TenantTx } from "../db/database.ts";
@@ -24,19 +24,38 @@ function meta(r: Round) {
     count: r.answers.length,
   };
 }
+function answers(r: Round): Array<InspectionEntry> {
+  const { version, at, by, author } = meta(r);
+  return r.answers.map((a) => ({ ...a, version, at, by, author }));
+}
 export class InspectionsRepository {
+  async across(tx: TenantTx, key: HandoverScope, allowed: Array<string>) {
+    const groups = new Map<string, Array<InspectionEntry>>();
+    if (!allowed.length) {
+      return groups;
+    }
+    const rows = await tx
+      .select()
+      .from(rounds)
+      .where(
+        and(
+          eq(rounds.tenantId, key.tenantId),
+          eq(rounds.controllerId, key.controllerId),
+          inArray(rounds.handoverId, allowed),
+        ),
+      )
+      .orderBy(asc(rounds.version), asc(rounds.handoverId));
+    for (const round of rows) {
+      const prior = groups.get(round.handoverId) ?? [];
+      prior.push(...answers(round));
+      groups.set(round.handoverId, prior);
+    }
+    return groups;
+  }
   readonly identity = projectIdentity;
   async log(tx: TenantTx, key: Key) {
     const items = await tx.select().from(rounds).where(scope(key)).orderBy(asc(rounds.version));
-    const entries: Array<InspectionEntry> = items.flatMap((r) =>
-      r.answers.map((a) => ({
-        ...a,
-        version: r.version,
-        at: r.createdAt.toISOString(),
-        by: r.createdBy,
-        author: r.author,
-      })),
-    );
+    const entries = items.flatMap(answers);
     return { versions: items.map(meta), version: items.at(-1)?.version ?? 0, entries };
   }
   async photo(tx: TenantTx, key: Key, photoId: string) {

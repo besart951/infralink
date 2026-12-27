@@ -20,7 +20,7 @@ const result = z.object({
     .max(1200)
     .regex(/^(?:[^\p{Cc}]|[\n\r\t])*$/u),
 });
-const entry = result.extend({
+export const inspectionEntry = result.extend({
   author: z.string(),
   at: z.string(),
   by: z.uuid(),
@@ -54,10 +54,10 @@ export const inspectionView = z.object({
       detail: z.string(),
       expected: z.string().nullable(),
       quantity: z.int(),
-      latest: entry.nullable(),
+      latest: inspectionEntry.nullable(),
     }),
   ),
-  entries: z.array(entry),
+  entries: z.array(inspectionEntry),
 });
 export const proof = z.object({ jpeg: z.string() });
 export const saveInspection = z

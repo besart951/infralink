@@ -584,7 +584,7 @@ export class RealtimeHub implements OnApplicationBootstrap, BeforeApplicationShu
         if (SCOPE_ENTITIES.has(event.entity)) {
           await this.refreshViewers(tenantId);
         }
-        this.broadcast(tenantId, cursorOf(row), event);
+        this.broadcast(tenantId, cursorOf(row), event, row.projectId);
         this.cursors.set(tenantId, cursorOf(row));
       }
       if (batch.events.length === PAGE) {
@@ -602,7 +602,12 @@ export class RealtimeHub implements OnApplicationBootstrap, BeforeApplicationShu
     }
   }
 
-  private broadcast(tenantId: string, cursor: EventCursor, event: LiveEvent): void {
+  private broadcast(
+    tenantId: string,
+    cursor: EventCursor,
+    event: LiveEvent,
+    projectId: string | null,
+  ): void {
     for (const connection of this.connections.values()) {
       if (
         connection.tenantId !== tenantId ||
@@ -614,6 +619,18 @@ export class RealtimeHub implements OnApplicationBootstrap, BeforeApplicationShu
       connection.cursor = cursor;
       if (canSeeEvent(connection.viewer, event.visibility)) {
         this.send(connection, { type: "event", event });
+      } else if (
+        (event.entity === "project_member" ||
+          event.entity === "tenant_member" ||
+          event.entity === "company") &&
+        (connection.member.companyType === "owner" ||
+          (projectId
+            ? connection.viewer.inspectionCabinets?.has(projectId)
+            : connection.viewer.inspectionCabinets?.size))
+      ) {
+        // FA-822 · Eine Zuständigkeit kann entfallen. Keine Admin-Daten übermitteln.
+        // Beim Wiederverbinden aktualisiert bereits die Bereitschaftsmeldung den ganzen Mandanten.
+        this.send(connection, { type: "reset", cursor: formatCursor(cursor) });
       }
     }
   }

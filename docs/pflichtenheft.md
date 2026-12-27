@@ -383,6 +383,8 @@ Die verbindlichen Entscheide zu [#256](https://github.com/besart951/infralink/is
 
 Für FA-821 ist die gespeicherte SPS-Übergabe die Prüfbasis. Die Ergebnisse pro Prüfpunkt ergänzen das Protokoll, ohne frühere Prüfstände oder B5-Daten zu ändern. Ein leerer Prüfpunkt ist ungeprüft. Die Prüfenden begründen eine Blockade oder ein negatives Ergebnis. Der Verlauf einschliesslich Fotos folgt den Rechten der Übergabehistorie. Im aktuellen Projekt prüfen Planer im Entwurf, Unternehmer in der Ausführung und die Bauherrschaft auch zur Abnahme und Nachprüfung ([ADR 0018](adr/0018-pruefprotokolle.md)).
 
+Bei der technischen Abnahme (FA-822) gibt die Bauherrschaft die Prüfbasis und die erforderlichen Prüfarten ausdrücklich frei. Zu jedem geforderten Punkt braucht es einen Befund. Auch ausserhalb des Pflichtumfangs werden «Nicht bestanden» und «Blockiert» einzeln beurteilt. Ein neuer Stand erledigt keinen offenen Mangel. Die bisherige B5-Prüfung beim Einreichen bleibt bestehen. Ein reiner B5-Ablauf ohne benannten Prüfstand im aktiven Projekt, Inbetriebnahme oder Mängel führt die bisherige Abnahme fort. Die technische Entscheidung und der Stand der Restarbeiten gehören zur Abnahmerevision ([ADR 0019](adr/0019-technische-abnahme.md)).
+
 Die spätere Erweiterung um Herstellerimporte, Vorschläge aus freigegebenen Modulkatalogen, Dokumentenimport und ERP ist getrennt geplant. Automatisierte Anlagenprüfungen sind separat zu klären. OP-02 bleibt offen.
 
 ## 5 Prüfregeln und Validierung

@@ -1,6 +1,8 @@
 import type { ControllerAction } from "@infralink/domain";
 import { blockingFindings, suggestRevisionName } from "@infralink/domain";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { AcceptanceCheck } from "../acceptance/AcceptanceCheck.tsx";
+import { acceptanceQuery } from "../../api/acceptance-queries.ts";
+import { useMutation, useQueryClient, useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { useState } from "react";
 import { api, tenantHeader, unwrap } from "../../api/client.ts";
@@ -71,6 +73,7 @@ export function FindingList({
  * Server; er prüft jeden Übergang noch einmal.
  */
 export function ReviewBar({
+  acceptanceLink,
   tenantId,
   controllerId,
   gaDevice,
@@ -82,6 +85,7 @@ export function ReviewBar({
   readonly tenantId: string;
   readonly controllerId: string;
   readonly gaDevice: string;
+  readonly acceptanceLink?: ReactNode;
   readonly state: ReviewStateDto;
   readonly panelOpen: boolean;
   /** `id` der Prüfansicht für `aria-controls`. */
@@ -172,8 +176,9 @@ export function ReviewBar({
           );
         })}
       </div>
-      {action === undefined ? null : (
+      {action === undefined || !state.actions.includes(action) ? null : (
         <ActionDialog
+          acceptanceLink={acceptanceLink}
           tenantId={tenantId}
           controllerId={controllerId}
           state={state}
@@ -190,6 +195,7 @@ export function ReviewBar({
  * Freigabe und Abnahme fragen nach dem Namen der Revision (FA-703) und nennen offene Abweichungen (PR-18).
  */
 function ActionDialog({
+  acceptanceLink,
   tenantId,
   controllerId,
   state,
@@ -199,12 +205,26 @@ function ActionDialog({
   readonly tenantId: string;
   readonly controllerId: string;
   readonly state: ReviewStateDto;
+  readonly acceptanceLink: ReactNode;
   readonly action: ControllerAction;
   readonly onClose: () => void;
 }) {
   const queryClient = useQueryClient();
   const notify = useNotify();
   const info = actionInfo(action);
+  const approval = useQuery({
+    ...acceptanceQuery({ tenantId, controllerId }),
+    enabled: action === "accept",
+  });
+  const [confirmed, confirm] = useState("");
+  const locked =
+    action === "accept" &&
+    (!approval.data?.owner ||
+      approval.isError ||
+      approval.isFetching ||
+      approval.isPaused ||
+      approval.data.blocked > 0 ||
+      (approval.data.required && confirmed !== approval.data.token));
   const suggestion = suggestRevisionName(
     state.revisions.length,
     action === "accept" ? "acceptance" : "release",
@@ -238,6 +258,7 @@ function ActionDialog({
           body: {
             action,
             version: state.controller.version,
+            acceptanceToken: action === "accept" ? approval.data?.token : undefined,
             revisionName: info.kind === "record" ? name.trim() : undefined,
           },
         }),
@@ -258,6 +279,13 @@ function ActionDialog({
     },
     onError: (error: unknown) => {
       const problem = problemOf(error);
+      if (
+        action === "accept" &&
+        (problem?.code === "ACCEPTANCE_BLOCKED" || problem?.code === "VERSION_CONFLICT")
+      ) {
+        confirm("");
+        void approval.refetch();
+      }
       if (problem?.code === "RULES") {
         setRejected(problem.findings);
       }
@@ -277,7 +305,7 @@ function ActionDialog({
           {blocking.length > 0 ? null : (
             <Button
               variant="primary"
-              disabled={run.isPending || nameError !== undefined}
+              disabled={locked || run.isPending || nameError !== undefined}
               onClick={() => run.mutate()}
             >
               {info.label}
@@ -301,6 +329,14 @@ function ActionDialog({
             : ""}
         </p>
       )}
+      {action === "accept" ? (
+        <AcceptanceCheck
+          query={approval}
+          link={acceptanceLink}
+          confirmed={confirmed}
+          confirm={confirm}
+        />
+      ) : null}
       {info.kind === "record" ? (
         <>
           <Field

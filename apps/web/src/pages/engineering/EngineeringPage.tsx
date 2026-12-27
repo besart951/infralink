@@ -1,4 +1,5 @@
 import { Link, getRouteApi, useNavigate } from "@tanstack/react-router";
+import { AcceptancePanel } from "../acceptance/AcceptancePanel.tsx";
 import { InspectionPanel } from "../inspections/InspectionPanel.tsx";
 import { EmptyState, PanelHeader, Field } from "../../design-system/index.ts";
 import { LoadError } from "../../feedback/LoadError.tsx";
@@ -18,10 +19,12 @@ const sections = [
   ["funktionen", "Funktionsbeschrieb"],
   ["uebergabe", "SPS-Übergabe"],
   ["pruefung", "Inbetriebnahme"],
+  ["abnahme", "Mängel und Abnahme"],
 ] as const;
 
 export function EngineeringPage() {
   const { tenantId, group, cabinet, controller, section } = route.useParams();
+  const { handoverId } = route.useSearch();
   const navigate = useNavigate();
   const resolved = useController(tenantId, group, cabinet, controller);
   const params = { tenantId, group, cabinet, controller };
@@ -87,8 +90,11 @@ export function EngineeringPage() {
         />
       ) : (
         <div key={row.id + section} className="app-eng-work">
+          {section === "abnahme" ? (
+            <AcceptancePanel scope={{ tenantId, controllerId: row.id }} />
+          ) : null}
           {section === "pruefung" ? (
-            <InspectionPanel scope={{ tenantId, controllerId: row.id }} />
+            <InspectionPanel initial={handoverId} scope={{ tenantId, controllerId: row.id }} />
           ) : null}
           {section === "uebergabe" ? (
             <HandoverPanel scope={{ tenantId, controllerId: row.id }} />

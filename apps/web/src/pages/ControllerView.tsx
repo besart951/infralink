@@ -871,6 +871,15 @@ function ControllerWorkspace() {
       ) : null}
       {resolved.mstp || controllerId === undefined || review.data === undefined ? null : (
         <ReviewBar
+          acceptanceLink={
+            <Link
+              className="il-btn"
+              to="/m/$tenantId/anlagen/$group/$cabinet/$controller/planung/$section"
+              params={{ tenantId, group, cabinet, controller: gaDevice, section: "abnahme" }}
+            >
+              Mängel und Abnahme öffnen
+            </Link>
+          }
           gaDevice={gaDevice}
           tenantId={tenantId}
           controllerId={controllerId}

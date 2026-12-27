@@ -21,7 +21,13 @@ function sourceTitle(entry: Source) {
     (entry.revisionNumber === null ? "" : " · SPS-Revision " + entry.revisionNumber)
   );
 }
-export function InspectionPanel({ scope }: { scope: ControllerScope }) {
+export function InspectionPanel({
+  scope,
+  initial,
+}: {
+  scope: ControllerScope;
+  initial: string | undefined;
+}) {
   const query = useQuery(sourcesQuery(scope));
   if (query.isError && problemOf(query.error)?.status === 403) {
     return (
@@ -50,7 +56,7 @@ export function InspectionPanel({ scope }: { scope: ControllerScope }) {
       />
     );
   }
-  return <Chooser scope={scope} initial={first.id} history={query.data.history} />;
+  return <Chooser scope={scope} initial={initial ?? first.id} history={query.data.history} />;
 }
 function Chooser({
   scope,

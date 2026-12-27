@@ -86,6 +86,22 @@ export class HandoversRepository {
       by: by ?? "Ehemaliges Mitglied",
     }));
   }
+  /** FA-822 · Nur Blätter der geprüften, berechtigten Stände für offene Befunde und Pflichtmengen. */
+  async bases(tx: TenantTx, key: HandoverScope, ids: Array<string>) {
+    if (!ids.length) {
+      return [];
+    }
+    return tx
+      .select({ id: archive.id, sheets: archive.sheets })
+      .from(archive)
+      .where(
+        and(
+          eq(archive.tenantId, key.tenantId),
+          eq(archive.controllerId, key.controllerId),
+          inArray(archive.id, ids),
+        ),
+      );
+  }
   async read(tx: TenantTx, key: HandoverScope, version: number) {
     const [row] = await tx
       .select()

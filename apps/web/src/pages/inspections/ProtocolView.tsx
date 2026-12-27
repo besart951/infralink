@@ -31,7 +31,11 @@ export function ProtocolView({ scope, version, choose, sources }: Props) {
   const filter = { q: term, kind: category, state: resultFilter, offset };
   const navigate = route.useNavigate();
   const browse = (selected: Filter) => {
-    void navigate({ search: filterQuery(selected), replace: true, resetScroll: false });
+    void navigate({
+      search: { ...filterQuery(selected), handoverId: scope.handoverId },
+      replace: true,
+      resetScroll: false,
+    });
   };
   const [validate, check] = useState(false);
   const [drafts, edit] = useState<Array<Draft>>([]);
