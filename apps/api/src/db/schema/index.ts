@@ -8,6 +8,10 @@ import { functionReports } from "./function-reports.ts";
 export * from "./function-reports.ts";
 import { spsHandovers } from "./sps-handovers.ts";
 export * from "./sps-handovers.ts";
+import { articles } from "./articles.ts";
+export * from "./articles.ts";
+import { materialReports } from "./material-reports.ts";
+export * from "./material-reports.ts";
 import { labelProfiles } from "./labels.ts";
 export * from "./labels.ts";
 import { projectSchematics } from "./schematics.ts";
@@ -88,6 +92,8 @@ export const schema = {
   functionBlocks,
   functionReports,
   spsHandovers,
+  articles,
+  materialReports,
   labelProfiles,
   projectControlCabinets,
   projectTemplates,

@@ -253,6 +253,13 @@
       "when": 1798379391260,
       "tag": "0035_sps_global_revision",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798380559725,
+      "tag": "0036_project_materials",
+      "breakpoints": true
     }
   ]
 }

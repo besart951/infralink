@@ -157,6 +157,14 @@ export function ProjectsPage() {
                       >
                         Prinzipschemata
                       </Link>
+                      <Link
+                        to="/m/$tenantId/projekte/$projectId/material"
+                        params={{ tenantId, projectId: project.id }}
+                        className="il-btn il-btn-sm il-btn-ghost"
+                        aria-label={`Materialauszug von «${project.name}»`}
+                      >
+                        Materialauszug
+                      </Link>
                       <Button
                         size="sm"
                         variant="ghost"

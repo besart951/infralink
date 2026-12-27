@@ -10,7 +10,8 @@ import {
   expiredAssignments,
   handoverSheets,
 } from "@infralink/domain";
-import type { HandoverSheet, Result } from "@infralink/domain";
+import { sheetPage } from "../http/sheet-page.ts";
+import type { Result } from "@infralink/domain";
 import { Injectable } from "@nestjs/common";
 import { DatabaseClient } from "../db/database.client.ts";
 import { inTenantResult, inTenantSnapshot } from "../db/tenant-transactions.ts";
@@ -38,34 +39,6 @@ type Selection = {
   tab: string;
   offset: number;
 };
-function page(sheet: HandoverSheet, selection: Selection) {
-  const { file, tab, offset, q } = selection;
-  const count = sheet.rows.length;
-  if (file) {
-    return { ...sheet, offset: 0, matches: count, count };
-  }
-  if (sheet.name !== tab) {
-    return { ...sheet, rows: [], offset: 0, matches: count, count };
-  }
-  const term = q.trim().toLocaleLowerCase("de-CH");
-  const matches = term
-    ? sheet.rows.filter((r) =>
-        r.values.some((v) =>
-          String(v ?? "Offen")
-            .toLocaleLowerCase("de-CH")
-            .includes(term),
-        ),
-      )
-    : sheet.rows;
-  const start = Math.min(offset, Math.max(0, (Math.ceil(matches.length / 40) - 1) * 40));
-  return {
-    ...sheet,
-    count,
-    matches: matches.length,
-    offset: start,
-    rows: matches.slice(start, start + 40),
-  };
-}
 export type HandoverError = "NOT_FOUND" | "FORBIDDEN" | "VERSION_CONFLICT";
 function editable({ role, controller }: ControllerReview) {
   return (
@@ -242,7 +215,7 @@ export class HandoversService {
         version: selected?.version ?? current?.version ?? 0,
         fingerprint: selected?.id ?? current?.fingerprint ?? "",
         history,
-        sheets: full.map((s) => page(s, selection)),
+        sheets: full.map((s) => sheetPage(s, selection)),
       });
     });
   }

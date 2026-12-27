@@ -85,6 +85,7 @@ test("FA-804 FA-805 · Planstand und Ist-I/O nur im passenden Mandanten auffrisc
   expect(refresh).toEqual([
     { kind: "prefix", key: key.slice(0, 4) },
     { kind: "prefix", key: ["tenant", T, "structure", "handovers"] },
+    { kind: "prefix", key: ["tenant", T, "structure", "materials"] },
   ]);
   expect(isDeviceQuery(T, key)).toBe(true);
   expect(isDeviceQuery("t2", key)).toBe(false);
@@ -107,4 +108,14 @@ test("FA-818 T-25 · geänderte Kommentare und Pläne aktualisieren die SPS-Übe
   }
   expect(isDeviceQuery(T, ["tenant", T, "structure", "handovers", "c1"])).toBe(false);
   expect(isDeviceQuery("other", ["tenant", T, "structure", "handovers", "c1"])).toBe(false);
+});
+
+test("FA-819 · Der Materialauszug folgt Projektquellen und Artikelfreigaben", () => {
+  for (const name of ["project_schematic", "material_report", "article"]) {
+    expect(invalidationsFor(T, event(name))).toContainEqual({
+      kind: "prefix",
+      key: ["tenant", T, "structure", "materials"],
+    });
+  }
+  expect(isDeviceQuery(T, ["tenant", T, "structure", "materials", "p", "devices"])).toBe(true);
 });

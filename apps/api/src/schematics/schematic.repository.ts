@@ -187,8 +187,14 @@ export class SchematicRepository {
       .for("share", { of: [devices, spsControllers, projectControlCabinets, plants] });
   }
   /** FA-805 · Keine fremden Geräte ausgeben, auch wenn der Schrank später das Projekt wechselt. */
-  async linked(tx: TenantTx, projectId: string, ids: Array<string>) {
-    const rows = await tx
+  async equipment(
+    tx: TenantTx,
+    tenantId: string,
+    projectId: string,
+    ids?: Array<string>,
+    lock = false,
+  ) {
+    const rows = tx
       .select({
         id: devices.id,
         version: devices.version,
@@ -224,7 +230,21 @@ export class SchematicRepository {
       .innerJoin(buildingGroups, eq(buildingGroups.id, controlCabinets.buildingGroupId))
       .leftJoin(iwsCodes, eq(iwsCodes.id, controlCabinets.iwsCodeId))
       .leftJoin(mstpDevices, eq(mstpDevices.id, devices.mstpDeviceId))
-      .where(and(eq(projectControlCabinets.projectId, projectId), inArray(devices.id, ids)));
+      .where(
+        and(
+          eq(projectControlCabinets.projectId, projectId),
+          eq(devices.tenantId, tenantId),
+          eq(projectControlCabinets.tenantId, tenantId),
+          ids ? inArray(devices.id, ids) : undefined,
+        ),
+      )
+      .orderBy(devices.id);
+    return lock
+      ? rows.for("share", { of: [devices, spsControllers, projectControlCabinets, plants] })
+      : rows;
+  }
+  async linked(tx: TenantTx, tenantId: string, projectId: string, ids: Array<string>) {
+    const rows = await this.equipment(tx, tenantId, projectId, ids);
     const points = await tx
       .select({
         fieldDeviceId: objects.fieldDeviceId,
@@ -272,11 +292,12 @@ export class SchematicRepository {
       })),
     };
   }
-  async active(tx: TenantTx, tenantId: string, projectId: string) {
-    return tx
+  async active(tx: TenantTx, tenantId: string, projectId: string, lock = false) {
+    const query = tx
       .select({
         ...revisionColumns,
         id: plans.id,
+        version: plans.version,
         fileName: plans.fileName,
         links: plans.links,
         cases: plans.cases,
@@ -292,6 +313,7 @@ export class SchematicRepository {
         ),
       )
       .orderBy(plans.id);
+    return lock ? query.for("share") : query;
   }
   /** FA-814 · Nur Fundstellen mit heute berechtigter Geräte- und Projektzuordnung. */
   async sites(

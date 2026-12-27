@@ -15,6 +15,7 @@ import { CatalogModule } from "./catalog/catalog.module.ts";
 import { LabelsModule } from "./labels/labels.module.ts";
 import { HardwareModule } from "./hardware/hardware.module.ts";
 import { FunctionsModule } from "./functions/functions.module.ts";
+import { MaterialsModule } from "./materials/materials.module.ts";
 import { DevicesModule } from "./devices/devices.module.ts";
 import { ImportsModule } from "./imports/imports.module.ts";
 import { RealtimeModule } from "./realtime/realtime.module.ts";
@@ -64,6 +65,7 @@ export class AppModule implements OnApplicationShutdown {
         ImportsModule,
         CatalogModule,
         DevicesModule,
+        MaterialsModule,
         FunctionsModule,
         HardwareModule,
         LabelsModule,
