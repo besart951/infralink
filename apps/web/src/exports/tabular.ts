@@ -1,4 +1,4 @@
-import { csvCell } from "@infralink/domain";
+import { csvCell, withExcelNormalStyle } from "@infralink/domain";
 import { strFromU8, strToU8, zipSync, unzipSync } from "fflate";
 import writeXlsxFile from "write-excel-file/browser";
 import type { Row } from "write-excel-file/browser";
@@ -6,7 +6,7 @@ type Cell = string | number | null;
 export type ExportSheet = { name: string; columns: Array<string>; rows: Array<Array<Cell>> };
 
 /** Nur Text und Zahlen. Fremdwerte werden nie als Formeln eingebettet. */
-export function tabularWorkbook(sheets: ReadonlyArray<ExportSheet>) {
+function tableBlob(sheets: ReadonlyArray<ExportSheet>) {
   return writeXlsxFile(
     sheets.map(({ name, columns, rows }) => {
       const heading: Row = columns.map((value) => ({
@@ -45,28 +45,26 @@ export function csvBundle(sheets: ReadonlyArray<ExportSheet>) {
   });
   return zipSync(Object.fromEntries(entries), { mtime: stamp });
 }
-/** Die ZIP-Zeit darf bei einer wiederholten Übergabe keine neuen Dateiunterschiede erzeugen. */
-export async function stableWorkbook(sheets: ReadonlyArray<ExportSheet>) {
-  const blob = await tabularWorkbook(sheets);
+
+/** Gleicher Inhalt und feste ZIP-Zeit für wiederholte Ausgaben derselben Übergabe. */
+async function workbookBytes(blob: Blob) {
   const parts = unzipSync(new Uint8Array(await blob.arrayBuffer()));
-  // Die Browserbibliothek erzeugt Zellenformate ohne den integrierten Normalstil.
-  const key = "xl/styles.xml";
-  const styles = parts[key];
+  const styles = parts["xl/styles.xml"];
   if (styles) {
-    const xml = strFromU8(styles);
-    if (!xml.includes("<cellStyleXfs") && !xml.includes("<cellStyles")) {
-      parts[key] = strToU8(
-        xml
-          .replace(
-            "<cellXfs",
-            '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs',
-          )
-          .replace(
-            "</cellXfs>",
-            '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>',
-          ),
-      );
-    }
+    parts["xl/styles.xml"] = strToU8(withExcelNormalStyle(strFromU8(styles)));
   }
   return zipSync(parts, { mtime: stamp });
+}
+
+export async function normalizeExcelWorkbook(blob: Blob) {
+  const bytes = await workbookBytes(blob);
+  return new Blob([new Uint8Array(bytes)], { type: blob.type });
+}
+
+export async function tabularWorkbook(sheets: ReadonlyArray<ExportSheet>) {
+  return normalizeExcelWorkbook(await tableBlob(sheets));
+}
+
+export async function stableWorkbook(sheets: ReadonlyArray<ExportSheet>) {
+  return workbookBytes(await tableBlob(sheets));
 }

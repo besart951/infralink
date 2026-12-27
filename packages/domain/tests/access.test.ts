@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vite-plus/test";
 import type { Member } from "../src/index.ts";
 import {
+  canApproveCriteria,
   canAssignToProject,
   canGrantAdmin,
   canManageCompanies,
@@ -41,6 +42,14 @@ const contractor: Member = {
   companyType: "contractor",
   isAdmin: false,
 };
+
+test("FA-822 T-30 · Nur die Bauherrschaft mit Prüfbasis darf vor Abnahme die Kriterien freigeben", () => {
+  const current = { owner: true, accepted: false, previewId: "v3" };
+  expect(canApproveCriteria(current)).toBe(true);
+  expect(canApproveCriteria({ ...current, owner: false })).toBe(false);
+  expect(canApproveCriteria({ ...current, previewId: null })).toBe(false);
+  expect(canApproveCriteria({ ...current, accepted: true })).toBe(false);
+});
 
 describe("Rolle aus Firmentyp und Admin-Flag (Pflichtenheft 2.3)", () => {
   test("Admin einer Firma hat die Admin-Rolle ihres Firmentyps", () => {

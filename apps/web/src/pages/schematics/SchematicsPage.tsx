@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
+import { itemCount } from "./plan-edit.ts";
 import { PlanPortfolio } from "./PlanPortfolio.tsx";
 import { PlanSeries, seriesName } from "./PlanSeries.tsx";
 import type { PlanList, SeriesInput, ProjectScope } from "../../api/plan-queries.ts";
@@ -179,11 +180,16 @@ function NewPlan({
           {draft && plan ? (
             <>
               <strong>
-                {plan.pages.length} {plan.pages.length === 1 ? "Seite" : "Seiten"} ·{" "}
-                {plan.positions.length} Positionen
+                {itemCount(plan.pages.length, "Seite", "Seiten")} ·{" "}
+                {itemCount(plan.positions.length, "Position", "Positionen")}
               </strong>
               <p>
-                {plan.rooms.length} Planräume · {plan.zones.length} vorgeschlagene Regelzonen
+                {itemCount(plan.rooms.length, "Planraum", "Planräume")} ·{" "}
+                {itemCount(
+                  plan.zones.length,
+                  "vorgeschlagene Regelzone",
+                  "vorgeschlagene Regelzonen",
+                )}
               </p>
               {draft.manual.length ? (
                 <p>

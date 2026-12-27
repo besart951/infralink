@@ -1,7 +1,19 @@
-import { inspectionKinds } from "@infralink/domain";
+import { canApproveCriteria, inspectionKinds } from "@infralink/domain";
 import type { AcceptanceView } from "../../api/acceptance-queries.ts";
 import { Button, Tag } from "../../design-system/index.ts";
 import { sourceName, description, stamp, openLabel } from "./acceptance-display.ts";
+
+function missingCriteria(view: AcceptanceView) {
+  if (view.accepted) {
+    return "Für neue Prüfkriterien zuerst eine SPS-Revision öffnen.";
+  }
+  if (!view.previewId) {
+    return "Zuerst im aktiven Projekt eine SPS-Übergabe festhalten.";
+  }
+  return view.receipts.length
+    ? "Für diese Revision muss die Bauherrschaft die Prüfkriterien erneut freigeben."
+    : "Keine freigegebene Prüfbasis.";
+}
 
 export function CriteriaView({ view, approve }: { view: AcceptanceView; approve: () => void }) {
   const { criteria, receipts, releases } = view;
@@ -15,14 +27,10 @@ export function CriteriaView({ view, approve }: { view: AcceptanceView; approve:
               {criteria.reference} · {sourceName(view, criteria.sourceId)}
             </p>
           ) : (
-            <p>
-              {view.previewId
-                ? "Keine freigegebene Prüfbasis."
-                : "Zuerst im aktiven Projekt eine SPS-Übergabe festhalten."}
-            </p>
+            <p>{missingCriteria(view)}</p>
           )}
         </div>
-        {view.owner && view.previewId ? (
+        {canApproveCriteria(view) ? (
           <Button onClick={approve}>
             {criteria ? "Neue Fassung freigeben" : "Prüfkriterien freigeben"}
           </Button>

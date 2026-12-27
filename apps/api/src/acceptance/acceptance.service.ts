@@ -1,6 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { Injectable } from "@nestjs/common";
-import { ok, err, examineSource, decideDefect, newDefect } from "@infralink/domain";
+import {
+  ok,
+  err,
+  examineSource,
+  decideDefect,
+  newDefect,
+  criteriaForRevision,
+  canApproveCriteria,
+} from "@infralink/domain";
 import type { Result, AcceptanceRecord, InspectionFinding } from "@infralink/domain";
 import type { TenantTx } from "../db/database.ts";
 import { DatabaseClient } from "../db/database.client.ts";
@@ -11,7 +19,7 @@ import { InspectionsRepository } from "../inspections/inspections.repository.ts"
 import { HandoversRepository } from "../handovers/handovers.repository.ts";
 import { inspectionSource } from "../inspections/inspections.schemas.ts";
 import { AcceptanceRepository } from "./acceptance.repository.ts";
-import { acceptanceState, releasesOf, criteriaOf, pageOf } from "./acceptance-state.ts";
+import { acceptanceState, releasesOf, pageOf } from "./acceptance-state.ts";
 import type { AcceptanceFilter, AcceptanceInput } from "./acceptance.schemas.ts";
 export type AcceptanceError =
   | "NOT_FOUND"
@@ -65,7 +73,7 @@ export class AcceptanceService {
     const journal = await this.data.entries(tx, key, allowed);
     const team = await this.data.team(tx, key, write);
     const releases = releasesOf(journal);
-    const criteria = criteriaOf(releases, active);
+    const criteria = criteriaForRevision(controller.status, journal, active);
     const previewId = proposed ?? criteria?.sourceId ?? [...active][0] ?? null;
     const logs = await this.inspections.across(tx, key, allowed);
     const needed = new Set<string>();
@@ -218,6 +226,9 @@ export class AcceptanceService {
         }
         switch (input.action) {
           case "approve": {
+            if (!canApproveCriteria(summary)) {
+              return err("FORBIDDEN");
+            }
             const { sourceId, reference, kinds, allowMajor } = input;
             if (
               kinds.some(
@@ -228,6 +239,7 @@ export class AcceptanceService {
             }
             return this.append(tx, ctx, id, state, sourceId, {
               kind: "criteria",
+              previousReceiptVersion: summary.receipts.at(-1)?.version,
               criteria: { sourceId, reference, kinds, allowMajor },
             });
           }

@@ -1,5 +1,6 @@
+import { withExcelNormalStyle } from "@infralink/domain";
 import type { B5Row, B5Sheet } from "@infralink/domain";
-import { unzipSync, zipSync } from "fflate";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import writeXlsxFile from "write-excel-file/node";
 
 type Cell =
@@ -81,7 +82,7 @@ export async function writeWorkbook(
   if (!Buffer.isBuffer(buffer)) {
     throw new Error("Excel-Datei nicht erzeugt");
   }
-  return withFixedTimestamps(buffer);
+  return finalizeWorkbook(buffer);
 }
 
 /** Fester Zeitstempel der ZIP-Einträge, damit derselbe Stand dieselbe Datei ergibt (Kapitel 6). */
@@ -92,8 +93,12 @@ const FIXED_TIME = new Date(2000, 0, 1);
  * Die Bibliothek schreibt die aktuelle Uhrzeit in jeden ZIP-Eintrag. Neu packen mit festem Zeitstempel und
  * sortierten Einträgen macht die Datei byte-gleich.
  */
-function withFixedTimestamps(file: Buffer): Buffer {
+function finalizeWorkbook(file: Buffer): Buffer {
   const entries = unzipSync(new Uint8Array(file));
+  const styles = entries["xl/styles.xml"];
+  if (styles) {
+    entries["xl/styles.xml"] = strToU8(withExcelNormalStyle(strFromU8(styles)));
+  }
   const sorted = Object.fromEntries(
     Object.keys(entries)
       .toSorted((left, right) =>

@@ -8,6 +8,7 @@ import { sessionQuery, verifyDraftSession } from "../../api/queries.ts";
 import { problemOf } from "../../api/problem.ts";
 import { Button, Dialog, DraftStatus } from "../../design-system/index.ts";
 import { UnsavedChangesGuard } from "../../drafts/UnsavedChangesGuard.tsx";
+import { canApproveCriteria } from "@infralink/domain";
 import { actionTitle, description } from "./acceptance-display.ts";
 import type { Edit } from "./acceptance-display.ts";
 import { decisionInput } from "./decision-input.ts";
@@ -176,7 +177,9 @@ export function DecisionDialog({
                 {(
                   "line" in selection
                     ? current?.actions[selection.action]
-                    : (selection.action === "approve" ? view.owner : view.canReport) &&
+                    : (selection.action === "approve"
+                        ? canApproveCriteria(view)
+                        : view.canReport) &&
                       view.sources.some(
                         (source) => source.id === sourceId && source.projectId === view.projectId,
                       )

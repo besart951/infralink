@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   reconcileDefects,
   defectHold,
+  isControllerAccepted,
   requiredInspections,
   defectActions,
   defectLevels,
@@ -28,15 +29,10 @@ type Receipt = Stamp & Extract<AcceptanceRecord, { kind: "receipt" }>;
 
 export function releasesOf(log: Journal) {
   return log.flatMap<Approval>(({ record, version, by, author, at }) =>
-    record.kind === "criteria" ? [{ ...record, version, by, author, at }] : [],
+    record.kind === "criteria"
+      ? [{ kind: record.kind, criteria: record.criteria, version, by, author, at }]
+      : [],
   );
-}
-export function criteriaOf(
-  releases: Array<Approval>,
-  active: Set<string>,
-): ApprovedCriteria | null {
-  const approved = releases.findLast((r) => active.has(r.criteria.sourceId));
-  return approved ? { ...approved.criteria, version: approved.version } : null;
 }
 
 type Input = {
@@ -163,7 +159,7 @@ export function acceptanceState(data: Input) {
     )
     .digest("hex");
   const summary = {
-    accepted: controller.status === "accepted",
+    accepted: isControllerAccepted(controller.status),
     token,
     required,
     owner,

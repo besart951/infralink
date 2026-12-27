@@ -92,7 +92,7 @@ test("FA-813 T-21 · Bestätigte Paare beider Richtungen, auch bei geänderten K
 });
 
 import { snapshotDifference } from "../src/plan-occurrences.ts";
-test("FA-813 · Änderung der Einheit oder Objekt-BMK ist auch ohne Versionsänderung sichtbar", () => {
+test("FA-813, PR-20 · Änderung von Einheit, Objekt-BMK oder Hardware auch ohne Versionswechsel erkennen", () => {
   const object = {
     id: "o",
     objectName: "BO01",
@@ -116,6 +116,10 @@ test("FA-813 · Änderung der Einheit oder Objekt-BMK ist auch ohne Versionsänd
     objects: [object],
   };
   expect(snapshotDifference(base, base)).toEqual([]);
+  const sparse = { ...object, hwPoints: { DO: 1, DI: 1 } };
+  expect(snapshotDifference(base, { ...base, objects: [sparse] })).toEqual([]);
+  const moved = { ...object, hwPoints: { DI: 2 } };
+  expect(snapshotDifference(base, { ...base, objects: [moved] })).toEqual(["BO01 · Hardware"]);
   expect(
     snapshotDifference(base, { ...base, objects: [{ ...object, bmk: "Y", unit: "mm" }] }),
   ).toEqual(["BO01 · Einheit", "BO01 · Objekt-BMK"]);

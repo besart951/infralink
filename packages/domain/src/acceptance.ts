@@ -76,7 +76,10 @@ export function defectHold(
 }
 
 function majorHold(defect: DefectStatus, criteria: ApprovedCriteria | null) {
-  if (!criteria?.allowMajor) {
+  if (!criteria) {
+    return "Wesentlicher Mangel offen. Ohne gültigen Einzelentscheid ist die Behebung erforderlich.";
+  }
+  if (!criteria.allowMajor) {
     return "Behebung erforderlich. Die Kriterien erlauben keine Ausnahme.";
   }
   return defect.exception === criteria.version
@@ -203,7 +206,7 @@ type DecisionError =
 export function defectActions(item: Defect, ctx: ReviewContext) {
   const editable = item.stage !== "resolved";
   const classified = editable && item.stage !== "reported" && item.severity !== null;
-  const responsible = ctx.status === "accepted" && item.responsible?.id === ctx.userId;
+  const responsible = isControllerAccepted(ctx.status) && item.responsible?.id === ctx.userId;
   const retested =
     !item.failure ||
     (!ctx.active && ctx.owner) ||
@@ -257,7 +260,7 @@ export function decideDefect(
         return err("RESPONSIBLE");
       }
       if (
-        ctx.status === "accepted" &&
+        isControllerAccepted(ctx.status) &&
         (severity === "minor" ||
           (severity === "major" && (responsible || due || item.responsible || item.due))) &&
         (!responsible || !due)
@@ -313,7 +316,7 @@ export const decisionLabels = {
   ready: "Behebung gemeldet",
 } as const satisfies Record<(typeof DEFECT_ACTIONS)[number], string>;
 export type AcceptanceRecord =
-  | { kind: "criteria"; criteria: AcceptanceCriteria }
+  | { kind: "criteria"; criteria: AcceptanceCriteria; previousReceiptVersion?: number }
   | { kind: "defect"; item: Defect; action: (typeof DEFECT_ACTIONS)[number]; note: string }
   | {
       kind: "receipt";
@@ -324,3 +327,56 @@ export type AcceptanceRecord =
       rounds: Array<{ sourceId: string; version: number }>;
       items: Array<Defect>;
     };
+
+/** FA-822 · Abgenommene Stände lassen nur die Nachführung zu. */
+export function isControllerAccepted(status: ControllerStatus): boolean {
+  switch (status) {
+    case "draft":
+    case "review-phase-3":
+    case "released-phase-3":
+    case "execution-phase-5":
+    case "review-phase-5":
+      return false;
+    case "accepted":
+      return true;
+    default:
+      return assertNever(status);
+  }
+}
+
+/**
+ * FA-822 · Das Journal ist nach Version aufsteigend sortiert. Nur die Bauherrschaft
+ * sieht alle Nachweise der SPS und kann eine Abnahme auslösen. In einer gefilterten
+ * Projektansicht können frühere Nachweise anderer Projekte fehlen.
+ */
+export function criteriaForRevision(
+  status: ControllerStatus,
+  journal: ReadonlyArray<{ version: number; record: AcceptanceRecord }>,
+  activeSources: ReadonlySet<string>,
+): ApprovedCriteria | null {
+  const accepted = isControllerAccepted(status);
+  let receiptVersion: number | undefined;
+  let approved: ApprovedCriteria | null = null;
+  for (const { record, version } of journal) {
+    switch (record.kind) {
+      case "receipt":
+        receiptVersion = version;
+        approved = accepted && activeSources.has(record.criteria.sourceId) ? record.criteria : null;
+        break;
+      case "criteria":
+        if (!accepted && activeSources.has(record.criteria.sourceId)) {
+          // Vor #281 war eine Freigabe noch während der Nachführung möglich.
+          approved =
+            receiptVersion === undefined || record.previousReceiptVersion === receiptVersion
+              ? { ...record.criteria, version }
+              : null;
+        }
+        break;
+      case "defect":
+        break;
+      default:
+        assertNever(record);
+    }
+  }
+  return approved;
+}

@@ -1,7 +1,10 @@
+// @vitest-environment node
+import { expectNormalExcelStyle } from "../../test/excel.ts";
+import { tabularWorkbook } from "../../exports/tabular.ts";
 import { expect, test } from "vite-plus/test";
 import { wiringSheets } from "./wiring-output.ts";
 
-test("FA-816 PR-20 · Belegung, Reserve und offener Einzelbedarf im Export", () => {
+test("FA-816 PR-20 · Belegung, Reserve und offener Einzelbedarf im Export", async () => {
   const reserves = {
     id: "chan1",
     code: "1",
@@ -42,6 +45,8 @@ test("FA-816 PR-20 · Belegung, Reserve und offener Einzelbedarf im Export", () 
     ],
     previousNames: {},
   });
+  const bytes = new Uint8Array(await (await tabularWorkbook(sheets)).arrayBuffer());
+  expectNormalExcelStyle(bytes);
   expect(sheets.map((s) => s.name)).toEqual(["Bilanz", "Kanäle", "Offene Punkte"]);
   expect(sheets[1]?.rows[0]).toEqual(expect.arrayContaining(["=X1", "Reserve"]));
   expect(sheets[1]?.rows[1]).toEqual(expect.arrayContaining(["X2", "MI01", "Belegt"]));
