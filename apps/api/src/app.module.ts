@@ -13,6 +13,7 @@ import { Mailer } from "./mail/mailer.ts";
 import { AccountRepository } from "./tenancy/account.repository.ts";
 import { CatalogModule } from "./catalog/catalog.module.ts";
 import { LabelsModule } from "./labels/labels.module.ts";
+import { HardwareModule } from "./hardware/hardware.module.ts";
 import { DevicesModule } from "./devices/devices.module.ts";
 import { ImportsModule } from "./imports/imports.module.ts";
 import { RealtimeModule } from "./realtime/realtime.module.ts";
@@ -62,6 +63,7 @@ export class AppModule implements OnApplicationShutdown {
         ImportsModule,
         CatalogModule,
         DevicesModule,
+        HardwareModule,
         LabelsModule,
         RealtimeModule,
         ReviewModule,

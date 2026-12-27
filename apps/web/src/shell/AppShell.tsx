@@ -57,10 +57,12 @@ export function AppShell() {
   const navigate = useNavigate();
   const router = useRouter();
   const signOutAttempt = useRef(0);
-  const planOpen = useRouterState({
+  const wideWorkspace = useRouterState({
     select: (state) =>
-      state.matches.some((match) =>
-        match.routeId.startsWith("/m/$tenantId/projekte/$projectId/plaene/$planId"),
+      state.matches.some(
+        (match) =>
+          match.routeId.startsWith("/m/$tenantId/projekte/$projectId/plaene/$planId") ||
+          match.routeId.endsWith("/planung/$section"),
       ),
   });
   /** Erst wegnavigieren (die Rückfrage bei ungespeicherten Änderungen kann das abbrechen), dann abmelden. */
@@ -85,11 +87,11 @@ export function AppShell() {
     <RealtimeProvider key={tenantId} tenantId={tenantId}>
       <div
         className="app-shell"
-        data-explorer-open={!planOpen && explorer.open}
-        data-catalog-open={!planOpen && catalog.open}
+        data-explorer-open={!wideWorkspace && explorer.open}
+        data-catalog-open={!wideWorkspace && catalog.open}
       >
         <header ref={measureHeader} className="app-header">
-          {planOpen ? null : (
+          {wideWorkspace ? null : (
             <IconButton
               ref={explorer.trigger}
               icon="menu"
@@ -159,7 +161,7 @@ export function AppShell() {
             </Link>
           </nav>
           <div className="app-header-end">
-            {planOpen ? null : (
+            {wideWorkspace ? null : (
               <Button
                 ref={catalog.trigger}
                 variant="accent"
@@ -206,7 +208,7 @@ export function AppShell() {
             </div>
           </div>
         </header>
-        {planOpen ? null : (
+        {wideWorkspace ? null : (
           <Drawer
             id="app-explorer"
             className="app-explorer"
@@ -220,7 +222,7 @@ export function AppShell() {
         <main className="app-main">
           <Outlet key={tenantId} />
         </main>
-        {planOpen ? null : (
+        {wideWorkspace ? null : (
           <Drawer
             id="app-catalog"
             className="app-catalog"

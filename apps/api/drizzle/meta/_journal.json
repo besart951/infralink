@@ -218,6 +218,20 @@
       "when": 1798328086966,
       "tag": "0030_label_profiles",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1798374743137,
+      "tag": "0031_hardware_plans",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1798375494908,
+      "tag": "0032_hardware_reductions",
+      "breakpoints": true
     }
   ]
 }

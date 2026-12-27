@@ -62,6 +62,9 @@ export function invalidationsFor(tenantId: string, event: LiveEvent): ReadonlyAr
   if (REVIEW.has(event.entity)) {
     return [review];
   }
+  if (event.entity === "hardware_plan") {
+    return [{ kind: "devices", tenantId }];
+  }
   if (event.entity === "label_profile") {
     return [{ kind: "prefix", key: labelKey(tenantId) }];
   }

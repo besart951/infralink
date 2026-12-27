@@ -22,6 +22,8 @@ import {
   projectControlCabinets,
   projectMembers,
   labelProfiles,
+  hardwarePlans,
+  hardwareReductions,
   projectSchematics,
   projects,
   rooms,
@@ -57,6 +59,8 @@ export type TenantData = {
   readonly projects: ReadonlyArray<Row<typeof projects>>;
   readonly projectControlCabinets: ReadonlyArray<Row<typeof projectControlCabinets>>;
   readonly labelProfiles: ReadonlyArray<Row<typeof labelProfiles>>;
+  readonly hardwarePlans: ReadonlyArray<Row<typeof hardwarePlans>>;
+  readonly hardwareReductions: ReadonlyArray<Row<typeof hardwareReductions>>;
   readonly projectSchematics: ReadonlyArray<
     Omit<Row<typeof projectSchematics>, "original"> & { readonly originalBase64: string }
   >;
@@ -160,6 +164,14 @@ export class ExportDataRepository {
         .select()
         .from(labelProfiles)
         .where(eq(labelProfiles.tenantId, tenantId)),
+      hardwarePlans: await tx
+        .select()
+        .from(hardwarePlans)
+        .where(eq(hardwarePlans.tenantId, tenantId)),
+      hardwareReductions: await tx
+        .select()
+        .from(hardwareReductions)
+        .where(eq(hardwareReductions.tenantId, tenantId)),
       projectSchematics: plans.map(({ original, ...plan }) => ({
         ...plan,
         originalBase64: original.toString("base64"),
