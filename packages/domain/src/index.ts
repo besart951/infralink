@@ -31,3 +31,4 @@ export * from "./schematic-revision.ts";
 export * from "./schematic-changes.ts";
 export * from "./schematic-analysis.ts";
 export * from "./plan-occurrences.ts";
+export * from "./label-profile.ts";

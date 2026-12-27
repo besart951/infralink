@@ -1,5 +1,6 @@
 import type { LiveEvent } from "@infralink/domain";
 import type { QueryKey } from "@tanstack/react-query";
+import { labelKey } from "../api/label-queries.ts";
 import { catalogKey } from "../api/catalog-queries.ts";
 import { reviewsKey } from "../api/review-queries.ts";
 import { structureKey } from "../api/structure-queries.ts";
@@ -60,6 +61,9 @@ export function invalidationsFor(tenantId: string, event: LiveEvent): ReadonlyAr
   }
   if (REVIEW.has(event.entity)) {
     return [review];
+  }
+  if (event.entity === "label_profile") {
+    return [{ kind: "prefix", key: labelKey(tenantId) }];
   }
   if (event.entity === "project_schematic") {
     return [{ kind: "prefix", key: [...structureKey(tenantId), "schematics"] }];

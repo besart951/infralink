@@ -1,0 +1,90 @@
+.app-label-stack,
+.app-label-fields,
+.app-label-preview {
+  display: grid;
+  gap: var(--space-3);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.app-label-stack {
+  grid-template-columns: minmax(0, 1fr);
+}
+.app-label-stack p,
+.app-label-order {
+  margin: 0;
+}
+.app-label-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+}
+.app-label-preview {
+  background: var(--bg-inset);
+  border-inline-start: var(--space-1) solid var(--line-strong);
+  padding: var(--space-3);
+  border-radius: var(--radius-sm);
+  margin-block: var(--space-2);
+}
+.app-label-preview strong {
+  font-family: var(--font-mono);
+  white-space: pre-wrap;
+}
+.app-label-order {
+  list-style: none;
+  padding: 0;
+}
+.app-label-part,
+.app-label-tools,
+.app-label-required {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.app-label-part {
+  align-items: end;
+  border-block-end: thin solid var(--line);
+  padding-block: var(--space-2);
+}
+.app-label-part:last-child {
+  margin-block-end: var(--space-2);
+}
+.app-label-part .il-field {
+  flex: 1 1 7rem;
+  min-inline-size: 0;
+}
+.app-label-part .il-field:first-child {
+  flex-basis: 10rem;
+}
+.app-label-required {
+  padding-block: var(--space-1);
+}
+.app-label-tools {
+  gap: var(--space-1);
+}
+.app-label-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.app-label-stack small {
+  color: var(--ink-muted);
+  font-size: inherit;
+}
+.app-label-stack fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+}
+.app-label-stack details {
+  margin-block-start: var(--space-2);
+}
+.app-label-stack summary {
+  color: var(--accent-ink);
+  cursor: pointer;
+}
+.app-label-history {
+  border-block-start: thin solid var(--line);
+  padding-block: var(--space-3);
+}

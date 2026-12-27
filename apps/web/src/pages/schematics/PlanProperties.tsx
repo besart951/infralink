@@ -1,6 +1,7 @@
 import { hardwareLabel } from "../hardware-label.ts";
 import type { PlanPosition, PlanRoom, PlanZone, Schematic } from "@infralink/domain";
 import { snapshotDifference, HW_POINTS, planIo } from "@infralink/domain";
+import { DeviceLabels } from "../labels/DeviceLabels.tsx";
 import { DeviceSiteButton } from "./PlanPortfolio.tsx";
 import type { LinkedDevice } from "../../api/plan-queries.ts";
 import { Button, Field, Tag } from "../../design-system/index.ts";
@@ -240,6 +241,13 @@ function PositionFields({
                   <p>Heute in diesem Projekt nicht mehr verfügbar.</p>
                 )}
               </details>
+            ) : null}
+            {!currentLinks ? (
+              <DeviceLabels
+                tenantId={tenantId}
+                controllerId={link.device.controllerId}
+                deviceId={link.device.id}
+              />
             ) : null}
             {!currentLinks || today ? (
               <DeviceSiteButton

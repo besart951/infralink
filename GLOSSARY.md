@@ -27,3 +27,5 @@ Begriffe für den Weg vom Prinzipschema zur geprüften GA-Objektliste. Das [Glos
 **Klärfall** ist eine offene fachliche Frage, etwa eine fehlende Planposition. Eine bewusste Zurückstellung lässt sie auch nach der Aktivierung sichtbar.
 
 **Fundstelle** bezeichnet eine Position auf einer bestimmten Planseite. Mehrere Fundstellen können dasselbe bestätigte Feldgerät zeigen.
+
+**Beschriftungsprofil** ist eine freigegebene Regel für eine zusätzliche Anzeige an einem Feldgerät. Es benennt Zweck, Geltungsbereich, Teile und die massgebende Quelle mit ihrem Stand. Der offizielle Gerätename bleibt erhalten.

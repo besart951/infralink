@@ -12,6 +12,7 @@ import { HealthModule } from "./health/health.module.ts";
 import { Mailer } from "./mail/mailer.ts";
 import { AccountRepository } from "./tenancy/account.repository.ts";
 import { CatalogModule } from "./catalog/catalog.module.ts";
+import { LabelsModule } from "./labels/labels.module.ts";
 import { DevicesModule } from "./devices/devices.module.ts";
 import { ImportsModule } from "./imports/imports.module.ts";
 import { RealtimeModule } from "./realtime/realtime.module.ts";
@@ -61,6 +62,7 @@ export class AppModule implements OnApplicationShutdown {
         ImportsModule,
         CatalogModule,
         DevicesModule,
+        LabelsModule,
         RealtimeModule,
         ReviewModule,
         ExportsModule,
