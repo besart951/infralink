@@ -6,11 +6,15 @@ import { useQuery } from "@tanstack/react-query";
 import { sessionQuery } from "../../api/queries.ts";
 import { usePresence } from "../../realtime/RealtimeProvider.tsx";
 import { PresenceLine } from "../controller/PresenceLine.tsx";
+import { FunctionPanel } from "./FunctionPanel.tsx";
 import { HardwarePanel } from "./HardwarePanel.tsx";
 import "./engineering.css";
 
 const route = getRouteApi("/m/$tenantId/anlagen/$group/$cabinet/$controller/planung/$section");
-const sections = [["kanaele", "Kanalbelegung"]] as const;
+const sections = [
+  ["kanaele", "Kanalbelegung"],
+  ["funktionen", "Funktionsbeschrieb"],
+] as const;
 
 export function EngineeringPage() {
   const { tenantId, group, cabinet, controller, section } = route.useParams();
@@ -65,6 +69,9 @@ export function EngineeringPage() {
         />
       ) : (
         <div key={row.id + section} className="app-eng-work">
+          {section === "funktionen" ? (
+            <FunctionPanel scope={{ tenantId, controllerId: row.id }} />
+          ) : null}
           {section === "kanaele" ? (
             <HardwarePanel scope={{ tenantId, controllerId: row.id }} controller={controller} />
           ) : null}

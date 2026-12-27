@@ -16,6 +16,7 @@
     "@tanstack/react-query": "catalog:",
     "@tanstack/react-router": "catalog:",
     "better-auth": "catalog:",
+    "fflate": "catalog:",
     "interestfor": "catalog:",
     "pdf-lib": "catalog:",
     "pdfjs-dist": "catalog:",

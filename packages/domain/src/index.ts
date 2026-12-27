@@ -33,3 +33,4 @@ export * from "./schematic-analysis.ts";
 export * from "./plan-occurrences.ts";
 export * from "./label-profile.ts";
 export * from "./hardware.ts";
+export * from "./functions.ts";

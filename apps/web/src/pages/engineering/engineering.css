@@ -127,3 +127,59 @@
   padding: var(--space-3);
   margin: 0;
 }
+
+.app-eng-stack :is(textarea.il-input, input.il-input, select.il-select),
+.app-eng-work .il-field {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.app-eng-stack textarea.il-input {
+  resize: vertical;
+  block-size: auto;
+  min-block-size: 4.8rem;
+  line-height: 1.5;
+}
+.app-eng-prose,
+.app-eng-diff td {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.app-eng-diff {
+  table-layout: fixed;
+  min-inline-size: 40rem;
+}
+.app-eng-library {
+  align-items: flex-end;
+}
+.app-eng-library .il-field {
+  flex: 1 1 16rem;
+}
+.app-eng-reference {
+  border-block: thin solid var(--line);
+  padding-block: var(--space-3);
+}
+.app-eng-stack details summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding-block: var(--space-2);
+}
+.app-eng-stack fieldset {
+  border: thin solid var(--line);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  min-inline-size: 0;
+  margin: 0;
+}
+.app-eng-stack textarea[data-dirty="true"],
+.app-eng-reference[data-dirty="true"] {
+  border-color: var(--warn);
+}
+.app-eng-actions .il-field,
+.app-eng-heading .app-eng-stack {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.app-eng-heading strong,
+.app-eng-stack legend {
+  overflow-wrap: anywhere;
+}

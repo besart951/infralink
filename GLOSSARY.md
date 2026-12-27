@@ -33,3 +33,7 @@ Begriffe für den Weg vom Prinzipschema zur geprüften GA-Objektliste. Das [Glos
 **Hardwarepunkt** ist eine einzelne geforderte Verbindung eines BACnet-Objekts. Der Typ und die laufende Nummer innerhalb des Typs unterscheiden beispielsweise DI 1, DI 2 und DI 3 desselben Objekts.
 
 **Kanal** ist ein Anschluss mit einem festgelegten Typ an einem bestimmten Modul der SPS. Jeder Kanal kann frei, für Reserve vorgesehen oder mit einem **Hardwarepunkt** belegt sein.
+
+## Funktionsbaustein und Funktionsbeschrieb
+
+Ein **Funktionsbaustein** ist eine aus einer geprüften Fachquelle freigegebene Vorlage für Text, Parameter, Gerätebezüge und Prüfschritte. Der **Funktionsbeschrieb** verbindet die gewählten Fassungen in einem Projekt mit Texten, Werten und bestätigten Datenpunkten einer SPS. Ein offener Parameter ist keine Null. Ein Prüfschritt ist noch kein Prüfergebnis.

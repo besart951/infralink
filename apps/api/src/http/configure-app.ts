@@ -33,6 +33,8 @@ export function configureApp(app: INestApplication): void {
   // Separater Router, sonst hält Nest den lokalen Parser für den globalen JSON-Parser.
   const largeBodies = Router()
     // FA-816: Einzelne Verbindungen der gesamten SPS in einer Transaktion.
+    .put("/controllers/:id/functions", json({ limit: "4mb" }))
+    .post("/controllers/:id/functions/blocks", json({ limit: "2mb" }))
     .put("/controllers/:id/hardware", json({ limit: "10mb" }))
     .post("/controllers/:id/objects/bulk", json({ limit: "1mb" }))
     // FA-804 · Fundstellen und Polygone eines gesamten Plans gemeinsam speichern.

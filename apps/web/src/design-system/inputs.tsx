@@ -27,6 +27,8 @@ export function SearchInput({ className, label, placeholder, ...rest }: SearchIn
 }
 
 export type FieldProps = {
+  onMultilineChange?: (text: string) => void;
+  dirty?: boolean;
   label: string;
   id?: string;
   /** Eingabetyp: E-Mail beim Anmelden, Datum für Projekte (FA-301), Datei für Importe (Pflichtenheft 6). */
@@ -57,6 +59,8 @@ export type FieldProps = {
  * (Modern Web Guidance «accessible-error-announcement»); der Hinweis immer.
  */
 export function Field({
+  onMultilineChange,
+  dirty,
   label,
   id,
   type,
@@ -89,6 +93,7 @@ export function Field({
     .join(" ");
   const shared = {
     id: controlId,
+    "data-dirty": dirty || undefined,
     name,
     value,
     defaultValue,
@@ -103,7 +108,16 @@ export function Field({
         {label}
         {required === true ? " *" : ""}
       </label>
-      {options === undefined ? (
+      {onMultilineChange ? (
+        <textarea
+          {...shared}
+          className={cx("il-input", mono === true && "il-mono")}
+          rows={3}
+          onChange={(e) => onMultilineChange(e.currentTarget.value)}
+          maxLength={maxLength}
+          placeholder={placeholder}
+        />
+      ) : options === undefined ? (
         <input
           {...shared}
           className={cx("il-input", mono === true && "il-mono")}
