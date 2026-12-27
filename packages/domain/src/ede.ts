@@ -203,7 +203,7 @@ function stateTable(states: ReadonlyMap<number, string>) {
 }
 
 // AN enthält auch Freitext, Vorgaben und offene ???. Nur ausdrücklich bezeichnete Grenzen lesen.
-function alarmFields(object: EdeObject) {
+export function alarmFields(object: Pick<EdeObject, "type" | "unit" | "alarmDefinition">) {
   const text = object.alarmDefinition?.trim() ?? "";
   const limits = new Map<string, number>();
   const units = new Set<Code>();
@@ -256,6 +256,7 @@ function alarmFields(object: EdeObject) {
     high: limits.get("high") ?? null,
     low: limits.get("low") ?? null,
     unit: units.values().next().value,
+    symbol: [...UNITS].find(([, code]) => units.has(code))?.[0],
     conflict: unknown || units.size > 1 || (!!object.unit?.trim() && !explicit),
   };
 }

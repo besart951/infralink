@@ -279,6 +279,8 @@ export class SchematicRepository {
         id: plans.id,
         fileName: plans.fileName,
         links: plans.links,
+        cases: plans.cases,
+        revisionLog: plans.revisionLog,
         drawing: plans.drawing,
       })
       .from(plans)

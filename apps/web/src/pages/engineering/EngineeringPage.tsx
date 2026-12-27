@@ -7,6 +7,7 @@ import { sessionQuery } from "../../api/queries.ts";
 import { usePresence } from "../../realtime/RealtimeProvider.tsx";
 import { PresenceLine } from "../controller/PresenceLine.tsx";
 import { FunctionPanel } from "./FunctionPanel.tsx";
+import { HandoverPanel } from "./HandoverPanel.tsx";
 import { HardwarePanel } from "./HardwarePanel.tsx";
 import "./engineering.css";
 
@@ -14,6 +15,7 @@ const route = getRouteApi("/m/$tenantId/anlagen/$group/$cabinet/$controller/plan
 const sections = [
   ["kanaele", "Kanalbelegung"],
   ["funktionen", "Funktionsbeschrieb"],
+  ["uebergabe", "SPS-Übergabe"],
 ] as const;
 
 export function EngineeringPage() {
@@ -69,6 +71,9 @@ export function EngineeringPage() {
         />
       ) : (
         <div key={row.id + section} className="app-eng-work">
+          {section === "uebergabe" ? (
+            <HandoverPanel scope={{ tenantId, controllerId: row.id }} />
+          ) : null}
           {section === "funktionen" ? (
             <FunctionPanel scope={{ tenantId, controllerId: row.id }} />
           ) : null}

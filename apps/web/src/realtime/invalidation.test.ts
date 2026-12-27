@@ -29,6 +29,7 @@ describe("Live-Ereignisse aktualisieren den Cache (FA-707)", () => {
     expect(invalidationsFor(T, event("field_device"))).toEqual([
       { kind: "devices", tenantId: T },
       { kind: "prefix", key: ["tenant", T, "review"] },
+      { kind: "prefix", key: ["tenant", T, "structure", "handovers"] },
     ]);
     expect(invalidationsFor(T, event("field_device_lock", "create"))).toEqual([
       { kind: "devices", tenantId: T },
@@ -39,6 +40,7 @@ describe("Live-Ereignisse aktualisieren den Cache (FA-707)", () => {
     ]);
     expect(invalidationsFor(T, event("catalog_version"))).toEqual([
       { kind: "prefix", key: ["tenant", T, "catalog"] },
+      { kind: "prefix", key: ["tenant", T, "structure", "handovers"] },
     ]);
     expect(invalidationsFor(T, event("unbekannt"))).toEqual([
       { kind: "prefix", key: ["tenant", T] },
@@ -49,6 +51,9 @@ describe("Live-Ereignisse aktualisieren den Cache (FA-707)", () => {
     for (const entity of ["comment", "controller_revision", "deviation_confirmation"]) {
       expect(invalidationsFor(T, event(entity, "create"))).toEqual([
         { kind: "prefix", key: ["tenant", T, "review"] },
+        ...(entity === "comment"
+          ? [{ kind: "prefix", key: ["tenant", T, "structure", "handovers"] }]
+          : []),
       ]);
     }
     expect(invalidationsFor(T, event("sps_controller"))).toContainEqual({
@@ -77,8 +82,29 @@ test("FA-804 FA-805 · Planstand und Ist-I/O nur im passenden Mandanten auffrisc
   const scope = { tenantId: T, projectId: "project", planId: "plan" };
   const refresh = invalidationsFor(T, event("project_schematic"));
   const key = planQuery(scope).queryKey;
-  expect(refresh).toEqual([{ kind: "prefix", key: key.slice(0, 4) }]);
+  expect(refresh).toEqual([
+    { kind: "prefix", key: key.slice(0, 4) },
+    { kind: "prefix", key: ["tenant", T, "structure", "handovers"] },
+  ]);
   expect(isDeviceQuery(T, key)).toBe(true);
   expect(isDeviceQuery("t2", key)).toBe(false);
   expect(isDeviceQuery(T, listQuery(scope).queryKey)).toBe(false);
+});
+
+test("FA-818 T-25 · geänderte Kommentare und Pläne aktualisieren die SPS-Übergabe", () => {
+  for (const name of [
+    "comment",
+    "project_schematic",
+    "sps_handover",
+    "catalog_version",
+    "bacnet_object",
+    "hardware_plan",
+  ]) {
+    expect(invalidationsFor(T, event(name))).toContainEqual({
+      kind: "prefix",
+      key: ["tenant", T, "structure", "handovers"],
+    });
+  }
+  expect(isDeviceQuery(T, ["tenant", T, "structure", "handovers", "c1"])).toBe(false);
+  expect(isDeviceQuery("other", ["tenant", T, "structure", "handovers", "c1"])).toBe(false);
 });

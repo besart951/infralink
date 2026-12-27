@@ -1,5 +1,6 @@
 import type { LiveEvent } from "@infralink/domain";
 import type { QueryKey } from "@tanstack/react-query";
+import { handoverKey } from "../api/handover-queries.ts";
 import { labelKey } from "../api/label-queries.ts";
 import { catalogKey } from "../api/catalog-queries.ts";
 import { reviewsKey } from "../api/review-queries.ts";
@@ -38,6 +39,7 @@ const TENANCY = new Set(["tenant", "tenant_member", "company"]);
  * Ereignis und lädt den Bereich einmal (ADR 0001 Abschnitt 5). Inhalte kommen immer über die REST-API.
  */
 export function invalidationsFor(tenantId: string, event: LiveEvent): ReadonlyArray<Invalidation> {
+  const handover: Invalidation = { kind: "prefix", key: handoverKey(tenantId) };
   const review: Invalidation = { kind: "prefix", key: reviewsKey(tenantId) };
   if (event.entity === "field_device_lock") {
     // Sperren ändern weder Befunde noch Abweichungen: die Prüfansicht bleibt (Review M9).
@@ -49,7 +51,7 @@ export function invalidationsFor(tenantId: string, event: LiveEvent): ReadonlyAr
       event.operation === "create" ||
       event.operation === "delete"
       ? [{ kind: "prefix", key: structureKey(tenantId) }, review]
-      : [{ kind: "devices", tenantId }, review];
+      : [{ kind: "devices", tenantId }, review, handover];
   }
   if (event.entity === "b5_import") {
     // Ein Ereignis pro B5-Import: Struktur, Geräte, Projektvorlagen, Prüfansicht und B4-Anträge (6.2).
@@ -59,21 +61,24 @@ export function invalidationsFor(tenantId: string, event: LiveEvent): ReadonlyAr
       { kind: "prefix", key: catalogKey(tenantId) },
     ];
   }
+  if (event.entity === "sps_handover") {
+    return [handover];
+  }
   if (REVIEW.has(event.entity)) {
-    return [review];
+    return event.entity === "comment" ? [review, handover] : [review];
   }
   if (
     event.entity === "hardware_plan" ||
     event.entity === "function_block" ||
     event.entity === "function_report"
   ) {
-    return [{ kind: "devices", tenantId }];
+    return [{ kind: "devices", tenantId }, handover];
   }
   if (event.entity === "label_profile") {
     return [{ kind: "prefix", key: labelKey(tenantId) }];
   }
   if (event.entity === "project_schematic") {
-    return [{ kind: "prefix", key: [...structureKey(tenantId), "schematics"] }];
+    return [{ kind: "prefix", key: [...structureKey(tenantId), "schematics"] }, handover];
   }
   if (event.entity === "project_template") {
     // Projektvorlagen: Liste im Projekt, «veraltet» an Geräten, Bestätigung in der Prüfansicht (ADR 0006).
@@ -86,7 +91,7 @@ export function invalidationsFor(tenantId: string, event: LiveEvent): ReadonlyAr
       : [{ kind: "prefix", key: structureKey(tenantId) }];
   }
   if (CATALOG.has(event.entity)) {
-    return [{ kind: "prefix", key: catalogKey(tenantId) }];
+    return [{ kind: "prefix", key: catalogKey(tenantId) }, handover];
   }
   if (TENANCY.has(event.entity)) {
     return [

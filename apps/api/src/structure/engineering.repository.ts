@@ -9,7 +9,31 @@ import {
 } from "../db/schema/index.ts";
 
 export type EngineeringScope = { tenantId: string; projectId: string; controllerId: string };
+function controllerName(row: { group: number; plant: number; suffix: number }, letter: string) {
+  return [
+    String(row.group).padStart(3, "0"),
+    String(row.plant).padStart(4, "0"),
+    String(row.suffix).padStart(2, "0"),
+    controllerGaDevice(letter),
+  ].join(" ");
+}
 export class EngineeringRepository {
+  async globalName(
+    tx: TenantTx,
+    tenantId: string,
+    controller: { controlCabinetId: string; letter: string },
+  ) {
+    const [row] = await tx
+      .select({ group: groups.number, plant: cabinets.firstPlant, suffix: cabinets.suffix })
+      .from(cabinets)
+      .innerJoin(
+        groups,
+        and(eq(groups.tenantId, tenantId), eq(groups.id, cabinets.buildingGroupId)),
+      )
+      .where(and(eq(cabinets.tenantId, tenantId), eq(cabinets.id, controller.controlCabinetId)))
+      .for("share");
+    return row ? controllerName(row, controller.letter) : null;
+  }
   async project(
     tx: TenantTx,
     tenantId: string,
@@ -48,12 +72,7 @@ export class EngineeringRepository {
     if (!row) {
       return null;
     }
-    const name = [
-      String(row.group).padStart(3, "0"),
-      String(row.plant).padStart(4, "0"),
-      String(row.suffix).padStart(2, "0"),
-      controllerGaDevice(controller.letter),
-    ].join(" ");
+    const name = controllerName(row, controller.letter);
     return { id: row.id, name: row.name, controllerName: name };
   }
 }
