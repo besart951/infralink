@@ -11,7 +11,7 @@ export type MaterialReport = NonNullable<Materials["report"]>;
 type Save = paths[typeof path]["put"]["requestBody"]["content"]["application/json"];
 type Publish = paths[typeof article]["post"]["requestBody"]["content"]["application/json"];
 export const materialKey = (tenantId: string) => [...structureKey(tenantId), "materials"] as const;
-const projectParams = (s: ProjectScope) => ({
+export const projectParams = (s: ProjectScope) => ({
   path: { projectId: s.projectId },
   header: tenantHeader(s.tenantId),
 });

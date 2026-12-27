@@ -31,15 +31,18 @@ export function RealtimeProvider({
   const queryClient = useQueryClient();
   const [connection] = useState(() => new LiveConnection(realtimeUrl(API_URL, tenantId)));
   useEffect(() => {
-    let first = true;
-    const stop = connection.onMessage((message: ServerMessage) => {
-      // Erste Verbindung: was zwischen dem Laden der Seite und «ready» geändert wurde, neu laden (Review M8).
-      if (message.type === "ready" && first) {
-        first = false;
-        void queryClient.invalidateQueries({ queryKey: ["tenant", tenantId] });
-        return;
+    const stopRights = connection.onStatus((status) => {
+      if (status === "offline" && connection.accessLost) {
+        void queryClient.resetQueries({ queryKey: ["tenant", tenantId, "structure", "costing"] });
+        void queryClient.invalidateQueries({ queryKey: ["me", "tenants"] });
+        void queryClient.invalidateQueries({ queryKey: ["session"] });
       }
-      if (message.type === "reset") {
+    });
+    const stop = connection.onMessage((message: ServerMessage) => {
+      // FA-820 · Entzogene Rechte sind im nachgeholten Verlauf womöglich nicht mehr sichtbar.
+      if (message.type === "ready" || message.type === "reset") {
+        void queryClient.invalidateQueries({ queryKey: ["session"] });
+        void queryClient.invalidateQueries({ queryKey: ["me", "tenants"] });
         void queryClient.invalidateQueries({ queryKey: ["tenant", tenantId] });
         return;
       }
@@ -56,6 +59,7 @@ export function RealtimeProvider({
     });
     connection.start();
     return () => {
+      stopRights();
       stop();
       connection.stop();
     };

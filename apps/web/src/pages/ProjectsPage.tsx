@@ -165,6 +165,21 @@ export function ProjectsPage() {
                       >
                         Materialauszug
                       </Link>
+                      {project.costing ? (
+                        <Link
+                          to="/m/$tenantId/projekte/$projectId/kalkulation"
+                          params={{ tenantId, projectId: project.id }}
+                          className="il-btn il-btn-sm il-btn-ghost"
+                          aria-label={
+                            (project.costing === "offers" ? "Offerten" : "Kalkulation") +
+                            " von «" +
+                            project.name +
+                            "»"
+                          }
+                        >
+                          {project.costing === "offers" ? "Offerten" : "Kalkulation"}
+                        </Link>
+                      ) : null}
                       <Button
                         size="sm"
                         variant="ghost"

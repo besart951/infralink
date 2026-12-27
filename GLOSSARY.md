@@ -45,3 +45,7 @@ Ein **Funktionsbaustein** ist eine aus einer geprüften Fachquelle freigegebene 
 Ein **Artikel** bezeichnet ein bestellbares Produkt durch Hersteller und Artikelnummer. Seine **Artikelfassung** hält Eigenschaften, zugelassenes Zubehör und Alternativen bei der Freigabe fest. Eine **Materialzuordnung** verbindet die gewählte Fassung mit einem konkreten Feldgerät, einem Modul oder einer noch unbestätigten Planposition. Freie Ergänzungen erfordern einen Vermerk.
 
 Ein **Materialauszug** hält je Projekt die Zuordnungen und die daraus berechneten Mengen an einem benannten Stand fest. Die Mengenarten «geschätzt», «bestätigt» und «manuell» bleiben getrennt.
+
+## Kalkulation und Offerte
+
+Die **Preis- und Leistungsliste** ist eine firmeninterne Fassung mit Gültigkeit und Quellenangabe. Die **Kalkulation** friert die gewählten Preise, eigenen Ansätze, Mengen und den Rechenweg ein. Ein **Budget** ist die vereinfachte Kalkulation aus frei bezeichneten Beträgen. Eine **Offerte** umfasst nur die ausdrücklich zur Weitergabe an den Bauherrn bestätigte Verkaufssicht. Ein **Nachtrag** zeigt die Änderung gegenüber einer bereits freigegebenen Offerte derselben Firma und desselben Projekts.

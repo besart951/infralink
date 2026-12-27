@@ -11,6 +11,9 @@ export const VISIBILITY_KINDS = [
   "building-group",
   "cabinet",
   "project",
+  "price-book",
+  "cost",
+  "offer",
 ] as const;
 export type VisibilityKind = (typeof VISIBILITY_KINDS)[number];
 
@@ -25,7 +28,9 @@ export type Visibility =
   /** Wer den Schaltschrank sieht (Bauherr oder Projektzugriff), mit allem darunter. */
   | { readonly kind: "cabinet"; readonly id: string }
   /** Bauherr und Mitglieder des Projekts. */
-  | { readonly kind: "project"; readonly id: string };
+  | { readonly kind: "project"; readonly id: string }
+  | { readonly kind: "price-book"; readonly id: string }
+  | { readonly kind: "cost" | "offer"; readonly id: string; readonly projectId: string };
 
 /** Was ein verbundenes Konto sieht; wird bei Projekt- und Mitgliedsänderungen neu bestimmt. */
 export type Viewer = {
@@ -33,12 +38,26 @@ export type Viewer = {
   readonly cabinetIds: ReadonlySet<string>;
   readonly buildingGroupIds: ReadonlySet<string>;
   readonly projectIds: ReadonlySet<string>;
+  readonly costProjectIds?: ReadonlySet<string>;
 };
 
 /** Live-Ereignisse nur an Berechtigte (FA-707, T-14). Der Bauherr sieht die ganze Struktur (FA-104). */
 export function canSeeEvent(viewer: Viewer, visibility: Visibility): boolean {
   const owner = viewer.member.companyType === "owner";
   switch (visibility.kind) {
+    case "price-book":
+      return (
+        !owner && viewer.member.companyId === visibility.id && Boolean(viewer.costProjectIds?.size)
+      );
+    case "cost":
+    case "offer":
+      if (!visibility.projectId || !visibility.id) {
+        return false;
+      }
+      return owner
+        ? visibility.kind === "offer"
+        : viewer.member.companyId === visibility.id &&
+            viewer.costProjectIds?.has(visibility.projectId) === true;
     case "tenant":
       return true;
     case "admins":
@@ -58,8 +77,17 @@ export function canSeeEvent(viewer: Viewer, visibility: Visibility): boolean {
 }
 
 /** Gespeicherte Form `(visibility, visibility_id)` zurück in den Typ; unbekannt heisst niemand ausser Admins. */
-export function visibilityOf(kind: string, id: string | null): Visibility {
+export function visibilityOf(
+  kind: string,
+  id: string | null,
+  projectId: string | null = null,
+): Visibility {
   switch (kind) {
+    case "price-book":
+      return { kind, id: id ?? "" };
+    case "cost":
+    case "offer":
+      return { kind, id: id ?? "", projectId: projectId ?? "" };
     case "tenant":
       return { kind };
     case "building-group":

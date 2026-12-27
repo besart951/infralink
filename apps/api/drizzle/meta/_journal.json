@@ -260,6 +260,20 @@
       "when": 1798380559725,
       "tag": "0036_project_materials",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1798382696576,
+      "tag": "0037_company_costing",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1798384215443,
+      "tag": "0038_commercial_history",
+      "breakpoints": true
     }
   ]
 }

@@ -81,6 +81,20 @@ export class MaterialsRepository {
       })),
     );
   }
+  versions(tx: TenantTx, key: MaterialScope) {
+    return tx
+      .select({ id: reports.id, name: reports.name, version: reports.version })
+      .from(reports)
+      .where(where(key))
+      .orderBy(desc(reports.version));
+  }
+  async totals(tx: TenantTx, key: MaterialScope, id: string) {
+    const [row] = await tx
+      .select({ totals: reports.totals })
+      .from(reports)
+      .where(and(where(key), eq(reports.id, id)));
+    return row?.totals;
+  }
   async report(tx: TenantTx, key: MaterialScope, version?: number) {
     const [row] = await tx
       .select()

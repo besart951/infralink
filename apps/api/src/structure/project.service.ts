@@ -1,5 +1,5 @@
 import type { ProjectStatus, Result } from "@infralink/domain";
-import { canManageProjects, err, ok } from "@infralink/domain";
+import { canManageProjects, costProjectAccess, err, ok } from "@infralink/domain";
 import { Injectable } from "@nestjs/common";
 import { DatabaseClient } from "../db/database.client.ts";
 import type { TenantTx } from "../db/database.ts";
@@ -56,10 +56,19 @@ export class ProjectService {
       const rows = await this.projects.list(tx);
       const own = canManageProjects(context.member)
         ? undefined
-        : new Set(await this.projects.idsOfMember(tx, context.userId));
+        : await this.projects.assignmentsOfMember(tx, context.userId);
       const visible = own === undefined ? rows : rows.filter((row) => own.has(row.id));
       const cabinets = await this.projects.cabinetIdsByProject(tx);
-      return visible.map((row) => ({ ...row, cabinetIds: cabinets.get(row.id) ?? [] }));
+      return visible.map((row) => ({
+        ...row,
+        cabinetIds: cabinets.get(row.id) ?? [],
+        costing:
+          context.member.companyType === "owner"
+            ? "offers"
+            : costProjectAccess(row.status, own?.get(row.id))
+              ? "firm"
+              : null,
+      }));
     });
   }
 

@@ -40,6 +40,10 @@ const TENANCY = new Set(["tenant", "tenant_member", "company"]);
  * Ereignis und lädt den Bereich einmal (ADR 0001 Abschnitt 5). Inhalte kommen immer über die REST-API.
  */
 export function invalidationsFor(tenantId: string, event: LiveEvent): ReadonlyArray<Invalidation> {
+  const costing: Invalidation = { kind: "prefix", key: [...structureKey(tenantId), "costing"] };
+  if (["price_book", "cost_estimate", "customer_offer"].includes(event.entity)) {
+    return [costing];
+  }
   const handover: Invalidation = { kind: "prefix", key: handoverKey(tenantId) };
   const review: Invalidation = { kind: "prefix", key: reviewsKey(tenantId) };
   if (event.entity === "field_device_lock") {
@@ -73,14 +77,18 @@ export function invalidationsFor(tenantId: string, event: LiveEvent): ReadonlyAr
     event.entity === "function_block" ||
     event.entity === "function_report"
   ) {
-    return [{ kind: "devices", tenantId }, handover];
+    const refresh: Array<Invalidation> = [{ kind: "devices", tenantId }, handover];
+    if (event.entity === "function_report") {
+      refresh.push(costing);
+    }
+    return refresh;
   }
   if (event.entity === "label_profile") {
     return [{ kind: "prefix", key: labelKey(tenantId) }];
   }
   const materials: Invalidation = { kind: "prefix", key: materialKey(tenantId) };
   if (event.entity === "article" || event.entity === "material_report") {
-    return [materials];
+    return event.entity === "material_report" ? [materials, costing] : [materials];
   }
   if (event.entity === "project_schematic") {
     return [
@@ -107,6 +115,7 @@ export function invalidationsFor(tenantId: string, event: LiveEvent): ReadonlyAr
       { kind: "prefix", key: ["tenant", tenantId, "members"] },
       { kind: "prefix", key: ["tenant", tenantId, "companies"] },
       { kind: "prefix", key: ["me", "tenants"] },
+      costing,
       materials,
     ];
   }

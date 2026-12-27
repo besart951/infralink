@@ -157,6 +157,7 @@ export async function recordLiveEvent(
   await tx.insert(domainEvents).values({
     tenantId: event.tenantId,
     actorId: event.actorId,
+    projectId: "projectId" in event.visibility ? event.visibility.projectId : undefined,
     visibility: event.visibility.kind,
     visibilityId: "id" in event.visibility ? event.visibility.id : undefined,
     entity: event.entity,

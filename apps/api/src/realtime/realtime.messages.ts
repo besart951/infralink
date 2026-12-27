@@ -42,6 +42,6 @@ export function toLiveEvent(row: DomainEventRow): LiveEvent {
     changedFields: row.changedFields ?? [],
     scope: row.scope,
     actorId: row.actorId,
-    visibility: visibilityOf(row.visibility, row.visibilityId),
+    visibility: visibilityOf(row.visibility, row.visibilityId, row.projectId),
   };
 }

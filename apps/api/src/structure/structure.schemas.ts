@@ -356,6 +356,8 @@ export const cabinetDetailSchema = cabinetSummarySchema.extend({
 });
 
 export const projectSchema = z.object({
+  /** FA-820 · Sicht des aktuellen Kontos in der Projektliste. */
+  costing: z.enum(["offers", "firm"]).nullable().optional(),
   id: z.uuid(),
   name: z.string(),
   phase: z.enum(PROJECT_PHASES),

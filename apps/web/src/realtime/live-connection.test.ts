@@ -7,7 +7,7 @@ class FakeSocket implements LiveSocket {
   readyState = 1;
   readonly sent: Array<string> = [];
   private readonly messages: Array<(event: MessageEvent) => void> = [];
-  private readonly closes: Array<() => void> = [];
+  private readonly closes: Array<(code: number) => void> = [];
 
   send(data: string): void {
     this.sent.push(data);
@@ -18,12 +18,15 @@ class FakeSocket implements LiveSocket {
   }
 
   addEventListener(type: "message", listener: (event: MessageEvent) => void): void;
-  addEventListener(type: "close", listener: () => void): void;
-  addEventListener(type: "message" | "close", listener: (event: MessageEvent) => void): void {
+  addEventListener(type: "close", listener: (e: CloseEvent) => void): void;
+  addEventListener(
+    ...args: ["message", (event: MessageEvent) => void] | ["close", (event: CloseEvent) => void]
+  ) {
+    const [type, listener] = args;
     if (type === "message") {
       this.messages.push(listener);
     } else {
-      this.closes.push(() => listener(new MessageEvent("close")));
+      this.closes.push((code) => listener(new CloseEvent("close", { code })));
     }
   }
 
@@ -33,9 +36,9 @@ class FakeSocket implements LiveSocket {
     }
   }
 
-  emitClose(): void {
+  emitClose(code = 1000): void {
     for (const listener of this.closes) {
-      listener();
+      listener(code);
     }
   }
 }
@@ -100,5 +103,21 @@ test("T-13: Nach Zuklappen die ausstehende Sperre erst nach Bestätigung freigeb
   connection.send(lock);
   socket.emitMessage(result);
   expect(socket.sent).toHaveLength(4);
+  connection.stop();
+});
+
+test("FA-820 · Entzogene Mitgliedschaft meldet Zugriffssperre beim Schliessen des Sockets", () => {
+  const socket = new FakeSocket();
+  const connection = new LiveConnection("ws://x/realtime", () => socket);
+  const observations: Array<boolean> = [];
+  connection.onStatus((status) => {
+    if (status === "offline") {
+      observations.push(connection.accessLost);
+    }
+  });
+  connection.start();
+  socket.emitMessage({ type: "ready", cursor: "900:12", userId: "u" });
+  socket.emitClose(4403);
+  expect(observations).toEqual([true]);
   connection.stop();
 });
