@@ -12,6 +12,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { LabelDialog } from "../labels/DeviceLabels.tsx";
 import { DeviceSiteButton } from "../schematics/PlanPortfolio.tsx";
 import type { DeviceDetailDto, DeviceSummaryDto, ObjectRowDto } from "../../api/device-queries.ts";
 import { deviceDetailQuery } from "../../api/device-queries.ts";
@@ -80,8 +81,11 @@ function isElement(target: EventTarget): target is Element {
   return "nodeType" in target && target.nodeType === Node.ELEMENT_NODE;
 }
 
-// Scrollen und Textauswahl in der Objekttabelle brauchen keine Gerätesperre (FA-706).
-function isTableReading(target: EventTarget) {
+// Beschriftungen, Scrollen und Textauswahl in der Objekttabelle brauchen keine Gerätesperre (FA-706).
+function isOutsideDeviceEditing(target: EventTarget) {
+  if (isElement(target) && target.closest("[data-device-information]")) {
+    return true;
+  }
   return (
     isElement(target) &&
     target.closest(".app-object-scroll") !== null &&
@@ -186,6 +190,7 @@ export function DeviceList({
   actions,
   userId,
 }: Props) {
+  const [labelsFor, openLabels] = useState<string>();
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   return (
     <div className="app-device-list" aria-busy={saving}>
@@ -227,6 +232,7 @@ export function DeviceList({
           >
             <DeviceFlags device={device} userId={userId} />
             <DeviceBody
+              onLabels={openLabels}
               saving={saving}
               phaseLocked={phaseLocked}
               target={target?.deviceId === device.id ? target : undefined}
@@ -245,6 +251,12 @@ export function DeviceList({
           </FieldDeviceRow>
         );
       })}
+      {labelsFor ? (
+        <LabelDialog
+          scope={{ tenantId, controllerId, deviceId: labelsFor }}
+          close={() => openLabels(undefined)}
+        />
+      ) : null}
     </div>
   );
 }
@@ -260,6 +272,7 @@ function canEditObject(
 }
 
 function DeviceBody({
+  onLabels,
   saving,
   phaseLocked,
   target,
@@ -273,6 +286,7 @@ function DeviceBody({
 }: {
   readonly tenantId: string;
   readonly controllerId: string;
+  readonly onLabels: (id: string) => void;
   readonly device: DeviceSummaryDto;
   readonly draft: ListDraft<DraftField>;
   readonly phaseLocked: boolean;
@@ -663,7 +677,7 @@ function DeviceBody({
         if (
           holder === undefined &&
           event.target !== event.currentTarget &&
-          !isTableReading(event.target)
+          !isOutsideDeviceEditing(event.target)
         ) {
           lock.handlers.onFocus(event);
         }
@@ -676,14 +690,18 @@ function DeviceBody({
           lock.handlers.onBlur(event);
         }
       }}
-      onInput={holder === undefined ? lock.handlers.onInput : undefined}
+      onInput={(event) => {
+        if (holder === undefined && !isOutsideDeviceEditing(event.target)) {
+          lock.handlers.onInput();
+        }
+      }}
       onKeyDown={(event) => {
-        if (holder === undefined && !isTableReading(event.target)) {
+        if (holder === undefined && !isOutsideDeviceEditing(event.target)) {
           lock.handlers.onKeyDown();
         }
       }}
       onPointerDown={(event) => {
-        if (holder === undefined && !isTableReading(event.target)) {
+        if (holder === undefined && !isOutsideDeviceEditing(event.target)) {
           lock.handlers.onPointerDown();
         }
       }}
@@ -760,6 +778,9 @@ function DeviceBody({
       ) : null}
       <div className="app-row-actions">
         {links}
+        <Button size="sm" data-device-information="" onClick={() => onLabels(device.id)}>
+          Beschriftungen anzeigen
+        </Button>
         <DeviceSiteButton tenantId={tenantId} deviceId={device.id} name={device.name} />
       </div>
       {data.findings.length === 0 ? null : (

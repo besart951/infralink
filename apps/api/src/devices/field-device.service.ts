@@ -229,6 +229,7 @@ export type ControllerAccess = {
   readonly controller: ControllerRow;
   readonly role: Role;
   readonly deviceNames: ReadonlyMap<string, string>;
+  readonly deviceRows: ReadonlyArray<FieldDeviceRow & { readonly plantCode: number }>;
 };
 
 /** Stand eines Controllers für Prüfen und Revisionen (Pflichtenheft 2.4, 4.7). */
@@ -1999,8 +2000,13 @@ export class FieldDeviceService {
     if (!scope.ok) {
       return scope;
     }
-    const { names } = await this.deviceNames(tx, scope.value);
-    return ok({ controller: scope.value.controller, role: scope.value.role, deviceNames: names });
+    const { names, rows } = await this.deviceNames(tx, scope.value);
+    return ok({
+      controller: scope.value.controller,
+      role: scope.value.role,
+      deviceNames: names,
+      deviceRows: rows,
+    });
   }
 
   /**

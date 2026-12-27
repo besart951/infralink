@@ -1,3 +1,5 @@
+import { labelProfiles } from "./labels.ts";
+export * from "./labels.ts";
 import { projectSchematics } from "./schematics.ts";
 import { b5References } from "./b5-reference.ts";
 import { exportJobs } from "./exports.ts";
@@ -71,6 +73,7 @@ export const schema = {
   exportJobs,
   projects,
   projectSchematics,
+  labelProfiles,
   projectControlCabinets,
   projectTemplates,
   projectTemplateRevisions,

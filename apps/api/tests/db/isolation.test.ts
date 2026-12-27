@@ -603,6 +603,8 @@ describe("Metatest: jede Tabelle ist mandantengetrennt", () => {
       ["controller_revision", "S,I"],
       // FA-801: Nur Planstand, Verknüpfungen und Version sind änderbar.
       ["project_schematic", "S,I"],
+      // FA-815: Ergänzen statt Ändern einer veröffentlichten Fassung.
+      ["label_profile", "S,I"],
     ]);
     const wrong = rows.filter((row) => row.privileges !== (exceptions.get(row.table) ?? "S,I,U,D"));
     expect(wrong).toEqual([]);
