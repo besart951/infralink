@@ -10,7 +10,7 @@ export type ControllerScope = { tenantId: string; controllerId: string };
 export type Wiring = paths[typeof path]["get"]["responses"][200]["content"]["application/json"];
 export type ModuleInput = Wiring["modules"][number];
 export type ChannelInput = ModuleInput["channels"][number];
-const controllerParams = ({ tenantId, controllerId }: ControllerScope) => ({
+export const controllerParams = ({ tenantId, controllerId }: ControllerScope) => ({
   path: { controllerId },
   header: tenantHeader(tenantId),
 });

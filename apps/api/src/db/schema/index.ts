@@ -2,6 +2,10 @@ import { hardwarePlans } from "./hardware.ts";
 export * from "./hardware.ts";
 import { hardwareReductions } from "./hardware-reductions.ts";
 export * from "./hardware-reductions.ts";
+import { functionBlocks } from "./function-blocks.ts";
+export * from "./function-blocks.ts";
+import { functionReports } from "./function-reports.ts";
+export * from "./function-reports.ts";
 import { labelProfiles } from "./labels.ts";
 export * from "./labels.ts";
 import { projectSchematics } from "./schematics.ts";
@@ -79,6 +83,8 @@ export const schema = {
   projectSchematics,
   hardwarePlans,
   hardwareReductions,
+  functionBlocks,
+  functionReports,
   labelProfiles,
   projectControlCabinets,
   projectTemplates,
