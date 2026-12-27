@@ -284,3 +284,27 @@
   ) {
   font-family: var(--font-mono);
 }
+
+.app-eng-route {
+  container-type: inline-size;
+}
+.app-eng-route > .il-field {
+  display: none;
+}
+@container (width<37rem) {
+  .app-eng-route > .il-field {
+    display: flex;
+  }
+  .app-eng-route > nav {
+    display: none;
+  }
+}
+@media (pointer: coarse) {
+  .app-engineering :is(.il-btn, .il-input, .il-select, .app-inspect-choices label) {
+    min-block-size: calc(var(--space-indent) + var(--space-1));
+    min-inline-size: calc(var(--space-indent) + var(--space-1));
+  }
+  .app-engineering :is(.il-input, .il-select) {
+    font-size: 1rem;
+  }
+}

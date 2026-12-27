@@ -49,3 +49,9 @@ Ein **Materialauszug** hält je Projekt die Zuordnungen und die daraus berechnet
 ## Kalkulation und Offerte
 
 Die **Preis- und Leistungsliste** ist eine firmeninterne Fassung mit Gültigkeit und Quellenangabe. Die **Kalkulation** friert die gewählten Preise, eigenen Ansätze, Mengen und den Rechenweg ein. Ein **Budget** ist die vereinfachte Kalkulation aus frei bezeichneten Beträgen. Eine **Offerte** umfasst nur die ausdrücklich zur Weitergabe an den Bauherrn bestätigte Verkaufssicht. Ein **Nachtrag** zeigt die Änderung gegenüber einer bereits freigegebenen Offerte derselben Firma und desselben Projekts.
+
+## Vor-Ort-Prüfung
+
+Ein **Prüfpunkt** ist ein einzeln beurteilbarer Eintrag einer gespeicherten SPS-Übergabe. Ein Feldgerät, sein BACnet-Objekt und jeder einzelne Anschluss sind getrennte Prüfpunkte.
+
+Ein **Prüfprotokoll** gehört zu genau einer Übergabe. Jede Sammelspeicherung erhält eine fortlaufende **Prüfstandsnummer** innerhalb dieses Protokolls. Eine **Nachprüfung** ist ein weiterer Eintrag zum selben Prüfpunkt. Der damalige Befund bleibt im Verlauf sichtbar.

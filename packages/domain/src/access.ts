@@ -13,8 +13,8 @@ export const PROJECT_ACCESS = ["edit", "read-only"] as const;
 /** Zuweisung zu einem Projekt: mit den Rechten der eigenen Rolle oder nur lesend. */
 export type ProjectAccess = (typeof PROJECT_ACCESS)[number];
 
-/** FA-820 · Externe Firmen sehen die eigenen internen Stände nur im offenen Projekt mit Bearbeitungszugriff. */
-export function costProjectAccess(status: ProjectStatus, access: ProjectAccess | undefined) {
+/** FA-820, FA-821 · Freigegebener Projektzugriff für Bearbeitende am offenen Projekt. */
+export function activeProjectAccess(status: ProjectStatus, access: ProjectAccess | undefined) {
   return status === "open" && access === "edit";
 }
 

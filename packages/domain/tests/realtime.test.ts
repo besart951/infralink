@@ -61,3 +61,14 @@ test("FA-820 T-27 · Firmeninterne Ereignisse bleiben bei der Firma. Bauherr erh
   expect(canSeeEvent(other, released)).toBe(false);
   expect(canSeeEvent(owner, visibilityOf("cost", null, null))).toBe(false);
 });
+
+test("FA-821 · T-28 · Prüfstand nur mit dem aktuellen Bearbeitungszugriff auf genau dieses Projekt und den Schrank", () => {
+  const reader = viewer({}, ["c"]);
+  const tester = { ...reader, inspectionCabinets: new Map([["p1", new Set(["c"])]]) };
+  const event = visibilityOf("inspection", "c", "p1");
+  expect(canSeeEvent(tester, event)).toBe(true);
+  expect(canSeeEvent(reader, event)).toBe(false);
+  expect(canSeeEvent(viewer({ companyType: "owner" }), event)).toBe(true);
+  expect(canSeeEvent(tester, visibilityOf("inspection", "c", "p2"))).toBe(false);
+  expect(canSeeEvent(tester, visibilityOf("inspection", "other", "p1"))).toBe(false);
+});

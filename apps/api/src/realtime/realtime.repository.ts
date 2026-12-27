@@ -1,4 +1,4 @@
-import { costProjectAccess } from "@infralink/domain";
+import { activeProjectAccess } from "@infralink/domain";
 import type { PresenceEntry } from "@infralink/domain";
 import { Injectable } from "@nestjs/common";
 import { and, eq, gt, inArray, isNotNull, lte, sql } from "drizzle-orm";
@@ -17,6 +17,7 @@ import {
 } from "../db/schema/index.ts";
 
 export type ViewerScope = {
+  readonly inspectionCabinets: ReadonlyMap<string, ReadonlySet<string>>;
   readonly costProjectIds: ReadonlySet<string>;
   readonly projectIds: ReadonlySet<string>;
   readonly cabinetIds: ReadonlySet<string>;
@@ -52,6 +53,7 @@ export class RealtimeRepository {
         : await tx
             .select({
               id: projectControlCabinets.controlCabinetId,
+              projectId: projectControlCabinets.projectId,
               groupId: controlCabinets.buildingGroupId,
             })
             .from(projectControlCabinets)
@@ -60,11 +62,22 @@ export class RealtimeRepository {
               eq(controlCabinets.id, projectControlCabinets.controlCabinetId),
             )
             .where(inArray(projectControlCabinets.projectId, projectIds));
+    const active = new Set(
+      projects.filter((p) => activeProjectAccess(p.status, p.access)).map((p) => p.id),
+    );
+    const inspectionCabinets = new Map<string, Set<string>>();
+    for (const { id, projectId } of cabinets) {
+      if (!active.has(projectId)) {
+        continue;
+      }
+      const inProject = inspectionCabinets.get(projectId) ?? new Set<string>();
+      inProject.add(id);
+      inspectionCabinets.set(projectId, inProject);
+    }
     return {
+      inspectionCabinets,
       projectIds: new Set(projectIds),
-      costProjectIds: new Set(
-        projects.filter((p) => costProjectAccess(p.status, p.access)).map((p) => p.id),
-      ),
+      costProjectIds: active,
       cabinetIds: new Set(cabinets.map((row) => row.id)),
       buildingGroupIds: new Set(cabinets.map((row) => row.groupId)),
     };

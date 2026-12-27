@@ -34,6 +34,7 @@ export function RealtimeProvider({
     const stopRights = connection.onStatus((status) => {
       if (status === "offline" && connection.accessLost) {
         void queryClient.resetQueries({ queryKey: ["tenant", tenantId, "structure", "costing"] });
+        void queryClient.resetQueries({ queryKey: ["tenant", tenantId, "structure", "handovers"] });
         void queryClient.invalidateQueries({ queryKey: ["me", "tenants"] });
         void queryClient.invalidateQueries({ queryKey: ["session"] });
       }

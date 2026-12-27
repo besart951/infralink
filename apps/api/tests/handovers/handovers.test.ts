@@ -189,4 +189,16 @@ test("FA-818 T-25 · Vorschau, Berechtigungen, Arbeits- und SPS-Revision sichern
     name: "Übernahme ohne Projekt",
     revisionNumber: 1,
   });
+  // FA-821 · Bei einer SPS ohne aktuelles Projekt bleibt die globale Revision lesbar.
+  const globalProtocol = controllerPath + "/inspections/" + summary.history[0]?.id;
+  expect((await h.call(owner, "get", globalProtocol).expect(200)).body).toMatchObject({
+    editable: false,
+  });
+  await h
+    .call(owner, "post", globalProtocol, {
+      changes: [
+        { key: "device/" + device.id, outcome: "passed", note: "", previous: 0, jpeg: null },
+      ],
+    })
+    .expect(403);
 });

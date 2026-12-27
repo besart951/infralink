@@ -38,6 +38,7 @@ export const spsHandovers = pgTable(
       "sps_handover_scope_ck",
       sql`${t.projectId} is not null or ${t.revisionNumber} is not null`,
     ),
+    unique("sps_handover_source_uq").on(t.tenantId, t.controllerId, t.id),
     unique("sps_handover_version_uq").on(t.tenantId, t.projectId, t.controllerId, t.version),
     foreignKey({
       name: "sps_handover_project_fk",
