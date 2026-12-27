@@ -1,0 +1,3 @@
+ALTER TABLE "sps_handover" ALTER COLUMN "project_id" DROP NOT NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX "sps_handover_global_uq" ON "sps_handover" USING btree ("tenant_id","controller_id","version") WHERE "sps_handover"."project_id" is null;--> statement-breakpoint
+ALTER TABLE "sps_handover" ADD CONSTRAINT "sps_handover_scope_ck" CHECK ("sps_handover"."project_id" is not null or "sps_handover"."revision_number" is not null);

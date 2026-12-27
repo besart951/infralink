@@ -605,6 +605,7 @@ describe("Metatest: jede Tabelle ist mandantengetrennt", () => {
       ["project_schematic", "S,I"],
       // FA-815: Ergänzen statt Ändern einer veröffentlichten Fassung.
       ["label_profile", "S,I"],
+      ["sps_handover", "S,I"],
       ["function_report", "S,I"],
       ["function_block", "S,I"],
       ["hardware_reduction", "S,I"],

@@ -26,6 +26,7 @@ import {
   hardwareReductions,
   functionBlocks,
   functionReports,
+  spsHandovers,
   projectSchematics,
   projects,
   rooms,
@@ -65,6 +66,7 @@ export type TenantData = {
   readonly hardwareReductions: ReadonlyArray<Row<typeof hardwareReductions>>;
   readonly functionBlocks: ReadonlyArray<Row<typeof functionBlocks>>;
   readonly functionReports: ReadonlyArray<Row<typeof functionReports>>;
+  readonly spsHandovers: ReadonlyArray<Row<typeof spsHandovers>>;
   readonly projectSchematics: ReadonlyArray<
     Omit<Row<typeof projectSchematics>, "original"> & { readonly originalBase64: string }
   >;
@@ -184,6 +186,7 @@ export class ExportDataRepository {
         .select()
         .from(functionReports)
         .where(eq(functionReports.tenantId, tenantId)),
+      spsHandovers: await tx.select().from(spsHandovers).where(eq(spsHandovers.tenantId, tenantId)),
       projectSchematics: plans.map(({ original, ...plan }) => ({
         ...plan,
         originalBase64: original.toString("base64"),

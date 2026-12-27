@@ -28,6 +28,7 @@ import {
   suggestRevisionName,
 } from "@infralink/domain";
 import { Injectable } from "@nestjs/common";
+import { HandoversService } from "../handovers/handovers.service.ts";
 import { ProjectTemplateService } from "../project-templates/project-template.service.ts";
 import type { ProjectTemplateView } from "../project-templates/project-template.service.ts";
 import { DatabaseClient } from "../db/database.client.ts";
@@ -166,6 +167,7 @@ export class ReviewService {
     private readonly deviceRows: FieldDeviceRepository,
     private readonly controllers: ControllerRepository,
     private readonly reviews: ReviewRepository,
+    private readonly handovers: HandoversService,
     private readonly templates: ProjectTemplateService,
   ) {}
 
@@ -287,6 +289,16 @@ export class ReviewService {
             catalogVersionId: model.value.catalogVersionId,
           },
         });
+        if (
+          !(await this.handovers.freezeRevision(
+            tx,
+            context,
+            { ...review.value, controller: updated.value },
+            created,
+          ))
+        ) {
+          return err({ code: "VERSION_CONFLICT" });
+        }
         revision = summaryOf(created);
       }
       return ok({ status: updated.value.status, version: updated.value.version, revision });

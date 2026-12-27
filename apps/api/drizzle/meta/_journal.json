@@ -239,6 +239,20 @@
       "when": 1798376558023,
       "tag": "0033_function_reports",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1798378491884,
+      "tag": "0034_sps_handovers",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1798379391260,
+      "tag": "0035_sps_global_revision",
+      "breakpoints": true
     }
   ]
 }

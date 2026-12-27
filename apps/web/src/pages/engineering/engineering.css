@@ -183,3 +183,104 @@
 .app-eng-stack legend {
   overflow-wrap: anywhere;
 }
+
+.app-eng-sheet {
+  container-type: inline-size;
+  overflow: auto;
+  max-block-size: 58vh;
+  max-inline-size: 100%;
+}
+.app-eng-sheet .il-table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.app-eng-sheet .il-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+}
+.app-eng-sheet .il-table thead th {
+  background: var(--bg-inset);
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+.app-eng-sheet .il-table tbody th {
+  position: sticky;
+  inset-inline-start: 0;
+  background: var(--bg-panel);
+  color: var(--ink);
+  border-inline-end: thin solid var(--line);
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: inherit;
+  text-align: start;
+}
+.app-eng-sheet .il-table :is(td, th) {
+  padding: var(--space-2) var(--space-3);
+}
+.app-eng-sheet .il-table thead th:first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+}
+.app-eng-sheet .il-table tbody :is(th, td) {
+  max-inline-size: 26rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.app-eng-sheet .il-table td[data-empty="true"] {
+  color: var(--ink-muted);
+  font-style: italic;
+}
+.app-eng-sheet-pick {
+  max-inline-size: 28rem;
+}
+@container (width < 38rem) {
+  .app-eng-sheet .il-table,
+  .app-eng-sheet .il-table :is(tbody, tr, td, th) {
+    display: block;
+    min-inline-size: 0;
+    inline-size: auto;
+    max-inline-size: none;
+  }
+  .app-eng-sheet .il-table thead {
+    display: none;
+  }
+  .app-eng-sheet .il-table tbody th {
+    inset-block-start: 0;
+    z-index: 1;
+    background: var(--bg-inset);
+  }
+  .app-eng-sheet .il-table tbody td {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: var(--space-2);
+  }
+  .app-eng-sheet td::before {
+    content: attr(data-column);
+    color: var(--ink-muted);
+    font-style: normal;
+  }
+  .app-eng-sheet tr {
+    margin-block-end: var(--space-3);
+  }
+}
+
+.app-eng-sheet
+  [data-column]:is(
+    [data-column="Klemme"],
+    [data-column="Object Name"],
+    [data-column="GA-Gerät"],
+    [data-column="Feldgerät"],
+    [data-column="BMK"],
+    [data-column="Plan-BMK"],
+    [data-column="Kanal"],
+    [data-column="Teil"],
+    [data-column="Apparat"],
+    [data-column="Objektadresse"],
+    [data-column="Referenzobjekt"],
+    [data-column="Anlage"],
+    [data-column="Vorlage"]
+  ) {
+  font-family: var(--font-mono);
+}

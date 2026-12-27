@@ -37,3 +37,5 @@ Begriffe für den Weg vom Prinzipschema zur geprüften GA-Objektliste. Das [Glos
 ## Funktionsbaustein und Funktionsbeschrieb
 
 Ein **Funktionsbaustein** ist eine aus einer geprüften Fachquelle freigegebene Vorlage für Text, Parameter, Gerätebezüge und Prüfschritte. Der **Funktionsbeschrieb** verbindet die gewählten Fassungen in einem Projekt mit Texten, Werten und bestätigten Datenpunkten einer SPS. Ein offener Parameter ist keine Null. Ein Prüfschritt ist noch kein Prüfergebnis.
+
+**SPS-Übergabe** (FA-818). Eine wiederholbare Zusammenstellung aus Projekt- und SPS-Daten. Ein Prüfstand erhält eine eigene Nummer. Der bei Freigabe und Abnahme erzeugte Stand trägt zusätzlich die zugehörige SPS-Revision. B5 und EDE bleiben eigenständige Ausgaben.

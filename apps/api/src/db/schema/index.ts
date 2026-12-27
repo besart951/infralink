@@ -6,6 +6,8 @@ import { functionBlocks } from "./function-blocks.ts";
 export * from "./function-blocks.ts";
 import { functionReports } from "./function-reports.ts";
 export * from "./function-reports.ts";
+import { spsHandovers } from "./sps-handovers.ts";
+export * from "./sps-handovers.ts";
 import { labelProfiles } from "./labels.ts";
 export * from "./labels.ts";
 import { projectSchematics } from "./schematics.ts";
@@ -85,6 +87,7 @@ export const schema = {
   hardwareReductions,
   functionBlocks,
   functionReports,
+  spsHandovers,
   labelProfiles,
   projectControlCabinets,
   projectTemplates,
