@@ -572,6 +572,7 @@ Die Zielwerte sind von der MTE bestätigt. Lizenz- und Hostingmodell sind entsch
 - Audit-Log unveränderlich und für Bauherr/MTE einsehbar; Planer und Unternehmer sehen die Historie nur mit Berechtigung am betreffenden Controller (Projekt- oder Schrankzugriff mit Schreibrecht), reine Leserechte nicht (FA-704, geklärt am 9.12.2026)
 - Einhaltung von Schweizer DSG; personenbezogene Daten beschränken sich auf Benutzerkonten
 - Backups täglich, Wiederherstellung getestet; Datenverlust höchstens 24 h, Wiederherstellung innert 8 h
+- Für die Wiederanlaufprobe zählt die Zeit vom Ausfall des Dienstes bis zur bestätigten Benutzbarkeit einschliesslich Anmeldung, Berechtigungen, Revisionen und Exporten. Verlorene Änderungen seit dem gesicherten Stand sind einzeln abzugleichen. Lokale Probe und Betriebsnachweis bleiben getrennt (T-37).
 
 ### 7.3 Benutzerfreundlichkeit
 
@@ -655,6 +656,7 @@ Referenz für alle Tests ist Schaltschrank 228 1111 00 «Klimazentrale Busgate S
 | T-34 | [#143](https://github.com/besart951/infralink/issues/143) · GMS-Rückvergleich am freigegebenen Prüfstand | FA-825 · Gleich viele Objekte mit vertauschten Zuständen sind ein Fehler. Fehlende und zusätzliche Schlüssel, falsche Namen, Einheit, SPS, Dubletten, Rollen, alte Vorschau und Nachtest prüfen. Lokale Übereinstimmung erfüllt T-12 nicht. |
 | T-35 | [#145](https://github.com/besart951/infralink/issues/145) · Pilotprotokoll und Konflikt bei 228 2111 | FA-826 · Testrollen und echte Zuständigkeiten trennen. Zwei Stände und die Kontrollkopie belegen. Fremden Schrank 228 4611 00 als Konflikt melden, Zuordnung unverändert lassen. Klärung, Abbruch, Rückfall, Wiederaufnahme, Rechte, Paralleländerungen und Projektgrenzen prüfen. |
 | T-36 | [#147](https://github.com/besart951/infralink/issues/147) · Abnahmereife bei offenen Belegen | FA-827 · 70,1 Sekunden beim B5-Import scheitern. Fehlversuch und Nachtest nebeneinander prüfen. Ein lokaler Lauf, ein fehlender Betriebsnachweis oder ein abweichendes GMS sperren eine positive Bewertung auch per API. Die drei Fachentscheide und ein späterer Rückschritt bleiben erkennbar. |
+| T-37 | [#93](https://github.com/besart951/infralink/issues/93) · Gesamtausfall auf isolierter Pilotkopie | Auf leerem Ersatzcluster aus verschlüsselter Sicherung wiederherstellen. Web, API, frische Anmeldung, Schreib- und Leserechte, Revision und unveränderter Export sind nachgewiesen. Fehlende Änderungen, Sicherungszeit, Ausfall und vollständige Wiederaufnahme sind erfasst. Datenverlust höchstens 24 h, Gesamtdauer höchstens 8 h. | Kapitel 7.2 und 7.5, FA-103, FA-104, FA-703 |
 
 ### 8.2 Validierung
 
