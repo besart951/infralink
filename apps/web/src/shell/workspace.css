@@ -256,9 +256,33 @@
 .app-catalog .il-panel-title {
   font-size: var(--text-label);
 }
+.app-catalog :is(.il-panel-sub, .app-catalog-version, .app-panel-count) {
+  font-variant-numeric: tabular-nums;
+}
 .app-catalog .il-panel-sub {
   overflow-wrap: anywhere;
   font-size: var(--text-micro);
+}
+.app-catalog .il-panel-header:has(> .app-catalog-version) {
+  display: block;
+  padding-block-end: var(--space-1);
+}
+.app-catalog-version {
+  font-size: var(--text-note);
+  color: var(--ink-muted);
+  overflow-wrap: anywhere;
+}
+.app-catalog-version summary {
+  cursor: pointer;
+  color: var(--accent-ink);
+  line-height: var(--size-control-sm);
+}
+.app-catalog-version summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.app-catalog-version p {
+  margin: var(--space-1) 0 var(--space-2);
 }
 .app-catalog .app-panel-search {
   padding-block: var(--space-3) var(--space-1);
