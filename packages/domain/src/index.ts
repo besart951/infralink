@@ -21,6 +21,7 @@ export * from "./realtime.ts";
 export * from "./revision.ts";
 export * from "./b5.ts";
 export * from "./ede.ts";
+export * from "./instance-match.ts";
 export * from "./b5-reference.ts";
 export * from "./b5-counters.ts";
 export * from "./project-template.ts";

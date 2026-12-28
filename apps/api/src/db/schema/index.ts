@@ -22,6 +22,8 @@ import { inspectionRounds } from "./inspection-rounds.ts";
 export * from "./inspection-rounds.ts";
 import { inspectionPhotos } from "./inspection-photos.ts";
 export * from "./inspection-photos.ts";
+import { instanceImports } from "./instance-imports.ts";
+export * from "./instance-imports.ts";
 import { acceptanceEntries } from "./acceptance-entries.ts";
 export * from "./acceptance-entries.ts";
 import { labelProfiles } from "./labels.ts";
@@ -112,6 +114,7 @@ export const schema = {
   inspectionRounds,
   inspectionPhotos,
   acceptanceEntries,
+  instanceImports,
   labelProfiles,
   projectControlCabinets,
   projectTemplates,

@@ -1,0 +1,131 @@
+.app-ede {
+  min-inline-size: 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  font-size: var(--text-body);
+}
+.app-ede :where(summary, label) {
+  cursor: pointer;
+}
+.app-ede .app-fieldset {
+  min-inline-size: 0;
+}
+.app-ede summary {
+  font-weight: 500;
+  padding-block: var(--space-1);
+}
+.app-ede code {
+  font-family: var(--font-mono);
+  white-space: pre-wrap;
+}
+.app-ede :where(p, ul) {
+  margin-block: var(--space-1);
+}
+.app-ede .app-table-scroll {
+  max-block-size: 46dvh;
+}
+.app-ede .il-table :is(td, th) {
+  white-space: normal;
+  font-family: var(--font-sans);
+  font-size: var(--text-note);
+  text-transform: none;
+  letter-spacing: normal;
+  min-inline-size: 6ch;
+}
+.app-ede .il-table :is(td, th):first-child {
+  padding-inline-start: var(--space-2);
+}
+.app-ede .il-table td:nth-child(2) {
+  min-inline-size: 20ch;
+  font-family: var(--font-mono);
+}
+.app-ede .il-table thead th {
+  position: sticky;
+  inset-block-start: 0;
+  background: var(--bg-inset);
+  z-index: 1;
+}
+.app-ede .app-ede-target {
+  white-space: normal;
+  text-align: start;
+  font-family: var(--font-mono);
+  block-size: auto;
+  padding-block: var(--space-2);
+  justify-content: start;
+}
+.app-ede-submit {
+  padding: var(--space-2);
+  background: var(--accent-soft);
+  border-radius: var(--radius-md);
+}
+.app-ede-submit > span {
+  flex: 1 1 24ch;
+}
+.app-ede .il-btn {
+  min-block-size: var(--size-control);
+  white-space: normal;
+}
+.app-ede .app-form-row > * {
+  min-inline-size: 0;
+}
+.app-ede .app-actions {
+  flex-wrap: wrap;
+}
+.app-ede .app-list-toolbar > * {
+  min-inline-size: 0;
+}
+.app-ede [role="status"]:empty {
+  display: none;
+}
+
+/* Gleiche Tabelle und Reihenfolge. In schmalen Dialogen steht die Beschriftung
+   direkt beim Wert, damit auch Name und Begründung ohne Querscrollen lesbar sind. */
+.app-ede .app-table-scroll {
+  container: ede-list / inline-size;
+}
+@container ede-list (inline-size < 38rem) {
+  .app-ede .app-ede-rows,
+  .app-ede .app-ede-rows :is(tbody, tr, td, th) {
+    display: block;
+  }
+  .app-ede .app-ede-rows thead {
+    position: absolute;
+    clip-path: inset(50%);
+    block-size: 1px;
+    inline-size: 1px;
+    overflow: hidden;
+  }
+  .app-ede .app-ede-rows tbody th {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 1;
+    padding: var(--space-2);
+    background: var(--bg-inset);
+    color: var(--ink);
+  }
+  .app-ede .app-ede-rows tbody th::before {
+    content: attr(data-label) " ";
+  }
+  .app-ede .app-ede-rows tbody td {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    gap: var(--space-1) var(--space-2);
+    min-inline-size: 0;
+    padding: var(--space-2);
+    overflow-wrap: anywhere;
+  }
+  .app-ede .app-ede-rows tbody td::before {
+    content: attr(data-label);
+    grid-row: 1 / span 2;
+    font-family: var(--font-sans);
+    font-weight: 500;
+    color: var(--ink-muted);
+  }
+  .app-ede .app-ede-rows tbody td:nth-child(2) {
+    display: block;
+  }
+  .app-ede .app-ede-rows tbody td:nth-child(2)::before {
+    display: block;
+    margin-block-end: var(--space-1);
+  }
+}

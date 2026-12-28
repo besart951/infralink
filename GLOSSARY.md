@@ -59,3 +59,7 @@ Ein **Prüfprotokoll** gehört zu genau einer Übergabe. Jede Sammelspeicherung 
 **Prüfkriterien** (FA-822) benennen eine gespeicherte SPS-Übergabe, die Fachquelle mit Stand und die je Prüfpunkt zu beurteilenden Prüfarten. Nur die Bauherrschaft kann eine Fassung freigeben.
 
 Ein **Mangel** entsteht bei einem negativen oder blockierten Prüfpunkt oder aus einer manuellen Meldung. Seine Identität bleibt bei einer Nachprüfung erhalten. Eine **Restarbeit** bleibt auch nach der Abnahme offen. Ein begründeter **Bauherrenentscheid** zu einem wesentlichen Mangel erlaubt unter den freigegebenen Kriterien die Abnahme, ohne den Mangel zu schliessen.
+
+Ein **Bestandsabgleich** (FA-823) vergleicht die BACnet-Objekte einer SPS einschliesslich MS/TP mit einem vom Bearbeiter bestätigten SPS- oder Engineering-Auszug. Die Device Instance bezeichnet die SPS. Die Objektinstanz ist eine Nummer innerhalb eines Objekttyps dieser SPS. Die Endung AI01 ist eine Objektadresse innerhalb des Feldgeräts. Die drei Angaben erfüllen unterschiedliche Aufgaben.
+
+Eine **bestätigte Instanzzuordnung** belegt ein konkretes Objekt mit vollständigem Namen, Typ und Nummer auf der SPS. Eine frühere Zuordnung bleibt in der Historie erhalten, wenn sich der Name geändert hat. Eine lokale EDE-Prüfausgabe liefert keinen solchen Beleg.

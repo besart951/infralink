@@ -27,6 +27,31 @@ describe("OpenAPI-Beschreibung im API-Client ist aktuell (ADR 0002)", () => {
       },
     });
   });
+  test("T-32 · Bei Vorschau und Übernahme sind Auszug und Herkunft Pflicht", async () => {
+    const app = await createDocumentationApp();
+    const document = createOpenApiDocument(app);
+    await app.close();
+    for (const [task, required] of [
+      ["preview", ["file", "source"]],
+      ["apply", ["file", "source", "decision"]],
+    ] as const) {
+      expect(
+        document.paths["/controllers/{id}/instances/" + task]?.post?.requestBody,
+      ).toMatchObject({
+        content: {
+          "multipart/form-data": {
+            schema: {
+              required,
+              properties: {
+                file: { type: "string", format: "binary" },
+                source: { type: "string" },
+              },
+            },
+          },
+        },
+      });
+    }
+  });
   test("packages/api-client/openapi.json entspricht den Endpunkten", async () => {
     const app = await createDocumentationApp({ development: true });
     const document = createOpenApiDocument(app);

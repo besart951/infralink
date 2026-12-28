@@ -153,3 +153,24 @@ node apps/api/tests/exports/t12-cli.ts /pfad/quelle.json /pfad/ziel.json
 T-12 nur bei nachweislich vollständigem und fehlerfreiem Import ohne Nacharbeit, deckungsgleichem Bestand und
 dokumentierter Bestätigung des Integrators abschliessen. Nachweis in #143 und #147
 verlinken. Eine grüne automatisierte Prüfung allein lässt die Abnahme offen.
+
+## Programmierte Instanzen prüfen (FA-823)
+
+1. Im Kopf der geöffneten SPS «Instanzen» wählen. Für die Vorschau einen bestätigten Auszug aus der laufenden Steuerung oder dem Engineering verwenden. Die eigene EDE-Prüfausgabe enthält gegebenenfalls nur Vorschläge.
+2. Art und Stand angeben, die JSON-Datei wählen und die Herkunft bestätigen. Die Vorschau vergleicht vollständige Namen, Typ und Device Instance. Angaben in der Datei bleiben exakt erhalten, auch Leerzeichen und Grossschreibung.
+3. MTE und in der Ausführung auch berechtigte Unternehmer können eindeutige Zeilen gemeinsam bestätigen. Planer können im Entwurf die Vorschau prüfen. Bei einer Änderung eine Position und den vollständigen Zielnamen wählen, den bisherigen und neuen Wert prüfen und die Zuordnung begründen. Widersprüchliche oder fehlende Zeilen fachlich klären. Ein Wechsel der Quelle oder ein veralteter Arbeitsstand erfordert eine neue Vorschau.
+4. Die Historie zeigt den Stand jeder Übernahme, die Prüfsumme des Originals und die Zuordnung der einzelnen Positionen. Die Ursprungsdatei verbleibt bei der zuständigen Stelle. Weder die Zuordnung noch der technische Rückvergleich bestätigen die Abnahme im Ziel-GMS.
+
+Das interne Austauschformat ist eine UTF-8-JSON-Datei. Beispiel für ein Ventil in BAA mit der programmierten Ausgangsinstanz 27.
+
+```json
+{
+  "controller": "BAA",
+  "deviceInstance": 1501228,
+  "objects": [
+    { "type": "AO", "objectName": "B015_228_2111_BAA_R03Vtl14_AO01", "instanceNumber": 27 }
+  ]
+}
+```
+
+Pro Datei eine SPS samt allfälligen MS/TP-Objekten. Die zulässigen Nummern reichen von 0 bis 4’194’302. Die Reihenfolge ist für die Zuordnung unerheblich. Das Format darf zusätzlich die Felder `unitCode` und `stateTexts` des internen T-12-Vergleichs enthalten. Sie ändern keine B5-Daten. Die GMS-Zielvorgabe bleibt offen.

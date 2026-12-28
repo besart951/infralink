@@ -25643,6 +25643,679 @@
         ]
       }
     },
+    "/controllers/{id}/instances": {
+      "get": {
+        "operationId": "InstancesController_summary",
+        "parameters": [
+          {
+            "name": "x-tenant-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "controller": {
+                      "type": "string"
+                    },
+                    "deviceInstance": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4194302
+                    },
+                    "canEdit": {
+                      "type": "boolean"
+                    },
+                    "canPreview": {
+                      "type": "boolean"
+                    },
+                    "total": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "confirmed": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "history": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "version": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          },
+                          "author": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "sps",
+                              "engineering"
+                            ]
+                          },
+                          "revision": {
+                            "type": "string"
+                          },
+                          "deviceInstance": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 4194302
+                          },
+                          "checksum": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{64}$"
+                          },
+                          "count": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "version",
+                          "createdAt",
+                          "author",
+                          "kind",
+                          "revision",
+                          "deviceInstance",
+                          "checksum",
+                          "count"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "controller",
+                    "deviceInstance",
+                    "canEdit",
+                    "canPreview",
+                    "total",
+                    "confirmed",
+                    "history"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Bestandsabgleich"
+        ]
+      }
+    },
+    "/controllers/{id}/instances/{version}": {
+      "get": {
+        "operationId": "InstancesController_history",
+        "parameters": [
+          {
+            "name": "x-tenant-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "version": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "author": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "sps",
+                        "engineering"
+                      ]
+                    },
+                    "revision": {
+                      "type": "string"
+                    },
+                    "deviceInstance": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4194302
+                    },
+                    "checksum": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
+                    "count": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "assignments": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "position": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "objectId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "targetName": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 512,
+                            "allOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^[^\\p{Cc}\\p{Cs}]+$"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "\\S"
+                              }
+                            ]
+                          },
+                          "sourceName": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 512,
+                            "allOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^[^\\p{Cc}\\p{Cs}]+$"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "\\S"
+                              }
+                            ]
+                          },
+                          "previous": {
+                            "nullable": true,
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 4194302
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "AI",
+                              "AO",
+                              "AV",
+                              "BI",
+                              "BO",
+                              "BV",
+                              "MI",
+                              "MO",
+                              "MV",
+                              "CA",
+                              "EE",
+                              "LP",
+                              "NC",
+                              "SC",
+                              "TL"
+                            ]
+                          },
+                          "instanceNumber": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 4194302
+                          },
+                          "reason": {
+                            "nullable": true,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "position",
+                          "objectId",
+                          "targetName",
+                          "sourceName",
+                          "previous",
+                          "type",
+                          "instanceNumber",
+                          "reason"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "version",
+                    "createdAt",
+                    "author",
+                    "kind",
+                    "revision",
+                    "deviceInstance",
+                    "checksum",
+                    "count",
+                    "assignments"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Bestandsabgleich"
+        ]
+      }
+    },
+    "/controllers/{id}/instances/preview": {
+      "post": {
+        "operationId": "InstancesController_preview",
+        "parameters": [
+          {
+            "name": "x-tenant-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "source": {
+                    "type": "string",
+                    "description": "JSON mit kind (sps oder engineering), revision und confirmed=true"
+                  }
+                },
+                "required": [
+                  "file",
+                  "source"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "fingerprint": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
+                    "checksum": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
+                    "controller": {
+                      "type": "string"
+                    },
+                    "deviceInstance": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4194302
+                    },
+                    "rows": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "position": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "sourceName": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 512,
+                            "allOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^[^\\p{Cc}\\p{Cs}]+$"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "\\S"
+                              }
+                            ]
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "AI",
+                              "AO",
+                              "AV",
+                              "BI",
+                              "BO",
+                              "BV",
+                              "MI",
+                              "MO",
+                              "MV",
+                              "CA",
+                              "EE",
+                              "LP",
+                              "NC",
+                              "SC",
+                              "TL"
+                            ]
+                          },
+                          "instanceNumber": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 4194302
+                          },
+                          "targetName": {
+                            "nullable": true,
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 512,
+                            "allOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^[^\\p{Cc}\\p{Cs}]+$"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "\\S"
+                              }
+                            ]
+                          },
+                          "previous": {
+                            "nullable": true,
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 4194302
+                          },
+                          "state": {
+                            "type": "string",
+                            "enum": [
+                              "exact",
+                              "confirmed",
+                              "changed",
+                              "unmatched",
+                              "foreign",
+                              "duplicate",
+                              "wrong-type",
+                              "occupied"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "position",
+                          "sourceName",
+                          "type",
+                          "instanceNumber",
+                          "targetName",
+                          "previous",
+                          "state"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "missing": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "objectName": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 512,
+                            "allOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^[^\\p{Cc}\\p{Cs}]+$"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "\\S"
+                              }
+                            ]
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "AI",
+                              "AO",
+                              "AV",
+                              "BI",
+                              "BO",
+                              "BV",
+                              "MI",
+                              "MO",
+                              "MV",
+                              "CA",
+                              "EE",
+                              "LP",
+                              "NC",
+                              "SC",
+                              "TL"
+                            ]
+                          },
+                          "instanceNumber": {
+                            "nullable": true,
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 4194302
+                          }
+                        },
+                        "required": [
+                          "objectName",
+                          "type",
+                          "instanceNumber"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "fingerprint",
+                    "checksum",
+                    "controller",
+                    "deviceInstance",
+                    "rows",
+                    "missing"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Bestandsabgleich"
+        ]
+      }
+    },
+    "/controllers/{id}/instances/apply": {
+      "post": {
+        "operationId": "InstancesController_apply",
+        "parameters": [
+          {
+            "name": "x-tenant-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "source": {
+                    "type": "string",
+                    "description": "JSON mit kind (sps oder engineering), revision und confirmed=true"
+                  },
+                  "decision": {
+                    "type": "string",
+                    "description": "JSON mit fingerprint und choice (bulk oder single mit position, targetName, reason)"
+                  }
+                },
+                "required": [
+                  "file",
+                  "source",
+                  "decision"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "version": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "count": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "version",
+                    "count"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Bestandsabgleich"
+        ]
+      }
+    },
     "/projects/{id}/templates": {
       "get": {
         "operationId": "ProjectTemplateController_list",
