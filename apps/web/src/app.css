@@ -901,6 +901,10 @@ body {
   scroll-padding-inline: var(--space-2);
 }
 
+.app-object-scroll[inert] {
+  opacity: 0.5;
+}
+
 .app-object-scroll:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;

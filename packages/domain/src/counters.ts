@@ -9,10 +9,11 @@ export type ControllerCounters = {
 
 /**
  * Zähler pro Objekttyp (Anzahl Objekte) und pro HW-Punkt (Summe der Anzahlen) eines Controllers,
- * wie Zeile 14 der B5-Liste (FA-553).
+ * wie Zeile 14 der B5-Liste (FA-553). Bei gruppierten Zeilen sind die HW-Punkte
+ * bereits summiert. Nur der Zähler des Objekttyps erhält die Anzahl der Gruppe.
  */
 export function countController(
-  objects: Iterable<Pick<BacnetObject, "type" | "hwPoints">>,
+  objects: Iterable<Pick<BacnetObject, "type" | "hwPoints"> & { readonly objectCount?: number }>,
 ): ControllerCounters {
   const types: Record<BacnetObjectType, number> = {
     AI: 0,
@@ -33,7 +34,7 @@ export function countController(
   };
   const hw: Record<HwPoint, number> = { DO: 0, AO: 0, DI: 0, AI: 0 };
   for (const object of objects) {
-    types[object.type] += 1;
+    types[object.type] += object.objectCount ?? 1;
     for (const point of HW_POINTS) {
       hw[point] += object.hwPoints[point] ?? 0;
     }

@@ -619,6 +619,22 @@ describe("B5-Import (6.2, T-02, ADR 0007)", () => {
       "select apparatus, system_part, status from b4_request",
     );
     expect(request.rows).toEqual([{ apparatus: "Ulh", system_part: "R01", status: "open" }]);
+    // FA-406 · Die Liste erkennt den kanonischen Antrag R01 für das importierte Gerät in R03.
+    const controllerB = await admin.query<{ id: string }>(
+      "select id from sps_controller where letter='B'",
+    );
+    const list = await h.call(
+      owner,
+      "get",
+      "/controllers/" + controllerB.rows[0]?.id + "/field-devices",
+    );
+    expect(list.status).toBe(200);
+    expect(list.body).toMatchObject({
+      devices: expect.arrayContaining([
+        expect.objectContaining({ systemPart: "R03", apparatus: "Ulh", b4: "pending" }),
+        expect.objectContaining({ systemPart: "R03", apparatus: "Vtl", b4: "ok" }),
+      ]),
+    });
     const templates = await admin.query<{ pattern: string }>(
       "select pattern from project_template where project_id = $1 order by pattern",
       [project],
@@ -1095,6 +1111,60 @@ describe("B5-Import (6.2, T-02, ADR 0007)", () => {
     });
     expect(await objectRow(conflict.name + "_AO01")).toBeUndefined();
     expect(await objectRow(other.name + "_AO01")).toBeDefined();
+  });
+
+  test("NFA-105 · T-02 · FA-704 · Fehler einer Objektzeile isoliert nur das zugehörige neue Gerät", async () => {
+    const devices = [61, 62, 63].map((position) => secondValve("ABA", "R02", position));
+    const names = devices.map((device) => device.name + "_AO01");
+    const body = await workbook(secondCabinet(devices));
+    const admin = h.database.admin;
+    const count = async () =>
+      Number(
+        (
+          await admin.query<{ count: string }>(
+            "select count(*) from domain_event where entity='b5_import'",
+          )
+        ).rows[0]?.count,
+      );
+    const before = await count();
+    // Ein Datenbankkonflikt nach positiver Vorschau darf weder Geräte ohne Objekte noch Teilhistorien hinterlassen.
+    const preview = await previewOf(body);
+    await admin.query(
+      "alter table bacnet_object add constraint test_t11_fault check(object_name <> 'B015_228_2112_ABA_R02Vtl62_AO01') not valid",
+    );
+    try {
+      const applied = await applyChoices(owner, body, preview, {
+        default: "infralink",
+        fields: {},
+      });
+      expect(applied).toMatchObject({
+        devices: 2,
+        objects: 2,
+        skipped: [{ name: devices[1]?.name, reason: "CHECK_FAILED" }],
+      });
+      expect(await count()).toBe(before + 1);
+      const rows = await admin.query(`select d.position,o.object_name,
+          (select count(*)::int from audit_log where entity='field_device' and entity_id=d.id and operation='create') devices,
+          (select count(*)::int from audit_log where entity='bacnet_object' and entity_id=o.id and operation='create') objects
+        from field_device d left join bacnet_object o on o.field_device_id=d.id
+        where d.position between 61 and 63 and d.system_part='R02' and d.apparatus='Vtl' order by d.position`);
+      expect(rows.rows).toEqual([
+        { position: 61, object_name: names[0], devices: 1, objects: 1 },
+        { position: 63, object_name: names[2], devices: 1, objects: 1 },
+      ]);
+    } finally {
+      await admin.query("alter table bacnet_object drop constraint test_t11_fault");
+    }
+    expect(b5ImportReportSchema.parse((await applyAs(owner, body)).body).applied).toMatchObject({
+      devices: 1,
+      objects: 1,
+      skipped: [],
+    });
+    expect(b5ImportReportSchema.parse((await applyAs(owner, body)).body).applied).toMatchObject({
+      devices: 0,
+      objects: 0,
+      skipped: [],
+    });
   });
 
   test("Planer: freigegebener Controller nimmt keine neuen Geräte auf", async () => {

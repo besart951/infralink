@@ -1,5 +1,5 @@
 import { ObjectFlagFilters } from "./ObjectFlagFilters.tsx";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vite-plus/test";
@@ -175,6 +175,8 @@ function setup(total = 4, minimal = false) {
   };
   const { rerender } = render(view("a"));
   return {
+    db,
+    rows,
     refresh: () =>
       db.setQueryData([...devicesKey("t", "c"), "objects", { q: "a", offset: 0, limit: 200 }], {
         total,
@@ -185,6 +187,48 @@ function setup(total = 4, minimal = false) {
     filter: (q: string, edit = true) => rerender(view(q, edit)),
   };
 }
+test("FA-552, NFA-102 · Die neue Seitenzahl und der Bereich erscheinen erst mit den neuen Treffern", async () => {
+  const { db, rows } = setup(204);
+  const key = [...devicesKey("t", "c"), "objects", { q: "a", offset: 200, limit: 200 }];
+  db.removeQueries({ queryKey: key, exact: true });
+  const online = onlineManager.isOnline();
+  try {
+    onlineManager.setOnline(false);
+    const list = screen.getByRole("region", { name: "Gefilterte Objekte" });
+    list.scrollTop = 142;
+    fireEvent.click(screen.getByRole("button", { name: "Weiter" }));
+    expect(screen.queryByText("Seite 2 von 2")).toBeNull();
+    expect(screen.queryByText("201–204 von 204 Objekten")).toBeNull();
+    expect(screen.getByText("Seite 2 wird geladen …")).toBeDefined();
+    expect(screen.getByText("Objekte werden geladen …")).toBeDefined();
+    expect(screen.getByRole("button", { name: "Alle bearbeiten …" }).hasAttribute("disabled")).toBe(
+      true,
+    );
+    expect(screen.queryByRole("button", { name: "Öffnen Test1" })).toBeNull();
+    db.setQueryData(key, {
+      total: 204,
+      rows: rows.map((row) => ({ ...row, objectName: row.objectName + "-neu" })),
+    });
+    expect(await screen.findByRole("button", { name: "Öffnen Test1-neu" })).toBeDefined();
+    expect(screen.getByText("Seite 2 von 2")).toBeDefined();
+    expect(screen.getByText("201–204 von 204 Objekten")).toBeDefined();
+    expect(screen.getByRole("region", { name: "Gefilterte Objekte" }).scrollTop).toBe(0);
+  } finally {
+    cleanup();
+    db.clear();
+    onlineManager.setOnline(online);
+  }
+});
+
+test("FA-552 · Bereich und Massenänderung verwenden Schweizer Tausendertrennzeichen", () => {
+  setup(20_000);
+  // Je nach ICU-Version wird der Schweizer Apostroph gerade oder typografisch gesetzt.
+  const total = (20_000).toLocaleString("de-CH");
+  expect(total).toMatch(/^20['’]000$/);
+  expect(screen.getByText(`1–200 von ${total} Objekten`)).toBeDefined();
+  expect(screen.getByRole("button", { name: `Alle ${total} bearbeiten …` })).toBeDefined();
+});
+
 const box = (n: number) => screen.getByRole("checkbox", { name: "Auswählen Test" + n });
 test("FA-514: Bereiche mit Maus und Tastatur markieren, nur die Auswahl übergeben", async () => {
   const { user, bulk } = setup();

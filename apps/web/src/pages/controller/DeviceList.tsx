@@ -192,6 +192,9 @@ export function DeviceList({
 }: Props) {
   const [labelsFor, openLabels] = useState<string>();
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  if (devices.length === 0) {
+    return null;
+  }
   return (
     <div className="app-device-list" aria-busy={saving}>
       <table className="app-device-table">

@@ -790,6 +790,15 @@ describe("MS/TP unter der SPS (FA-209, FA-552)", () => {
       rows: [{ objectName: "B015_228_2111_BBA_R03Vtl14_AO01" }],
     });
     expect((await page(query + "&offset=1")).total).toBe(1);
+    // FA-209, PR-17 · Die fehlenden HW-Angaben betreffen das MS/TP-Blatt.
+    expect(await page(query + "&errors=true&type=AO")).toMatchObject({
+      total: 1,
+      rows: [{ objectName: "B015_228_2111_BBA_R03Vtl14_AO01" }],
+    });
+    expect(await page("?mstpDeviceId=direct&errors=true&type=AO&q=BBA")).toEqual({
+      total: 0,
+      rows: [],
+    });
     expect((await page("?mstpDeviceId=direct&q=BBA")).total).toBe(0);
     expect((await page("?q=BBA")).total).toBe(1);
     expect((await h.call(owner, "get", path + "/objects?mstpDeviceId=invalid")).status).toBe(400);
@@ -1254,10 +1263,10 @@ describe("Leistung (NFA-102)", () => {
         }),
       ]),
     });
-    // 2000 Feldgeräte mit je 10 Objekten. Nur R03Vtl01 hat eine gültige B4-Kombination.
+    // 2000 Feldgeräte mit je 10 Objekten. R03Vtl01 und R03Vtl02 haben eine gültige B4-Kombination.
     await admin.query(
       `insert into field_device (tenant_id, controller_id, plant_id, system_part, apparatus, position, catalog_version_id, template_pattern, template_version, room_number)
-       select $1, $2, $3, case when n=0 then 'R03' else 'A' || lpad((n / 99)::text, 2, '0') end, 'Vtl', n % 99 + 1, $4, 'AaaVtlNN', 1, case when n=0 then '1-146' end
+       select $1, $2, $3, case when n<2 then 'R03' else 'A' || lpad((n / 99)::text, 2, '0') end, 'Vtl', n % 99 + 1, $4, 'AaaVtlNN', 1, case when n<2 then '1-146' end
        from generate_series(0, 1999) n`,
       [h.tenant, controllerC, ids.plant2111, ids.catalog],
     );
@@ -1277,6 +1286,11 @@ describe("Leistung (NFA-102)", () => {
     // PR-13: Das Referenzziel liegt ausserhalb der Suche, aber im selben Gerät.
     await admin.query(
       "update bacnet_object set ref_object = 'AI02' where controller_id=$1 and object_name like '%R03Vtl01_AI03'",
+      [controllerC],
+    );
+    // PR-17 · Nur das ausgefilterte AI02 hat Hardwarepunkte. AI03 hat selbst keine.
+    await admin.query(
+      "update bacnet_object set hw_ai = 3, remark = '??? und ???', alarm_definition = '???' where controller_id=$1 and object_name like '%R03Vtl02_AI02'",
       [controllerC],
     );
     await admin.query("analyze field_device; analyze bacnet_object");
@@ -1302,11 +1316,37 @@ describe("Leistung (NFA-102)", () => {
     expect(objectPageSchema.parse(firstPage.body).total).toBe(20_000);
     expect(objectPageSchema.parse(search.body).total).toBe(990);
     expect(objectPageSchema.parse(lastPage.body).rows).toHaveLength(500);
-    expect(deviceListSchema.parse(list.body).devices).toHaveLength(2000);
+    const deviceList = deviceListSchema.parse(list.body);
+    expect(deviceList.devices).toHaveLength(2000);
+    expect(deviceList.devices.find((device) => device.name.endsWith("_R03Vtl02"))).toMatchObject({
+      objectCount: 10,
+      hwObjectCount: 1,
+      openPlaceholders: 3,
+    });
+    expect(deviceList.counters.types.AI).toBe(20_000);
+    expect(deviceList.counters.hw.AI).toBe(3);
     const reference = await timed(
       `/controllers/${controllerC}/objects?errors=true&q=R03Vtl01_AI03`,
     );
     expect(objectPageSchema.parse(reference.body)).toEqual({ total: 0, rows: [] });
+    const sibling = await timed(`/controllers/${controllerC}/objects?errors=true&q=R03Vtl02_AI03`);
+    expect(objectPageSchema.parse(sibling.body)).toMatchObject({
+      total: 1,
+      rows: [{ objectName: "B015_228_2111_CAA_R03Vtl02_AI03" }],
+    });
+    // FA-552 · Nur die gesuchte Zeile eines insgesamt fehlerhaften Geräts darf erscheinen.
+    const partial = await timed(`/controllers/${controllerC}/objects?errors=true&q=A17Vtl01_AI03`);
+    expect(objectPageSchema.parse(partial.body)).toMatchObject({
+      total: 1,
+      rows: [{ objectName: "B015_228_2111_CAA_A17Vtl01_AI03" }],
+    });
+    const beyond = await timed(
+      `/controllers/${controllerC}/objects?errors=true&q=A17Vtl&limit=10&offset=990`,
+    );
+    expect(objectPageSchema.parse(beyond.body)).toEqual({ total: 990, rows: [] });
+    const empty = await timed(`/controllers/${controllerC}/objects?errors=true&q=OhneTreffer`);
+    expect(objectPageSchema.parse(empty.body)).toEqual({ total: 0, rows: [] });
+
     expect(await cabinet()).toMatchObject({
       controllers: expect.arrayContaining([
         expect.objectContaining({

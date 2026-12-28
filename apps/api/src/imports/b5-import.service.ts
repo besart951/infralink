@@ -69,7 +69,7 @@ import { FieldDeviceService } from "../devices/field-device.service.ts";
 import { LockRepository } from "../realtime/lock.repository.ts";
 import { StructureService } from "../structure/structure.service.ts";
 import type { StructureError } from "../structure/structure.service.ts";
-import type { FieldDeviceError } from "../devices/field-device.service.ts";
+import type { FieldDeviceError, ImportEntry } from "../devices/field-device.service.ts";
 import { ProjectTemplateRepository } from "../project-templates/project-template.repository.ts";
 import type { Actor } from "../structure/actor.ts";
 import {
@@ -1610,7 +1610,7 @@ export class B5ImportService {
     // Feldgeräte. Fehler aus der Datei (doppelter Name, Regeln) melden; Rechte und Bestand rollen zurück.
     let deviceCount = 0;
     let objectCount = 0;
-    const createDevice = this.devices.beginDeviceImport(tx, context);
+    const pending: Array<ImportEntry> = [];
     for (const entry of fresh) {
       const controller = controllerOf(entry.gaDevice);
       const plant = plantsByCode.get(entry.device.plant);
@@ -1628,22 +1628,24 @@ export class B5ImportService {
       if (mstpDeviceId === undefined) {
         return failed(`${entry.device.name}: MS/TP-Gerät ${entry.gaDevice} fehlt`);
       }
-      const created = await this.importDevice(createDevice, entry, {
-        controller,
-        mstpDeviceId,
-        plant,
-        projectTemplateId,
-      });
-      if (created.ok) {
+      pending.push(this.importEntry(entry, { controller, mstpDeviceId, plant, projectTemplateId }));
+    }
+    const results = await this.devices.importDevices(tx, context, pending);
+    for (const [index, entry] of fresh.entries()) {
+      const result = results[index];
+      if (!result) {
+        return failed(entry.device.name + ": Ergebnis des Imports fehlt");
+      }
+      if (result.ok) {
         deviceCount += 1;
         objectCount += entry.device.objects.length;
-      } else if (created.error.fatal) {
-        return failed(`${entry.device.name}: ${created.error.reason}`);
+      } else if (fatalDeviceFailure(result.error)) {
+        return failed(entry.device.name + ": " + deviceFailure(result.error));
       } else {
         skipped.push({
           gaDevice: entry.gaDevice,
           name: entry.device.name,
-          reason: created.error.reason,
+          reason: deviceFailure(result.error),
         });
       }
     }
@@ -1912,8 +1914,7 @@ export class B5ImportService {
     return created.ok ? ok(created.value.id) : err(created.error.code);
   }
 
-  private async importDevice(
-    createDevice: ReturnType<FieldDeviceService["beginDeviceImport"]>,
+  private importEntry(
     entry: B5PlannedDevice,
     target: {
       readonly controller: ControllerRow;
@@ -1921,7 +1922,7 @@ export class B5ImportService {
       readonly plant: PlantRow;
       readonly projectTemplateId: string | undefined;
     },
-  ): Promise<Result<undefined, { readonly reason: string; readonly fatal: boolean }>> {
+  ): ImportEntry {
     const device = entry.device;
     const objects = new Map<string, ImportedStamp>();
     const targets = new Map(entry.objectNames.map(({ row, target }) => [row, target]));
@@ -1931,9 +1932,9 @@ export class B5ImportService {
         objects.set(targets.get(object.row) ?? object.objectName, stamp);
       }
     }
-    const created = await createDevice(
-      target.controller.id,
-      {
+    return {
+      controllerId: target.controller.id,
+      input: {
         plantId: target.plant.id,
         mstpDeviceId: target.mstpDeviceId,
         systemPart: device.systemPart,
@@ -1950,7 +1951,7 @@ export class B5ImportService {
         roomNumber: null,
         bmk: device.bmk ?? null,
       },
-      {
+      importing: {
         systemPartApparatusText: entry.systemPartApparatusText,
         systemPartText: entry.systemPartText,
         apparatusText: entry.apparatusText,
@@ -1959,9 +1960,6 @@ export class B5ImportService {
         specification: device.specification,
         stamps: { device: stampOf(device.changedAt, device.changedBy), objects },
       },
-    );
-    return created.ok
-      ? ok(undefined)
-      : err({ reason: deviceFailure(created.error), fatal: fatalDeviceFailure(created.error) });
+    };
   }
 }

@@ -70,6 +70,15 @@ describe.each(Object.entries(controllers))("Referenz-Controller %s", (gaDevice, 
     expect(failures).toEqual([]);
   });
 
+  test("FA-553, PR-20, NFA-102 · Summen je Typ ergeben dieselben Objekt- und HW-Zähler wie die Einzelzeilen", () => {
+    const objects = counted(controller.objects, true);
+    const totals = BACNET_OBJECT_TYPES.map((type) => {
+      const entries = objects.filter((object) => object.type === type);
+      return { type, objectCount: entries.length, hwPoints: countController(entries).hw };
+    });
+    expect(countController(totals)).toEqual(countController(objects));
+  });
+
   test("HW-Punkte summiert ergeben Zeile 14 (FA-553, PR-20 Anzahl pro Typ)", () => {
     const counters = countController(counted(controller.objects, true));
     expect(counters.hw).toEqual(controller.totals.hw);
