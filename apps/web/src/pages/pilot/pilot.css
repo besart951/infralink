@@ -1,0 +1,43 @@
+.app-pilot {
+  max-inline-size: 80rem;
+  overflow-wrap: anywhere;
+}
+.app-pilot .app-pilot-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: var(--space-3);
+  margin: 0;
+}
+.app-pilot :is(fieldset, .app-pilot-grid > *, .app-eng-heading > *) {
+  min-inline-size: 0;
+}
+.app-pilot .app-pilot-grid dt,
+.app-pilot summary {
+  font-weight: 500;
+}
+.app-pilot .app-pilot-grid dd {
+  margin: 0;
+  color: var(--ink-muted);
+}
+.app-pilot .app-pilot-line {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: var(--space-2);
+  border-block-end: thin solid var(--line);
+  padding-block: var(--space-3);
+}
+.app-pilot .app-pilot-line > span {
+  color: var(--ink-muted);
+  font-size: var(--text-note);
+}
+.app-pilot .app-pilot-notice:empty {
+  display: none;
+}
+.app-pilot summary {
+  cursor: pointer;
+  padding-block: var(--space-2);
+}
+.app-pilot code {
+  font-family: var(--font-mono);
+  font-size: var(--text-note);
+}

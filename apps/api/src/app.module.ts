@@ -22,6 +22,7 @@ import { DevicesModule } from "./devices/devices.module.ts";
 import { ImportsModule } from "./imports/imports.module.ts";
 import { RealtimeModule } from "./realtime/realtime.module.ts";
 import { ReviewModule } from "./review/review.module.ts";
+import { PilotModule } from "./pilot/pilot.module.ts";
 import { EdeModule } from "./ede/ede.module.ts";
 import { ExportsModule } from "./exports/exports.module.ts";
 import { ProjectTemplatesModule } from "./project-templates/project-templates.module.ts";
@@ -78,6 +79,7 @@ export class AppModule implements OnApplicationShutdown {
         ReviewModule,
         ExportsModule,
         EdeModule,
+        PilotModule,
         ProjectTemplatesModule,
         SchematicsModule,
       ],

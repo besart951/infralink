@@ -200,6 +200,14 @@ export function ProjectsPage() {
                       ) : null}
                       {manage ? (
                         <>
+                          <Link
+                            to="/m/$tenantId/projekte/$projectId/pilot"
+                            params={{ tenantId, projectId: project.id }}
+                            className="il-btn il-btn-sm il-btn-ghost"
+                            aria-label={"Pilotprotokoll von «" + project.name + "»"}
+                          >
+                            Pilotprotokoll
+                          </Link>
                           <Button size="sm" variant="ghost" onClick={() => setDialog(project)}>
                             Bearbeiten
                           </Button>

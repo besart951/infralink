@@ -159,3 +159,11 @@ Entscheide vom 20.12.2026 gemäss [Makroprüfung](makro-abnahme.md) und [Entwurf
 
 Bei negativem Ergebnis oder ausstehendem Pflichtnachweis bleibt die Umstellung aus.
 Fachentscheid mit Datum ___ · Betriebsfreigabe ___ · Gültiger Stand ___ · Rückfallverantwortung ___.
+
+## Auftrag in InfraLink (FA-826, T-35)
+
+1. Unter «Projekte» beim Kontrollprojekt «Pilotprotokoll» öffnen. Für lokale Übungen den Modus «Lokale Probe» belassen. Alle zu prüfenden SPS des Schranks, den vereinbarten Zeitraum, den Softwarestand, die Katalogversion und Ausnahmen kontrollieren.
+2. B5 und «Anlagen aktiv» je mit Stand, Datum, SHA-256 und geschütztem Verweis belegen. Die unabhängige Kontrollkopie und den Wiederherstellungspunkt getrennt angeben. Verantwortliche für Prüfung, Abbruch und Rückfall ausdrücklich benennen. Testrollen ausschliesslich für die Probe verwenden.
+3. Bei einer widersprüchlichen Zuordnung den betroffenen Datensatz und beide Stände im Konflikt erfassen. Die IH-Koordination über den vereinbarten Meldeweg einbeziehen. Die Ursache an der Quelle klären. Das Protokoll verschiebt keine Anlage.
+4. Entscheidung und Beleg ergänzen. Erst nach der Klärung aller offenen Konflikte den gültigen Arbeitsstand, den Nachtest und die erteilte Bestätigung zur Wiederaufnahme festhalten. Die früheren Einträge bleiben im Verlauf.
+5. Für einen echten Pilot einen eigenen Auftrag mit den bestätigten Zuständigkeiten anlegen. Eine Testrolle oder eine lokale Probe gilt nie als externer Beleg. Eine Betriebsumstellung ist kein Schritt dieses Ablaufs.
