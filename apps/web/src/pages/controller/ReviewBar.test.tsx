@@ -56,12 +56,17 @@ function state(values: Partial<ReviewStateDto> = {}): ReviewStateDto {
   };
 }
 
-function reviewView(review: ReviewStateDto, client: QueryClient, panelOpen = true) {
+function reviewView(
+  review: ReviewStateDto,
+  client: QueryClient,
+  panelOpen = true,
+  gaDevice = "BAA",
+) {
   return (
     <QueryClientProvider client={client}>
       <Toaster>
         <ReviewBar
-          gaDevice="BAA"
+          gaDevice={gaDevice}
           tenantId="t1"
           controllerId="c1"
           state={review}
@@ -77,8 +82,8 @@ function reviewView(review: ReviewStateDto, client: QueryClient, panelOpen = tru
   );
 }
 
-function show(review: ReviewStateDto) {
-  return render(reviewView(review, new QueryClient(), false));
+function show(review: ReviewStateDto, gaDevice = "BAA") {
+  return render(reviewView(review, new QueryClient(), false, gaDevice));
 }
 
 const variant: ReviewStateDto["projectTemplates"][number] = {
@@ -163,6 +168,62 @@ describe("Status und Übergänge (FA-701, FA-702)", () => {
     expect(screen.queryByText(/Offener Platzhalter/)).toBeNull();
     expect(screen.getAllByRole("button", { name: "Zur Prüfung einreichen" })).toHaveLength(1);
     await expectAccessible(container);
+  });
+
+  test.each([
+    [1, "1 Fehler blockiert die Einreichung (FA-702)."],
+    [2, "2 Fehler blockieren die Einreichung (FA-702)."],
+  ] as const)(
+    "T-08 · Anzahl blockierender PR-15-Befunde bei der Abnahme (%i)",
+    (count, message) => {
+      const names = ["B015_228_1111_AAA_LuePue02_EE01", "B015_228_1111_AAA_AblReg01_AV03"].slice(
+        0,
+        count,
+      );
+      show(
+        state({
+          controller: { id: "c1", status: "execution-phase-5", version: 6 },
+          actions: ["submit-phase-5"],
+          findings: names.map((objectName) => ({
+            rule: "PR-15",
+            severity: "blocks-submit-phase-5",
+            message: "Offener Platzhalter in der Bemerkung.",
+            hint: "Die Werte für ??? eintragen.",
+            target: { objectName },
+          })),
+        }),
+        "AAA",
+      );
+      const action = "Zur Abnahme einreichen";
+      fireEvent.click(screen.getByRole("button", { name: action }));
+      const dialog = within(screen.getByRole("dialog", { name: action }));
+      expect(dialog.getByRole("alert").textContent).toBe(message);
+      expect(dialog.queryByRole("button", { name: action })).toBeNull();
+      for (const object of names) {
+        expect(dialog.getByText(object)).toBeDefined();
+      }
+    },
+  );
+
+  test("T-08 · ein einzelner PR-15-Befund hält die Planung nicht auf", () => {
+    show(
+      state({
+        findings: [
+          {
+            rule: "PR-15",
+            severity: "blocks-submit-phase-5",
+            message: "Offener Platzhalter.",
+            hint: "Wert nachführen.",
+            target: {},
+          },
+        ],
+      }),
+    );
+    const action = "Zur Prüfung einreichen";
+    fireEvent.click(screen.getByRole("button", { name: action }));
+    const dialog = within(screen.getByRole("dialog", { name: action }));
+    expect(dialog.getByText(/1 weiterer Prüfbefund bleibt sichtbar\./)).toBeDefined();
+    expect(dialog.getByRole("button", { name: action })).toBeDefined();
   });
 
   test("Freigabe schlägt den Revisionsnamen vor und nennt offene Abweichungen (FA-703, PR-18)", () => {

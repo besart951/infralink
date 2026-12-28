@@ -1,10 +1,26 @@
 # Pilotprotokoll zur Excel-Ablösung
 
-**Stand 20.12.2026 · Lokale Probe freigegeben. Kein Produktivwechsel.** Referenz für den Ablauf sind
+**Stand 28.12.2026 · Lokale Probe durchgeführt. Kein Produktivwechsel.** Referenz für den Ablauf sind
 [Pflichtenheft, Kapitel 2, 6 und 8](pflichtenheft.md) und [#98](https://github.com/besart951/infralink/issues/98).
 Die Testdaten unten dienen der technischen Kontrolle. Das Pilotteam trägt seine eigenen
 Ergebnisse in einer geschützten Kopie ein. In GitHub gehören ausschliesslich anonymisierte
 Befunde, Laufkennungen und Verweise auf freigegebene Nachweise.
+
+## Lokale Pilotprobe mit Excel-Kontrolle am 28.12.2026
+
+**T-38 · Technischer Durchlauf mit Testrollen. Die FZAG-Abnahme bleibt offen.** Der [Prüfnachweis zu #98](pruefungen/98.md) trennt die folgenden Stände. Bei einer Wiederholung zuerst die Kontrollkopie sichern und prüfen. Die Änderungen für Planung und Ausführung gehören ausschliesslich in eine eigene Arbeitskopie.
+
+| Stand | Kontrolle | Ergebnis der Testrollen |
+| --- | --- | --- |
+| Unveränderte Excel-Kontrollkopie | T-01 bis T-03 · Raum 1-125, 21 Anlagen, IWS B15 | AAA 116 Geräte und 663 Objekte, BAA 165 und 820, CAA 74 und 407. Die Wiederholung fügte keine Geräte, Objekte oder Anlagen hinzu. Referenzausgabe und Arbeitsstand separat geöffnet. |
+| BAA in der Arbeitskopie | T-04 und T-06 · Ventil in 2111, R03 | Position 32 vorgeschlagen, Gerät mit zwei Objekten angelegt. PR-01 nannte bei der Dublette das vorhandene Gerät und schlug Position 33 vor. |
+| AAA in der Arbeitskopie | T-05 und T-09 · B4-Antrag in 4211 und Pumpenvorlage | Nach der Testfreigabe ist die Kombination wählbar. Die Änderung der Vorlage lässt die erfasste Pumpe mit neun Objekten unverändert. |
+| AAA in der Arbeitskopie | T-07 und T-08 · Planung, Ausführung und Abnahme | Rückweisung, Korrektur und erneute Einreichung. 277 Objektabweichungen und 37 Varianten bestätigt. Ein offener Platzhalter sperrte die Einreichung zur Abnahme. Zwei benannte Revisionen mit je 117 Geräten und 672 Objekten. Nach der Testabnahme ist die Bearbeitung gesperrt. |
+| Separates Testprojekt | T-16 · abgeleitete Variante | Variante 2 von AaaVerNN ohne AV01 für zwei Geräte. Die Bestätigung betrifft genau eine Variante. Die bestehenden Varianten der Kontrollkopie bleiben unverändert. |
+
+Der [lokale GMS-Vergleich](pruefungen/143.md) verwendet die freigegebene Prüflieferung von AAA mit 663 Objekten. Die beiden Revisionen der Arbeitskopie mit 672 Objekten dienten der [Wiederanlaufprobe](pruefungen/93.md). Für die Überwachung wurden Alarm und Entwarnung einschliesslich einer SMTP-Störung erprobt. Diese Nachweise lassen die reale Betriebsabnahme, OP-02 und T-12 offen.
+
+**Gesamtbewertung zurückgestellt.** Im Testlauf sind fünf von zwölf Voraussetzungen erfüllt. Für die übrigen sieben werden externe Belege gebraucht. Die drei Teilentscheide zu B5, der Anlagedatenbank und der XLSX-Übergabe bleiben offen. Es gibt keine Produktivumstellung.
 
 ## Lokale Durchführung am 20.12.2026
 
@@ -100,7 +116,7 @@ Die Wiederholungsdatei enthält 21 Anlagen des Referenzschranks und eine Anlage 
 Schranks. Der Test erwartet deshalb 22 unveränderte Anlagen in der Datei. Der Abgleich der
 21 Referenzanlagen erfolgt separat. Reale Quellstände und fachliche Zuständigkeiten sind offen.
 
-## 2 · Durchlauf pro Controller (#146)
+## 2 · Durchlauf pro Controller im echten Pilot (#146)
 
 Vor dem Start die Ergebnisse von #145, #127, #141, #129, #130, #133, #134 und #135
 mit dem installierten Stand abgleichen. Planer und Unternehmer führen die Arbeit in
@@ -144,12 +160,12 @@ Keine Ausgabe an nachgelagerte Systeme freigeben. Pilotleitung und MTE informier
 | Voraussetzung | Nachweis mit Stand, Ergebnis und Prüfer |
 | --- | --- |
 | T-03, vollständige B5-Gegenprüfung (#127) | [Lokaler Rückvergleich](b5-restvergleich.md) bestanden. 23 Rohmeldungen mit vollständigem Herkunftsnachweis. |
-| OP-02 und T-12, bestätigter GMS-Import ohne Nacharbeit (#142, #143) | offen |
+| OP-02 und T-12, bestätigter GMS-Import ohne Nacharbeit (#142, #143) | [Vorschlag EDE 2.3](pruefungen/142.md) und [synthetischer Nachtest](pruefungen/143.md) lokal geprüft. Formatbestätigung und echter Import bleiben offen. |
 | Pilotprotokoll, Abnahme und offene Pflichtlücken (#146) | Lokale Rollenprobe oben bestanden. Reale Abnahme durch das Pilotteam steht aus. |
 | Formatprüfung (#139, #140) | Lokal geprüft mit Testrolle Excel-Kontrolle. Stand vom 28.12.2026, beide Ausgaben zu 228 1111 00 mit je 1’890 Objekten in Excel 16 geöffnet. Die fachliche Bestätigung bleibt offen. |
 | T-11, frühere Versuche (#90, #150) | Nicht bestanden. B5-Import 70,1 s. Vor der Korrektur auch 71’947 ms für den Import und 1’249,8 ms für eine Abfrage. Die Testrolle Betrieb dokumentiert beide Versuche im [Leistungsnachweis](pruefungen/90.md). |
 | T-11, Nachtests (#90) | Testrolle Betrieb, Stand [140112a](https://github.com/besart951/infralink/commit/140112a5870a80c260e951e70ef7254ca50e7ab8). Lokal geprüft mit 150 SPS und 100’461 Objekten. Import 3’258 ms, bei Wiederholung 4’648 ms. Die vollständigen Messungen und früheren Fehlschläge bleiben im [Leistungsnachweis](pruefungen/90.md) sichtbar. |
-| Bereitstellung (#92), Wiederherstellung (#93), Überwachung (#94), Sicherheitsprüfung (#96) | offen |
+| Bereitstellung (#92), Wiederherstellung (#93), Überwachung (#94), Sicherheitsprüfung (#96) | [Migrationsschutz](pruefungen/92.md), [Wiederanlauf](pruefungen/93.md), Alarmierung und lokale Rechteprüfungen erprobt. Nachweise am Betriebsort und externe Bestätigungen offen. |
 
 | Bereich | Entscheidung und Umfang | Verbleibende Excel-Nutzung | Offene Arbeit, Priorität, Person, Termin |
 | --- | --- | --- | --- |

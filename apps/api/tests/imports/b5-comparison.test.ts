@@ -2,8 +2,10 @@ import { readFile, writeFile } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { b5SheetName, columnIndex } from "@infralink/domain";
 import readXlsxFile from "read-excel-file/node";
+import type TestAgent from "supertest/lib/agent.js";
 import { expect, test } from "vite-plus/test";
 import { catalogImportReportSchema } from "../../src/catalog/catalog.schemas.ts";
+import { cabinetDetailSchema } from "../../src/structure/structure.schemas.ts";
 import { writeWorkbook } from "../../src/exports/workbook.ts";
 import { fromSwissWallClock } from "../../src/imports/workbook.ts";
 import { developmentNameChoices } from "../../src/imports/development-b5-choices.ts";
@@ -410,6 +412,77 @@ test("T-03: Datumswerte sekundengenau vergleichen", () => {
   expect(compareSheets(dateSheet(1000), dateSheet(2000)).differences).toHaveLength(1);
 });
 
+const REFERENCE_CONTROLLERS = [
+  {
+    controller: "AAA",
+    objects: 663,
+    detail: { letter: "A", deviceInstance: 1_500_228, fieldDevices: 116 },
+    ede: { states: 261, units: 175, limits: 15 },
+  },
+  {
+    controller: "BAA",
+    objects: 820,
+    detail: { letter: "B", deviceInstance: 1_501_228, fieldDevices: 165 },
+    ede: { states: 214, units: 394, limits: 21 },
+  },
+  {
+    controller: "CAA",
+    objects: 407,
+    detail: { letter: "C", deviceInstance: 1_502_228, fieldDevices: 74 },
+    ede: { states: 96, units: 199, limits: 8 },
+  },
+] as const;
+
+/** T-38 · Vor und nach der Wiederholung nur die fachlichen Bestandswerte für den Bericht erfassen. */
+async function pilotInventory(h: Harness, owner: TestAgent, cabinet: string) {
+  const detail = cabinetDetailSchema.parse(
+    (await h.call(owner, "get", "/cabinets/" + cabinet).expect(200)).body,
+  );
+  return {
+    cabinet: detail.number,
+    buildingGroup: detail.buildingGroup.number,
+    room: detail.roomNumber,
+    numberStatus: detail.numberStatus,
+    iws: detail.iwsCode ? detail.iwsCode.letter + detail.iwsCode.number : null,
+    hasB5Reference: detail.hasB5Reference,
+    counts: detail.counts,
+    controllers: detail.controllers.map(({ letter, deviceInstance, counts }) => ({
+      letter,
+      deviceInstance,
+      ...counts,
+    })),
+    plants: detail.plants.map(({ code, fromPlantDatabase, numberStatus }) => ({
+      code,
+      fromPlantDatabase,
+      numberStatus,
+    })),
+  };
+}
+
+function verifyInventory(inventory: Awaited<ReturnType<typeof pilotInventory>>) {
+  expect(inventory).toMatchObject({
+    cabinet: "228 1111 00",
+    buildingGroup: 228,
+    iws: "B15",
+    hasB5Reference: true,
+    counts: { fieldDevices: 355, objects: 1890 },
+  });
+  expect(inventory.controllers, "T-38 · Bestand pro SPS").toEqual(
+    REFERENCE_CONTROLLERS.map(({ detail, objects }) => ({ ...detail, objects })),
+  );
+  expect(inventory.plants.map((p) => p.code)).toEqual(REFERENCE_PLANTS);
+  if (process.env.T03_PLANTS) {
+    expect(inventory).toMatchObject({ room: "1-125", numberStatus: "confirmed" });
+    expect(inventory.plants).toEqual(
+      REFERENCE_PLANTS.map((code) => ({
+        code,
+        fromPlantDatabase: true,
+        numberStatus: "confirmed",
+      })),
+    );
+  }
+}
+
 async function roundTrip(h: Harness, master: Buffer, original: Buffer) {
   const email = "mte@fzag.example";
   await h.member("owner", email);
@@ -426,7 +499,7 @@ async function roundTrip(h: Harness, master: Buffer, original: Buffer) {
   // FA-202, T-01 / T-02: Herkunft vor und nach dem B5-Schritt getrennt belegen.
   const plantCodes = async () => {
     const rows = await h.database.admin.query<{ code: number }>(
-      "select p.code from plant p join control_cabinet c on c.id=p.control_cabinet_id join building_group g on g.id=c.building_group_id where c.tenant_id=$1 and g.number=228 and c.first_plant=1111 and c.suffix=0 order by p.code",
+      "select p.code from plant p join control_cabinet c on c.id=p.control_cabinet_id and c.tenant_id=p.tenant_id join building_group g on g.id=c.building_group_id and g.tenant_id=c.tenant_id where c.tenant_id=$1 and g.number=228 and c.first_plant=1111 and c.suffix=0 order by p.code",
       [h.tenant],
     );
     return rows.rows.map((row) => row.code);
@@ -463,14 +536,15 @@ async function roundTrip(h: Harness, master: Buffer, original: Buffer) {
     ).body,
   );
   const result = await h.database.admin.query<{ id: string }>(
-    "select control_cabinet_id as id from project_control_cabinet where project_id = $1",
-    [project],
+    "select control_cabinet_id as id from project_control_cabinet where project_id = $1 and tenant_id=$2",
+    [project, h.tenant],
   );
   const cabinet = result.rows[0]?.id;
   if (!cabinet || result.rows.length !== 1) {
     throw new Error("Genau ein Schaltschrank erwartet");
   }
   const afterB5 = await plantCodes();
+  const inventory = await pilotInventory(h, owner, cabinet);
   const regular = await exportCabinet(h, owner, cabinet);
   const historical = await exportCabinet(h, owner, cabinet, "b5-reference");
   const ede = await auditEdeExports(h, owner, cabinet);
@@ -483,6 +557,8 @@ async function roundTrip(h: Harness, master: Buffer, original: Buffer) {
     .field("choices", JSON.stringify(developmentNameChoices(repeated)));
   const afterRepeat = await plantCodes();
   const structure = {
+    inventory,
+    inventoryAfterRepeat: await pilotInventory(h, owner, cabinet),
     beforeB5,
     afterB5,
     added: afterB5.filter((code) => !beforeB5.includes(code)),
@@ -558,8 +634,12 @@ function verifyPair({ original, historical, regular, ref, live }: ReturnType<typ
   expect([...plantCodes].toSorted((a, b) => a - b)).toEqual(REFERENCE_PLANTS);
   expect(ref.proof).toEqual({ verifiedRows: 17, unresolved: [], unmatchedEvidence: 0 });
   expect(ref.counts.reduce((sum, row) => sum + row.exported, 0)).toBe(1890);
-  for (const row of ref.counts) {
-    expect(row.exported).toBe(row.original);
+  expect(ref.counts).toHaveLength(REFERENCE_CONTROLLERS.length);
+  for (const { controller, objects } of REFERENCE_CONTROLLERS) {
+    expect(ref.counts.find((row) => row.sheet === b5SheetName(controller))).toMatchObject({
+      original: objects,
+      exported: objects,
+    });
   }
   expect(live.b2.exported.invalid).toHaveLength(0);
   for (const audit of live.counters) {
@@ -646,7 +726,7 @@ if (process.env.T03_UI_REFERENCE) {
 }
 
 if (process.env.T03_MASTER || process.env.T03_INPUT || process.env.T03_REPORT) {
-  test("T-03: Referenzprojekt unverändert importieren und exportieren", async () => {
+  test("T-03, T-38: Referenzprojekt unverändert importieren und exportieren", async () => {
     const { T03_MASTER: master, T03_INPUT: input, T03_REPORT: output } = process.env;
     if (!master || !input || !output || !isAbsolute(output)) {
       throw new Error("T03_MASTER, T03_INPUT und absoluter T03_REPORT erforderlich");
@@ -655,6 +735,11 @@ if (process.env.T03_MASTER || process.env.T03_INPUT || process.env.T03_REPORT) {
     try {
       const { report, pair } = await roundTrip(h, await readFile(master), await readFile(input));
       await writeFile(output, JSON.stringify(report, null, 2), { flag: "wx", mode: 0o600 });
+      verifyInventory(report.structure.inventory);
+      expect(
+        report.structure.inventoryAfterRepeat,
+        "T-38 · Stabile Schrank- und SPS-Bestände nach erneuter Übernahme",
+      ).toEqual(report.structure.inventory);
       verifyPair(pair);
       expect.soft(report.structure.repeatStatus, "T-02: erneuter Import").toBeLessThan(300);
       expect
@@ -679,12 +764,13 @@ if (process.env.T03_MASTER || process.env.T03_INPUT || process.env.T03_REPORT) {
       expect(report.imported?.devices).toBe(355);
       expect(report.imported?.objects).toBe(1890);
       expect(report.imported?.skipped.length).toBe(0);
-      expect(report.counts).toHaveLength(3);
-      expect(report.ede, "T-12: lokale Prüfausgabe aller drei Controller").toEqual([
-        { controller: "AAA", objects: 663, states: 261, units: 175, limits: 15 },
-        { controller: "BAA", objects: 820, states: 214, units: 394, limits: 21 },
-        { controller: "CAA", objects: 407, states: 96, units: 199, limits: 8 },
-      ]);
+      expect(report.ede, "T-12: lokale Prüfausgabe aller drei Controller").toEqual(
+        REFERENCE_CONTROLLERS.map(({ controller, objects, ede }) => ({
+          controller,
+          objects,
+          ...ede,
+        })),
+      );
       for (const audit of report.working.counters) {
         expect.soft(audit.exported.findings, audit.sheet + " FA-553").toEqual([]);
         expect.soft(audit.exported.totals, audit.sheet + " Zähler").toEqual(audit.original.totals);
@@ -692,16 +778,6 @@ if (process.env.T03_MASTER || process.env.T03_INPUT || process.env.T03_REPORT) {
       expect
         .soft(report.categories["unclassified"] ?? [], "T-03: nicht klassifizierte Restdifferenzen")
         .toEqual([]);
-      for (const [controller, count] of [
-        ["AAA", 663],
-        ["BAA", 820],
-        ["CAA", 407],
-      ] as const) {
-        expect(report.counts.find((row) => row.sheet === b5SheetName(controller))).toMatchObject({
-          original: count,
-          exported: count,
-        });
-      }
       expect
         .soft(report.working.b2.exported.invalid, "PR-14: unpassende B2-Verweise im Export")
         .toEqual([]);
