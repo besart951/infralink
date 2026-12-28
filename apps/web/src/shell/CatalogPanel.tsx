@@ -1,7 +1,7 @@
 import { isOneOf, objectAddress, searchTemplates } from "@infralink/domain";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useDeferredValue, useMemo, useState, useLayoutEffect, useRef } from "react";
+import { useCallback, useDeferredValue, useMemo, useState, useLayoutEffect, useRef } from "react";
 import type { TemplateDto } from "../api/catalog-queries.ts";
 import { currentCatalogQuery } from "../api/catalog-queries.ts";
 import type { TemplateObject } from "../design-system/index.ts";
@@ -18,6 +18,12 @@ import { LoadError } from "../feedback/LoadError.tsx";
 
 /** Mehr Karten auf einmal machen die Schublade träge; die Suche grenzt ein. */
 const CARD_LIMIT = 40;
+// Bei der üblichen Spaltenbreite passen rund zwei Zeilen neben den Schliessen-Knopf.
+const SHORT_LABEL_LENGTH = 60;
+
+function templateCount(count: number) {
+  return count.toLocaleString("de-CH") + (count === 1 ? " Vorlage" : " Vorlagen");
+}
 
 export function cardObjects(template: TemplateDto): ReadonlyArray<TemplateObject> {
   return template.objects.flatMap((object) =>
@@ -44,6 +50,19 @@ export function CatalogPanel({ tenantId }: { readonly tenantId: string }) {
   const [category, setCategory] = useState<string>();
   const deferredQuery = useDeferredValue(query);
   const templates = catalog.data?.templates;
+  const search = useRef<HTMLDivElement>(null);
+  // Entfernt eine kürzere Live-Version die fokussierte Zusammenfassung, bleibt
+  // die Tastatur in der Bibliothek. Ein anderer Fokus wird nie verschoben.
+  const trackSummary = useCallback((summary: HTMLElement | null) => {
+    if (!summary) {
+      return;
+    }
+    return () => {
+      if (document.activeElement === summary) {
+        search.current?.querySelector("input")?.focus();
+      }
+    };
+  }, []);
 
   const categories = useMemo(
     () =>
@@ -81,17 +100,29 @@ export function CatalogPanel({ tenantId }: { readonly tenantId: string }) {
       </>
     );
   }
+  const version = catalog.data?.version;
+  const heading = version?.label.replace(/^Beilage B5 /, "");
+  const amount = templateCount(templates?.length ?? 0);
+  // FA-407 · Jede B4-Freigabe erweitert die Bezeichnung. Die vollständige
+  // Versionsangabe bleibt erreichbar, ohne Suche und Vorlagen zu verdrängen.
+  const compact = heading !== undefined && heading.length > SHORT_LABEL_LENGTH;
   return (
     <>
       <PanelHeader
         title="AT Funktionen"
-        subtitle={
-          catalog.data === undefined
-            ? undefined
-            : `${catalog.data.version.label.replace(/^Beilage B5 /, "")} · ${catalog.data.templates.length} Vorlagen`
+        subtitle={heading === undefined || compact ? undefined : heading + " · " + amount}
+        actions={
+          compact && version ? (
+            <details className="app-catalog-version">
+              <summary ref={trackSummary}>
+                Version {version.number.toLocaleString("de-CH")} · {amount}
+              </summary>
+              <p>{version.label}</p>
+            </details>
+          ) : null
         }
       />
-      <div className="app-panel-search">
+      <div ref={search} className="app-panel-search">
         <SearchInput
           placeholder="Vorlage suchen, z. B. Pumpe"
           value={query}
@@ -116,9 +147,7 @@ export function CatalogPanel({ tenantId }: { readonly tenantId: string }) {
       )}
       {catalog.isPending ? <progress aria-label="Katalog wird geladen" /> : null}
       <p className={query || category ? "app-panel-count" : "il-visually-hidden"} role="status">
-        {catalog.isPending
-          ? ""
-          : hits.length.toLocaleString("de-CH") + (hits.length === 1 ? " Vorlage" : " Vorlagen")}
+        {catalog.isPending ? "" : templateCount(hits.length)}
       </p>
       <CatalogResults key={JSON.stringify([tenantId, deferredQuery, category])} hits={hits} />
     </>
