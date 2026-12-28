@@ -607,6 +607,10 @@ describe("Metatest: jede Tabelle ist mandantengetrennt", () => {
       ["label_profile", "S,I"],
       // FA-823 · Instanzbelege bleiben unveränderlich.
       ["instance_import", "S,I"],
+      // FA-824 · Lieferungen bleiben unveränderlich.
+      ["ede_delivery", "S,I"],
+      // FA-824 · Freigaben bleiben unveränderlich.
+      ["ede_approval", "S,I"],
       ["acceptance_entry", "S,I"],
       ["inspection_photo", "S,I"],
       ["inspection_round", "S,I"],

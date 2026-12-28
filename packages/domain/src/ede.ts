@@ -1,5 +1,7 @@
 import type { B5Object } from "./b5.ts";
-import { csvCell } from "./csv.ts";
+import { csvCell, safeCsvText } from "./csv.ts";
+import { isCurrentInstance } from "./instance-match.ts";
+import type { InstanceBook, InstanceProof } from "./instance-match.ts";
 import { isValidDeviceInstance, MAX_DEVICE_INSTANCE, suggestInstanceNumber } from "./numbering.ts";
 import { err, ok } from "./result.ts";
 import type { Result } from "./result.ts";
@@ -23,7 +25,18 @@ type Input = {
   readonly day: string;
   readonly objects: ReadonlyArray<EdeObject>;
 };
-type Preview = { readonly proposed: number; readonly files: Readonly<Record<string, string>> };
+type EdeTarget = {
+  readonly objectName: string;
+  readonly type: BacnetObjectType;
+  readonly instanceNumber: number;
+  readonly unitCode: number | null;
+  readonly stateTexts: ReadonlyArray<string>;
+};
+type Preview = {
+  readonly targets: ReadonlyArray<EdeTarget>;
+  readonly proposed: number;
+  readonly files: Readonly<Record<string, string>>;
+};
 export type EdeError = { readonly code: "EDE_INPUT"; readonly message: string };
 type Cell = string | number | null;
 type Code = readonly [number, string];
@@ -139,10 +152,24 @@ function invalid(message: string): Result<never, EdeError> {
   return err({ code: "EDE_INPUT", message });
 }
 
+/** FA-824. Ein neuer Formatentscheid darf alte Prüfstände nie umdeuten. */
+export const EDE_PROPOSAL = {
+  layout: "2.3",
+  edition: 1,
+  encoding: "utf8",
+  delimiter: ";",
+  status: "proposal",
+} as const;
+
 function csv(rows: ReadonlyArray<ReadonlyArray<Cell>>, width: number): string {
   return (
-    rows.map((row) => row.map(csvCell).join(";") + ";".repeat(width - row.length)).join("\r\n") +
-    "\r\n"
+    rows
+      .map(
+        (row) =>
+          row.map(csvCell).join(EDE_PROPOSAL.delimiter) +
+          EDE_PROPOSAL.delimiter.repeat(width - row.length),
+      )
+      .join("\r\n") + "\r\n"
   );
 }
 
@@ -175,10 +202,10 @@ function dataTable(input: Input, proposed: number, rows: ReadonlyArray<ReadonlyA
     [
       ["# Engineering-Data-Exchange - B.I.G.-EU"],
       ["PROJECT_NAME", input.gaDevice + " – Prüfausgabe (" + proposed + " Instanzvorschläge)"],
-      ["VERSION_OF_REFERENCEFILE", 1],
+      ["VERSION_OF_REFERENCEFILE", EDE_PROPOSAL.edition],
       ["TIMESTAMP_OF_LAST_CHANGE", input.day],
       ["AUTHOR_OF_LAST_CHANGE", "InfraLink"],
-      ["VERSION_OF_LAYOUT", "2.3"],
+      ["VERSION_OF_LAYOUT", EDE_PROPOSAL.layout],
       COLUMNS.map((_, index) =>
         index === 0 ? "#mandatory" : index < 5 ? "mandatory" : "optional",
       ),
@@ -189,11 +216,12 @@ function dataTable(input: Input, proposed: number, rows: ReadonlyArray<ReadonlyA
   );
 }
 
+function orderedStates(text: string) {
+  return text.split(";").map((part) => part.trim());
+}
+
 function stateTable(states: ReadonlyMap<number, string>) {
-  const rows = codes(states).map(([ref, text]) => [
-    ref,
-    ...text.split(";").map((part) => part.trim()),
-  ]);
+  const rows = codes(states).map(([ref, text]) => [ref, ...orderedStates(text)]);
   const width = rows.reduce((max, row) => Math.max(max, row.length), 3);
   const headings = ["#Reference Number", "Text 1 or Inactive-Text", "Text 2 or Active-Text"];
   while (headings.length < width) {
@@ -330,6 +358,7 @@ export function edePreview(input: Input): Result<Preview, EdeError> {
   const units = new Map<number, string>();
   const types = new Map<number, string>();
   const rows: Array<Array<Cell>> = [];
+  const targets: Array<EdeTarget> = [];
   for (const object of objects) {
     const { objectName, stateText, stateTextReference: ref } = object;
     const [type, name] = TYPES[object.type];
@@ -358,6 +387,13 @@ export function edePreview(input: Input): Result<Preview, EdeError> {
     if (instance === undefined) {
       return invalid("Keine Instanznummer verfügbar.");
     }
+    targets.push({
+      objectName,
+      type: object.type,
+      instanceNumber: instance,
+      unitCode: unit?.[0] ?? null,
+      stateTexts: stateText ? orderedStates(stateText).map(safeCsvText) : [],
+    });
     rows.push([
       objectName,
       deviceInstance,
@@ -380,6 +416,7 @@ export function edePreview(input: Input): Result<Preview, EdeError> {
   }
   const proposed = numbers.value.size;
   return ok({
+    targets,
     proposed,
     files: {
       [gaDevice + "_EDE.csv"]: dataTable(input, proposed, rows),
@@ -394,4 +431,49 @@ export function edePreview(input: Input): Result<Preview, EdeError> {
       ),
     },
   });
+}
+
+export type EdeAssignment = EdeTarget & {
+  readonly objectId: string;
+  readonly importVersion: number;
+};
+
+type DeliveryBook = Omit<InstanceBook, "proofs"> & {
+  readonly proofs: ReadonlyMap<string, InstanceProof & { readonly version: number }>;
+};
+
+const missingEvidence = () =>
+  invalid("Bitte alle programmierten Instanzen dieser SPS im Bestand abgleichen und bestätigen.");
+
+/** T-33. Nur bei vollständigem, passendem Nachweis aller Positionen für die Übergabe vorbereiten. */
+export function edeDelivery(input: Input, book: DeliveryBook) {
+  if (
+    input.gaDevice !== book.controller ||
+    input.deviceInstance !== book.deviceInstance ||
+    input.objects.length !== book.objects.length
+  ) {
+    return missingEvidence();
+  }
+  const result = edePreview(input);
+  if (!result.ok) {
+    return result;
+  }
+  if (result.value.proposed) {
+    return missingEvidence();
+  }
+  const byName = new Map(book.objects.map((o) => [o.objectName, o]));
+  const assignments: Array<EdeAssignment> = [];
+  for (const entry of result.value.targets) {
+    const object = byName.get(entry.objectName);
+    if (!object || object.type !== entry.type || object.instanceNumber !== entry.instanceNumber) {
+      return missingEvidence();
+    }
+    const proof = book.proofs.get(object.id);
+    if (!proof || !isCurrentInstance(object, book.deviceInstance, proof)) {
+      return missingEvidence();
+    }
+    byName.delete(entry.objectName);
+    assignments.push({ ...entry, objectId: object.id, importVersion: proof.version });
+  }
+  return ok({ format: EDE_PROPOSAL, files: result.value.files, assignments });
 }

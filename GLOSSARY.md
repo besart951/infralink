@@ -63,3 +63,5 @@ Ein **Mangel** entsteht bei einem negativen oder blockierten Prüfpunkt oder aus
 Ein **Bestandsabgleich** (FA-823) vergleicht die BACnet-Objekte einer SPS einschliesslich MS/TP mit einem vom Bearbeiter bestätigten SPS- oder Engineering-Auszug. Die Device Instance bezeichnet die SPS. Die Objektinstanz ist eine Nummer innerhalb eines Objekttyps dieser SPS. Die Endung AI01 ist eine Objektadresse innerhalb des Feldgeräts. Die drei Angaben erfüllen unterschiedliche Aufgaben.
 
 Eine **bestätigte Instanzzuordnung** belegt ein konkretes Objekt mit vollständigem Namen, Typ und Nummer auf der SPS. Eine frühere Zuordnung bleibt in der Historie erhalten, wenn sich der Name geändert hat. Eine lokale EDE-Prüfausgabe liefert keinen solchen Beleg.
+
+Ein **EDE-Prüfstand** ist die von der Bauherrschaft zur Übergabe freigegebene, nummerierte Lieferung einer SPS. Die unveränderte Lieferung kann auch nach weiteren Änderungen im Projekt mit dem GMS-Auszug verglichen werden. Ein **Formatvorschlag** benennt die konkrete, versionierte Ausprägung von EDE. Die Freigabe einer Lieferung enthält keine Zusage des Integrators zum Zielformat.

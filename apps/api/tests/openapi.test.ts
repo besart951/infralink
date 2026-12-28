@@ -52,6 +52,16 @@ describe("OpenAPI-Beschreibung im API-Client ist aktuell (ADR 0002)", () => {
       });
     }
   });
+  test("T-33 · Die vier CSV-Dateien sind als binäres ZIP dokumentiert", async () => {
+    const app = await createDocumentationApp();
+    const document = createOpenApiDocument(app);
+    await app.close();
+    expect(
+      document.paths["/controllers/{id}/ede/{version}/file"]?.get?.responses?.["200"],
+    ).toMatchObject({
+      content: { "application/zip": { schema: { type: "string", format: "binary" } } },
+    });
+  });
   test("packages/api-client/openapi.json entspricht den Endpunkten", async () => {
     const app = await createDocumentationApp({ development: true });
     const document = createOpenApiDocument(app);

@@ -219,3 +219,13 @@ export function mayEditProjectTemplates(
 export function mayConfirmProjectTemplates(role: Role): boolean {
   return groupOf(role) === "owner";
 }
+
+/** FA-824 · Eine Lieferung verändert den SPS-Stand nicht. Nur MTE darf freigeben. */
+export function edeRights(role: Role, status: ControllerStatus) {
+  const release = groupOf(role) === "owner";
+  return {
+    release,
+    prepare:
+      release || canEdit(role, status, "structure") || canEdit(role, status, "execution-data"),
+  };
+}

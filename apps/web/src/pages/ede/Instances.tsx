@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { INSTANCE_ORIGINS, isOneOf } from "@infralink/domain";
-import type { InstanceChoice, InstanceOrigin } from "@infralink/domain";
+import type { InstanceChoice } from "@infralink/domain";
 import {
   applyInstances,
   instanceHistoryQuery,
@@ -15,13 +15,10 @@ import { reviewKey } from "../../api/review-queries.ts";
 import { Button, Dialog, Field } from "../../design-system/index.ts";
 import { useTablePage } from "../../shell/use-table-page.tsx";
 import { TableScroll } from "../../shell/TableScroll.tsx";
+import { originNames } from "./origins.ts";
 import { InstanceRows } from "./InstanceRows.tsx";
 import "./ede.css";
 
-const originNames = { sps: "SPS", engineering: "Engineering" } satisfies Record<
-  InstanceOrigin,
-  string
->;
 function failure(error: unknown) {
   return problemOf(error)?.message ?? "Keine Verbindung. Bitte erneut versuchen.";
 }
