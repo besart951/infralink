@@ -1,6 +1,6 @@
 import type {
   CatalogTemplate,
-  ProjectTemplateError as ObjectsError,
+  TemplateObjectsError as ObjectsError,
   Result,
   Role,
   TemplateChange,
@@ -9,7 +9,7 @@ import type {
 import {
   cabinetRole,
   b4RequestPart,
-  checkProjectTemplateObjects,
+  checkTemplateObjects,
   diffTemplates,
   err,
   mayConfirmProjectTemplates,
@@ -312,7 +312,7 @@ export class ProjectTemplateService {
           }
           const template = toCatalogTemplate(base);
           const objects = input.objects ?? template.objects;
-          const checked = checkProjectTemplateObjects(objects);
+          const checked = checkTemplateObjects(objects);
           if (!checked.ok) {
             return err({ code: "OBJECTS", error: checked.error });
           }
@@ -347,7 +347,7 @@ export class ProjectTemplateService {
           ) {
             return err({ code: "IN_CATALOG", pattern: input.pattern });
           }
-          const checked = checkProjectTemplateObjects(input.objects);
+          const checked = checkTemplateObjects(input.objects);
           if (!checked.ok) {
             return err({ code: "OBJECTS", error: checked.error });
           }
@@ -411,7 +411,7 @@ export class ProjectTemplateService {
     },
   ): Promise<Result<ProjectTemplateView, ProjectTemplateServiceError>> {
     return this.edit(context, id, async (tx, row, deviceCount) => {
-      const checked = checkProjectTemplateObjects(input.objects);
+      const checked = checkTemplateObjects(input.objects);
       if (!checked.ok) {
         return err({ code: "OBJECTS", error: checked.error });
       }

@@ -107,6 +107,14 @@ export class CatalogRepository {
     return row;
   }
 
+  async classes(tx: TenantTx, versionId: string) {
+    return tx
+      .select()
+      .from(notificationClasses)
+      .where(eq(notificationClasses.catalogVersionId, versionId))
+      .orderBy(asc(notificationClasses.number));
+  }
+
   async content(tx: TenantTx, versionId: string): Promise<CatalogContent> {
     const [templates, states, classes, names, ranges, combinations] = [
       await this.templates(tx, versionId),
@@ -115,11 +123,7 @@ export class CatalogRepository {
         .from(stateTexts)
         .where(eq(stateTexts.catalogVersionId, versionId))
         .orderBy(asc(stateTexts.reference)),
-      await tx
-        .select()
-        .from(notificationClasses)
-        .where(eq(notificationClasses.catalogVersionId, versionId))
-        .orderBy(asc(notificationClasses.number)),
+      await this.classes(tx, versionId),
       await tx
         .select()
         .from(designations)

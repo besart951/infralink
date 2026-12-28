@@ -3,7 +3,7 @@ import { confirmPosition } from "../../api/plan-queries.ts";
 import type { PlanScope } from "../../api/plan-queries.ts";
 import { canRequestB4 } from "@infralink/domain";
 import { useMember } from "../../api/use-member.ts";
-import { NewRequest } from "../catalog/B4Requests.tsx";
+import { NewRequest, DeviceRequests } from "../catalog/B4Requests.tsx";
 import type { paths } from "@infralink/api-client";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { FormState } from "../../drafts/DraftFormDialog.tsx";
@@ -369,9 +369,12 @@ export function CreateDeviceDialog({
           />
         )}
         {!plan && plant && !options.isPlaceholderData && member && canRequestB4(member) ? (
-          <Button type="button" onClick={() => setRequestOpen(true)}>
-            Fehlende B4-Kombination beantragen
-          </Button>
+          <>
+            <DeviceRequests tenantId={tenantId} plantCode={plant.code} userId={member.userId} />
+            <Button type="button" onClick={() => setRequestOpen(true)}>
+              Fehlende B4-Kombination beantragen
+            </Button>
+          </>
         ) : null}
         {systemPart === NONE ||
         (options.isPlaceholderData && apparatus === NONE) ||

@@ -125,8 +125,8 @@ export function OutdatedDevices({ tenantId, projectId }: Props) {
   return (
     <>
       <p className="app-note">
-        {rows.data.length} Geräte veraltet. Die Unterschiede werden erst übernommen, wenn das Gerät
-        bewusst aktualisiert wird.
+        {rows.data.length === 1 ? "1 Gerät veraltet." : `${rows.data.length} Geräte veraltet.`} Die
+        Unterschiede werden erst übernommen, wenn das Gerät bewusst aktualisiert wird.
       </p>
       <TableScroll label="Veraltete Feldgeräte">
         <table className="il-table app-table">

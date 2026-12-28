@@ -5,7 +5,11 @@ import {
   catalogImportReportSchema,
   catalogVersionSchema,
 } from "../../src/catalog/catalog.schemas.ts";
-import { createdDeviceSchema, deviceDetailSchema } from "../../src/devices/field-device.schemas.ts";
+import {
+  createdDeviceSchema,
+  deviceDetailSchema,
+  deviceOptionsSchema,
+} from "../../src/devices/field-device.schemas.ts";
 import {
   projectTemplateListSchema,
   projectTemplateSchema,
@@ -50,6 +54,18 @@ function variantMaster(extended: boolean) {
     apparatus: [...base.apparatus, ["Ver", "Testgerät"]],
     hierarchy: [...base.hierarchy, row({ B: "2111", C: "RNN", F: "Ver" })],
   });
+}
+
+async function choices(part: string, apparatus: string) {
+  return deviceOptionsSchema.parse(
+    (
+      await h.call(
+        planner,
+        "get",
+        `/controllers/${ids.controllerB}/field-device-options?plantId=${ids.plant2111}&systemPart=${part}&apparatus=${apparatus}`,
+      )
+    ).body,
+  );
 }
 
 async function publish(label: string, extended: boolean) {
@@ -384,6 +400,24 @@ describe("Projektvorlagen (FA-409 bis FA-413, ADR 0006)", () => {
     const before = await listOtherProjectTemplates();
     const derived = await createTemplate(planner, { kind: "variant", basePattern: "AaaVerNN" });
     expect(derived.label).toBe("AaaVerNN · Variante 2");
+    // T-05, PR-06 · Eine vorhandene Projektvariante darf Ver an Zul nicht freischalten.
+    const otherPart = await choices("Zul", "Ver");
+    expect(otherPart.apparatus.map((t) => t.code)).toEqual(["Tem"]);
+    expect(otherPart.templates).toEqual([]);
+    expect(otherPart.projectTemplates).toEqual([]);
+    expect(otherPart.position).toBeNull();
+    // Ein normaler offener B4-Antrag ist noch keine Freigabe für die Katalogvariante.
+    const pending = await h.call(planner, "post", "/b4-requests", {
+      plantCode: 2111,
+      systemPart: "Zul",
+      apparatus: "Ver",
+      reason: "Prüfung der Auswahl",
+    });
+    expect(pending.status).toBe(201);
+    expect((await choices("Zul", "Ver")).apparatus.map((t) => t.code)).not.toContain("Ver");
+    const room = await choices("R03", "Ver");
+    expect(room.apparatus.map((t) => t.code)).toContain("Ver");
+    expect(room.projectTemplates.map((t) => t.id)).toContain(derived.id);
     expect(derived.objects).toContainEqual(
       expect.objectContaining({ type: "AV", address: 1, optional: false }),
     );
@@ -532,6 +566,25 @@ describe("Projektvorlagen (FA-409 bis FA-413, ADR 0006)", () => {
       [ulh.b4RequestId],
     );
     expect(request.rows).toEqual([{ status: "open", apparatus: "Ulh" }]);
+    // FA-407 · Ein verknüpfter Altantrag darf ungültige Kürzel nicht wieder wählbar machen.
+    try {
+      for (const invalid of ["R00", "Z00"]) {
+        await h.database.admin.query("update b4_request set system_part=$1 where id=$2", [
+          invalid,
+          ulh.b4RequestId,
+        ]);
+        const old = await choices(invalid, "Ulh");
+        expect(old.systemParts.map((part) => part.code)).not.toContain(invalid);
+        expect(old.apparatus).toEqual([]);
+      }
+    } finally {
+      await h.database.admin.query("update b4_request set system_part='R01' where id=$1", [
+        ulh.b4RequestId,
+      ]);
+    }
+    // FA-411 · Ausschliesslich der beantragte Bereich und das kanonische Raumkürzel gelten.
+    expect((await choices("R03", "Ulh")).projectTemplates.map((t) => t.id)).toEqual([ulh.id]);
+    expect((await choices("Zul", "Ulh")).apparatus.map((t) => t.code)).not.toContain("Ulh");
     const created = await h.call(planner, "post", `/controllers/${ids.controllerB}/field-devices`, {
       plantId: ids.plant2111,
       systemPart: "R03",

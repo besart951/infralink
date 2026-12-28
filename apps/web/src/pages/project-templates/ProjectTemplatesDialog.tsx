@@ -1,13 +1,8 @@
-import {
-  b4RequestPart,
-  parseTemplatePattern,
-  BACNET_OBJECT_TYPES,
-  RESPONSIBILITIES,
-} from "@infralink/domain";
-import type { BacnetObjectType, Responsibility } from "@infralink/domain";
+import { EMPTY_OBJECT, TemplateObjectEditor } from "../catalog/TemplateObjectEditor.tsx";
+import { checkTemplateObjects, b4RequestPart, parseTemplatePattern } from "@infralink/domain";
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { FormEvent } from "react";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { catalogVersionQuery, currentCatalogQuery } from "../../api/catalog-queries.ts";
 import { api, tenantHeader, unwrap } from "../../api/client.ts";
 import { problemOf } from "../../api/problem.ts";
@@ -19,7 +14,6 @@ import {
   Field,
   Flag,
   IconButton,
-  InlineInput,
   Tag,
 } from "../../design-system/index.ts";
 import { useNotify } from "../../feedback/toaster.tsx";
@@ -47,8 +41,6 @@ type TemplateList = Awaited<
 type ProjectTemplateDto = TemplateList["templates"][number];
 type TemplateObject = ProjectTemplateDto["objects"][number];
 type Change = ProjectTemplateDto["changes"][number];
-
-const HW = ["DO", "AO", "DI", "AI"] as const;
 
 type NewApparatusBody = {
   kind: "new";
@@ -89,10 +81,6 @@ export function changeDetails(changes: ReadonlyArray<Change>): string {
       }
     })
     .join(" · ");
-}
-
-function address(object: TemplateObject): string {
-  return `${object.type}${String(object.address).padStart(object.type === "NC" ? 3 : 2, "0")}`;
 }
 
 type Mode =
@@ -454,16 +442,6 @@ function VariantDialog({
   );
 }
 
-const EMPTY_OBJECT: TemplateObject = {
-  type: "BI",
-  address: 1,
-  textFix: "",
-  hwPoints: {},
-  gmsVisible: true,
-  optional: false,
-  responsibility: "P",
-};
-
 /** Neuer Apparat ohne Katalogvorlage, z. B. aus KBOB oder ETH-BACnet-Code; stellt den B4-Antrag mit (FA-411). */
 function NewApparatusDialog({
   tenantId,
@@ -522,12 +500,14 @@ function NewApparatusDialog({
       create.mutate();
     }
   }
+  const checked = checkTemplateObjects(objects);
   const pattern = parseTemplatePattern(fields.pattern.trim());
   const invalidPatternPart = pattern.ok && !b4RequestPart(pattern.value.systemPart);
   const invalidPart =
     fields.b4SystemPart.trim() !== "" && !b4RequestPart(fields.b4SystemPart.trim());
   const roomError = "Kürzel von R01 bis R99 oder Z01 bis Z99 verwenden.";
   const ready =
+    checked.ok &&
     pattern.ok &&
     !invalidPatternPart &&
     !invalidPart &&
@@ -609,7 +589,11 @@ function NewApparatusDialog({
           value={fields.reason}
           onChange={(event) => set("reason")(event.target.value)}
         />
-        <ObjectEditor objects={objects} onChange={setObjects} />
+        <TemplateObjectEditor
+          issue={checked.ok ? undefined : checked.error}
+          objects={objects}
+          onChange={setObjects}
+        />
       </form>
     </Dialog>
   );
@@ -655,8 +639,12 @@ function EditDialog({
   });
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    save.mutate();
+    if (ready) {
+      save.mutate();
+    }
   }
+  const checked = checkTemplateObjects(objects);
+  const ready = title.trim() !== "" && checked.ok && !changedElsewhere && !save.isPending;
   return (
     <Dialog
       open
@@ -666,14 +654,7 @@ function EditDialog({
       footer={
         <>
           <Button onClick={onClose}>Abbrechen</Button>
-          <Button
-            type="submit"
-            form="template-form"
-            variant="primary"
-            disabled={
-              title.trim() === "" || objects.length === 0 || changedElsewhere || save.isPending
-            }
-          >
+          <Button type="submit" form="template-form" variant="primary" disabled={!ready}>
             Speichern
           </Button>
         </>
@@ -701,187 +682,12 @@ function EditDialog({
             (PR-18).
           </p>
         ) : null}
-        <ObjectEditor objects={objects} onChange={setObjects} />
+        <TemplateObjectEditor
+          issue={checked.ok ? undefined : checked.error}
+          objects={objects}
+          onChange={setObjects}
+        />
       </form>
     </Dialog>
-  );
-}
-
-/** Objekte einer Vorlage als Tabelle: Adresse, Text-Fix, Einheit, HW-Punkte als Anzahl (PR-20), Zuständigkeit. */
-function ObjectEditor({
-  objects,
-  onChange,
-}: {
-  readonly objects: ReadonlyArray<TemplateObject>;
-  readonly onChange: (objects: ReadonlyArray<TemplateObject>) => void;
-}) {
-  // Feste Schlüssel pro Zeile: Typ oder Adresse ändern darf die Zeile nicht neu aufbauen (Fokus, WCAG 2.1.1).
-  const [keys, setKeys] = useState<ReadonlyArray<number>>(() => objects.map((_, at) => at));
-  const nextKey = useRef(objects.length);
-  const update = (index: number, patch: Partial<TemplateObject>) =>
-    onChange(objects.map((object, at) => (at === index ? { ...object, ...patch } : object)));
-  const nextAddress = (type: BacnetObjectType) =>
-    Math.max(
-      0,
-      ...objects.filter((object) => object.type === type).map((object) => object.address),
-    ) + 1;
-  return (
-    <fieldset className="app-form app-fieldset">
-      <legend className="il-panel-label">Objekte ({objects.length})</legend>
-      <TableScroll label="Objekte der Vorlage">
-        <table className="il-table app-table">
-          <thead>
-            <tr>
-              <th scope="col">Typ</th>
-              <th scope="col">Adr.</th>
-              <th scope="col">Text-Fix</th>
-              <th scope="col">Einheit</th>
-              {HW.map((point) => (
-                <th key={point} scope="col">
-                  {point}
-                </th>
-              ))}
-              <th scope="col">Opt.</th>
-              <th scope="col">Zust.</th>
-              <th scope="col">
-                <span className="il-visually-hidden">Entfernen</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {objects.map((object, index) => {
-              const name = address(object);
-              return (
-                <tr key={keys[index] ?? `extra-${index}`}>
-                  <td>
-                    <select
-                      className="il-select"
-                      aria-label={`Typ von ${name}`}
-                      value={object.type}
-                      onChange={(event) => {
-                        const type = BACNET_OBJECT_TYPES.find(
-                          (entry) => entry === event.target.value,
-                        );
-                        if (type !== undefined) {
-                          update(index, { type, address: nextAddress(type) });
-                        }
-                      }}
-                    >
-                      {BACNET_OBJECT_TYPES.map((type) => (
-                        <option key={type} value={type}>
-                          {type}
-                        </option>
-                      ))}
-                    </select>
-                  </td>
-                  <td>
-                    <InlineInput
-                      aria-label={`Adresse von ${name}`}
-                      inputMode="numeric"
-                      size={3}
-                      value={String(object.address)}
-                      onChange={(event) =>
-                        update(index, { address: Number(event.target.value) || 0 })
-                      }
-                    />
-                  </td>
-                  <td>
-                    <InlineInput
-                      aria-label={`Text-Fix von ${name}`}
-                      value={object.textFix}
-                      onChange={(event) => update(index, { textFix: event.target.value })}
-                    />
-                  </td>
-                  <td>
-                    <InlineInput
-                      aria-label={`Einheit von ${name}`}
-                      size={5}
-                      value={object.unit ?? ""}
-                      onChange={(event) =>
-                        update(index, {
-                          unit: event.target.value === "" ? undefined : event.target.value,
-                        })
-                      }
-                    />
-                  </td>
-                  {HW.map((point) => (
-                    <td key={point}>
-                      <InlineInput
-                        aria-label={`${point} von ${name}`}
-                        inputMode="numeric"
-                        size={2}
-                        value={String(object.hwPoints[point] ?? 0)}
-                        onChange={(event) =>
-                          update(index, {
-                            hwPoints: {
-                              ...object.hwPoints,
-                              [point]: Number(event.target.value) || 0,
-                            },
-                          })
-                        }
-                      />
-                    </td>
-                  ))}
-                  <td>
-                    <input
-                      type="checkbox"
-                      aria-label={`${name} optional`}
-                      checked={object.optional}
-                      onChange={(event) => update(index, { optional: event.target.checked })}
-                    />
-                  </td>
-                  <td>
-                    <select
-                      className="il-select"
-                      aria-label={`Zuständigkeit von ${name}`}
-                      value={object.responsibility}
-                      onChange={(event) => {
-                        const responsibility: Responsibility | undefined = RESPONSIBILITIES.find(
-                          (entry) => entry === event.target.value,
-                        );
-                        if (responsibility !== undefined) {
-                          update(index, { responsibility });
-                        }
-                      }}
-                    >
-                      {RESPONSIBILITIES.map((entry) => (
-                        <option key={entry} value={entry}>
-                          {entry}
-                        </option>
-                      ))}
-                    </select>
-                  </td>
-                  <td>
-                    <IconButton
-                      icon="trash"
-                      size="sm"
-                      label={`${name} entfernen`}
-                      onClick={() => {
-                        setKeys(keys.filter((_, at) => at !== index));
-                        onChange(objects.filter((_, at) => at !== index));
-                      }}
-                    />
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </TableScroll>
-      <div>
-        <Button
-          type="button"
-          size="sm"
-          icon="plus"
-          onClick={() => {
-            setKeys([...keys, nextKey.current]);
-            nextKey.current += 1;
-            onChange([...objects, { ...EMPTY_OBJECT, address: nextAddress("BI") }]);
-          }}
-        >
-          Objekt
-        </Button>
-      </div>
-    </fieldset>
   );
 }

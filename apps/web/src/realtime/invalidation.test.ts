@@ -1,8 +1,9 @@
 import type { LiveEvent } from "@infralink/domain";
-import { describe, expect, test } from "vite-plus/test";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import { describe, expect, test, vi } from "vite-plus/test";
 import { listQuery, planQuery } from "../api/plan-queries.ts";
 import { roomDevicesQuery } from "../api/structure-queries.ts";
-import { invalidationsFor, isDeviceQuery } from "./invalidation.ts";
+import { invalidationsFor, isDeviceQuery, refreshAfterEvent } from "./invalidation.ts";
 
 const T = "t1";
 
@@ -22,6 +23,31 @@ function event(entity: string, operation = "update"): LiveEvent {
 }
 
 describe("Live-Ereignisse aktualisieren den Cache (FA-707)", () => {
+  test("T-05, T-09, FA-707 · Veröffentlichung erreicht den offenen Gerätedialog, Projektvorlagen und Befunde", () => {
+    const refreshed = invalidationsFor(T, {
+      ...event("catalog_version"),
+      changedFields: ["status"],
+    });
+    expect(refreshed).toContainEqual({ kind: "devices", tenantId: T });
+    expect(refreshed).toContainEqual({
+      kind: "prefix",
+      key: ["tenant", T, "structure", "project-templates"],
+    });
+    expect(refreshed).toContainEqual({ kind: "prefix", key: ["tenant", T, "review"] });
+    expect(invalidationsFor(T, event("catalog_version", "create"))).not.toContainEqual({
+      kind: "devices",
+      tenantId: T,
+    });
+    expect(invalidationsFor(T, event("b4_request", "create"))).toContainEqual({
+      kind: "devices",
+      tenantId: T,
+    });
+    expect(invalidationsFor(T, event("b4_request"))).toContainEqual({
+      kind: "prefix",
+      key: ["tenant", T, "review"],
+    });
+  });
+
   test("FA-826 · Nur Pilotprotokolle neu laden", () => {
     expect(invalidationsFor(T, event("pilot_entry", "create"))).toEqual([
       { kind: "prefix", key: ["tenant", T, "structure", "pilots"] },
@@ -165,5 +191,48 @@ test("FA-822 · Prüfung, Entscheid und Mitgliederwechsel aktualisieren die Abna
       kind: "prefix",
       key: ["tenant", T, "structure", "handovers"],
     });
+  }
+});
+
+test("T-05, FA-707 · Bei der Freigabe überholt die neue Abfrage eine verzögerte Erstantwort", async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+  });
+  let finish: ((value: string) => void) | undefined;
+  const old = new Promise<string>((resolve) => {
+    finish = resolve;
+  });
+  const key = [
+    "tenant",
+    T,
+    "structure",
+    "controller",
+    "c",
+    "devices",
+    "options",
+    { plantId: "4211" },
+  ];
+  const load = vi
+    .fn()
+    .mockImplementationOnce(() => old)
+    .mockResolvedValue("freigegeben");
+  const observer = new QueryObserver(client, { queryKey: key, queryFn: load });
+  const stop = observer.subscribe(() => undefined);
+  try {
+    expect(load).toHaveBeenCalledTimes(1);
+    refreshAfterEvent(client, "anderer", {
+      ...event("catalog_version"),
+      changedFields: ["status"],
+    });
+    expect(load).toHaveBeenCalledTimes(1);
+    refreshAfterEvent(client, T, { ...event("catalog_version"), changedFields: ["status"] });
+    await vi.waitFor(() => expect(client.getQueryData(key)).toBe("freigegeben"));
+    finish?.("gesperrt");
+    await old;
+    expect(client.getQueryData(key)).toBe("freigegeben");
+  } finally {
+    finish?.("gesperrt");
+    stop();
+    client.clear();
   }
 });

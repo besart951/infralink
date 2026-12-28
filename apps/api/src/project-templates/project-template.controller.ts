@@ -1,3 +1,4 @@
+import { templateObjectsMessage } from "@infralink/domain";
 import {
   Body,
   Controller,
@@ -65,7 +66,7 @@ function httpError(error: ProjectTemplateServiceError): never {
         `«${error.pattern}» ist kein gültiges Muster, z. B. AaaUlhNN (Anlageteil, Apparat, Position).`,
       );
     case "OBJECTS":
-      throw apiError(400, "OBJECTS", objectsMessage(error.error));
+      throw apiError(400, "OBJECTS", templateObjectsMessage(error.error));
     case "IN_USE":
       throw apiError(
         409,
@@ -82,23 +83,6 @@ function httpError(error: ProjectTemplateServiceError): never {
       );
     case "DUPLICATE":
       throw apiError(409, "DUPLICATE", "Diese Variante gibt es im Projekt bereits.");
-    default:
-      return error satisfies never;
-  }
-}
-
-function objectsMessage(
-  error: Extract<ProjectTemplateServiceError, { code: "OBJECTS" }>["error"],
-): string {
-  switch (error.code) {
-    case "EMPTY":
-      return "Eine Projektvorlage braucht mindestens ein Objekt.";
-    case "DUPLICATE_ADDRESS":
-      return `Die Adresse ${error.address} kommt mehrfach vor.`;
-    case "ADDRESS_RANGE":
-      return `Die Adresse ${error.address} ist ungültig: zweistellig, bei NC dreistellig.`;
-    case "HW_POINTS":
-      return `HW-Punkte bei ${error.address} müssen eine Anzahl ab 0 sein (PR-20).`;
     default:
       return error satisfies never;
   }

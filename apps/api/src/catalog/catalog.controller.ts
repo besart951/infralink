@@ -1,3 +1,4 @@
+import { templateObjectsMessage } from "@infralink/domain";
 import type { CatalogCombination, CatalogContent } from "@infralink/domain";
 import {
   Body,
@@ -63,6 +64,8 @@ const PATTERN = /^[A-Za-z0-9]{3}[A-Za-z0-9]{3}(NN|\d{2})$/;
 /** Fachfehler in HTTP übersetzen; nur Controller werfen (AGENTS.md). */
 function httpError(error: CatalogError): never {
   switch (error.code) {
+    case "OBJECTS":
+      throw apiError(400, "OBJECTS", templateObjectsMessage(error.error));
     case "FORBIDDEN":
       throw apiError(
         403,

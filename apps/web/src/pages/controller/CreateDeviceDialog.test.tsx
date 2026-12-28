@@ -94,7 +94,7 @@ function setup(code = 2111, mstp?: { id: string; gaDevice: string }) {
       </Toaster>
     </QueryClientProvider>,
   );
-  return { close, send };
+  return { close, send, client, options };
 }
 
 test("FA-209: Vorschau und Anlegen bleiben auf dem MS/TP-Blatt", async () => {
@@ -207,5 +207,75 @@ test("T-05, FA-406: Keine Auswahl und kein Antrag ohne Recht bei fehlendem B4-Be
   await screen.findByText(/Für Anlage 4211/);
   expect(screen.queryByLabelText("Anlageteil, Raum oder Zone")).toBeNull();
   expect(screen.queryByRole("button", { name: /beantragen/ })).toBeNull();
+  expect(screen.getByRole("button", { name: "Anlegen" }).hasAttribute("disabled")).toBe(true);
+});
+
+test("T-05, FA-406 und FA-407 · eigener Antrag bleibt beim Anlegen bis zur Freigabe sichtbar", async () => {
+  const { client, send, options } = setup(4211);
+  const request = {
+    id: "req",
+    requestedBy: "u",
+    plantCode: 4211,
+    systemPart: "Anl",
+    apparatus: "Sol",
+    status: "open",
+  };
+  send.mockImplementation(async (r: Request) =>
+    Response.json(
+      r.url.endsWith("/b4-requests")
+        ? [
+            {
+              ...request,
+              id: "urspruenglicher-antrag",
+              status: "rejected",
+              decidedAt: "2026-05-15T08:14:00.000Z",
+              decisionNote: "Beleg ergänzen.",
+            },
+            {
+              ...request,
+              decidedAt: request.status === "open" ? null : "2026-05-15T08:45:00.000Z",
+            },
+            {
+              ...request,
+              id: "abgelehnt",
+              apparatus: "Dru",
+              status: "rejected",
+              decisionNote: "Bitte Regelung wählen",
+            },
+            { ...request, id: "fremd", requestedBy: "andere", apparatus: "Ext" },
+            { ...request, id: "andere-anlage", plantCode: 2111, apparatus: "Dru" },
+          ]
+        : options,
+    ),
+  );
+  client.setQueryData(tenantsQuery.queryKey, [
+    {
+      tenantId: "t",
+      tenantName: "Lokaler Test",
+      companyId: "co",
+      companyType: "planner",
+      isAdmin: false,
+    },
+  ]);
+  await screen.findByText(/Für Anlage 4211/);
+  await screen.findByText(/Anl \+ Sol · wartet auf B4-Freigabe/);
+  expect(screen.queryByText(/Ext · wartet|Dru · wartet/)).toBeNull();
+  expect(screen.getByRole("button", { name: "Anlegen" }).hasAttribute("disabled")).toBe(true);
+  expect(screen.getByText(/Anl \+ Dru · abgelehnt/)).toBeTruthy();
+  expect(screen.getByText(/Bitte Regelung wählen/)).toBeTruthy();
+  request.status = "approved";
+  options.systemParts.push({ code: "Anl", name: "Anlage" });
+  await client.invalidateQueries({ queryKey: ["tenant", "t", "catalog"] });
+  await client.invalidateQueries({ queryKey: ["tenant", "t", "structure"] });
+  await screen.findByLabelText("Anlageteil, Raum oder Zone");
+  expect(screen.queryByText(/wartet auf B4-Freigabe/)).toBeNull();
+  const approval = await screen.findByText(/Anl \+ Sol · freigegeben/);
+  const rejection = screen.getByText(/Anl \+ Sol · abgelehnt/);
+  expect(screen.getByText(/Beleg ergänzen/)).toBeTruthy();
+  expect(
+    approval.compareDocumentPosition(rejection) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(rejection.parentElement?.textContent).not.toContain("Andere Kombination wählen");
+  expect(screen.getByDisplayValue("4211 Anlage")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Anlegen" }).hasAttribute("disabled")).toBe(true);
 });

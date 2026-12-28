@@ -1,4 +1,4 @@
-import { objectAddress, searchTemplates } from "@infralink/domain";
+import { checkTemplateObjects, searchTemplates } from "@infralink/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { FormEvent } from "react";
 import { useDeferredValue, useState } from "react";
@@ -13,20 +13,18 @@ import {
   Button,
   Dialog,
   Field,
-  InlineInput,
   MetaBar,
   SearchInput,
   Tag,
   Toggle,
-  TypeBadge,
 } from "../../design-system/index.ts";
 import { LoadError } from "../../feedback/LoadError.tsx";
 import { useNotify } from "../../feedback/toaster.tsx";
 import { TableScroll } from "../../shell/TableScroll.tsx";
+import { TemplateObjectEditor } from "./TemplateObjectEditor.tsx";
 import { dateLabel, expectOk, failureText, rangeLabel } from "./shared.ts";
 
 const LIST_LIMIT = 200;
-const ANALOG = new Set(["AI", "AO", "AV"]);
 
 type Props = { readonly tenantId: string; readonly manage: boolean };
 
@@ -359,6 +357,7 @@ function VersionDetail({
         <TemplateDialog
           tenantId={tenantId}
           versionId={versionId}
+          notificationClasses={data.notificationClasses.map((entry) => entry.number)}
           draftVersion={data.version.version}
           template={editing}
           onClose={() => setEditing(undefined)}
@@ -475,12 +474,14 @@ function TemplateDialog({
   tenantId,
   versionId,
   draftVersion,
+  notificationClasses,
   template,
   onClose,
 }: {
   readonly tenantId: string;
   readonly versionId: string;
   readonly draftVersion: number;
+  readonly notificationClasses: ReadonlyArray<number>;
   readonly template: TemplateDto;
   readonly onClose: () => void;
 }) {
@@ -491,9 +492,9 @@ function TemplateDialog({
   const [objects, setObjects] = useState<ReadonlyArray<TemplateObjectDto>>(template.objects);
   const [error, setError] = useState<string>();
 
-  function update(index: number, patch: Partial<TemplateObjectDto>) {
-    setObjects(objects.map((object, at) => (at === index ? { ...object, ...patch } : object)));
-  }
+  const [initialVersion] = useState(draftVersion);
+  const changedElsewhere = draftVersion !== initialVersion;
+  const checked = checkTemplateObjects(objects, notificationClasses);
 
   const save = useMutation({
     mutationFn: async () =>
@@ -507,7 +508,7 @@ function TemplateDialog({
             title: title.trim(),
             category: category.trim(),
             objects: [...objects],
-            version: draftVersion,
+            version: initialVersion,
           },
         }),
       ),
@@ -530,7 +531,7 @@ function TemplateDialog({
           <Button onClick={onClose}>Abbrechen</Button>
           <Button
             variant="primary"
-            disabled={title.trim() === "" || save.isPending}
+            disabled={title.trim() === "" || !checked.ok || changedElsewhere || save.isPending}
             onClick={() => save.mutate()}
           >
             Speichern
@@ -559,68 +560,19 @@ function TemplateDialog({
             {error}
           </p>
         )}
-        <TableScroll label="Objekte der Vorlage">
-          <table className="il-table app-table">
-            <caption className="il-panel-label app-caption">Objekte</caption>
-            <thead>
-              <tr>
-                <th scope="col">Typ</th>
-                <th scope="col">Adresse</th>
-                <th scope="col">Text-Fix</th>
-                <th scope="col">Einheit</th>
-                <th scope="col">Optional</th>
-              </tr>
-            </thead>
-            <tbody>
-              {objects.map((object, index) => {
-                const address = objectAddress(object.type, object.address);
-                const original = template.objects[index];
-                return (
-                  <tr key={address}>
-                    <td>
-                      <TypeBadge type={object.type} />
-                    </td>
-                    <td className="il-mono">{address}</td>
-                    <td>
-                      <InlineInput
-                        aria-label={`Text-Fix ${address}`}
-                        value={object.textFix}
-                        dirty={object.textFix !== original?.textFix}
-                        maxLength={120}
-                        onChange={(event) => update(index, { textFix: event.target.value })}
-                      />
-                    </td>
-                    <td>
-                      {ANALOG.has(object.type) ? (
-                        <InlineInput
-                          aria-label={`Einheit ${address}`}
-                          value={object.unit ?? ""}
-                          dirty={(object.unit ?? "") !== (original?.unit ?? "")}
-                          maxLength={20}
-                          className="il-mono"
-                          onChange={(event) =>
-                            update(index, {
-                              unit: event.target.value === "" ? undefined : event.target.value,
-                            })
-                          }
-                        />
-                      ) : (
-                        "–"
-                      )}
-                    </td>
-                    <td>
-                      <Toggle
-                        label={`${address} optional`}
-                        checked={object.optional}
-                        onChange={(event) => update(index, { optional: event.target.checked })}
-                      />
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </TableScroll>
+        {changedElsewhere && !save.isPending ? (
+          <p role="alert" className="il-field-error">
+            Der Katalogentwurf hat sich geändert. Ihre Eingaben bleiben hier sichtbar. Öffnen Sie
+            die Vorlage erneut und prüfen Sie den neuen Stand.
+          </p>
+        ) : null}
+        <TemplateObjectEditor
+          issue={checked.ok ? undefined : checked.error}
+          notificationClasses={notificationClasses}
+          originals={template.objects}
+          objects={objects}
+          onChange={setObjects}
+        />
       </div>
     </Dialog>
   );

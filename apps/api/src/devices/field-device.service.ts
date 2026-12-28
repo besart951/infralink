@@ -50,6 +50,7 @@ import {
   formatGaDevice,
   formatRoomCode,
   isRoomOrZone,
+  isInvalidRoomCode,
   materializeDevice,
   objectAddress,
   withTemplateApparatus,
@@ -746,8 +747,10 @@ export class FieldDeviceService {
       }
       const { content } = catalog;
       const plant = scope.value.plants.find((entry) => entry.id === selection.plantId);
-      const combinations = content.combinations.map((entry) => ({ ...entry }));
-      const parts = plant === undefined ? [] : selectableSystemParts(combinations, plant.code);
+      const combinations = content.combinations;
+      const parts = new Set(
+        plant === undefined ? [] : selectableSystemParts(combinations, plant.code),
+      );
       const rooms =
         plant === undefined
           ? []
@@ -762,6 +765,7 @@ export class FieldDeviceService {
         project === undefined ? [] : await this.projectTemplates.listByProject(tx, project);
       // Ein neuer Apparat bleibt nur wählbar, solange sein B4-Antrag offen ist oder angenommen wurde (FA-411).
       const usable: Array<(typeof ownRows)[number]> = [];
+      const requested = new Set<string>();
       for (const row of ownRows) {
         const request =
           row.b4RequestId === null ? undefined : await this.requests.find(tx, row.b4RequestId);
@@ -771,6 +775,22 @@ export class FieldDeviceService {
           request?.status === "approved"
         ) {
           usable.push(row);
+          if (
+            request?.status === "open" &&
+            row.baseVersion === null &&
+            request.apparatus === row.apparatus &&
+            !isInvalidRoomCode(request.systemPart) &&
+            request.plantCode === plant?.code &&
+            !findB4Combination(combinations, plant.code, request.systemPart, request.apparatus).ok
+          ) {
+            parts.add(request.systemPart);
+            if (
+              systemPart !== undefined &&
+              request.systemPart === canonicalSystemPart(systemPart)
+            ) {
+              requested.add(row.id);
+            }
+          }
         }
       }
       const ownTemplates = usable.map((row) => ({
@@ -787,28 +807,34 @@ export class FieldDeviceService {
                 templateCandidates([entry.template], systemPart, entry.template.apparatus).length >
                 0,
             );
-      const apparatusCodes =
-        plant === undefined || systemPart === undefined
-          ? []
-          : [
-              ...new Set([
-                ...selectableApparatus(combinations, plant.code, systemPart),
-                ...fitting.map((entry) => entry.template.apparatus),
-              ]),
-            ];
+      // PR-06 · Ein gewöhnlicher Antrag öffnet keine Katalogvariante.
+      // FA-411 erlaubt nur den verknüpften neuen Apparat am beantragten Anlageteil.
+      const active = new Set(
+        plant && systemPart ? selectableApparatus(combinations, plant.code, systemPart) : [],
+      );
+      const allowed = fitting.filter(
+        (entry) => active.has(entry.template.apparatus) || requested.has(entry.id),
+      );
+      const apparatusCodes = new Set([
+        ...active,
+        ...allowed.map((entry) => entry.template.apparatus),
+      ]);
+      const apparatus =
+        selection.apparatus !== undefined && apparatusCodes.has(selection.apparatus)
+          ? selection.apparatus
+          : undefined;
       const templates =
-        systemPart === undefined || selection.apparatus === undefined
+        systemPart === undefined || apparatus === undefined || !active.has(apparatus)
           ? []
-          : templateCandidates(content.templates, systemPart, selection.apparatus);
-      const apparatus = selection.apparatus;
+          : templateCandidates(content.templates, systemPart, apparatus);
       const projectTemplates =
         apparatus === undefined
           ? []
-          : fitting.filter((entry) => entry.template.apparatus === apparatus);
+          : allowed.filter((entry) => entry.template.apparatus === apparatus);
       const positions =
-        plant === undefined || selection.apparatus === undefined
+        plant === undefined || apparatus === undefined
           ? undefined
-          : await this.devices.positions(tx, controllerId, plant.id, selection.apparatus);
+          : await this.devices.positions(tx, controllerId, plant.id, apparatus);
       const position = positions === undefined ? undefined : suggestPosition(positions);
       const mstpRows = await this.mstp.listByControllers(tx, [controllerId], context.tenantId);
       if (
@@ -824,9 +850,12 @@ export class FieldDeviceService {
           code: entry.code,
           name: entry.name,
         })),
-        systemParts: parts.map((code) => ({ code, name: nameOf(content.systemParts, code) })),
+        systemParts: [...parts].map((code) => ({ code, name: nameOf(content.systemParts, code) })),
         rooms,
-        apparatus: apparatusCodes.map((code) => ({ code, name: nameOf(content.apparatus, code) })),
+        apparatus: [...apparatusCodes].map((code) => ({
+          code,
+          name: nameOf(content.apparatus, code),
+        })),
         templates,
         projectTemplates,
         position: position?.ok === true ? position.value : undefined,
