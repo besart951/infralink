@@ -62,6 +62,25 @@ describe("OpenAPI-Beschreibung im API-Client ist aktuell (ADR 0002)", () => {
       content: { "application/zip": { schema: { type: "string", format: "binary" } } },
     });
   });
+  test("T-34 · Der Rückauszug und beim Protokollieren der Entscheid sind Pflicht", async () => {
+    const app = await createDocumentationApp();
+    const document = createOpenApiDocument(app);
+    await app.close();
+    for (const [part, required] of [
+      ["/preview", ["file"]],
+      ["", ["file", "decision"]],
+    ] as const) {
+      expect(
+        document.paths["/controllers/{id}/ede/{version}/gms" + part]?.post?.requestBody,
+      ).toMatchObject({
+        content: {
+          "multipart/form-data": {
+            schema: { required, properties: { file: { type: "string", format: "binary" } } },
+          },
+        },
+      });
+    }
+  });
   test("packages/api-client/openapi.json entspricht den Endpunkten", async () => {
     const app = await createDocumentationApp({ development: true });
     const document = createOpenApiDocument(app);

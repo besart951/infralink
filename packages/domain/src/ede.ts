@@ -25,7 +25,7 @@ type Input = {
   readonly day: string;
   readonly objects: ReadonlyArray<EdeObject>;
 };
-type EdeTarget = {
+export type EdeTarget = {
   readonly objectName: string;
   readonly type: BacnetObjectType;
   readonly instanceNumber: number;

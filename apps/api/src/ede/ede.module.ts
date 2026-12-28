@@ -1,4 +1,7 @@
 import { Module } from "@nestjs/common";
+import { GmsController } from "./gms.controller.ts";
+import { GmsRepository } from "./gms.repository.ts";
+import { GmsService } from "./gms.service.ts";
 import { DeliveriesController } from "./deliveries.controller.ts";
 import { DeliveriesService } from "./deliveries.service.ts";
 import { DeliveryRepository } from "./deliveries.repository.ts";
@@ -15,9 +18,11 @@ import { InstancesController } from "./instances.controller.ts";
 
 @Module({
   imports: [DevicesModule, TenancyModule, ReviewModule],
-  controllers: [InstancesController, DeliveriesController],
+  controllers: [InstancesController, DeliveriesController, GmsController],
   providers: [
     DeliveriesService,
+    GmsService,
+    GmsRepository,
     DeliveryRepository,
     MemberRepository,
     InstanceRepository,

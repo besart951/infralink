@@ -8,6 +8,7 @@ import type { Member } from "./access.ts";
 export const VISIBILITY_KINDS = [
   "tenant",
   "admins",
+  "owner",
   "building-group",
   "cabinet",
   "project",
@@ -24,6 +25,8 @@ export type Visibility =
   | { readonly kind: "tenant" }
   /** Nur Mandanten-Admins (Admins des Bauherrn), z. B. Firmen und Mitglieder. */
   | { readonly kind: "admins" }
+  /** Nur Bauherr/MTE, einschliesslich Mitgliedern ohne Administration. */
+  | { readonly kind: "owner" }
   /** Wer mindestens einen Schaltschrank der Gebäudegruppe sieht. */
   | { readonly kind: "building-group"; readonly id: string }
   /** Wer den Schaltschrank sieht (Bauherr oder Projektzugriff), mit allem darunter. */
@@ -72,6 +75,8 @@ export function canSeeEvent(viewer: Viewer, visibility: Visibility): boolean {
             viewer.costProjectIds?.has(visibility.projectId) === true;
     case "tenant":
       return true;
+    case "owner":
+      return owner;
     case "admins":
       // Mandanten-Admins sind Admins des Bauherrn (ADR 0003), nicht Admins einer Planer- oder Unternehmerfirma.
       return owner && viewer.member.isAdmin;
@@ -102,6 +107,7 @@ export function visibilityOf(
     case "inspection":
       return { kind, id: id ?? "", projectId: projectId ?? "" };
     case "tenant":
+    case "owner":
       return { kind };
     case "building-group":
     case "cabinet":

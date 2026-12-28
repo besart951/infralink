@@ -12,6 +12,16 @@ function viewer(member: Partial<Member>, cabinets: ReadonlyArray<string> = []): 
 }
 
 describe("Live-Ereignisse nur an Berechtigte (T-14, Pflichtenheft 7.4)", () => {
+  test("FA-825 · T-14 · GMS-Läufe nur für Bauherr/MTE, auch ohne Adminrecht", () => {
+    const event = visibilityOf("owner", null);
+    expect(event).toEqual({ kind: "owner" });
+    for (const isAdmin of [false, true]) {
+      expect(canSeeEvent(viewer({ companyType: "owner", isAdmin }), event)).toBe(true);
+      for (const companyType of ["planner", "contractor"] as const) {
+        expect(canSeeEvent(viewer({ companyType, isAdmin }, ["k1111"]), event)).toBe(false);
+      }
+    }
+  });
   test("Planer B mit Projekt sieht Gruppe 228 und Controller BAA, C ohne Projekt nichts davon", () => {
     const b = viewer({}, ["k1111"]);
     const c = viewer({});

@@ -14,6 +14,7 @@ import { problemOf } from "../../api/problem.ts";
 import { Button, Dialog, Field } from "../../design-system/index.ts";
 import { TableScroll } from "../../shell/TableScroll.tsx";
 import { originNames } from "./origins.ts";
+import { GmsComparison } from "./GmsComparison.tsx";
 import "./ede.css";
 
 const count = (n: number) => n.toLocaleString("de-CH");
@@ -188,7 +189,7 @@ function Delivery({ scope, entry, canRelease }: DeliveryProps) {
           Nr. {entry.version} · {entry.controller} · {count(entry.count)} Objekte
         </strong>
         <Button
-          variant={entry.approval || !canRelease ? "primary" : "secondary"}
+          variant={canRelease ? "secondary" : "primary"}
           disabled={download.isPending}
           onClick={() => download.mutate()}
         >
@@ -204,7 +205,10 @@ function Delivery({ scope, entry, canRelease }: DeliveryProps) {
         {entry.format.encoding} · Trennzeichen «{entry.format.delimiter}»
       </p>
       <code>ZIP · SHA-256 · {entry.checksum}</code>
-      <details className="app-ede-files" open>
+      {entry.approval && canRelease ? (
+        <GmsComparison scope={scope} version={entry.version} />
+      ) : null}
+      <details className="app-ede-files" open={!entry.approval}>
         <summary>Prüfsummen der vier CSV-Dateien</summary>
         <dl>
           {entry.files.map((f) => (

@@ -43,10 +43,12 @@ const assignment = {
   unitCode: 62,
   stateTexts: [],
 };
-function mount(canRelease: boolean, nextPage?: Promise<void>) {
+function mount(canRelease: boolean, nextPage?: Promise<void>, released = false) {
   HTMLDialogElement.prototype.showModal ??= showModal;
   HTMLDialogElement.prototype.close ??= close;
-  let approval: { author: string; createdAt: string } | null = null;
+  let approval: { author: string; createdAt: string } | null = released
+    ? { author: "Test MTE", createdAt: "2026-12-27T12:24:00Z" }
+    : null;
   const requests: Array<string> = [];
   vi.stubGlobal(
     "fetch",
@@ -110,10 +112,12 @@ test("T-33 · Freigabe bestätigt den gelesenen Stand und die vier Dateien ausdr
     name: "Zur Übergabe freigeben",
   });
   expect(release.disabled).toBe(true);
+  expect(screen.queryByRole("button", { name: "GMS vergleichen" })).toBeNull();
   fireEvent.click(screen.getByLabelText(/Lieferung 1 mit 663 Objekten/));
   expect(release.disabled).toBe(false);
   fireEvent.click(release);
   expect(await screen.findByText(/Freigegeben durch Test MTE/)).toBeDefined();
+  expect(screen.getByRole("button", { name: "GMS vergleichen" })).toBeDefined();
   expect(requests.filter((line) => line.startsWith("POST"))).toEqual([
     "POST /controllers/c/ede/1/release",
   ]);
@@ -169,4 +173,10 @@ test("T-33 · Weiter behält den Fokus, solange die nächste Seite noch fehlt", 
   }
   expect(await screen.findByText("51–51 von 663")).toBeDefined();
   expect(document.activeElement).toBe(next);
+});
+
+test("FA-825 · Auch nach der Freigabe hat ein Planer keinen Zugriff auf GMS-Belege", async () => {
+  mount(false, undefined, true);
+  expect(await screen.findByText(/Freigegeben durch Test MTE/)).toBeDefined();
+  expect(screen.queryByRole("button", { name: "GMS vergleichen" })).toBeNull();
 });
