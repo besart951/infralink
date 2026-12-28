@@ -1,12 +1,15 @@
 import { PILOT_ROLES } from "@infralink/domain";
-import type { PilotAction, PilotSource, PilotTarget } from "@infralink/domain";
+import type { PilotFieldProblem } from "./evidence-form.ts";
+import { readEvidence, readAssessment } from "./evidence-form.ts";
+import type { GmsProof, PilotAction, PilotSource, PilotTarget } from "@infralink/domain";
 import type { PilotEdit } from "./pilot-labels.ts";
 
 export function readPilotForm(
   form: FormData,
   edit: PilotEdit,
   targets: ReadonlyArray<PilotTarget>,
-): PilotAction | undefined {
+  comparisons: ReadonlyArray<GmsProof>,
+): PilotAction | PilotFieldProblem | undefined {
   const field = (name: string) => String(form.get(name) ?? "").trim();
   const source = (name: PilotSource) => ({
     revision: field(name + ".revision"),
@@ -17,6 +20,10 @@ export function readPilotForm(
   const reference = field("reference");
   const decision = { reference, basis: field("basis"), reason: field("reason") };
   switch (edit.kind) {
+    case "evidence":
+      return readEvidence(form, edit, comparisons);
+    case "assessment":
+      return readAssessment(form);
     case "start": {
       const target = targets.find((item) => item.cabinetId === field("cabinet"));
       return target

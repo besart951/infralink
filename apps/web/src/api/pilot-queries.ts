@@ -35,7 +35,9 @@ export async function savePilot(
             contacts: [...action.contacts],
             target: { ...action.target, controllers: [...action.target.controllers] },
           }
-        : action,
+        : action.kind === "assessment"
+          ? { ...action, areas: [...action.areas] }
+          : action,
   };
   return unwrap(await api.POST(path, { params: params(scope), body }));
 }

@@ -1,4 +1,6 @@
 import type {
+  PilotEvidence,
+  PilotCheck,
   PilotAction,
   PilotMode,
   PilotRole,
@@ -35,6 +37,8 @@ export const sources = {
   control: "Kontrollkopie",
 } satisfies Record<PilotSource, string>;
 export const tasks = {
+  evidence: "Prüfung festhalten",
+  assessment: "Gesamtbewertung festhalten",
   start: "Auftrag anlegen",
   conflict: "Konflikt melden",
   clarify: "Konflikt klären",
@@ -45,6 +49,12 @@ export const tasks = {
 
 export type PilotEdit =
   | { kind: "clarify"; conflict: number }
-  | { kind: Exclude<PilotAction["kind"], "clarify"> };
+  | { kind: "assessment" }
+  | {
+      kind: "evidence";
+      check: PilotCheck;
+      previous: { readonly version: number; readonly action: PilotEvidence } | undefined;
+    }
+  | { kind: Exclude<PilotAction["kind"], "clarify" | "assessment" | "evidence"> };
 export const refHint = "Kennung in der geschützten Ablage, ohne Link oder Zugangsdaten.";
 export const at = (value: string) => new Date(value).toLocaleString("de-CH");

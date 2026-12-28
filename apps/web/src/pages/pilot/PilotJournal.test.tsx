@@ -34,7 +34,7 @@ test("FA-826 · Konflikt zeigt beide Schränke und blockiert die Fortsetzung bis
   const onEdit = vi.fn();
   const show = (actions: Array<PilotAction>, editable = true) => (
     <PilotJournal
-      targets={[target]}
+      context={{ targets: [target], comparisons: [] }}
       entries={entries(...actions)}
       editable={editable}
       onEdit={onEdit}
@@ -54,7 +54,7 @@ test("FA-826 · Konflikt zeigt beide Schränke und blockiert die Fortsetzung bis
   );
   view.rerender(
     <PilotJournal
-      targets={[]}
+      context={{ targets: [], comparisons: [] }}
       entries={entries(start, conflict, clarify)}
       editable={true}
       onEdit={onEdit}
@@ -73,7 +73,7 @@ test("T-35 · Fehlerhafte Kennung und Prüfsumme am Feld korrigieren, übrige Ei
   const save = vi.fn();
   const { container } = render(
     <PilotEditor
-      targets={[target]}
+      context={{ targets: [target], comparisons: [] }}
       edit={{ kind: "start" }}
       entries={[]}
       disabled={false}

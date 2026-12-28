@@ -69,3 +69,5 @@ Ein **EDE-Prüfstand** ist die von der Bauherrschaft zur Übergabe freigegebene,
 **GMS-Rückvergleich** · Der unabhängige Auszug aus dem Gebäudeleitsystem wird gegen den freigegebenen EDE-Prüfstand geprüft. Die Übereinstimmung der Felder ist ein Teil des Importtests. Der geschützte Nachweisverweis bezeichnet das Protokoll in der zugriffsgeschützten Ablage der Fachstelle.
 
 **Pilotprotokoll** (FA-826) · Projektbezogener Auftrag mit einer unveränderlichen Folge von Einträgen zu Quellen, Verantwortlichkeiten, Konflikten und Rückfall. Lokaler Testlauf und echter Pilot sind verschiedene Aufträge. Die Kontrollkopie bleibt ausserhalb der Arbeitsdaten.
+
+**Abnahmereife** (FA-827) · Bewertung der für einen Pilotauftrag erfassten Nachweise. Ein lokaler Nachtest kann eine technische Lücke schliessen. Die externe Abnahme und der Betriebsentscheid haben eigene Belege.

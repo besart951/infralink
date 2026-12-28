@@ -71,6 +71,9 @@ describe("Live-Ereignisse aktualisieren den Cache (FA-707)", () => {
     ]) {
       expect(invalidationsFor(T, event(entity, "create"))).toEqual([
         { kind: "prefix", key: ["tenant", T, "review"] },
+        ...(entity === "ede_comparison"
+          ? [{ kind: "prefix", key: ["tenant", T, "structure", "pilots"] }]
+          : []),
         ...(entity === "comment"
           ? [{ kind: "prefix", key: ["tenant", T, "structure", "handovers"] }]
           : []),

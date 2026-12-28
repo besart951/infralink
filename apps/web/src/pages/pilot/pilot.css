@@ -41,3 +41,74 @@
   font-family: var(--font-mono);
   font-size: var(--text-note);
 }
+
+.app-pilot-checks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--space-1);
+}
+.app-pilot-check {
+  display: grid;
+  grid-template-columns: minmax(0, 1.16fr) minmax(0, 1fr) minmax(0, 1.5fr) auto;
+  gap: var(--space-2);
+  align-items: center;
+  padding-block: var(--space-2);
+  border-block-end: thin solid var(--line);
+}
+.app-pilot-check > * {
+  min-inline-size: 0;
+}
+.app-pilot-check p {
+  font-size: var(--text-note);
+  color: var(--ink-muted);
+}
+.app-pilot-check .app-pilot-state {
+  font: inherit;
+  font-size: var(--text-note);
+  font-weight: 500;
+  white-space: normal;
+  max-inline-size: 100%;
+}
+.app-pilot-check[data-met="true"] .app-pilot-state {
+  color: var(--ok);
+  background: var(--ok-soft);
+}
+.app-pilot-check[data-state="failed"] .app-pilot-state {
+  color: var(--bad);
+  background: var(--bad-soft);
+}
+.app-pilot-attempts {
+  grid-column: 1/-1;
+}
+.app-pilot-attempts summary {
+  color: var(--ink);
+}
+.app-pilot-attempts .app-pilot-grid > div {
+  padding: var(--space-3);
+  background: var(--bg-panel);
+  border-inline-start: thin solid var(--line);
+}
+.app-pilot-attempts .app-pilot-grid p {
+  color: var(--ink-soft);
+}
+.app-pilot-readiness {
+  container: pilot / inline-size;
+}
+@container pilot (inline-size < 38rem) {
+  .app-pilot-check {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .app-pilot-check .il-btn {
+    justify-self: end;
+  }
+}
+@container pilot (inline-size < 23rem) {
+  .app-pilot-check {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .app-pilot-check .il-btn {
+    justify-self: start;
+  }
+}

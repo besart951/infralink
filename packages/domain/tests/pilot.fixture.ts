@@ -1,5 +1,14 @@
-import { PILOT_ROLES } from "../src/index.ts";
-import type { PilotAction, PilotStart } from "../src/index.ts";
+import { PILOT_ROLES, PILOT_REQUIREMENTS, PILOT_AREAS } from "../src/index.ts";
+import type {
+  PilotAction,
+  PilotStart,
+  PilotEvidence,
+  Assessment,
+  PilotCheck,
+  GmsProof,
+  LoadMeasurement,
+  RecoveryMeasurement,
+} from "../src/index.ts";
 
 export const target = {
   cabinetId: "ad820f52-a163-4cab-ba69-b84da02164e9",
@@ -58,3 +67,74 @@ export const resume = {
   reference: "Probe/Bestätigung",
   retest: "Probe/Nachtest",
 } satisfies PilotAction;
+
+export const authorizedPilot: PilotStart = {
+  ...start,
+  mode: "pilot",
+  authorized: true,
+  contacts: PILOT_ROLES.map((role) => ({ role, reference: "Rollen/" + role })),
+};
+export const load: LoadMeasurement = {
+  kind: "load",
+  objects: 100_001,
+  controllers: 150,
+  listMs: 999,
+  createMs: 1999,
+  exportMs: 29_999,
+  importMs: 59_999,
+  liveMs: 999,
+};
+export const recovery: RecoveryMeasurement = {
+  kind: "recovery",
+  lossSeconds: 86_400,
+  serviceSeconds: 28_800,
+};
+export const comparison: GmsProof = {
+  id: "70a18360-78c7-4b69-be3b-665c8aeb837a",
+  controllerId: target.controllers[0]?.id ?? "",
+  name: "AAA",
+  deviceInstance: 1_500_228,
+  deliveryVersion: 2,
+  version: 1,
+  mode: "integrator",
+  reference: "Beleg/T12",
+  ok: true,
+};
+export const context = { targets: [target], comparisons: [comparison] };
+export const proof = (
+  check: PilotCheck,
+  match: Pick<GmsProof, "id" | "reference"> = comparison,
+): PilotEvidence => ({
+  kind: "evidence",
+  check,
+  state: PILOT_REQUIREMENTS[check].external ? "external" : "local",
+  responsible: PILOT_REQUIREMENTS[check].responsible,
+  basis: "Rev. B",
+  reference: check === "gms" ? match.reference : "Beleg/" + check,
+  result: "Geprüft",
+  next: null,
+  follows: null,
+  measurements: check === "load" ? load : check === "recovery" ? recovery : null,
+  comparisonId: check === "gms" ? match.id : null,
+});
+export const decision: Assessment = {
+  kind: "assessment",
+  positive: true,
+  basis: "Rev. B",
+  responsible: "mte",
+  reference: "Beleg/Entscheid",
+  reason: "Alle Belege liegen vor",
+  fallback: "Rev. A",
+  areas: PILOT_AREAS.map((area) => ({
+    area,
+    vote: "accepted",
+    scope: "Übergabe für 228 1111 00",
+    excel: "Kontrollstand",
+    task: "Antrag abschliessen",
+    responsible: "mte",
+    priority: "normal",
+    due: "2026-12-30",
+  })),
+};
+export const log = (...actions: Array<PilotAction>) =>
+  actions.map((action, index) => ({ version: index + 1, action }));
