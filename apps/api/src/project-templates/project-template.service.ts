@@ -23,6 +23,7 @@ import {
 import { Injectable } from "@nestjs/common";
 import { B4RequestRepository } from "../catalog/catalog-usage.repository.ts";
 import { CatalogRepository, toCatalogTemplate } from "../catalog/catalog.repository.ts";
+import type { TemplateReference } from "../catalog/catalog.repository.ts";
 import { DatabaseClient } from "../db/database.client.ts";
 import type { TenantTx } from "../db/database.ts";
 import type { WriteError } from "../db/guarded.ts";
@@ -86,6 +87,33 @@ export type CreateProjectTemplate =
       readonly b4SystemPart?: string;
       readonly reason: string;
     };
+
+type TemplateBases = {
+  readonly base: CatalogTemplate;
+  readonly newer: { readonly catalogId: string; readonly template: CatalogTemplate } | undefined;
+};
+
+function templateKey(catalogVersionId: string, pattern: string) {
+  return catalogVersionId + "/" + pattern;
+}
+
+function viewOf(
+  row: ProjectTemplateRow,
+  deviceCount: number,
+  bases: TemplateBases | undefined,
+): ProjectTemplateView {
+  const latest = bases?.newer?.template;
+  return {
+    ...row,
+    deviceCount,
+    olderDeviceCount: 0,
+    changes: projectTemplateChanges(bases?.base, toProjectTemplate(row)),
+    latestBase:
+      latest && bases
+        ? { version: latest.version, changes: diffTemplates(bases.base, latest) }
+        : undefined,
+  };
+}
 
 const NOT_FOUND = { code: "NOT_FOUND" } as const;
 const FORBIDDEN = { code: "FORBIDDEN" } as const;
@@ -163,30 +191,43 @@ export class ProjectTemplateService {
     return (await this.catalog.latestPublished(tx))?.id;
   }
 
-  private async baseOf(
-    tx: TenantTx,
-    row: ProjectTemplateRow,
-  ): Promise<CatalogTemplate | undefined> {
-    if (row.baseCatalogVersionId === null) {
-      return undefined;
+  /** PR-18, FA-413 · Version und Muster sind nur innerhalb dieses Lesevorgangs zusammengefasst. */
+  private async basesFor(tx: TenantTx, rows: ReadonlyArray<ProjectTemplateRow>) {
+    const bases = new Map<string, TemplateBases>();
+    const bound = rows.flatMap(({ id, baseCatalogVersionId, baseVersion, pattern }) =>
+      baseCatalogVersionId === null || baseVersion === null
+        ? []
+        : [{ id, baseCatalogVersionId, baseVersion, pattern }],
+    );
+    if (bound.length === 0) {
+      return bases;
     }
-    const base = await this.catalog.template(tx, row.baseCatalogVersionId, row.pattern);
-    return base === undefined ? undefined : toCatalogTemplate(base);
-  }
-
-  private async latestBase(
-    tx: TenantTx,
-    row: ProjectTemplateRow,
-  ): Promise<CatalogTemplate | undefined> {
-    if (row.baseVersion === null) {
-      return undefined;
+    const published = await this.catalog.latestPublished(tx);
+    const requested = new Map<string, TemplateReference>();
+    for (const { baseCatalogVersionId, pattern } of bound) {
+      for (const catalogVersionId of [baseCatalogVersionId, published?.id]) {
+        if (catalogVersionId) {
+          requested.set(templateKey(catalogVersionId, pattern), { catalogVersionId, pattern });
+        }
+      }
     }
-    const latest = await this.catalog.latestPublished(tx);
-    const template =
-      latest === undefined ? undefined : await this.catalog.template(tx, latest.id, row.pattern);
-    return template === undefined || template.templateVersion <= row.baseVersion
-      ? undefined
-      : toCatalogTemplate(template);
+    const matches = await this.catalog.selectedTemplates(tx, [...requested.values()]);
+    const templates = new Map(
+      matches.map((t) => [templateKey(t.catalogVersionId, t.pattern), toCatalogTemplate(t)]),
+    );
+    for (const row of bound) {
+      const base = templates.get(templateKey(row.baseCatalogVersionId, row.pattern));
+      if (!base) {
+        continue;
+      }
+      const latest = published && templates.get(templateKey(published.id, row.pattern));
+      const newer =
+        published && latest && latest.version > row.baseVersion
+          ? { catalogId: published.id, template: latest }
+          : undefined;
+      bases.set(row.id, { base, newer });
+    }
+    return bases;
   }
 
   private async view(
@@ -194,18 +235,8 @@ export class ProjectTemplateService {
     row: ProjectTemplateRow,
     deviceCount: number,
   ): Promise<ProjectTemplateView> {
-    const base = await this.baseOf(tx, row);
-    const latest = await this.latestBase(tx, row);
-    return {
-      ...row,
-      deviceCount,
-      olderDeviceCount: 0,
-      changes: projectTemplateChanges(base, toProjectTemplate(row)),
-      latestBase:
-        latest === undefined || base === undefined
-          ? undefined
-          : { version: latest.version, changes: diffTemplates(base, latest) },
-    };
+    const bases = await this.basesFor(tx, [row]);
+    return viewOf(row, deviceCount, bases.get(row.id));
   }
 
   /**
@@ -219,22 +250,23 @@ export class ProjectTemplateService {
       readonly templateVersion: number;
     }>,
   ): Promise<ReadonlyArray<ProjectTemplateView>> {
-    const used = devices.flatMap((device) =>
-      device.projectTemplateId === null
-        ? []
-        : [{ id: device.projectTemplateId, revision: device.templateVersion }],
-    );
-    const rows = await this.templates.findMany(
-      tx,
-      used.map((entry) => entry.id),
-    );
+    const used = new Map<string, Array<number>>();
+    for (const device of devices) {
+      if (device.projectTemplateId === null) {
+        continue;
+      }
+      const revisions = used.get(device.projectTemplateId) ?? [];
+      revisions.push(device.templateVersion);
+      used.set(device.projectTemplateId, revisions);
+    }
+    const rows = await this.templates.findMany(tx, [...used.keys()]);
+    const bases = await this.basesFor(tx, [...rows.values()]);
     const views: Array<ProjectTemplateView> = [];
     for (const row of rows.values()) {
-      const own = used.filter((entry) => entry.id === row.id);
-      const view = await this.view(tx, row, own.length);
+      const revisions = used.get(row.id) ?? [];
       views.push({
-        ...view,
-        olderDeviceCount: own.filter((entry) => entry.revision < row.revision).length,
+        ...viewOf(row, revisions.length, bases.get(row.id)),
+        olderDeviceCount: revisions.filter((revision) => revision < row.revision).length,
       });
     }
     return views.toSorted(
@@ -256,10 +288,8 @@ export class ProjectTemplateService {
         tx,
         rows.map((row) => row.id),
       );
-      const templates: Array<ProjectTemplateView> = [];
-      for (const row of rows) {
-        templates.push(await this.view(tx, row, usage.get(row.id) ?? 0));
-      }
+      const bases = await this.basesFor(tx, rows);
+      const templates = rows.map((row) => viewOf(row, usage.get(row.id) ?? 0, bases.get(row.id)));
       return ok({
         templates,
         canEdit: this.mayEdit(access.value),
@@ -429,17 +459,16 @@ export class ProjectTemplateService {
     version: number,
   ): Promise<Result<ProjectTemplateView, ProjectTemplateServiceError>> {
     return this.edit(context, id, async (tx, row, deviceCount) => {
-      const base = await this.baseOf(tx, row);
-      const latest = await this.latestBase(tx, row);
-      const catalog = await this.catalog.latestPublished(tx);
-      if (base === undefined || latest === undefined || catalog === undefined) {
+      const source = (await this.basesFor(tx, [row])).get(row.id);
+      if (!source?.newer) {
         return err({ code: "BASE_CURRENT" });
       }
-      const rebased = rebaseProjectTemplate(base, latest, row.objects);
+      const { catalogId, template: latest } = source.newer;
+      const rebased = rebaseProjectTemplate(source.base, latest, row.objects);
       const updated = await this.templates.update(tx, actorOf(context), row, version, {
         title: row.title,
         objects: rebased.objects,
-        base: { catalogVersionId: catalog.id, version: latest.version },
+        base: { catalogVersionId: catalogId, version: latest.version },
       });
       return updated.ok
         ? ok(await this.view(tx, updated.value, deviceCount))
