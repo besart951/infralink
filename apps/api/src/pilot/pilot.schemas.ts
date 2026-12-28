@@ -1,4 +1,10 @@
 import {
+  CHECKS,
+  EVIDENCE_STATES,
+  PILOT_AREAS,
+  PILOT_VOTES,
+  PRIORITIES,
+  COMPARISON_MODES,
   PILOT_ROLES,
   PILOT_MODES,
   PILOT_CHECKSUM_PATTERN,
@@ -45,8 +51,75 @@ const start = z.strictObject({
     .max(PILOT_ROLES.length),
 });
 const decision = { basis: text, reason: text, reference };
+const nonnegativeDuration = z.number().finite().nonnegative();
+const measurements = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("load"),
+    objects: z.int().positive(),
+    controllers: z.int().positive(),
+    listMs: nonnegativeDuration,
+    createMs: nonnegativeDuration,
+    exportMs: nonnegativeDuration,
+    importMs: nonnegativeDuration,
+    liveMs: nonnegativeDuration,
+  }),
+  z.strictObject({
+    kind: z.literal("recovery"),
+    lossSeconds: nonnegativeDuration,
+    serviceSeconds: nonnegativeDuration,
+  }),
+]);
+const evidence = z.strictObject({
+  kind: z.literal("evidence"),
+  check: z.enum(CHECKS),
+  state: z.enum(EVIDENCE_STATES),
+  basis: text,
+  responsible: role,
+  reference: reference.nullable(),
+  result: text,
+  follows: z.int().positive().nullable(),
+  next: text.nullable(),
+  measurements: measurements.nullable(),
+  comparisonId: z.uuid().nullable(),
+});
+const assessment = z.strictObject({
+  kind: z.literal("assessment"),
+  positive: z.boolean(),
+  basis: text,
+  reference,
+  reason: text,
+  responsible: role,
+  fallback: text,
+  areas: z
+    .array(
+      z.strictObject({
+        area: z.enum(PILOT_AREAS),
+        vote: z.enum(PILOT_VOTES),
+        scope: text,
+        excel: text,
+        task: text,
+        responsible: role,
+        priority: z.enum(PRIORITIES),
+        due: z.iso.date().nullable(),
+      }),
+    )
+    .length(PILOT_AREAS.length),
+});
+const proof = z.object({
+  id: z.uuid(),
+  controllerId: z.uuid(),
+  name: z.string(),
+  deviceInstance: z.int(),
+  deliveryVersion: z.int(),
+  version: z.int(),
+  mode: z.enum(COMPARISON_MODES),
+  reference: z.string(),
+  ok: z.boolean(),
+});
 const action = z.discriminatedUnion("kind", [
   start,
+  evidence,
+  assessment,
   z.strictObject({
     kind: z.literal("conflict"),
     subject: text,
@@ -85,4 +158,5 @@ export const journalSchema = z.object({
   editable: z.boolean(),
   targets: z.array(target),
   entries: z.array(entrySchema),
+  comparisons: z.array(proof),
 });

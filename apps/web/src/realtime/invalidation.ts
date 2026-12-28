@@ -47,8 +47,9 @@ const TENANCY = new Set(["tenant", "tenant_member", "company"]);
  * Ereignis und lädt den Bereich einmal (ADR 0001 Abschnitt 5). Inhalte kommen immer über die REST-API.
  */
 export function invalidationsFor(tenantId: string, event: LiveEvent): ReadonlyArray<Invalidation> {
+  const pilots: Invalidation = { kind: "prefix", key: [...structureKey(tenantId), "pilots"] };
   if (event.entity === "pilot_entry") {
-    return [{ kind: "prefix", key: [...structureKey(tenantId), "pilots"] }];
+    return [pilots];
   }
   const costing: Invalidation = { kind: "prefix", key: [...structureKey(tenantId), "costing"] };
   if (["price_book", "cost_estimate", "customer_offer"].includes(event.entity)) {
@@ -84,6 +85,9 @@ export function invalidationsFor(tenantId: string, event: LiveEvent): ReadonlyAr
     return [handover];
   }
   if (REVIEW.has(event.entity)) {
+    if (event.entity === "ede_comparison") {
+      return [review, pilots];
+    }
     return event.entity === "comment" ? [review, handover] : [review];
   }
   if (
@@ -126,7 +130,7 @@ export function invalidationsFor(tenantId: string, event: LiveEvent): ReadonlyAr
   }
   if (TENANCY.has(event.entity)) {
     return [
-      { kind: "prefix", key: [...structureKey(tenantId), "pilots"] },
+      pilots,
       { kind: "prefix", key: ["tenant", tenantId, "members"] },
       { kind: "prefix", key: ["tenant", tenantId, "companies"] },
       { kind: "prefix", key: ["me", "tenants"] },

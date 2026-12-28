@@ -1,10 +1,12 @@
 import type { PilotAction, PilotTarget } from "@infralink/domain";
 import { controllerGaDevice, formatCabinetNumber } from "@infralink/domain";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { Injectable } from "@nestjs/common";
 import type { TenantTx } from "../db/database.ts";
 import { recordChange } from "../db/change-log.ts";
 import {
+  edeComparisons as runs,
+  edeDeliveries as deliveries,
   buildingGroups,
   projects,
   tenantMembers,
@@ -118,6 +120,46 @@ export class PilotRepository {
       groups.set(cabinetId, group);
     }
     return [...groups.values()];
+  }
+
+  /** T-12 · Nur Metadaten der freigegebenen Lieferung aus den Schränken im Projekt. */
+  async comparisons(tx: TenantTx, tenantId: string, projectId: string) {
+    const rows = await tx
+      .select({
+        id: runs.id,
+        controllerId: runs.controllerId,
+        version: runs.version,
+        deliveryVersion: runs.deliveryVersion,
+        mode: runs.mode,
+        reference: runs.reference,
+        ok: sql<boolean>`(${runs.summary}->>'ok')::boolean`,
+        name: sql<string>`${deliveries.manifest}->>'controller'`,
+        deviceInstance: sql<number>`(${deliveries.manifest}->>'deviceInstance')::int`,
+      })
+      .from(runs)
+      .innerJoin(
+        deliveries,
+        and(
+          eq(deliveries.tenantId, runs.tenantId),
+          eq(deliveries.controllerId, runs.controllerId),
+          eq(deliveries.version, runs.deliveryVersion),
+          eq(deliveries.checksum, runs.checksum),
+        ),
+      )
+      .innerJoin(
+        controllers,
+        and(eq(controllers.id, runs.controllerId), eq(controllers.tenantId, runs.tenantId)),
+      )
+      .innerJoin(
+        assignments,
+        and(
+          eq(assignments.controlCabinetId, controllers.controlCabinetId),
+          eq(assignments.tenantId, runs.tenantId),
+        ),
+      )
+      .where(and(eq(runs.tenantId, tenantId), eq(assignments.projectId, projectId)))
+      .orderBy(desc(runs.deliveryVersion), desc(runs.version));
+    return rows;
   }
 
   async entries(tx: TenantTx, tenantId: string, projectId: string, code?: string) {

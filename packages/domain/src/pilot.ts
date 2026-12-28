@@ -1,107 +1,19 @@
 import { isEvidenceReference } from "./evidence.ts";
 import { assertNever } from "./values.ts";
 
-export const PILOT_CODE_PATTERN = /^[A-Z0-9][A-Z0-9_-]{1,39}$/;
-export const PILOT_CHECKSUM_PATTERN = /^[0-9a-f]{64}$/;
-export const PILOT_ROLES = [
-  "lead",
-  "deputy",
-  "stop",
-  "fallback",
-  "mte",
-  "ih",
-  "master",
-  "planner",
-  "contractor",
-  "control",
-  "integrator",
-  "operations",
-] as const;
-export type PilotRole = (typeof PILOT_ROLES)[number];
-export const PILOT_MODES = ["local", "pilot"] as const;
-export type PilotMode = (typeof PILOT_MODES)[number];
-export const PILOT_SOURCES = ["plants", "b5", "control"] as const;
-export type PilotSource = (typeof PILOT_SOURCES)[number];
-export type PilotTarget = {
-  readonly cabinetId: string;
-  readonly cabinetNumber: string;
-  readonly controllers: ReadonlyArray<{
-    readonly id: string;
-    readonly name: string;
-    readonly deviceInstance: number;
-  }>;
-};
-export type PilotDocument = {
-  readonly revision: string;
-  readonly date: string;
-  readonly checksum: string;
-  readonly reference: string;
-};
-export type PilotStart = Readonly<Record<PilotSource, PilotDocument>> & {
-  readonly kind: "start";
-  readonly mode: PilotMode;
-  readonly authorized: boolean;
-  readonly target: PilotTarget;
-  readonly from: string;
-  readonly until: string;
-  readonly environment: string;
-  readonly agreement: string;
-  readonly software: string;
-  readonly catalog: string;
-  readonly scope: string;
-  readonly exceptions: string;
-  readonly approved: string;
-  readonly restore: string;
-  readonly stopCriteria: string;
-  readonly fallback: string;
-  readonly contacts: ReadonlyArray<{ readonly role: PilotRole; readonly reference: string | null }>;
-};
-type PilotConflict = {
-  readonly kind: "conflict";
-  readonly subject: string;
-  readonly current: string;
-  readonly incoming: string;
-  readonly responsible: PilotRole;
-  readonly channel: string;
-  readonly reference: string;
-};
-type PilotDecision = {
-  readonly basis: string;
-  readonly reason: string;
-  readonly reference: string;
-};
-export type PilotAction =
-  | PilotStart
-  | PilotConflict
-  | {
-      readonly kind: "clarify";
-      readonly conflict: number;
-      readonly result: string;
-      readonly reference: string;
-    }
-  | (PilotDecision & { readonly kind: "stop" })
-  | (PilotDecision & { readonly kind: "rollback" })
-  | (PilotDecision & { readonly kind: "resume"; readonly retest: string });
-
-export type PilotStep = { readonly version: number; readonly action: PilotAction };
-export const PILOT_STATUSES = ["running", "paused", "rollback"] as const;
-export type PilotStatus = (typeof PILOT_STATUSES)[number];
-
-/** T-35 · Das beim Start angezeigte Blatt muss noch zum gewählten Schrank gehören. */
-export function samePilotTarget(a: PilotTarget, b: PilotTarget) {
-  return (
-    a.cabinetId === b.cabinetId &&
-    a.cabinetNumber === b.cabinetNumber &&
-    a.controllers.length === b.controllers.length &&
-    a.controllers.every((item, i) => {
-      const other = b.controllers[i];
-      return (
-        item.id === other?.id &&
-        item.name === other.name &&
-        item.deviceInstance === other.deviceInstance
-      );
-    })
-  );
+import type {
+  PilotAction,
+  PilotStart,
+  PilotStep,
+  PilotStatus,
+  ProofContext,
+} from "./pilot-types.ts";
+import { PILOT_ROLES, PILOT_SOURCES } from "./pilot-types.ts";
+import { assessmentProblem, evidenceProblem, gradePilot } from "./pilot-readiness.ts";
+type PilotConflict = Extract<PilotAction, { kind: "conflict" }>;
+export function pilotReadiness(entries: ReadonlyArray<PilotStep>, context: ProofContext) {
+  const { start, status } = pilotState(entries);
+  return gradePilot(entries, start, status, context);
 }
 
 /** FA-826 · Aufeinanderfolgende Einträge genau eines Laufs. Klären allein setzt ihn nicht fort. */
@@ -113,6 +25,9 @@ export function pilotState(entries: ReadonlyArray<PilotStep>) {
     switch (action.kind) {
       case "start":
         start = action;
+        break;
+      case "evidence":
+      case "assessment":
         break;
       case "conflict":
         pending.set(version, { version, action });
@@ -175,13 +90,23 @@ function opening(start: PilotStart) {
 }
 
 /** FA-826 · Keine Umetikettierung eines Testlaufs. Jede Entscheidung bleibt nachvollziehbar. */
-export function pilotProblem(entries: ReadonlyArray<PilotStep>, action: PilotAction) {
+export function pilotProblem(
+  entries: ReadonlyArray<PilotStep>,
+  action: PilotAction,
+  context: ProofContext = { targets: [], comparisons: [] },
+) {
   const { start, status, pending } = pilotState(entries);
   if (action.kind === "start") {
     return start ? "STARTED" : opening(action);
   }
   if (!start) {
     return "MISSING";
+  }
+  if (action.kind === "evidence") {
+    return evidenceProblem(entries, start, action, context);
+  }
+  if (action.kind === "assessment") {
+    return assessmentProblem(action, gradePilot(entries, start, status, context).ready);
   }
   if (!isEvidenceReference(action.reference)) {
     return "REFERENCE";
@@ -209,6 +134,17 @@ export function pilotProblem(entries: ReadonlyArray<PilotStep>, action: PilotAct
 }
 export type PilotProblem = NonNullable<ReturnType<typeof pilotProblem>>;
 export const PILOT_PROBLEMS = {
+  FOLLOW_UP: "Den Nachtest mit dem letzten Versuch derselben Voraussetzung verbinden.",
+  GMS_PROOF:
+    "Für AAA den passenden aktuellen Vergleich der freigegebenen Lieferung mit derselben Nachweiskennung wählen.",
+  LIMIT:
+    "Die Messwerte verfehlen das Ziel. Als «Nicht bestanden» erfassen und einen Nachtest angeben.",
+  MEASUREMENTS: "Die zur Voraussetzung gehörenden Messwerte vollständig eintragen.",
+  BLOCKED:
+    "Eine positive Bewertung erfordert einen aktiven echten Pilot, alle Pflichtbelege und drei bestätigte Einzelentscheide.",
+  AREAS: "B5, Stammdaten und Makros je einmal beurteilen.",
+  SIMULATION: "Eine lokale Probe kann keine externe Bestätigung erhalten.",
+  NEXT: "Offene Arbeit oder nächsten Test angeben.",
   PAUSED: "Dieser Lauf ist bereits angehalten.",
   ROLLED_BACK: "Der Rückfall ist bereits festgehalten.",
   SOURCES: "Für Anlagedatenbank, B5 und Kontrollkopie je eine eigene Kennung angeben.",

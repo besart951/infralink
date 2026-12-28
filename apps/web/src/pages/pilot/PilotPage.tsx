@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { PilotAction, PilotTarget } from "@infralink/domain";
-import { canManageProjects, samePilotTarget } from "@infralink/domain";
+import type { PilotAction, ProofContext } from "@infralink/domain";
+import { canManageProjects, eligibleProofs, pilotState, samePilotTarget } from "@infralink/domain";
 import { useMember } from "../../api/use-member.ts";
 import { sessionQuery, verifyDraftSession } from "../../api/queries.ts";
 import { pilotsQuery, savePilot } from "../../api/pilot-queries.ts";
@@ -23,8 +23,45 @@ type Draft = {
   readonly edit: PilotEdit;
   readonly code: string;
   readonly version: number;
-  readonly targets: ReadonlyArray<PilotTarget>;
+  readonly context: ProofContext;
 };
+/** FA-708 · Der Rückvergleich hat seine eigene Version ausserhalb des Pilotprotokolls. */
+function changedBasis(
+  draft: Draft,
+  current: ProofContext,
+  entries: Parameters<typeof pilotState>[0],
+) {
+  const { context, edit } = draft;
+  if (edit.kind === "start") {
+    return (
+      context.targets.length !== current.targets.length ||
+      context.targets.some((target, i) => {
+        const next = current.targets[i];
+        return !next || !samePilotTarget(target, next);
+      })
+    );
+  }
+  const checkComparison =
+    edit.kind === "assessment" || (edit.kind === "evidence" && edit.check === "gms");
+  if (edit.kind !== "resume" && !checkComparison) {
+    return false;
+  }
+  const { start } = pilotState(entries);
+  if (!start) {
+    return true;
+  }
+  const assigned = (data: ProofContext) =>
+    data.targets.some((item) => samePilotTarget(item, start.target));
+  if (assigned(context) !== assigned(current)) {
+    return true;
+  }
+  if (!checkComparison) {
+    return false;
+  }
+  const before = eligibleProofs(start, context.comparisons);
+  const after = new Set(eligibleProofs(start, current.comparisons).map((proof) => proof.id));
+  return before.length !== after.size || before.some((proof) => !after.has(proof.id));
+}
 export function PilotPage() {
   const scope = route.useParams();
   const member = useMember(scope.tenantId);
@@ -128,16 +165,7 @@ function PilotWork({ scope, userId }: { readonly scope: ProjectScope; readonly u
     .filter((entry) => entry.code === code)
     .sort((a, b) => a.version - b.version);
   const version = entries.at(-1)?.version ?? 0;
-  const stale = Boolean(
-    draft &&
-    (draft.version !== version ||
-      ((draft.edit.kind === "start" || draft.edit.kind === "resume") &&
-        (draft.targets.length !== data.targets.length ||
-          draft.targets.some((target, i) => {
-            const next = data.targets[i];
-            return !next || !samePilotTarget(target, next);
-          })))),
-  );
+  const stale = !!draft && (draft.version !== version || changedBasis(draft, data, entries));
   const editable = data.editable && !view.isError;
   function begin(edit: PilotEdit) {
     setNotice("");
@@ -145,7 +173,7 @@ function PilotWork({ scope, userId }: { readonly scope: ProjectScope; readonly u
     setDraft({
       edit,
       code: edit.kind === "start" ? "" : code,
-      targets: view.data?.targets ?? [],
+      context: { targets: view.data?.targets ?? [], comparisons: view.data?.comparisons ?? [] },
       version: edit.kind === "start" ? 0 : version,
     });
   }
@@ -188,8 +216,8 @@ function PilotWork({ scope, userId }: { readonly scope: ProjectScope; readonly u
             </div>
           ) : null}
           <PilotEditor
+            context={draft.context}
             edit={draft.edit}
-            targets={draft.targets}
             entries={entries}
             disabled={stale || !editable}
             saving={save.isPending}
@@ -213,12 +241,7 @@ function PilotWork({ scope, userId }: { readonly scope: ProjectScope; readonly u
           {entries.length ? (
             <details open={stale}>
               <summary>Aktueller Verlauf</summary>
-              <PilotJournal
-                targets={data.targets}
-                entries={entries}
-                editable={false}
-                onEdit={begin}
-              />
+              <PilotJournal context={data} entries={entries} editable={false} onEdit={begin} />
             </details>
           ) : null}
         </div>
@@ -233,12 +256,7 @@ function PilotWork({ scope, userId }: { readonly scope: ProjectScope; readonly u
               select(event.currentTarget.value);
             }}
           />
-          <PilotJournal
-            targets={data.targets}
-            entries={entries}
-            editable={editable}
-            onEdit={begin}
-          />
+          <PilotJournal context={data} entries={entries} editable={editable} onEdit={begin} />
         </>
       ) : (
         <EmptyState

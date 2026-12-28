@@ -6,6 +6,7 @@ import type { TenantTx } from "../db/database.ts";
 import { DatabaseClient } from "../db/database.client.ts";
 import { inTenantResult, inTenantSnapshot } from "../db/tenant-transactions.ts";
 import type { TenantContext } from "../tenancy/tenant-context.ts";
+import { ControllerRepository } from "../structure/controller.repository.ts";
 import { MemberRepository } from "../tenancy/member.repository.ts";
 import { InstancesService } from "./instances.service.ts";
 import type { ComparisonDecision } from "./gms.schemas.ts";
@@ -29,6 +30,7 @@ export class GmsService {
     private readonly access: InstancesService,
     private readonly members: MemberRepository,
     private readonly data: GmsRepository,
+    private readonly controllers: ControllerRepository,
   ) {}
 
   private async source(tx: TenantTx, ctx: TenantContext, scope: ComparisonScope) {
@@ -137,6 +139,10 @@ export class GmsService {
       const actor = await this.members.displayName(tx, ctx);
       if (!actor) {
         return err("FORBIDDEN");
+      }
+      // T-36 · Ein neuer Vergleich und die Bewertung derselben SPS müssen sich zeitlich ausschliessen.
+      if (!(await this.controllers.findLocked(tx, scope.controllerId, ctx.tenantId, "update"))) {
+        return err("NOT_FOUND");
       }
       // Pro Lieferung ist die nächste Nummer eindeutig. Der zweite parallele Versuch muss neu vergleichen.
       const saved = await this.data.record(tx, ctx, scope, {

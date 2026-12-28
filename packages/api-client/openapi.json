@@ -28409,6 +28409,338 @@
                                   "kind": {
                                     "type": "string",
                                     "enum": [
+                                      "evidence"
+                                    ]
+                                  },
+                                  "check": {
+                                    "type": "string",
+                                    "enum": [
+                                      "plants",
+                                      "inventory",
+                                      "roundtrip",
+                                      "format",
+                                      "load",
+                                      "specification",
+                                      "gms",
+                                      "acceptance",
+                                      "deployment",
+                                      "recovery",
+                                      "monitoring",
+                                      "security"
+                                    ]
+                                  },
+                                  "state": {
+                                    "type": "string",
+                                    "enum": [
+                                      "open",
+                                      "local",
+                                      "external",
+                                      "failed"
+                                    ]
+                                  },
+                                  "basis": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 500
+                                  },
+                                  "responsible": {
+                                    "type": "string",
+                                    "enum": [
+                                      "lead",
+                                      "deputy",
+                                      "stop",
+                                      "fallback",
+                                      "mte",
+                                      "ih",
+                                      "master",
+                                      "planner",
+                                      "contractor",
+                                      "control",
+                                      "integrator",
+                                      "operations"
+                                    ]
+                                  },
+                                  "reference": {
+                                    "nullable": true,
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 120
+                                  },
+                                  "result": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 500
+                                  },
+                                  "follows": {
+                                    "nullable": true,
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "exclusiveMinimum": true,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "next": {
+                                    "nullable": true,
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 500
+                                  },
+                                  "measurements": {
+                                    "nullable": true,
+                                    "oneOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "kind": {
+                                            "type": "string",
+                                            "enum": [
+                                              "load"
+                                            ]
+                                          },
+                                          "objects": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "exclusiveMinimum": true,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "controllers": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "exclusiveMinimum": true,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "listMs": {
+                                            "type": "number",
+                                            "minimum": 0
+                                          },
+                                          "createMs": {
+                                            "type": "number",
+                                            "minimum": 0
+                                          },
+                                          "exportMs": {
+                                            "type": "number",
+                                            "minimum": 0
+                                          },
+                                          "importMs": {
+                                            "type": "number",
+                                            "minimum": 0
+                                          },
+                                          "liveMs": {
+                                            "type": "number",
+                                            "minimum": 0
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "objects",
+                                          "controllers",
+                                          "listMs",
+                                          "createMs",
+                                          "exportMs",
+                                          "importMs",
+                                          "liveMs"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "kind": {
+                                            "type": "string",
+                                            "enum": [
+                                              "recovery"
+                                            ]
+                                          },
+                                          "lossSeconds": {
+                                            "type": "number",
+                                            "minimum": 0
+                                          },
+                                          "serviceSeconds": {
+                                            "type": "number",
+                                            "minimum": 0
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "lossSeconds",
+                                          "serviceSeconds"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    ]
+                                  },
+                                  "comparisonId": {
+                                    "nullable": true,
+                                    "type": "string",
+                                    "format": "uuid",
+                                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "check",
+                                  "state",
+                                  "basis",
+                                  "responsible",
+                                  "reference",
+                                  "result",
+                                  "follows",
+                                  "next",
+                                  "measurements",
+                                  "comparisonId"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "assessment"
+                                    ]
+                                  },
+                                  "positive": {
+                                    "type": "boolean"
+                                  },
+                                  "basis": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 500
+                                  },
+                                  "reference": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 120
+                                  },
+                                  "reason": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 500
+                                  },
+                                  "responsible": {
+                                    "type": "string",
+                                    "enum": [
+                                      "lead",
+                                      "deputy",
+                                      "stop",
+                                      "fallback",
+                                      "mte",
+                                      "ih",
+                                      "master",
+                                      "planner",
+                                      "contractor",
+                                      "control",
+                                      "integrator",
+                                      "operations"
+                                    ]
+                                  },
+                                  "fallback": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 500
+                                  },
+                                  "areas": {
+                                    "minItems": 3,
+                                    "maxItems": 3,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "area": {
+                                          "type": "string",
+                                          "enum": [
+                                            "b5",
+                                            "plants",
+                                            "macros"
+                                          ]
+                                        },
+                                        "vote": {
+                                          "type": "string",
+                                          "enum": [
+                                            "open",
+                                            "accepted",
+                                            "rejected"
+                                          ]
+                                        },
+                                        "scope": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 500
+                                        },
+                                        "excel": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 500
+                                        },
+                                        "task": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 500
+                                        },
+                                        "responsible": {
+                                          "type": "string",
+                                          "enum": [
+                                            "lead",
+                                            "deputy",
+                                            "stop",
+                                            "fallback",
+                                            "mte",
+                                            "ih",
+                                            "master",
+                                            "planner",
+                                            "contractor",
+                                            "control",
+                                            "integrator",
+                                            "operations"
+                                          ]
+                                        },
+                                        "priority": {
+                                          "type": "string",
+                                          "enum": [
+                                            "high",
+                                            "normal",
+                                            "low"
+                                          ]
+                                        },
+                                        "due": {
+                                          "nullable": true,
+                                          "type": "string",
+                                          "format": "date",
+                                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                                        }
+                                      },
+                                      "required": [
+                                        "area",
+                                        "vote",
+                                        "scope",
+                                        "excel",
+                                        "task",
+                                        "responsible",
+                                        "priority",
+                                        "due"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "positive",
+                                  "basis",
+                                  "reference",
+                                  "reason",
+                                  "responsible",
+                                  "fallback",
+                                  "areas"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
                                       "conflict"
                                     ]
                                   },
@@ -28625,13 +28957,75 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "comparisons": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "controllerId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "deviceInstance": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "deliveryVersion": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "version": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "mode": {
+                            "type": "string",
+                            "enum": [
+                              "local",
+                              "integrator"
+                            ]
+                          },
+                          "reference": {
+                            "type": "string"
+                          },
+                          "ok": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "controllerId",
+                          "name",
+                          "deviceInstance",
+                          "deliveryVersion",
+                          "version",
+                          "mode",
+                          "reference",
+                          "ok"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
                     "project",
                     "editable",
                     "targets",
-                    "entries"
+                    "entries",
+                    "comparisons"
                   ],
                   "additionalProperties": false
                 }
@@ -28968,6 +29362,338 @@
                           "stopCriteria",
                           "fallback",
                           "contacts"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "evidence"
+                            ]
+                          },
+                          "check": {
+                            "type": "string",
+                            "enum": [
+                              "plants",
+                              "inventory",
+                              "roundtrip",
+                              "format",
+                              "load",
+                              "specification",
+                              "gms",
+                              "acceptance",
+                              "deployment",
+                              "recovery",
+                              "monitoring",
+                              "security"
+                            ]
+                          },
+                          "state": {
+                            "type": "string",
+                            "enum": [
+                              "open",
+                              "local",
+                              "external",
+                              "failed"
+                            ]
+                          },
+                          "basis": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 500
+                          },
+                          "responsible": {
+                            "type": "string",
+                            "enum": [
+                              "lead",
+                              "deputy",
+                              "stop",
+                              "fallback",
+                              "mte",
+                              "ih",
+                              "master",
+                              "planner",
+                              "contractor",
+                              "control",
+                              "integrator",
+                              "operations"
+                            ]
+                          },
+                          "reference": {
+                            "nullable": true,
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 120
+                          },
+                          "result": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 500
+                          },
+                          "follows": {
+                            "nullable": true,
+                            "type": "integer",
+                            "minimum": 0,
+                            "exclusiveMinimum": true,
+                            "maximum": 9007199254740991
+                          },
+                          "next": {
+                            "nullable": true,
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 500
+                          },
+                          "measurements": {
+                            "nullable": true,
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "load"
+                                    ]
+                                  },
+                                  "objects": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "exclusiveMinimum": true,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "controllers": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "exclusiveMinimum": true,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "listMs": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "createMs": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "exportMs": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "importMs": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "liveMs": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "objects",
+                                  "controllers",
+                                  "listMs",
+                                  "createMs",
+                                  "exportMs",
+                                  "importMs",
+                                  "liveMs"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "recovery"
+                                    ]
+                                  },
+                                  "lossSeconds": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "serviceSeconds": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "lossSeconds",
+                                  "serviceSeconds"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ]
+                          },
+                          "comparisonId": {
+                            "nullable": true,
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "check",
+                          "state",
+                          "basis",
+                          "responsible",
+                          "reference",
+                          "result",
+                          "follows",
+                          "next",
+                          "measurements",
+                          "comparisonId"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "assessment"
+                            ]
+                          },
+                          "positive": {
+                            "type": "boolean"
+                          },
+                          "basis": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 500
+                          },
+                          "reference": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 120
+                          },
+                          "reason": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 500
+                          },
+                          "responsible": {
+                            "type": "string",
+                            "enum": [
+                              "lead",
+                              "deputy",
+                              "stop",
+                              "fallback",
+                              "mte",
+                              "ih",
+                              "master",
+                              "planner",
+                              "contractor",
+                              "control",
+                              "integrator",
+                              "operations"
+                            ]
+                          },
+                          "fallback": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 500
+                          },
+                          "areas": {
+                            "minItems": 3,
+                            "maxItems": 3,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "area": {
+                                  "type": "string",
+                                  "enum": [
+                                    "b5",
+                                    "plants",
+                                    "macros"
+                                  ]
+                                },
+                                "vote": {
+                                  "type": "string",
+                                  "enum": [
+                                    "open",
+                                    "accepted",
+                                    "rejected"
+                                  ]
+                                },
+                                "scope": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 500
+                                },
+                                "excel": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 500
+                                },
+                                "task": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 500
+                                },
+                                "responsible": {
+                                  "type": "string",
+                                  "enum": [
+                                    "lead",
+                                    "deputy",
+                                    "stop",
+                                    "fallback",
+                                    "mte",
+                                    "ih",
+                                    "master",
+                                    "planner",
+                                    "contractor",
+                                    "control",
+                                    "integrator",
+                                    "operations"
+                                  ]
+                                },
+                                "priority": {
+                                  "type": "string",
+                                  "enum": [
+                                    "high",
+                                    "normal",
+                                    "low"
+                                  ]
+                                },
+                                "due": {
+                                  "nullable": true,
+                                  "type": "string",
+                                  "format": "date",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                                }
+                              },
+                              "required": [
+                                "area",
+                                "vote",
+                                "scope",
+                                "excel",
+                                "task",
+                                "responsible",
+                                "priority",
+                                "due"
+                              ],
+                              "additionalProperties": false
+                            }
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "positive",
+                          "basis",
+                          "reference",
+                          "reason",
+                          "responsible",
+                          "fallback",
+                          "areas"
                         ],
                         "additionalProperties": false
                       },
@@ -29487,6 +30213,338 @@
                             "stopCriteria",
                             "fallback",
                             "contacts"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "evidence"
+                              ]
+                            },
+                            "check": {
+                              "type": "string",
+                              "enum": [
+                                "plants",
+                                "inventory",
+                                "roundtrip",
+                                "format",
+                                "load",
+                                "specification",
+                                "gms",
+                                "acceptance",
+                                "deployment",
+                                "recovery",
+                                "monitoring",
+                                "security"
+                              ]
+                            },
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "open",
+                                "local",
+                                "external",
+                                "failed"
+                              ]
+                            },
+                            "basis": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 500
+                            },
+                            "responsible": {
+                              "type": "string",
+                              "enum": [
+                                "lead",
+                                "deputy",
+                                "stop",
+                                "fallback",
+                                "mte",
+                                "ih",
+                                "master",
+                                "planner",
+                                "contractor",
+                                "control",
+                                "integrator",
+                                "operations"
+                              ]
+                            },
+                            "reference": {
+                              "nullable": true,
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 120
+                            },
+                            "result": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 500
+                            },
+                            "follows": {
+                              "nullable": true,
+                              "type": "integer",
+                              "minimum": 0,
+                              "exclusiveMinimum": true,
+                              "maximum": 9007199254740991
+                            },
+                            "next": {
+                              "nullable": true,
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 500
+                            },
+                            "measurements": {
+                              "nullable": true,
+                              "oneOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "enum": [
+                                        "load"
+                                      ]
+                                    },
+                                    "objects": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "exclusiveMinimum": true,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "controllers": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "exclusiveMinimum": true,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "listMs": {
+                                      "type": "number",
+                                      "minimum": 0
+                                    },
+                                    "createMs": {
+                                      "type": "number",
+                                      "minimum": 0
+                                    },
+                                    "exportMs": {
+                                      "type": "number",
+                                      "minimum": 0
+                                    },
+                                    "importMs": {
+                                      "type": "number",
+                                      "minimum": 0
+                                    },
+                                    "liveMs": {
+                                      "type": "number",
+                                      "minimum": 0
+                                    }
+                                  },
+                                  "required": [
+                                    "kind",
+                                    "objects",
+                                    "controllers",
+                                    "listMs",
+                                    "createMs",
+                                    "exportMs",
+                                    "importMs",
+                                    "liveMs"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "enum": [
+                                        "recovery"
+                                      ]
+                                    },
+                                    "lossSeconds": {
+                                      "type": "number",
+                                      "minimum": 0
+                                    },
+                                    "serviceSeconds": {
+                                      "type": "number",
+                                      "minimum": 0
+                                    }
+                                  },
+                                  "required": [
+                                    "kind",
+                                    "lossSeconds",
+                                    "serviceSeconds"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              ]
+                            },
+                            "comparisonId": {
+                              "nullable": true,
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "check",
+                            "state",
+                            "basis",
+                            "responsible",
+                            "reference",
+                            "result",
+                            "follows",
+                            "next",
+                            "measurements",
+                            "comparisonId"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "assessment"
+                              ]
+                            },
+                            "positive": {
+                              "type": "boolean"
+                            },
+                            "basis": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 500
+                            },
+                            "reference": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 120
+                            },
+                            "reason": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 500
+                            },
+                            "responsible": {
+                              "type": "string",
+                              "enum": [
+                                "lead",
+                                "deputy",
+                                "stop",
+                                "fallback",
+                                "mte",
+                                "ih",
+                                "master",
+                                "planner",
+                                "contractor",
+                                "control",
+                                "integrator",
+                                "operations"
+                              ]
+                            },
+                            "fallback": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 500
+                            },
+                            "areas": {
+                              "minItems": 3,
+                              "maxItems": 3,
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "area": {
+                                    "type": "string",
+                                    "enum": [
+                                      "b5",
+                                      "plants",
+                                      "macros"
+                                    ]
+                                  },
+                                  "vote": {
+                                    "type": "string",
+                                    "enum": [
+                                      "open",
+                                      "accepted",
+                                      "rejected"
+                                    ]
+                                  },
+                                  "scope": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 500
+                                  },
+                                  "excel": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 500
+                                  },
+                                  "task": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 500
+                                  },
+                                  "responsible": {
+                                    "type": "string",
+                                    "enum": [
+                                      "lead",
+                                      "deputy",
+                                      "stop",
+                                      "fallback",
+                                      "mte",
+                                      "ih",
+                                      "master",
+                                      "planner",
+                                      "contractor",
+                                      "control",
+                                      "integrator",
+                                      "operations"
+                                    ]
+                                  },
+                                  "priority": {
+                                    "type": "string",
+                                    "enum": [
+                                      "high",
+                                      "normal",
+                                      "low"
+                                    ]
+                                  },
+                                  "due": {
+                                    "nullable": true,
+                                    "type": "string",
+                                    "format": "date",
+                                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                                  }
+                                },
+                                "required": [
+                                  "area",
+                                  "vote",
+                                  "scope",
+                                  "excel",
+                                  "task",
+                                  "responsible",
+                                  "priority",
+                                  "due"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "positive",
+                            "basis",
+                            "reference",
+                            "reason",
+                            "responsible",
+                            "fallback",
+                            "areas"
                           ],
                           "additionalProperties": false
                         },

@@ -146,7 +146,9 @@ Keine Ausgabe an nachgelagerte Systeme freigeben. Pilotleitung und MTE informier
 | T-03, vollständige B5-Gegenprüfung (#127) | [Lokaler Rückvergleich](b5-restvergleich.md) bestanden. 23 Rohmeldungen mit vollständigem Herkunftsnachweis. |
 | OP-02 und T-12, bestätigter GMS-Import ohne Nacharbeit (#142, #143) | offen |
 | Pilotprotokoll, Abnahme und offene Pflichtlücken (#146) | Lokale Rollenprobe oben bestanden. Reale Abnahme durch das Pilotteam steht aus. |
-| Formatprüfung und Lasttest (#139, #140, #150) | offen |
+| Formatprüfung (#139, #140) | Lokal geprüft mit Testrolle Excel-Kontrolle. Stand vom 28.12.2026, beide Ausgaben zu 228 1111 00 mit je 1’890 Objekten in Excel 16 geöffnet. Die fachliche Bestätigung bleibt offen. |
+| T-11, frühere Versuche (#90, #150) | Nicht bestanden. B5-Import 70,1 s. Vor der Korrektur auch 71’947 ms für den Import und 1’249,8 ms für eine Abfrage. Die Testrolle Betrieb dokumentiert beide Versuche im [Leistungsnachweis](pruefungen/90.md). |
+| T-11, Nachtests (#90) | Testrolle Betrieb, Stand [140112a](https://github.com/besart951/infralink/commit/140112a5870a80c260e951e70ef7254ca50e7ab8). Lokal geprüft mit 150 SPS und 100’461 Objekten. Import 3’258 ms, bei Wiederholung 4’648 ms. Die vollständigen Messungen und früheren Fehlschläge bleiben im [Leistungsnachweis](pruefungen/90.md) sichtbar. |
 | Bereitstellung (#92), Wiederherstellung (#93), Überwachung (#94), Sicherheitsprüfung (#96) | offen |
 
 | Bereich | Entscheidung und Umfang | Verbleibende Excel-Nutzung | Offene Arbeit, Priorität, Person, Termin |
@@ -167,3 +169,13 @@ Fachentscheid mit Datum ___ · Betriebsfreigabe ___ · Gültiger Stand ___ · R�
 3. Bei einer widersprüchlichen Zuordnung den betroffenen Datensatz und beide Stände im Konflikt erfassen. Die IH-Koordination über den vereinbarten Meldeweg einbeziehen. Die Ursache an der Quelle klären. Das Protokoll verschiebt keine Anlage.
 4. Entscheidung und Beleg ergänzen. Erst nach der Klärung aller offenen Konflikte den gültigen Arbeitsstand, den Nachtest und die erteilte Bestätigung zur Wiederaufnahme festhalten. Die früheren Einträge bleiben im Verlauf.
 5. Für einen echten Pilot einen eigenen Auftrag mit den bestätigten Zuständigkeiten anlegen. Eine Testrolle oder eine lokale Probe gilt nie als externer Beleg. Eine Betriebsumstellung ist kein Schritt dieses Ablaufs.
+
+## Bewertung im Pilotprotokoll (FA-827, T-36)
+
+Die Projektverwaltung erfasst die Prüfung mit einer geschützten Belegkennung und ordnet jeden Nachtest dem vorherigen Ergebnis zu. Bei 70’100 ms für den Import «nicht bestanden» wählen und den Nachtest terminieren. Auch ein späterer Messwert unter 60’000 ms lässt den Fehlversuch im Verlauf stehen.
+
+- Die technischen Prüfungen umfassen T-01, T-02, T-03, Format und T-11. Dafür genügen lokal nachvollziehbare Belege für den jeweiligen Stand.
+- Für OP-02, T-12, die fachliche Abnahme durch das Pilotteam, Bereitstellung, Wiederherstellung, Überwachung und Sicherheitsprüfung braucht es die Bestätigung der zuständigen Stellen. Ein lokaler Nachweis bleibt als solcher sichtbar.
+- Gesamtbewertung mit gültigem Stand, zuständiger Rolle und Rückfallweg dokumentieren. Bei B5 die Kontrollnutzung, bei den Stammdaten die führende Anlagedatenbank und bei den Makros den Weg über XLSX getrennt beurteilen. Je Bereich den Entscheid «offen», «zugestimmt» oder «abgelehnt» mit Umfang dokumentieren. Offene Aufgaben je Bereich mit Priorität und Verantwortung benennen.
+
+Die Bewertung schaltet keinen Dienst um.

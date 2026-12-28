@@ -45,7 +45,8 @@ export class PilotService {
       return ok({
         project: project.name,
         editable,
-        targets: editable ? await this.data.targets(tx, ctx.tenantId, projectId) : [],
+        targets: await this.data.targets(tx, ctx.tenantId, projectId),
+        comparisons: await this.data.comparisons(tx, ctx.tenantId, projectId),
         entries: await this.data.entries(tx, ctx.tenantId, projectId),
       });
     });
@@ -70,7 +71,15 @@ export class PilotService {
       if ((entries.at(-1)?.version ?? 0) !== version) {
         return err("VERSION_CONFLICT");
       }
-      const problem = pilotProblem(entries, action);
+      const context =
+        action.kind === "evidence" || action.kind === "assessment"
+          ? {
+              targets: await this.data.targets(tx, ctx.tenantId, projectId, true),
+              comparisons: await this.data.comparisons(tx, ctx.tenantId, projectId),
+            }
+          : undefined;
+      const problem = pilotProblem(entries, action, context);
+
       if (problem) {
         return err(problem);
       }

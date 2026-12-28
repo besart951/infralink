@@ -1,12 +1,13 @@
+import { AreaSummary, ProofLine, Readiness } from "./Readiness.tsx";
 import { PILOT_SOURCES, pilotState, samePilotTarget } from "@infralink/domain";
-import type { PilotAction, PilotStart, PilotStep, PilotTarget } from "@infralink/domain";
+import type { PilotAction, PilotStart, PilotStep, ProofContext } from "@infralink/domain";
 import { Button, Tag } from "../../design-system/index.ts";
 import { at, modes, roles, sources, states } from "./pilot-labels.ts";
 import type { PilotEdit } from "./pilot-labels.ts";
 
 type Entry = PilotStep & { readonly createdAt: string; readonly author: string };
 type Props = {
-  readonly targets: ReadonlyArray<PilotTarget>;
+  readonly context: ProofContext;
   readonly entries: ReadonlyArray<Entry>;
   readonly editable: boolean;
   readonly onEdit: (task: PilotEdit) => void;
@@ -70,6 +71,22 @@ function Baseline({ start }: { readonly start: PilotStart }) {
 }
 function Contents({ action }: { readonly action: PilotAction }) {
   switch (action.kind) {
+    case "evidence":
+      return <ProofLine entry={action} />;
+    case "assessment":
+      return (
+        <details>
+          <summary>
+            Gesamtbewertung · {action.positive ? "damals positiv" : "zurückgestellt"} ·{" "}
+            {action.basis}
+          </summary>
+          <p>
+            {action.reason} · {roles[action.responsible]} · {action.reference}
+          </p>
+          <p>Rückfall · {action.fallback}</p>
+          <AreaSummary decision={action} />
+        </details>
+      );
     case "start":
       return (
         <p>
@@ -117,12 +134,12 @@ function Contents({ action }: { readonly action: PilotAction }) {
   }
 }
 
-export function PilotJournal({ entries, editable, onEdit, targets }: Props) {
+export function PilotJournal({ entries, editable, onEdit, context }: Props) {
   const { start, pending, status } = pilotState(entries);
   if (!start) {
     return null;
   }
-  const current = targets.some((target) => samePilotTarget(target, start.target));
+  const current = context.targets.some((target) => samePilotTarget(target, start.target));
   return (
     <div className="app-eng-stack">
       <div className="app-eng-heading">
@@ -145,12 +162,7 @@ export function PilotJournal({ entries, editable, onEdit, targets }: Props) {
         </p>
       ) : null}
       <Baseline start={start} />
-      {editable && !current ? (
-        <p role="alert">
-          Die Zuordnung von Schrank und SPS hat sich geändert. Für die neue Grundlage einen neuen
-          Auftrag anlegen.
-        </p>
-      ) : null}
+
       {pending.length > 0 ? (
         <section className="app-eng-stack">
           <strong>Offene Zuordnungskonflikte</strong>
@@ -199,6 +211,7 @@ export function PilotJournal({ entries, editable, onEdit, targets }: Props) {
         </div>
       ) : null}
       <div>
+        <Readiness entries={entries} context={context} editable={editable} onEdit={onEdit} />
         <strong>Verlauf ({entries.length})</strong>
         {[...entries].reverse().map((entry) => (
           <div key={entry.version} className="app-pilot-line">
