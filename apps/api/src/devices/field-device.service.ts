@@ -226,6 +226,7 @@ export type ControllerExport = CabinetExport;
 
 /** Controller mit Rolle des Kontos und Feldgerätenamen (M9). */
 export type ControllerAccess = {
+  readonly scheme: NamingScheme;
   readonly controller: ControllerRow;
   readonly role: Role;
   readonly deviceNames: ReadonlyMap<string, string>;
@@ -2006,6 +2007,7 @@ export class FieldDeviceService {
       role: scope.value.role,
       deviceNames: names,
       deviceRows: rows,
+      scheme: scope.value.scheme,
     });
   }
 

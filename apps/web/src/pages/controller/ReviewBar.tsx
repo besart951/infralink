@@ -1,5 +1,6 @@
 import type { ControllerAction } from "@infralink/domain";
 import { blockingFindings, suggestRevisionName } from "@infralink/domain";
+import { Instances } from "../ede/Instances.tsx";
 import { AcceptanceCheck } from "../acceptance/AcceptanceCheck.tsx";
 import { acceptanceQuery } from "../../api/acceptance-queries.ts";
 import { useMutation, useQueryClient, useQuery } from "@tanstack/react-query";
@@ -137,7 +138,10 @@ export function ReviewBar({
           );
         })}
       </div>
-      <div className="app-controller-exports" role="group" aria-label="Export">
+      <div className="app-controller-exports" role="group" aria-label="Instanzen und Export">
+        {state.canReadHistory ? (
+          <Instances key={controllerId} tenantId={tenantId} controllerId={controllerId} />
+        ) : null}
         <ExportButton
           tenantId={tenantId}
           accessibleName="CSV exportieren"

@@ -36,15 +36,32 @@ export class LockRepository {
           gt(fieldDeviceLocks.expiresAt, sql`now()`),
         ),
       );
-    const [row] = await tx
+    const [row] = await this.reserve(tx, key, [key.fieldDeviceId]);
+    if (row === undefined) {
+      const holders = await this.holdersOf(tx, [key.fieldDeviceId]);
+      return { ok: false, holder: holders.get(key.fieldDeviceId) ?? null };
+    }
+    const holder = (await this.holdersOf(tx, [key.fieldDeviceId])).get(key.fieldDeviceId);
+    return {
+      ok: true,
+      holder: holder ?? { userId: key.userId, name: "", expiresAt: row.expiresAt.toISOString() },
+      // Neu oder von einem anderen Konto übernommen: andere müssen es sehen. Ein zweiter Tab desselben Kontos nicht.
+      changed: before === undefined || before.userId !== key.userId,
+    };
+  }
+
+  private reserve(tx: TenantTx, key: Omit<LockKey, "fieldDeviceId">, ids: ReadonlyArray<string>) {
+    return tx
       .insert(fieldDeviceLocks)
-      .values({
-        tenantId: key.tenantId,
-        fieldDeviceId: key.fieldDeviceId,
-        userId: key.userId,
-        connectionId: key.connectionId,
-        expiresAt: sql`now() + ${TTL}`,
-      })
+      .values(
+        ids.map((fieldDeviceId) => ({
+          tenantId: key.tenantId,
+          fieldDeviceId,
+          userId: key.userId,
+          connectionId: key.connectionId,
+          expiresAt: sql`now() + ${TTL}`,
+        })),
+      )
       .onConflictDoUpdate({
         target: [fieldDeviceLocks.tenantId, fieldDeviceLocks.fieldDeviceId],
         set: {
@@ -59,17 +76,24 @@ export class LockRepository {
         setWhere: sql`${fieldDeviceLocks.expiresAt} <= now() or ${fieldDeviceLocks.userId} = ${key.userId}`,
       })
       .returning({ expiresAt: fieldDeviceLocks.expiresAt });
-    if (row === undefined) {
-      const holders = await this.holdersOf(tx, [key.fieldDeviceId]);
-      return { ok: false, holder: holders.get(key.fieldDeviceId) ?? null };
+  }
+
+  /** T-32 · Nur in einer Transaktion. Bei einer Fremdsperre den ganzen Vorgang zurückrollen.
+   * Eine bestehende eigene Tab-Sperre behält ihre Verbindungs-ID. */
+  async acquireBatch(
+    tx: TenantTx,
+    key: Omit<LockKey, "fieldDeviceId">,
+    devices: ReadonlySet<string>,
+  ) {
+    const ordered = [...devices].sort();
+    for (let i = 0; i < ordered.length; i += 500) {
+      const batch = ordered.slice(i, i + 500);
+      const held = await this.reserve(tx, key, batch);
+      if (held.length !== batch.length) {
+        return false;
+      }
     }
-    const holder = (await this.holdersOf(tx, [key.fieldDeviceId])).get(key.fieldDeviceId);
-    return {
-      ok: true,
-      holder: holder ?? { userId: key.userId, name: "", expiresAt: row.expiresAt.toISOString() },
-      // Neu oder von einem anderen Konto übernommen: andere müssen es sehen. Ein zweiter Tab desselben Kontos nicht.
-      changed: before === undefined || before.userId !== key.userId,
-    };
+    return true;
   }
 
   /** Verlängert die eigene Sperre bei Aktivität; `false`, wenn sie inzwischen weg ist. */
