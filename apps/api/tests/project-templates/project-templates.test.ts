@@ -1,5 +1,6 @@
+import pg from "pg";
 import type TestAgent from "supertest/lib/agent.js";
-import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vite-plus/test";
 import { z } from "zod";
 import {
   catalogImportReportSchema,
@@ -68,9 +69,9 @@ async function choices(part: string, apparatus: string) {
   );
 }
 
-async function publish(label: string, extended: boolean) {
+async function publish(label: string, workbook: Buffer) {
   const report = catalogImportReportSchema.parse(
-    (await h.upload(owner, "/catalog-imports", await variantMaster(extended), label)).body,
+    (await h.upload(owner, "/catalog-imports", workbook, label)).body,
   );
   const draft = report.version;
   if (draft === null) {
@@ -92,7 +93,7 @@ beforeAll(async () => {
   contractor = await h.signIn("unternehmer@bau.example");
   await h.member("planner", "fremd@andere.example");
   outsider = await h.signIn("fremd@andere.example");
-  await publish("Master V2.2.3", false);
+  await publish("Master V2.2.3", await variantMaster(false));
 
   const admin = h.database.admin;
   const tenant = h.tenant;
@@ -191,6 +192,35 @@ async function createTemplate(agent: TestAgent, payload: JsonBody): Promise<Temp
   const response = await h.call(agent, "post", `/projects/${ids.project}/templates`, payload);
   expect(response.status).toBe(201);
   return projectTemplateSchema.parse(response.body);
+}
+
+async function listTemplates() {
+  return projectTemplateListSchema.parse(
+    (await h.call(owner, "get", `/projects/${ids.project}/templates`).expect(200)).body,
+  ).templates;
+}
+
+/** #300 · Echte PostgreSQL-Zugriffe einer API-Anfrage zählen. Antworten und SQL bleiben unverändert. */
+async function withCatalogReads<T>(run: () => Promise<T>) {
+  const queries = vi.spyOn(pg.Client.prototype, "query");
+  try {
+    const result = await run();
+    const reads = queries.mock.calls.filter(([query]) => {
+      const command: unknown = query;
+      const text =
+        typeof command === "object" && command !== null && "text" in command
+          ? command.text
+          : command;
+      return (
+        typeof text === "string" &&
+        /\b(from|join)\s+"?(catalog_version|object_data_template)\b/i.test(text)
+      );
+    }).length;
+    expect(reads).toBeGreaterThan(0);
+    return { result, reads };
+  } finally {
+    queries.mockRestore();
+  }
 }
 
 let variant: Template;
@@ -560,7 +590,12 @@ describe("Projektvorlagen (FA-409 bis FA-413, ADR 0006)", () => {
         },
       ],
     });
-    expect(ulh).toMatchObject({ baseVersion: null, changes: [{ kind: "added", address: "BI01" }] });
+    expect(ulh).toMatchObject({
+      baseVersion: null,
+      latestBase: null,
+      changes: [{ kind: "added", address: "BI01" }],
+    });
+    expect(await listTemplates()).toContainEqual(ulh);
     const request = await h.database.admin.query<{ status: string; apparatus: string }>(
       "select status, apparatus from b4_request where id = $1",
       [ulh.b4RequestId],
@@ -615,7 +650,7 @@ describe("Projektvorlagen (FA-409 bis FA-413, ADR 0006)", () => {
   });
 
   test("neuere Basis wird angezeigt und nur bewusst übernommen (FA-413)", async () => {
-    await publish("Master V2.2.4", true);
+    await publish("Master V2.2.4", await variantMaster(true));
     const shown = projectTemplateSchema.parse(
       (await h.call(planner, "get", `/project-templates/${variant.id}`)).body,
     );
@@ -633,5 +668,97 @@ describe("Projektvorlagen (FA-409 bis FA-413, ADR 0006)", () => {
       rebased.objects.map((object) => `${object.type}${object.address} ${object.textFix}`),
     ).toEqual(["AO1 Stellsignal Ventil", "BI1 Endlage"]);
     expect(rebased.latestBase).toBeNull();
+  });
+
+  test("PR-18, FA-413 · gleich viele Katalogabfragen für wenige und viele Varianten in Prüfung und Liste", async () => {
+    const endpoint = `/projects/${ids.project}/templates`;
+    const controller = `/controllers/${ids.controllerB}`;
+    async function useVariant(apparatus: "Vtl" | "Ver" | "Tem", position: number) {
+      const basePattern = "Aaa" + apparatus + "NN";
+      const template = await createTemplate(owner, { kind: "variant", basePattern });
+      await h
+        .call(owner, "post", controller + "/field-devices", {
+          plantId: ids.plant2111,
+          systemPart: apparatus === "Tem" ? "Zul" : "R03",
+          apparatus,
+          templatePattern: basePattern,
+          projectTemplateId: template.id,
+          position,
+        })
+        .expect(201);
+      return template;
+    }
+    const review = () =>
+      withCatalogReads(
+        async () =>
+          reviewStateSchema.parse(
+            (await h.call(owner, "get", controller + "/review").expect(200)).body,
+          ).projectTemplates,
+      );
+    const older = await useVariant("Vtl", 41);
+    const unchanged = await useVariant("Ver", 42);
+    const extended = older.objects.some((object) => object.type === "BI");
+    await publish("Master mit neuer Ventilbasis", await variantMaster(!extended));
+    const current = await useVariant("Vtl", 43);
+    const smallReview = await review();
+    const smallList = await withCatalogReads(listTemplates);
+    await useVariant("Vtl", 44);
+    await useVariant("Vtl", 45);
+    const additional = await useVariant("Tem", 46);
+    const largeReview = await review();
+    const largeList = await withCatalogReads(listTemplates);
+    for (const { result } of [largeList, largeReview]) {
+      expect(result.find((t) => t.id === older.id)).toMatchObject({
+        baseVersion: older.baseVersion,
+        changes: [],
+        deviceCount: 1,
+        latestBase: {
+          version: current.baseVersion,
+          changes: [{ kind: extended ? "removed" : "added", address: "BI01" }],
+        },
+      });
+      for (const row of [current, unchanged, additional]) {
+        expect(result.find((t) => t.id === row.id)).toMatchObject({
+          baseVersion: row.baseVersion,
+          latestBase: null,
+          changes: [],
+          deviceCount: 1,
+        });
+      }
+    }
+    expect(largeReview.result).toHaveLength(smallReview.result.length + 3);
+    expect(largeList.result).toHaveLength(smallList.result.length + 3);
+    expect([largeReview.reads, largeList.reads]).toEqual([smallReview.reads, smallList.reads]);
+    // In der Prüfung kommen die Fachregeln für den ursprünglichen und den aktuellen Katalog hinzu.
+    expect(largeReview.reads).toBeLessThanOrEqual(6);
+    expect(largeList.reads).toBeLessThanOrEqual(2);
+    await h.call(outsider, "get", endpoint).expect(404);
+  });
+
+  test("FA-413 · eine fehlende Nachfolgevorlage lässt die gebundene Basis unverändert", async () => {
+    const ordered = await createTemplate(planner, { kind: "variant", basePattern: "AaaVerNN" });
+    await publish("Master ohne AaaVerNN", await masterWorkbook(referenceCatalog(true)));
+    // Die jüngste Veröffentlichung des zweiten Mandanten enthält genau dieses Muster.
+    const { admin, tenantB } = h.database;
+    const foreign = await insertId(
+      admin,
+      "insert into catalog_version (tenant_id,number,label) values ($1, 999, 'Fremdkatalog')",
+      [tenantB],
+    );
+    await admin.query(
+      `insert into object_data_template (tenant_id,catalog_version_id,pattern,title,template_version,objects)
+        values ($1,$2,$3,'Fremde Vorlage',999,$4)`,
+      [tenantB, foreign, ordered.pattern, JSON.stringify(ordered.objects)],
+    );
+    await admin.query(
+      "update catalog_version set status='published',published_at=now() where tenant_id=$1 and id=$2",
+      [tenantB, foreign],
+    );
+    expect(await listTemplates()).toContainEqual(ordered);
+    const missing = await h.call(planner, "post", `/project-templates/${ordered.id}/rebase`, {
+      version: ordered.version,
+    });
+    expect(missing.status).toBe(409);
+    expect(missing.body).toMatchObject({ code: "BASE_CURRENT" });
   });
 });

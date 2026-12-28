@@ -25,6 +25,8 @@ import type { Actor } from "../structure/actor.ts";
 export type CatalogVersionRow = typeof catalogVersions.$inferSelect;
 export type TemplateRow = typeof objectDataTemplates.$inferSelect;
 
+export type TemplateReference = Pick<TemplateRow, "catalogVersionId" | "pattern">;
+
 const CHUNK = 500;
 
 function chunks<T>(values: ReadonlyArray<T>): ReadonlyArray<ReadonlyArray<T>> {
@@ -88,6 +90,22 @@ export class CatalogRepository {
       .from(objectDataTemplates)
       .where(eq(objectDataTemplates.catalogVersionId, versionId))
       .orderBy(asc(objectDataTemplates.pattern));
+  }
+
+  /** FA-413 · Nur die angeforderten Paare laden. Dasselbe Muster kann an mehrere Versionen gebunden sein. */
+  async selectedTemplates(
+    tx: TenantTx,
+    selection: ReadonlyArray<TemplateReference>,
+  ): Promise<ReadonlyArray<TemplateRow>> {
+    if (selection.length === 0) {
+      return [];
+    }
+    return tx.select().from(objectDataTemplates).where(sql`
+      (${objectDataTemplates.catalogVersionId}, ${objectDataTemplates.pattern}) in (
+        select "catalogVersionId", pattern from jsonb_to_recordset(${JSON.stringify(selection)}::jsonb)
+        as requested("catalogVersionId" uuid, pattern text)
+      )
+    `);
   }
 
   async template(
