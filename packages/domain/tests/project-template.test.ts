@@ -2,10 +2,11 @@ import { describe, expect, test } from "vite-plus/test";
 import type { ProjectTemplate, TemplateObject } from "../src/index.ts";
 import {
   asCatalogTemplate,
-  checkProjectTemplateObjects,
+  checkTemplateObjects,
   mayConfirmProjectTemplates,
   mayEditProjectTemplates,
   nextProjectVariant,
+  nextTemplateAddress,
   parseTemplatePattern,
   projectTemplateChanges,
   projectTemplateLabel,
@@ -81,20 +82,35 @@ describe("Projektvorlagen (FA-409 bis FA-413)", () => {
     });
   });
 
+  test("T-09 · freie Adresse derselben Objektart vorschlagen, Lücken am Bereichsende nutzen", () => {
+    const last = object("BI", 99, "Letzte Adresse");
+    expect(nextTemplateAddress(catalog.objects, "BI")).toBe(3);
+    expect(nextTemplateAddress([object("AI", 99, "Anderer Typ")], "BI")).toBe(1);
+    expect(nextTemplateAddress([last, ...catalog.objects], "BI")).toBe(3);
+    expect(nextTemplateAddress([object("NC", 99, "Meldeklasse")], "NC")).toBe(100);
+    expect(
+      nextTemplateAddress(
+        Array.from({ length: 99 }, (_, i) => object("BI", i + 1, "Belegt")),
+        "BI",
+      ),
+    ).toBeUndefined();
+  });
+
   test("Objekte: eindeutig, Adressbereich, HW-Punkte als Anzahl", () => {
-    expect(checkProjectTemplateObjects(variant.objects).ok).toBe(true);
-    expect(checkProjectTemplateObjects([])).toEqual({ ok: false, error: { code: "EMPTY" } });
-    expect(checkProjectTemplateObjects([object("BI", 1, "a"), object("BI", 1, "b")])).toMatchObject(
-      { ok: false, error: { code: "DUPLICATE_ADDRESS", address: "BI01" } },
-    );
-    expect(checkProjectTemplateObjects([object("AI", 100, "a")])).toMatchObject({
+    expect(checkTemplateObjects(variant.objects).ok).toBe(true);
+    expect(checkTemplateObjects([])).toEqual({ ok: false, error: { code: "EMPTY" } });
+    expect(checkTemplateObjects([object("BI", 1, "a"), object("BI", 1, "b")])).toMatchObject({
+      ok: false,
+      error: { code: "DUPLICATE_ADDRESS", address: "BI01" },
+    });
+    expect(checkTemplateObjects([object("AI", 100, "a")])).toMatchObject({
       ok: false,
       error: { code: "ADDRESS_RANGE" },
     });
-    expect(checkProjectTemplateObjects([object("NC", 7, "Meldeklasse")]).ok).toBe(true);
-    expect(
-      checkProjectTemplateObjects([{ ...object("BO", 1, "a"), hwPoints: { DO: -1 } }]),
-    ).toMatchObject({ ok: false, error: { code: "HW_POINTS" } });
+    expect(checkTemplateObjects([object("NC", 7, "Meldeklasse")]).ok).toBe(true);
+    expect(checkTemplateObjects([{ ...object("BO", 1, "a"), hwPoints: { DO: -1 } }])).toMatchObject(
+      { ok: false, error: { code: "HW_POINTS" } },
+    );
   });
 });
 

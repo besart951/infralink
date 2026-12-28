@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { createContext, use, useEffect, useState, useSyncExternalStore } from "react";
 import { API_URL } from "../config.ts";
-import { invalidationsFor, isDeviceQuery } from "./invalidation.ts";
+import { refreshAfterEvent } from "./invalidation.ts";
 import type { LiveStatus } from "./live-connection.ts";
 import { LiveConnection } from "./live-connection.ts";
 
@@ -51,13 +51,7 @@ export function RealtimeProvider({
       if (message.type !== "event") {
         return;
       }
-      for (const target of invalidationsFor(tenantId, message.event)) {
-        void queryClient.invalidateQueries(
-          target.kind === "devices"
-            ? { predicate: (query) => isDeviceQuery(tenantId, query.queryKey) }
-            : { queryKey: target.key },
-        );
-      }
+      refreshAfterEvent(queryClient, tenantId, message.event);
     });
     connection.start();
     return () => {

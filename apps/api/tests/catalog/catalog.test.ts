@@ -298,6 +298,43 @@ describe("Katalogversionen und Import (FA-402, FA-403, Pflichtenheft 6.3)", () =
     expect(locked.body).toMatchObject({ code: "PUBLISHED" });
   });
 
+  test("T-09, FA-401, PR-01 · Zusätzliche Objekte mit eigener Adresse, NC dreistellig", async () => {
+    const draft = catalogVersionSchema.parse(
+      (await call(owner, "post", "/catalog-versions", { label: "Pumpenprüfung" })).body,
+    );
+    const path = `/catalog-versions/${draft.id}/templates/AaaPueNN`;
+    const object = {
+      type: "BI",
+      address: 1,
+      textFix: "Betrieb",
+      hwPoints: { DI: 1 },
+      gmsVisible: true,
+      optional: false,
+      responsibility: "P",
+    };
+    const base = { title: "Testpumpe", category: "Pumpe", version: draft.version };
+    for (const [objects, text] of [
+      [[], "mindestens ein Objekt"],
+      [[object, object], "BI01"],
+      [[object, { ...object, address: 100 }], "BI100"],
+      [[object, { ...object, type: "NC", address: 123 }], "NC123"],
+      [[object, { ...object, type: "NC", address: 98, notificationClass: 7 }], "NC098"],
+    ] as const) {
+      const failed = await call(owner, "put", path, { ...base, objects });
+      expect(failed.status).toBe(400);
+      expect(failed.body).toMatchObject({
+        code: "OBJECTS",
+        message: expect.stringContaining(text),
+      });
+    }
+    const objects = [object, { ...object, type: "NC", address: 98, hwPoints: {} }];
+    expect((await call(planner, "put", path, { ...base, objects })).status).toBe(403);
+    const saved = await call(owner, "put", path, { ...base, objects });
+    expect(saved.status).toBe(200);
+    expect(saved.body).toMatchObject({ objects });
+    expect((await call(owner, "delete", `/catalog-versions/${draft.id}`)).status).toBe(204);
+  });
+
   test("Entwurf: Vorlage bearbeiten, nur Bauherr veröffentlicht (FA-401, FA-403)", async () => {
     expect((await call(planner, "post", "/catalog-versions", { label: "Versuch" })).status).toBe(
       403,

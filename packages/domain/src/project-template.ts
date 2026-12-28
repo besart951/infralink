@@ -5,7 +5,7 @@ import type { ObjectDataTemplate, TemplateObject } from "./model.ts";
 import type { Result } from "./result.ts";
 import { err, ok } from "./result.ts";
 import { objectAddress } from "./template.ts";
-import { addressWidth, HW_POINTS } from "./values.ts";
+import { HW_POINTS } from "./values.ts";
 
 export const PROJECT_TEMPLATE_STATUSES = ["open", "confirmed"] as const;
 /** Bestätigung durch Bauherr/MTE beim Prüfen (PR-18); jede Änderung setzt wieder «open» (ADR 0006). */
@@ -78,44 +78,6 @@ export function projectTemplateChanges(
     objects: template.objects,
   };
   return diffTemplates(base ?? { ...own, objects: [] }, own);
-}
-
-export type ProjectTemplateError =
-  | { readonly code: "EMPTY" }
-  | { readonly code: "DUPLICATE_ADDRESS"; readonly address: string }
-  | { readonly code: "ADDRESS_RANGE"; readonly address: string }
-  | { readonly code: "HW_POINTS"; readonly address: string };
-
-/**
- * Objekte einer Projektvorlage prüfen: mindestens eines, jede Adresse einmal, zweistellig bzw. bei NC dreistellig,
- * HW-Punkte als Anzahl ≥ 0 (PR-20).
- */
-export function checkProjectTemplateObjects(
-  objects: ReadonlyArray<TemplateObject>,
-): Result<undefined, ProjectTemplateError> {
-  if (objects.length === 0) {
-    return err({ code: "EMPTY" });
-  }
-  const seen = new Set<string>();
-  for (const object of objects) {
-    const address = objectAddress(object.type, object.address);
-    if (seen.has(address)) {
-      return err({ code: "DUPLICATE_ADDRESS", address });
-    }
-    seen.add(address);
-    const highest = 10 ** addressWidth(object.type) - 1;
-    if (!Number.isInteger(object.address) || object.address < 1 || object.address > highest) {
-      return err({ code: "ADDRESS_RANGE", address });
-    }
-    const invalid = HW_POINTS.some((point) => {
-      const count = object.hwPoints[point] ?? 0;
-      return !Number.isInteger(count) || count < 0;
-    });
-    if (invalid) {
-      return err({ code: "HW_POINTS", address });
-    }
-  }
-  return ok(undefined);
 }
 
 /** Ergebnis von `rebaseProjectTemplate`. */

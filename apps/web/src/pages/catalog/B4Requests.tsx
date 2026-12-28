@@ -9,6 +9,7 @@ import { Button, Dialog, EmptyState, Field, Tag } from "../../design-system/inde
 import { LoadError } from "../../feedback/LoadError.tsx";
 import { useNotify } from "../../feedback/toaster.tsx";
 import { TableScroll } from "../../shell/TableScroll.tsx";
+import { dateTimeText } from "../controller/review-labels.ts";
 import { dateLabel, failureText } from "./shared.ts";
 
 type Props = { readonly tenantId: string; readonly manage: boolean; readonly request: boolean };
@@ -86,6 +87,56 @@ export function B4Requests({ tenantId, manage, request }: Props) {
         <DecideDialog tenantId={tenantId} row={deciding} onClose={() => setDeciding(undefined)} />
       )}
     </>
+  );
+}
+
+/** FA-406/407 · Eigene offene Anträge und Entscheide zur gewählten Anlage. */
+export function DeviceRequests({
+  tenantId,
+  plantCode,
+  userId,
+}: {
+  readonly tenantId: string;
+  readonly plantCode: number;
+  readonly userId: string;
+}) {
+  const requests = useQuery(b4RequestsQuery(tenantId));
+  if (requests.isError) {
+    return <LoadError error={requests.error} onRetry={() => void requests.refetch()} />;
+  }
+  const own = requests.data?.filter(
+    (row) => row.requestedBy === userId && row.plantCode === plantCode,
+  );
+  if (!own?.length) {
+    return null;
+  }
+  const decisions = own
+    .filter((row) => row.status !== "open")
+    .sort((a, b) => (b.decidedAt ?? "").localeCompare(a.decidedAt ?? ""));
+  return (
+    <div role="status" className="app-form">
+      {own
+        .filter((row) => row.status === "open")
+        .map((row) => (
+          <p key={row.id}>
+            {row.systemPart} + {row.apparatus} · wartet auf B4-Freigabe
+          </p>
+        ))}
+      {decisions.length > 0 ? (
+        <details>
+          <summary>Eigene B4-Entscheide ({decisions.length})</summary>
+          {decisions.map((row) => (
+            <p key={row.id}>
+              <strong>
+                {row.systemPart} + {row.apparatus} · {statusLabel(row.status)}
+              </strong>
+              {row.decidedAt ? " · " + dateTimeText(row.decidedAt) : null}
+              {row.decisionNote ? " · " + row.decisionNote : null}
+            </p>
+          ))}
+        </details>
+      ) : null}
+    </div>
   );
 }
 

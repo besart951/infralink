@@ -6,12 +6,14 @@ import type {
   Result,
   TemplateChange,
   TemplateObject,
+  TemplateObjectsError,
 } from "@infralink/domain";
 import {
   CATALOG_SHEET_NAMES,
   b4RequestPart,
   isInvalidRoomCode,
   canManageCatalog,
+  checkTemplateObjects,
   canRequestB4,
   diffCatalog,
   diffTemplates,
@@ -42,6 +44,7 @@ import { CatalogRepository, toCatalogTemplate } from "./catalog.repository.ts";
 import type { CatalogVersionRow, TemplateRow } from "./catalog.repository.ts";
 
 export type CatalogError =
+  | { readonly code: "OBJECTS"; readonly error: TemplateObjectsError }
   | { readonly code: "FORBIDDEN" }
   | { readonly code: "NOT_FOUND" }
   | { readonly code: "VERSION_CONFLICT" }
@@ -327,6 +330,14 @@ export class CatalogService {
       const touched = await this.catalog.touchDraft(tx, draft.value, expectedVersion);
       if (!touched.ok) {
         return err(fromWrite(touched.error));
+      }
+      const classes = await this.catalog.classes(tx, versionId);
+      const checked = checkTemplateObjects(
+        values.objects,
+        classes.map((row) => row.number),
+      );
+      if (!checked.ok) {
+        return err({ code: "OBJECTS", error: checked.error });
       }
       const saved = await this.catalog.saveTemplate(tx, actorOf(context), touched.value, values);
       return saved.ok ? saved : err(fromWrite(saved.error));

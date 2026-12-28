@@ -1,4 +1,4 @@
-import { BACNET_OBJECT_TYPES, RESPONSIBILITIES } from "@infralink/domain";
+import { BACNET_OBJECT_TYPES, MAX_TEMPLATE_HW_COUNT, RESPONSIBILITIES } from "@infralink/domain";
 import { z } from "zod";
 
 const version = z.int().positive();
@@ -15,10 +15,10 @@ export const catalogVersionSchema = z.object({
 });
 
 const hwPoints = z.object({
-  DO: z.int().min(0).max(32_767).optional(),
-  AO: z.int().min(0).max(32_767).optional(),
-  DI: z.int().min(0).max(32_767).optional(),
-  AI: z.int().min(0).max(32_767).optional(),
+  DO: z.int().min(0).max(MAX_TEMPLATE_HW_COUNT).optional(),
+  AO: z.int().min(0).max(MAX_TEMPLATE_HW_COUNT).optional(),
+  DI: z.int().min(0).max(MAX_TEMPLATE_HW_COUNT).optional(),
+  AI: z.int().min(0).max(MAX_TEMPLATE_HW_COUNT).optional(),
 });
 
 /** Objekt einer Vorlage (FA-401, FA-408); NC-Adressen dreistellig = Meldeklasse. */

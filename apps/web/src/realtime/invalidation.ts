@@ -1,5 +1,5 @@
 import type { LiveEvent } from "@infralink/domain";
-import type { QueryKey } from "@tanstack/react-query";
+import type { QueryClient, QueryKey, QueryFilters } from "@tanstack/react-query";
 import { materialKey } from "../api/material-queries.ts";
 import { handoverKey } from "../api/handover-queries.ts";
 import { labelKey } from "../api/label-queries.ts";
@@ -126,7 +126,20 @@ export function invalidationsFor(tenantId: string, event: LiveEvent): ReadonlyAr
       : [{ kind: "prefix", key: structureKey(tenantId) }];
   }
   if (CATALOG.has(event.entity)) {
-    return [{ kind: "prefix", key: catalogKey(tenantId) }, handover];
+    const refresh: Array<Invalidation> = [{ kind: "prefix", key: catalogKey(tenantId) }, handover];
+    // FA-707 · Die Optionen und Vorschauen im geöffneten Dialog liegen bei den Geräten.
+    // Erst die Veröffentlichung ändert die gültige Basis der Projektvorlagen.
+    const published =
+      event.entity === "catalog_version" &&
+      event.operation === "update" &&
+      event.changedFields.includes("status");
+    if (published || event.entity === "b4_request") {
+      refresh.push({ kind: "devices", tenantId }, review);
+    }
+    if (published) {
+      refresh.push({ kind: "prefix", key: [...structureKey(tenantId), "project-templates"] });
+    }
+    return refresh;
   }
   if (TENANCY.has(event.entity)) {
     return [
@@ -148,4 +161,23 @@ export function isDeviceQuery(tenantId: string, key: QueryKey): boolean {
   return (
     key[0] === "tenant" && key[1] === tenantId && key[2] === "structure" && key[5] === "devices"
   );
+}
+
+/** FA-707 · Eine verzögerte erste Antwort von vor der Publikation darf den neuen Stand nicht verdrängen. */
+export function refreshAfterEvent(queryClient: QueryClient, tenantId: string, event: LiveEvent) {
+  for (const target of invalidationsFor(tenantId, event)) {
+    const scope: QueryFilters =
+      target.kind === "devices"
+        ? { predicate: (q) => isDeviceQuery(tenantId, q.queryKey) }
+        : { queryKey: target.key };
+    if (event.entity === "b4_request" || event.entity === "catalog_version") {
+      // Bei der ersten Abfrage ohne Daten würde invalidateQueries das alte Promise weiterverwenden.
+      void queryClient.cancelQueries({
+        ...scope,
+        fetchStatus: "fetching",
+        predicate: (q) => q.state.data === undefined && (scope.predicate?.(q) ?? true),
+      });
+    }
+    void queryClient.invalidateQueries(scope);
+  }
 }

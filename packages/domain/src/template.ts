@@ -13,7 +13,7 @@ import { buildFieldDeviceName, buildObjectName, FZAG_NAMING_SCHEME } from "./nam
 import type { Result } from "./result.ts";
 import { err, ok } from "./result.ts";
 import type { BacnetObjectType } from "./values.ts";
-import { addressWidth } from "./values.ts";
+import { addressWidth, HW_POINTS } from "./values.ts";
 
 /** Platzhalter in Vorlagen, der pro Feldgerät ausgefüllt werden muss (FA-508, PR-15). */
 export const PLACEHOLDER = "???";
@@ -21,6 +21,107 @@ export const PLACEHOLDER = "???";
 /** Adresse eines Objekts im Feldgerät, z. B. AO01; bei NC dreistellig, z. B. NC007. */
 export function objectAddress(type: BacnetObjectType, address: number): string {
   return `${type}${String(address).padStart(addressWidth(type), "0")}`;
+}
+
+/** PR-14. Bei einem NC-Objekt ist die Adresse die Klasse. Eine optionale Angabe darf ihr nicht widersprechen. */
+export function hasNcAddressConflict(
+  object: Pick<BacnetObject, "type" | "address">,
+  value: number | null | undefined,
+): boolean {
+  return object.type === "NC" && value !== null && value !== undefined && object.address !== value;
+}
+
+export const MAX_TEMPLATE_HW_COUNT = 32_767;
+
+/** T-09 · Im gleichen Typ weiterzählen. Am Bereichsende freie Adressen verwenden. */
+export function nextTemplateAddress(
+  objects: ReadonlyArray<TemplateObject>,
+  type: BacnetObjectType,
+  notificationClasses?: ReadonlyArray<number>,
+): number | undefined {
+  const used = new Set(objects.flatMap((o) => (o.type === type ? [o.address] : [])));
+  const limit = 10 ** addressWidth(type);
+  if (type === "NC" && notificationClasses !== undefined) {
+    return notificationClasses.find((number) => number > 0 && number < limit && !used.has(number));
+  }
+  const next = Math.max(0, ...used) + 1;
+  if (Number.isInteger(next) && next < limit) {
+    return next;
+  }
+  for (let address = 1; address < limit; address++) {
+    if (!used.has(address)) {
+      return address;
+    }
+  }
+  return undefined;
+}
+
+export type TemplateObjectsError =
+  | { readonly code: "EMPTY" }
+  | { readonly code: "DUPLICATE_ADDRESS"; readonly address: string }
+  | { readonly code: "ADDRESS_RANGE"; readonly address: string }
+  | { readonly code: "B3"; readonly address: string }
+  | {
+      readonly code: "HW_POINTS";
+      readonly address: string;
+      readonly point: (typeof HW_POINTS)[number];
+    };
+
+/**
+ * Objekte einer Katalog- oder Projektvorlage prüfen: mindestens eines, jede Adresse einmal, zweistellig bzw. bei NC dreistellig,
+ * HW-Punkte als Anzahl ≥ 0 (PR-20).
+ */
+export function checkTemplateObjects(
+  objects: ReadonlyArray<TemplateObject>,
+  notificationClasses?: ReadonlyArray<number>,
+): Result<undefined, TemplateObjectsError> {
+  if (objects.length === 0) {
+    return err({ code: "EMPTY" });
+  }
+  const seen = new Set<string>();
+  for (const object of objects) {
+    const address = objectAddress(object.type, object.address);
+    if (seen.has(address)) {
+      return err({ code: "DUPLICATE_ADDRESS", address });
+    }
+    seen.add(address);
+    const highest = 10 ** addressWidth(object.type) - 1;
+    if (!Number.isInteger(object.address) || object.address < 1 || object.address > highest) {
+      return err({ code: "ADDRESS_RANGE", address });
+    }
+    const nc = object.type === "NC" ? object.address : object.notificationClass;
+    if (
+      hasNcAddressConflict(object, object.notificationClass) ||
+      (notificationClasses !== undefined && nc !== undefined && !notificationClasses.includes(nc))
+    ) {
+      return err({ code: "B3", address });
+    }
+    const invalid = HW_POINTS.find((point) => {
+      const count = object.hwPoints[point] ?? 0;
+      return !Number.isInteger(count) || count < 0 || count > MAX_TEMPLATE_HW_COUNT;
+    });
+    if (invalid) {
+      return err({ code: "HW_POINTS", address, point: invalid });
+    }
+  }
+  return ok(undefined);
+}
+
+export function templateObjectsMessage(error: TemplateObjectsError): string {
+  switch (error.code) {
+    case "EMPTY":
+      return "Eine Vorlage braucht mindestens ein Objekt.";
+    case "DUPLICATE_ADDRESS":
+      return `Die Adresse ${error.address} kommt mehrfach vor.`;
+    case "ADDRESS_RANGE":
+      return `Die Adresse ${error.address} ist ungültig. Zulässig sind 01–99, bei NC 001–999.`;
+    case "B3":
+      return `Für ${error.address} eine Meldeklasse aus B3 verwenden. Bei NC müssen Adresse und Meldeklasse übereinstimmen.`;
+    case "HW_POINTS":
+      return `HW-Punkte bei ${error.address} · Für ${error.point} eine ganze Zahl von 0 bis 32’767 eintragen (PR-20).`;
+    default:
+      return error satisfies never;
+  }
 }
 
 /** Offener Platzhalter: Objektadresse, Feld und wie viele `???` dort noch stehen. */
