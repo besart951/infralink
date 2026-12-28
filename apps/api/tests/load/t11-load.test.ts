@@ -186,7 +186,9 @@ afterAll(async () => {
 });
 
 describe("Lasttest mit synthetischem Projekt (T-11)", () => {
-  test("NFA-101: über 100'000 BACnet-Objekte an 150 Controllern in einem Projekt", async () => {
+  test("NFA-101: über 100'000 BACnet-Objekte an 150 Controllern in einem Projekt", async ({
+    annotate,
+  }) => {
     const size = await h.database.admin.query<{ objects: string; controllers: string }>(
       `select count(distinct o.id) as objects, count(distinct c.id) as controllers
        from project_control_cabinet pc
@@ -194,6 +196,9 @@ describe("Lasttest mit synthetischem Projekt (T-11)", () => {
          left join bacnet_object o on o.controller_id = c.id
        where pc.project_id = $1`,
       [project],
+    );
+    await annotate(
+      `NFA-101 Bestand: ${Number(size.rows[0]?.controllers)} Controller, ${Number(size.rows[0]?.objects)} Objekte`,
     );
     expect(Number(size.rows[0]?.objects)).toBeGreaterThan(100_000);
     expect(Number(size.rows[0]?.controllers)).toBe(CABINETS * CONTROLLERS_PER_CABINET);
@@ -213,11 +218,13 @@ describe("Lasttest mit synthetischem Projekt (T-11)", () => {
       timed(planner, `${path}?q=A17Vtl&type=AI&errors=true&limit=1`, false),
     ]);
     expect(objectPageSchema.parse(filtered.body).total).toBe(990);
-    for (const result of [deviations, errors]) {
-      const page = objectPageSchema.parse(result.body);
-      expect(page.total).toBeLessThanOrEqual(990);
-      expect(page.rows.length).toBe(Math.min(1, page.total));
-    }
+    // Alle 99 Geräte haben je 10 Objekte mit fehlender B4-Kombination A17 + Vtl (PR-06).
+    // Die Testobjekte sind ohne eigene Werte oder Abweichungen gespeichert.
+    expect(objectPageSchema.parse(deviations.body)).toEqual({ total: 0, rows: [] });
+    const errorPage = objectPageSchema.parse(errors.body);
+    expect(errorPage.total).toBe(990);
+    expect(errorPage.rows).toHaveLength(1);
+    expect(errorPage.rows[0]?.objectName).toMatch(/_A17Vtl01_AI01$/);
     checkObjectTimes("T-11", { filtered, deviations, errors });
     const fullPage = await timed(planner, `${path}?offset=19500&limit=500`);
     const lastOffset = Math.floor((total - 1) / 500) * 500;
@@ -230,13 +237,16 @@ describe("Lasttest mit synthetischem Projekt (T-11)", () => {
     checkObjectTimes("T-11", { firstPage, search, fullPage, lastPage, list });
   });
 
-  test("NFA-103: Feldgerät aus Vorlage anlegen inklusive Prüfregeln unter 2 s", async () => {
+  test("NFA-103: Feldgerät aus Vorlage anlegen inklusive Prüfregeln unter 2 s", async ({
+    annotate,
+  }) => {
     const path = `/controllers/${ids.bigController}/field-devices`;
     expect((await h.call(planner, "post", path, valveBody({ position: 2 }))).status).toBe(201);
     const started = performance.now();
     const created = await h.call(planner, "post", path, valveBody({ position: 3 }));
     const ms = performance.now() - started;
     expect(created.status).toBe(201);
+    await annotate(`NFA-103 Anlegen: ${ms.toFixed(1)} ms`);
     expect(ms).toBeLessThan(2000);
   });
 
@@ -315,7 +325,9 @@ describe("Lasttest mit synthetischem Projekt (T-11)", () => {
     }, 60_000);
   });
 
-  test("NFA-106: Sperranzeige bei einer anderen Sitzung unter 1 s nach dem Fokus", async () => {
+  test("NFA-106: Sperranzeige bei einer anderen Sitzung unter 1 s nach dem Fokus", async ({
+    annotate,
+  }) => {
     const a = await connect("mte@fzag.example");
     const b = await connect("planer@planer.example");
     try {
@@ -323,7 +335,9 @@ describe("Lasttest mit synthetischem Projekt (T-11)", () => {
       const started = performance.now();
       a.send({ type: "lock", fieldDeviceId: ids.template });
       await b.waitFor(lockEventFor(ids.template));
-      expect(performance.now() - started).toBeLessThan(1000);
+      const ms = performance.now() - started;
+      await annotate(`NFA-106 Sperranzeige: ${ms.toFixed(1)} ms`);
+      expect(ms).toBeLessThan(1000);
     } finally {
       await Promise.all([a.close(), b.close()]);
     }

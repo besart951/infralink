@@ -48,9 +48,11 @@ function setup(
   });
   const resolve = vi.fn();
   function View({
+    empty = false,
     locked = false,
     version = summaryVersion,
   }: {
+    readonly empty?: boolean;
     readonly locked?: boolean;
     readonly version?: number;
   }) {
@@ -60,23 +62,27 @@ function setup(
         saving={saving}
         tenantId="t"
         controllerId={controllerId}
-        devices={[
-          {
-            ...detail.device,
-            roomNumber,
-            version,
-            latestTemplateVersion: null,
-            templateLabel: "Ventil",
-            objectCount: 2,
-            deviationCount: 0,
-            hwObjectCount: 1,
-            openPlaceholders: 0,
-            b4: "ok",
-            lockedBy: locked
-              ? { name: "Test", userId: "other", expiresAt: "2030-01-01T00:00:00Z" }
-              : null,
-          },
-        ]}
+        devices={
+          empty
+            ? []
+            : [
+                {
+                  ...detail.device,
+                  roomNumber,
+                  version,
+                  latestTemplateVersion: null,
+                  templateLabel: "Ventil",
+                  objectCount: 2,
+                  deviationCount: 0,
+                  hwObjectCount: 1,
+                  openPlaceholders: 0,
+                  b4: "ok",
+                  lockedBy: locked
+                    ? { name: "Test", userId: "other", expiresAt: "2030-01-01T00:00:00Z" }
+                    : null,
+                },
+              ]
+        }
         userId="u"
         target={target}
         onBack={vi.fn()}
@@ -111,6 +117,12 @@ function setup(
     db,
     key,
     resolve,
+    filterOut: () =>
+      rerender(
+        <QueryClientProvider client={db}>
+          <View empty />
+        </QueryClientProvider>,
+      ),
     announceVersion: () =>
       rerender(
         <QueryClientProvider client={db}>
@@ -575,4 +587,11 @@ test("FA-551, FA-552: Die Geräteübersicht trennt ID, System und Variante, Aufk
   expect(await screen.findByRole("region", { name: /Objekte von/ })).toBeDefined();
   fireEvent.click(button);
   expect(button.getAttribute("aria-expanded")).toBe("false");
+});
+
+test("FA-552 · Bei gefilterter Objektliste ohne offenes Gerät bleibt keine leere Gerätekopfzeile stehen", () => {
+  const { filterOut } = setup();
+  expect(screen.getByRole("table", { name: "Feldgeräte" })).toBeDefined();
+  filterOut();
+  expect(screen.queryByRole("table", { name: "Feldgeräte" })).toBeNull();
 });

@@ -37,6 +37,7 @@ import {
   checkControllerDevices,
   hasNcAddressConflict,
   countController,
+  countPlaceholders,
   designationText,
   deviceDesignationText,
   editScopesOf,
@@ -90,11 +91,12 @@ import type { ControllerRow } from "../structure/controller.repository.ts";
 import { IwsCodeRepository } from "../structure/iws-code.repository.ts";
 import { ObjectNameRepository } from "../structure/object-names.repository.ts";
 import { PlantRepository, RoomRepository } from "../structure/plant.repository.ts";
-import type { PlantRow } from "../structure/plant.repository.ts";
+import type { PlantRow, RoomRow } from "../structure/plant.repository.ts";
 import { ProjectRepository } from "../structure/project.repository.ts";
 import type { TenantContext } from "../tenancy/tenant-context.ts";
 import type {
   ImportedStamps,
+  DeviceInsertion,
   BacnetObjectRow,
   BulkField,
   FieldDeviceRow,
@@ -322,7 +324,31 @@ type ControllerScope = {
   readonly scheme: NamingScheme;
 };
 
+export type ImportEntry = {
+  readonly controllerId: string;
+  readonly input: CreateInput & { readonly position: number };
+  readonly importing: DeviceImport;
+};
+type B4Cache = {
+  readonly states: Map<string, B4State>;
+  openKeys?: ReadonlySet<string>;
+};
+function requestKey({
+  plantCode,
+  systemPart,
+  apparatus,
+}: {
+  readonly plantCode: number;
+  readonly systemPart: string;
+  readonly apparatus: string;
+}) {
+  return [plantCode, systemPart, apparatus].join("|");
+}
+
 type ImportCache = {
+  readonly rooms: Map<string, ReadonlyArray<RoomRow>>;
+  readonly templates: Map<string, ReadonlyArray<CatalogTemplate>>;
+  readonly combinations: B4Cache;
   readonly scopes: Map<string, ControllerScope>;
   readonly catalogs: Map<string, Catalog>;
 };
@@ -664,25 +690,36 @@ export class FieldDeviceService {
     };
   }
 
-  private b4State(
+  /** Nur während eines Lesevorgangs oder Imports wiederverwenden, jeweils pro Katalogstand. */
+  private async b4State(
     tx: TenantTx,
-    content: CatalogContent,
+    catalog: Catalog,
     plantCode: number,
-    systemPart: string,
-    apparatus: string,
+    { systemPart, apparatus }: Pick<FieldDeviceRow, "systemPart" | "apparatus">,
+    cache?: B4Cache,
   ): Promise<B4State> {
-    const found = findB4Combination(
-      content.combinations.map((entry) => ({ ...entry })),
-      plantCode,
-      systemPart,
-      apparatus,
-    );
-    if (found.ok) {
-      return Promise.resolve(found.value.status === "retiring" ? "retiring" : "ok");
+    const key = [catalog.version.id, plantCode, systemPart, apparatus].join("|");
+    const known = cache?.states.get(key);
+    if (known !== undefined) {
+      return known;
     }
-    return this.requests
-      .openFor(tx, { plantCode, systemPart: canonicalSystemPart(systemPart), apparatus })
-      .then((request) => (request === undefined ? "missing" : "pending"));
+    const found = findB4Combination(catalog.content.combinations, plantCode, systemPart, apparatus);
+    let state: B4State;
+    if (found.ok) {
+      state = found.value.status === "retiring" ? "retiring" : "ok";
+    } else {
+      const request = { plantCode, systemPart: canonicalSystemPart(systemPart), apparatus };
+      if (cache) {
+        cache.openKeys ??= new Set(
+          (await this.requests.openKeys(tx, catalog.version.tenantId)).map(requestKey),
+        );
+        state = cache.openKeys.has(requestKey(request)) ? "pending" : "missing";
+      } else {
+        state = (await this.requests.openFor(tx, request)) ? "pending" : "missing";
+      }
+    }
+    cache?.states.set(key, state);
+    return state;
   }
 
   // ── Optionen und Vorschau (FA-501 bis FA-503) ────────────────────────────
@@ -829,10 +866,14 @@ export class FieldDeviceService {
     cache?.scopes.set(controllerId, scope.value);
     cache?.catalogs.set(cabinetId, catalog);
     const projectTemplateId = input.projectTemplateId ?? null;
-    const candidates =
-      projectTemplateId === null
-        ? catalog.content.templates
-        : await this.projectTemplateOf(tx, scope.value.cabinet.id, projectTemplateId);
+    let candidates = catalog.content.templates;
+    if (projectTemplateId !== null) {
+      const key = cabinetId + "|" + projectTemplateId;
+      candidates =
+        cache?.templates.get(key) ??
+        (await this.projectTemplateOf(tx, cabinetId, projectTemplateId));
+      cache?.templates.set(key, candidates);
+    }
     const template = templateCandidates(candidates, input.systemPart, input.apparatus).find(
       (entry) => entry.pattern === input.templatePattern,
     );
@@ -841,7 +882,9 @@ export class FieldDeviceService {
     }
     let roomNumber = input.roomNumber;
     if (isRoomOrZone(input.systemPart)) {
-      const room = (await this.rooms.listByPlant(tx, plant.id)).find(
+      const rooms = cache?.rooms.get(plant.id) ?? (await this.rooms.listByPlant(tx, plant.id));
+      cache?.rooms.set(plant.id, rooms);
+      const room = rooms.find(
         (entry) => formatRoomCode(entry.kind, entry.index) === input.systemPart,
       );
       if (room === undefined) {
@@ -850,13 +893,7 @@ export class FieldDeviceService {
       // Die Raum-Nr. gehört zum Feldgerät; ohne Angabe die des Raums (FA-210).
       roomNumber = roomNumber ?? (room.numberConfirmed ? room.roomNumber : null);
     }
-    const b4 = await this.b4State(
-      tx,
-      catalog.content,
-      plant.code,
-      input.systemPart,
-      input.apparatus,
-    );
+    const b4 = await this.b4State(tx, catalog, plant.code, input, cache?.combinations);
     // Neue Geräte nur mit aktiver Kombination oder offenem B4-Antrag (FA-404, FA-406).
     if ((b4 === "missing" || b4 === "retiring") && importing === undefined) {
       return err({ code: "PR-06", retiring: b4 === "retiring" });
@@ -937,19 +974,23 @@ export class FieldDeviceService {
   }
 
   /**
-   * Feldgerät aus einer B5-Datei in der Transaktion des Imports anlegen (6.2, ADR 0007). Rechte und Sperre des
+   * Feldgeräte aus einer B5-Datei in der Transaktion des Imports anlegen (6.2, ADR 0007). Rechte und Sperre des
    * Controllers prüft dieselbe Logik wie beim Anlegen von Hand; eine unbekannte B4-Kombination wird markiert
    * übernommen und erscheint in den Prüfregeln (PR-06).
    */
-  beginDeviceImport(tx: TenantTx, context: TenantContext) {
-    // NFA-105. Erst nach dem Aufbau der Struktur starten. Die SHARE-Sperre bleibt bis zum
-    // Transaktionsende bestehen. Kein Zustand wird zwischen Konten oder Importen geteilt.
-    const cache: ImportCache = { scopes: new Map(), catalogs: new Map() };
-    return async (
-      controllerId: string,
-      input: CreateInput,
-      importing: DeviceImport,
-    ): Promise<Result<FieldDeviceRow, FieldDeviceError>> => {
+  async importDevices(tx: TenantTx, context: TenantContext, entries: ReadonlyArray<ImportEntry>) {
+    // Nach Aufbau der Struktur. Die Sperre bleibt bis zum Transaktionsende bestehen.
+    // Nur innerhalb dieses Imports bereits gelesene, unveränderte Grundlagen wiederverwenden.
+    const cache: ImportCache = {
+      scopes: new Map(),
+      catalogs: new Map(),
+      rooms: new Map(),
+      templates: new Map(),
+      combinations: { states: new Map() },
+    };
+    const plans: Array<Result<DeviceInsertion, FieldDeviceError>> = [];
+    for (const entry of entries) {
+      const { controllerId, input, importing } = entry;
       const prepared = await this.prepareCreate(
         tx,
         context,
@@ -960,21 +1001,32 @@ export class FieldDeviceService {
         cache,
       );
       if (!prepared.ok) {
-        return prepared;
+        plans.push(prepared);
+        continue;
       }
       const { scope, values, materialized } = prepared.value;
       if (!this.allowed(scope, "structure")) {
-        return err({ code: "FORBIDDEN", scope: "structure" });
+        plans.push(err({ code: "FORBIDDEN", scope: "structure" }));
+        continue;
       }
-      const created = await this.devices.create(
-        tx,
-        actorOf(context),
-        values,
-        materialized.objects,
-        importing.stamps,
-      );
-      return created.ok ? ok(created.value) : err(fromWrite(created.error));
-    };
+      plans.push(ok({ values, objects: materialized.objects, stamps: importing.stamps }));
+    }
+    const ready = plans.flatMap((plan) => (plan.ok ? [plan.value] : []));
+    const outcomes = await this.devices.importBatch(tx, actorOf(context), ready);
+    if (outcomes.length !== ready.length) {
+      throw new Error("Unvollständige Ergebnisse beim Anlegen der Feldgeräte");
+    }
+    const assigned = outcomes.values();
+    return plans.map((plan): Result<undefined, FieldDeviceError> => {
+      if (!plan.ok) {
+        return plan;
+      }
+      const next = assigned.next();
+      if (next.done) {
+        throw new Error("Ergebnis zum vorbereiteten Feldgerät fehlt");
+      }
+      return next.value.ok ? next.value : err(fromWrite(next.value.error));
+    });
   }
 
   /**
@@ -1201,37 +1253,13 @@ export class FieldDeviceService {
       const cache = new Map<string, Catalog>();
       const gaCache = new Map<string | null, string>();
       // Viele Geräte teilen Anlage, Anlageteil und Apparat: B4-Status nur einmal pro Kombination bestimmen.
-      const b4Cache = new Map<string, B4State>();
-      const b4Of = async (
-        catalog: Catalog | undefined,
-        row: {
-          readonly plantCode: number;
-          readonly systemPart: string;
-          readonly apparatus: string;
-        },
-      ): Promise<B4State> => {
-        if (catalog === undefined) {
-          return "missing";
-        }
-        const key = `${catalog.version.id}|${row.plantCode}|${row.systemPart}|${row.apparatus}`;
-        const cached = b4Cache.get(key);
-        if (cached !== undefined) {
-          return cached;
-        }
-        const state = await this.b4State(
-          tx,
-          latestContent ?? catalog.content,
-          row.plantCode,
-          row.systemPart,
-          row.apparatus,
-        );
-        b4Cache.set(key, state);
-        return state;
-      };
+      const b4Cache: B4Cache = { states: new Map() };
+      const published: Catalog | undefined =
+        latest && latestContent ? { version: latest, content: latestContent } : undefined;
       const devices: Array<DeviceSummary> = [];
       for (const row of rows) {
         const own = byDevice.get(row.id) ?? [];
-        const catalog = await this.catalogById(tx, cache, row.catalogVersionId);
+        const catalog = published ?? (await this.catalogById(tx, cache, row.catalogVersionId));
         const ga =
           gaCache.get(row.mstpDeviceId) ?? (await this.gaDevice(tx, scope.value, row.mstpDeviceId));
         gaCache.set(row.mstpDeviceId, ga);
@@ -1239,19 +1267,15 @@ export class FieldDeviceService {
           ...row,
           lockedBy: holders.get(row.id),
           name: deviceName(scope.value, ga, row),
-          objectCount: own.length,
-          deviationCount: own.filter(
-            (object) => object.origin === "custom" || object.overrides.length > 0,
-          ).length,
-          hwObjectCount: own.filter(
-            (object) => object.hwDo + object.hwAo + object.hwDi + object.hwAi > 0,
-          ).length,
+          objectCount: own.reduce((sum, row) => sum + row.objectCount, 0),
+          deviationCount: own.reduce((sum, row) => sum + row.deviating, 0),
+          hwObjectCount: own.reduce((sum, row) => sum + row.hardware, 0),
           templateLabel: labelOf(row, projectTemplates),
           latestTemplateVersion:
             row.projectTemplateId === null
               ? latestVersions.get(row.templatePattern)
               : projectTemplates.get(row.projectTemplateId)?.revision,
-          b4: await b4Of(catalog, row),
+          b4: catalog ? await this.b4State(tx, catalog, row.plantCode, row, b4Cache) : "missing",
           openPlaceholders: own.reduce(
             (sum, object) => sum + countOpen(object.alarmDefinition) + countOpen(object.remark),
             0,
@@ -1263,6 +1287,7 @@ export class FieldDeviceService {
         counters: countController(
           objects.map((row) => ({
             type: row.type,
+            objectCount: row.objectCount,
             hwPoints: hwPointsOf(row),
           })),
         ),
@@ -1770,17 +1795,18 @@ export class FieldDeviceService {
           deviceNames.add(target.fieldDevice);
         }
       }
-      const deviceIds = [...report.names].flatMap(([id, name]) =>
-        deviceNames.has(name) ? [id] : [],
+      // Die Abfrage ist bereits nach Object Name sortiert. Nur die Treffer selbst ausgeben,
+      // auch wenn die Prüfung weitere Objekte des Geräts benötigte.
+      const selected = report.objects.filter(
+        (row) =>
+          (report.matches === undefined || report.matches.has(row.id)) &&
+          (objectNames.has(row.objectName) ||
+            deviceNames.has(report.names.get(row.fieldDeviceId) ?? "")),
       );
-      return ok(
-        await this.devices.objectPage(
-          tx,
-          scope.value.controller,
-          { ...filter, failures: { deviceIds, objectNames: [...objectNames] } },
-          page,
-        ),
-      );
+      return ok({
+        total: selected.length,
+        rows: selected.slice(page.offset, page.offset + page.limit),
+      });
     });
   }
 
@@ -2028,16 +2054,25 @@ export class FieldDeviceService {
     readonly names: ReadonlyMap<string, string>;
     readonly rows: ReadonlyArray<FieldDeviceRow & { readonly plantCode: number }>;
     readonly objects: ReadonlyArray<BacnetObjectRow>;
+    readonly matches: ReadonlySet<string> | undefined;
   }> {
     const { rows, names, gaCache } = await this.deviceNames(tx, scope);
-    const objects = await this.devices.objectsOfController(tx, scope.controller, candidates);
+    const { objects, matches } = await this.devices.objectsForChecks(
+      tx,
+      scope.controller,
+      candidates,
+    );
     const target = onlyDevice === undefined ? undefined : rows.find((row) => row.id === onlyDevice);
-    if (onlyDevice !== undefined && target === undefined) {
-      return { findings: [], names, rows, objects };
+    if (
+      (onlyDevice !== undefined && target === undefined) ||
+      (candidates && objects.length === 0)
+    ) {
+      return { findings: [], names, rows, objects, matches };
     }
     const ip = normalizeIpv4(scope.controller.ipAddress);
     const duplicates = new Set<string>();
     if (
+      candidates === undefined &&
       ip.ok &&
       (await this.controllers.ipTaken(tx, scope.controller.tenantId, ip.value, scope.controller.id))
     ) {
@@ -2064,7 +2099,7 @@ export class FieldDeviceService {
       }),
     ];
     if (!scope.iws || rows.length === 0) {
-      return { findings, names, rows, objects };
+      return { findings, names, rows, objects, matches };
     }
     const byDevice = new Map<string, Array<BacnetObjectRow>>();
     for (const object of objects) {
@@ -2102,7 +2137,21 @@ export class FieldDeviceService {
     );
     const latestContent =
       latest === undefined ? undefined : await this.catalog.content(tx, latest.id);
+    if (latest && latestContent) {
+      cache.set(latest.id, { version: latest, content: latestContent });
+    }
+    // PR-01 gilt auch für namensgleiche Geräte ausserhalb des Filters. Die erste
+    // Katalogversion des ursprünglichen Blatts bleibt für PR-14 und PR-15 massgebend.
+    const selectedNames = matches
+      ? new Set(objects.map((row) => names.get(row.fieldDeviceId)))
+      : undefined;
     for (const [mstpDeviceId, group] of groups) {
+      const relevant = selectedNames
+        ? group.filter((row) => selectedNames.has(names.get(row.id)))
+        : group;
+      if (!relevant.length) {
+        continue;
+      }
       const first = group[0];
       const catalog =
         first === undefined
@@ -2113,7 +2162,7 @@ export class FieldDeviceService {
       }
       const current = latestContent ?? catalog.content;
       const ga = gaCache.get(mstpDeviceId) ?? (await this.gaDevice(tx, scope, mstpDeviceId));
-      const fieldDevices: Array<FieldDevice> = group.map((row) => ({
+      const fieldDevices: Array<FieldDevice> = relevant.map((row) => ({
         plant: row.plantCode,
         systemPart: row.systemPart,
         apparatus: row.apparatus,
@@ -2135,7 +2184,7 @@ export class FieldDeviceService {
         objects: (byDevice.get(row.id) ?? []).map(toBacnetObject),
       }));
       const deviations = new Map(
-        group.map((row) => [names.get(row.id) ?? "", deviationsOf(byDevice.get(row.id) ?? [])]),
+        relevant.map((row) => [names.get(row.id) ?? "", deviationsOf(byDevice.get(row.id) ?? [])]),
       );
       findings.push(
         ...checkControllerDevices({
@@ -2162,7 +2211,7 @@ export class FieldDeviceService {
         }),
       );
     }
-    return { findings, names, rows, objects };
+    return { findings, names, rows, objects, matches };
   }
 
   /**
@@ -2412,7 +2461,7 @@ function nameOf(
 }
 
 function countOpen(text: string | null): number {
-  return text === null ? 0 : text.split("???").length - 1;
+  return text === null ? 0 : countPlaceholders(text);
 }
 
 function deviceName(

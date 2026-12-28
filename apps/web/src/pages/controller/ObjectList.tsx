@@ -9,6 +9,18 @@ import { LoadError } from "../../feedback/LoadError.tsx";
 import { addressOf } from "./device-draft.ts";
 
 const PAGE_SIZE = 200;
+const numberFormat = new Intl.NumberFormat("de-CH");
+const count = (value: number) => numberFormat.format(value);
+
+function bulkLabel(loading: boolean, selected: boolean, total: number) {
+  if (loading) {
+    return "Alle bearbeiten …";
+  }
+  if (selected) {
+    return "Auswahl bearbeiten …";
+  }
+  return total === 1 ? "Treffer bearbeiten …" : `Alle ${count(total)} bearbeiten …`;
+}
 
 export type ObjectTarget = {
   readonly deviceId: string;
@@ -73,6 +85,12 @@ export function ObjectList({
     }
   }, [hidden, filterKey, focusFrom]);
   const [page, setPage] = useState(0);
+  const scroller = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (scroller.current) {
+      scroller.current.scrollTop = 0;
+    }
+  }, [filterKey, page]);
   const [selection, setSelection] = useState<{
     entries: ReadonlyMap<string, number>;
     anchor: string;
@@ -125,7 +143,7 @@ export function ObjectList({
     return wrap(<LoadError error={objects.error} onRetry={() => void objects.refetch()} />);
   }
   const data = objects.data;
-  if (data === undefined) {
+  if (data === undefined || (objects.isPlaceholderData && data.total === 0)) {
     return wrap(<EmptyState title="Objekte werden geladen …" />);
   }
   const pages = Math.ceil(data.total / PAGE_SIZE);
@@ -173,14 +191,18 @@ export function ObjectList({
     <>
       <div className="app-list-toolbar">
         <span className="il-td-meta" aria-live="polite">
-          {data.total === 1 ? "1 Objekt" : `${first}–${last} von ${data.total} Objekten`}
+          {objects.isPlaceholderData
+            ? "Objekte werden geladen …"
+            : data.total === 1
+              ? "1 Objekt"
+              : `${count(first)}–${count(last)} von ${count(data.total)} Objekten`}
         </span>
         {onBulk === undefined ? null : (
           <>
             {selected ? (
               <>
                 <span role="status">
-                  {selected.size} von {data.total} ausgewählt
+                  {count(selected.size)} von {count(data.total)} ausgewählt
                 </span>
                 <Button size="sm" onClick={clear}>
                   Auswahl löschen
@@ -199,7 +221,7 @@ export function ObjectList({
                 )
               }
             >
-              {selected ? "Auswahl bearbeiten …" : `Alle ${data.total} bearbeiten …`}
+              {bulkLabel(objects.isPlaceholderData, Boolean(selected), data.total)}
             </Button>
           </>
         )}
@@ -216,7 +238,10 @@ export function ObjectList({
         </span>
       ) : null}
       <div
+        ref={scroller}
         className="app-table-scroll app-object-scroll"
+        inert={objects.isPlaceholderData}
+        aria-hidden={objects.isPlaceholderData || undefined}
         tabIndex={0}
         role="region"
         aria-label="Gefilterte Objekte"
@@ -293,7 +318,9 @@ export function ObjectList({
             Zurück
           </Button>
           <span className="il-td-meta">
-            Seite {page + 1} von {pages}
+            {objects.isPlaceholderData
+              ? `Seite ${count(page + 1)} wird geladen …`
+              : `Seite ${count(page + 1)} von ${count(pages)}`}
           </span>
           <Button
             size="sm"

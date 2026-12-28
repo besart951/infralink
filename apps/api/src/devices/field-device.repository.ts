@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { visibilityOfController } from "../db/visibility.ts";
 import type {
   BacnetObject,
@@ -9,7 +10,7 @@ import type {
   Responsibility,
   Result,
 } from "@infralink/domain";
-import { err, objectAuditChanges, ok, snapshotObject } from "@infralink/domain";
+import { err, objectAuditChanges, ok, snapshotObject, PLACEHOLDER } from "@infralink/domain";
 import type { SQL } from "drizzle-orm";
 import { and, asc, count, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import type { ObjectAudit } from "../db/change-log.ts";
@@ -83,10 +84,6 @@ export type ObjectFilter = {
   readonly plantId: string | undefined;
   readonly responsibility: Responsibility | undefined;
   readonly deviation: boolean | undefined;
-  readonly failures?: {
-    readonly deviceIds: ReadonlyArray<string>;
-    readonly objectNames: ReadonlyArray<string>;
-  };
   readonly fieldDeviceIds: ReadonlyArray<string> | undefined;
   readonly query: string | undefined;
 };
@@ -99,6 +96,17 @@ function sheetFilter(mstpDeviceId: string | null | undefined): SQL | undefined {
   return mstpDeviceId === null
     ? isNull(fieldDevices.mstpDeviceId)
     : eq(fieldDevices.mstpDeviceId, mstpDeviceId);
+}
+
+function isDeviation() {
+  return or(eq(bacnetObjects.origin, "custom"), sql`cardinality(${bacnetObjects.overrides}) > 0`);
+}
+function withPlaceholders(
+  column: typeof bacnetObjects.alarmDefinition | typeof bacnetObjects.remark,
+) {
+  return sql<
+    string | null
+  >`string_agg(${column}, ' ') filter (where position(${PLACEHOLDER} in ${column}) > 0)`;
 }
 
 const CHUNK = 500;
@@ -288,6 +296,29 @@ export type ImportedStamps = {
   readonly objects: ReadonlyMap<string, ImportedStamp>;
 };
 
+export type DeviceInsertion = {
+  readonly values: FieldDeviceValues;
+  readonly objects: ReadonlyArray<MaterializedObject>;
+  readonly stamps?: ImportedStamps;
+};
+
+/** T-03 · Leere Excel-Stempel bleiben leer. Ansonsten stammen Zeit und Kürzel aus der Datei. */
+function importedStamp(stamp: ImportedStamp | undefined) {
+  return {
+    changedAt: stamp?.changedAt ?? null,
+    changedByCode: stamp?.changedBy?.slice(0, 32) ?? null,
+  };
+}
+function creationDetails(entry: DeviceInsertion) {
+  const { values, objects } = entry;
+  return {
+    controllerId: values.controllerId,
+    template: values.templatePattern,
+    position: values.position,
+    objects: objects.length,
+  };
+}
+
 /**
  * Feldgeräte und ihre materialisierten BACnet-Objekte (FA-501 bis FA-514). Objekte werden beim Speichern pro
  * Adresse abgeglichen: gleiche Adresse behält ihre ID (Live-Ereignisse und Konflikte, FA-707), neue kommen dazu,
@@ -439,7 +470,8 @@ export class FieldDeviceRepository {
       .orderBy(asc(bacnetObjects.type), asc(bacnetObjects.address));
   }
 
-  /** FA-553: Für die Zähler weder alle Texte und Zeitstempel laden noch 20'000 Namen sortieren. */
+  /** FA-553, PR-20 · Je Gerät und Typ einmal zählen. Für die Platzhalter nur Texte mit
+   * Treffern laden. Ein Leerzeichen verhindert neue Platzhalter über zwei Textgrenzen hinweg. */
   async counterRows(tx: TenantTx, controller: ControllerRef, mstpDeviceId?: string | null) {
     const o = bacnetObjects;
     const filter = sheetFilter(mstpDeviceId);
@@ -459,14 +491,18 @@ export class FieldDeviceRepository {
       .select({
         fieldDeviceId: o.fieldDeviceId,
         type: o.type,
-        hwDo: o.hwDo,
-        hwAo: o.hwAo,
-        hwDi: o.hwDi,
-        hwAi: o.hwAi,
-        origin: o.origin,
-        overrides: o.overrides,
-        alarmDefinition: o.alarmDefinition,
-        remark: o.remark,
+        objectCount: count(),
+        hwDo: sql<number>`sum(${o.hwDo})`.mapWith(Number),
+        hwAo: sql<number>`sum(${o.hwAo})`.mapWith(Number),
+        hwDi: sql<number>`sum(${o.hwDi})`.mapWith(Number),
+        hwAi: sql<number>`sum(${o.hwAi})`.mapWith(Number),
+        deviating: sql<number>`count(*) filter (where ${isDeviation()})`.mapWith(Number),
+        hardware:
+          sql<number>`count(*) filter (where ${o.hwDo} > 0 or ${o.hwAo} > 0 or ${o.hwDi} > 0 or ${o.hwAi} > 0)`.mapWith(
+            Number,
+          ),
+        alarmDefinition: withPlaceholders(o.alarmDefinition),
+        remark: withPlaceholders(o.remark),
       })
       .from(o)
       .where(
@@ -475,46 +511,63 @@ export class FieldDeviceRepository {
           eq(o.controllerId, controller.id),
           devices && inArray(o.fieldDeviceId, devices),
         ),
-      );
+      )
+      .groupBy(o.fieldDeviceId, o.type);
+  }
+
+  /** FA-552, NFA-102. Die Treffer nur einmal in PostgreSQL bestimmen. PR-13 und PR-17
+   * benötigen auch ausserhalb der Suche liegende Objekte derselben Geräte. */
+  async objectsForChecks(
+    tx: TenantTx,
+    controller: ControllerRef,
+    candidates?: ObjectFilter,
+  ): Promise<{
+    readonly objects: ReadonlyArray<BacnetObjectRow>;
+    readonly matches: ReadonlySet<string> | undefined;
+  }> {
+    const criteria = candidates && this.criteria(candidates);
+    if (!criteria) {
+      return { objects: await this.objectsOfController(tx, controller), matches: undefined };
+    }
+    const o = bacnetObjects;
+    const hits = tx.$with("hits").as(
+      tx
+        .select({ id: o.id, device: o.fieldDeviceId })
+        .from(o)
+        .innerJoin(
+          fieldDevices,
+          and(eq(fieldDevices.tenantId, controller.tenantId), eq(fieldDevices.id, o.fieldDeviceId)),
+        )
+        .where(and(this.belongsTo(controller), criteria)),
+    );
+    const rows = await tx
+      .with(hits)
+      .select({ object: o, match: hits.id })
+      .from(o)
+      .leftJoin(hits, eq(hits.id, o.id))
+      .where(
+        and(
+          this.belongsTo(controller),
+          inArray(o.fieldDeviceId, tx.select({ id: hits.device }).from(hits)),
+        ),
+      )
+      .orderBy(asc(o.objectName));
+    return {
+      objects: rows.map((row) => row.object),
+      matches: new Set(rows.flatMap(({ match }) => (match === null ? [] : [match]))),
+    };
   }
 
   async objectsOfController(
     tx: TenantTx,
     controller: ControllerRef,
-    candidates?: ObjectFilter,
   ): Promise<ReadonlyArray<BacnetObjectRow>> {
-    // NFA-102: Bei kombinierter Fehlersuche alle Objekte der passenden Geräte prüfen
-    // (Referenzen PR-13, HW-Punkte PR-17). Namen und Instanzen sind pro Controller
-    // per UNIQUE gesichert. Die Prüfung der Gerätenamen behält sämtliche Geräte.
     const o = bacnetObjects;
-    const restrict =
-      candidates &&
-      (candidates.mstpDeviceId !== undefined ||
-        candidates.query?.trim() ||
-        candidates.type ||
-        candidates.plantId ||
-        candidates.responsibility ||
-        candidates.deviation ||
-        candidates.fieldDeviceIds);
-    const devices =
-      candidates && restrict
-        ? tx
-            .select({ id: o.fieldDeviceId })
-            .from(o)
-            .innerJoin(fieldDevices, eq(fieldDevices.id, o.fieldDeviceId))
-            .where(this.filter(controller, candidates))
-        : undefined;
     return tx
       .select()
-      .from(bacnetObjects)
-      .where(
-        and(
-          eq(o.tenantId, controller.tenantId),
-          eq(o.controllerId, controller.id),
-          devices && inArray(o.fieldDeviceId, devices),
-        ),
-      )
-      .orderBy(asc(bacnetObjects.objectName));
+      .from(o)
+      .where(and(eq(o.tenantId, controller.tenantId), eq(o.controllerId, controller.id)))
+      .orderBy(asc(o.objectName));
   }
 
   /** Belegte Positionen pro Apparat, Anlage und Controller (FA-502). */
@@ -537,77 +590,118 @@ export class FieldDeviceRepository {
     return rows.map((row) => row.position);
   }
 
-  async create(
-    tx: TenantTx,
-    actor: Actor,
-    values: FieldDeviceValues,
-    objects: ReadonlyArray<MaterializedObject>,
-    /** Letzte Änderung aus einer importierten Datei (AU/AV, ADR 0005); sonst Zeitpunkt und Kürzel des Kontos. */
-    imported?: ImportedStamps,
-  ): Promise<Result<FieldDeviceRow, WriteError>> {
-    // Beim Import gilt AU/AV der Datei, auch leer (Pflichtenheft 6.4, T-03); sonst Zeitpunkt und Kürzel des Kontos.
-    const stampOf = (stamp: ImportedStamp | undefined) => {
-      if (imported === undefined) {
-        return changeStamp(actor.actorId);
-      }
-      return stamp === undefined
-        ? { changedAt: null, changedByCode: null }
-        : {
-            changedAt: stamp.changedAt,
-            changedByCode: stamp.changedBy === null ? null : stamp.changedBy.slice(0, 32),
-          };
-    };
+  /** Namen, Stempel und Audit bleiben der vergebenen ID zugeordnet, unabhängig von der RETURNING-Reihenfolge. */
+  private async insertDevices(tx: TenantTx, actor: Actor, batch: ReadonlyArray<DeviceInsertion>) {
+    const keyed = batch.map((entry) => ({ id: randomUUID(), entry }));
     const inserted = await guarded(tx, async (savepoint) => {
-      const [device] = await savepoint
+      const devices = await savepoint
         .insert(fieldDevices)
-        .values({
-          tenantId: actor.tenantId,
-          ...values,
-          enabledOptionals: [...values.enabledOptionals],
-          ...stampOf(imported?.device),
-        })
+        .values(
+          keyed.map(({ id, entry: { values, stamps } }) => ({
+            tenantId: actor.tenantId,
+            id,
+            ...values,
+            enabledOptionals: [...values.enabledOptionals],
+            ...(stamps ? importedStamp(stamps.device) : changeStamp(actor.actorId)),
+          })),
+        )
         .returning();
-      if (device === undefined) {
-        throw new Error("Feldgerät wurde nicht angelegt");
-      }
       const created: Array<ObjectAudit> = [];
-      for (const chunk of chunks(objects)) {
+      const all = keyed.flatMap(({ id, entry: { objects, values, stamps } }) =>
+        objects.map((object) => ({
+          tenantId: actor.tenantId,
+          fieldDeviceId: id,
+          controllerId: values.controllerId,
+          ...columns(object),
+          ...(stamps
+            ? importedStamp(stamps.objects.get(object.objectName))
+            : changeStamp(actor.actorId)),
+        })),
+      );
+      for (const chunk of chunks(all)) {
         const rows = await savepoint
           .insert(bacnetObjects)
-          .values(
-            chunk.map((object) => ({
-              tenantId: actor.tenantId,
-              fieldDeviceId: device.id,
-              controllerId: values.controllerId,
-              ...columns(object),
-              ...stampOf(imported?.objects.get(object.objectName)),
-            })),
-          )
+          .values([...chunk])
           .returning({ id: bacnetObjects.id, objectName: bacnetObjects.objectName });
         created.push(...rows.map(createAudit));
       }
-      return { device, created };
+      return { devices, created };
     });
     if (!inserted.ok) {
       return inserted;
     }
     await recordObjectAudit(tx, actor, inserted.value.created);
+    return ok({ devices: inserted.value.devices, keyed });
+  }
+
+  async create(
+    tx: TenantTx,
+    actor: Actor,
+    values: FieldDeviceValues,
+    objects: ReadonlyArray<MaterializedObject>,
+  ): Promise<Result<FieldDeviceRow, WriteError>> {
+    const entry = { values, objects };
+    const inserted = await this.insertDevices(tx, actor, [entry]);
+    if (!inserted.ok) {
+      return inserted;
+    }
+    const device = inserted.value.devices[0];
+    if (!device) {
+      throw new Error("Feldgerät wurde nicht angelegt");
+    }
     await recordChange(tx, {
       ...actor,
-      visibility: await visibilityOfController(tx, inserted.value.device.controllerId),
+      visibility: await visibilityOfController(tx, device.controllerId),
       entity: "field_device",
-      entityId: inserted.value.device.id,
+      entityId: device.id,
       operation: "create",
-      version: inserted.value.device.version,
+      version: device.version,
       oldValues: undefined,
-      newValues: {
-        controllerId: values.controllerId,
-        template: values.templatePattern,
-        position: values.position,
-        objects: objects.length,
-      },
+      newValues: creationDetails(entry),
     });
-    return ok(inserted.value.device);
+    return ok(device);
+  }
+
+  /** T-02, NFA-105 · Nur für den B5-Import. Dessen Transaktion meldet das gemeinsame Live-Ereignis.
+   * Einen blockierten Teilbereich bis zum einzelnen fehlerhaften Gerät teilen. Die frühere Zeile
+   * hat bei einer Kollision wie beim sequenziellen Import Vorrang. */
+  async importBatch(tx: TenantTx, actor: Actor, devices: ReadonlyArray<DeviceInsertion>) {
+    // Gleiche Reihenfolge wie in der Datei, auch nach dem Aufteilen eines Konflikts.
+    const results: Array<Result<undefined, WriteError>> = [];
+    const insert = async (group: ReadonlyArray<DeviceInsertion>): Promise<void> => {
+      if (!group.length) {
+        return;
+      }
+      const result = await this.insertDevices(tx, actor, group);
+      if (result.ok) {
+        await recordAuditBatch(
+          tx,
+          actor,
+          "field_device",
+          result.value.keyed.map(({ id, entry }) => ({
+            entityId: id,
+            operation: "create",
+            oldValues: undefined,
+            newValues: creationDetails(entry),
+          })),
+        );
+        for (let i = 0; i < group.length; i += 1) {
+          results.push(ok(undefined));
+        }
+        return;
+      }
+      if (group.length === 1) {
+        results.push(result);
+        return;
+      }
+      const cut = Math.floor(group.length / 2);
+      await insert(group.slice(0, cut));
+      await insert(group.slice(cut));
+    };
+    for (const group of chunks(devices)) {
+      await insert(group);
+    }
+    return results;
   }
 
   /** Gerät und Objekte in einem Schritt speichern («Alle speichern», FA-554). */
@@ -782,27 +876,24 @@ export class FieldDeviceRepository {
     return ok(undefined);
   }
 
-  private filter(controller: ControllerRef, filter: ObjectFilter): SQL | undefined {
-    const query = filter.query?.trim();
+  private belongsTo(controller: ControllerRef) {
     return and(
       eq(bacnetObjects.tenantId, controller.tenantId),
       eq(bacnetObjects.controllerId, controller.id),
+    );
+  }
+
+  /** Ohne weitere Auswahl liefert and() undefined. Seiten und Fehlerprüfung verwenden denselben Filter. */
+  private criteria(filter: ObjectFilter): SQL | undefined {
+    const query = filter.query?.trim();
+    return and(
       sheetFilter(filter.mstpDeviceId),
       filter.type === undefined ? undefined : eq(bacnetObjects.type, filter.type),
       filter.plantId === undefined ? undefined : eq(fieldDevices.plantId, filter.plantId),
       filter.responsibility === undefined
         ? undefined
         : eq(bacnetObjects.responsibility, filter.responsibility),
-      filter.deviation === true
-        ? or(eq(bacnetObjects.origin, "custom"), sql`cardinality(${bacnetObjects.overrides}) > 0`)
-        : undefined,
-      filter.failures === undefined
-        ? undefined
-        : or(
-            // Nur zwei gebundene Parameter, auch bei Tausenden von PR-06-Befunden.
-            sql`${bacnetObjects.fieldDeviceId} = any(${sql.param(filter.failures.deviceIds)}::uuid[])`,
-            sql`${bacnetObjects.objectName} = any(${sql.param(filter.failures.objectNames)}::text[])`,
-          ),
+      filter.deviation === true ? isDeviation() : undefined,
       filter.fieldDeviceIds === undefined
         ? undefined
         : inArray(
@@ -825,7 +916,7 @@ export class FieldDeviceRepository {
     filter: ObjectFilter,
     page: { readonly offset: number; readonly limit: number },
   ): Promise<{ readonly total: number; readonly rows: ReadonlyArray<BacnetObjectRow> }> {
-    const where = this.filter(controller, filter);
+    const where = and(this.belongsTo(controller), this.criteria(filter));
     // Gesamtzahl und Treffer aus demselben Scan, auch bei teurer Freitextsuche.
     const rows = await tx
       .select({ object: bacnetObjects, total: sql<number>`count(*) over ()`.mapWith(Number) })

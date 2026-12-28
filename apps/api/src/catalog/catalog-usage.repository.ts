@@ -244,6 +244,18 @@ export class B4RequestRepository {
     return row;
   }
 
+  /** FA-406, NFA-102 · Nur Schlüssel offener Anträge für die Übersicht und den B5-Import. */
+  async openKeys(tx: TenantTx, tenantId: string) {
+    return tx
+      .select({
+        plantCode: b4Requests.plantCode,
+        systemPart: b4Requests.systemPart,
+        apparatus: b4Requests.apparatus,
+      })
+      .from(b4Requests)
+      .where(and(eq(b4Requests.tenantId, tenantId), eq(b4Requests.status, "open")));
+  }
+
   /** Offener Antrag für dieselbe Kombination in derselben Anlageart (keine Doppelanträge). */
   async openFor(
     tx: TenantTx,
