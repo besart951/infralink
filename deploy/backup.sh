@@ -39,12 +39,8 @@ SQL
   psql -Xq -v ON_ERROR_STOP=1 <<'SQL'
 CREATE ROLE infralink LOGIN NOSUPERUSER NOCREATEDB CREATEROLE NOBYPASSRLS;
 CREATE DATABASE infralink OWNER infralink;
-REVOKE TEMPORARY ON DATABASE infralink FROM PUBLIC;
 \connect infralink infralink
-CREATE ROLE infralink_app NOLOGIN NOSUPERUSER NOBYPASSRLS;
-CREATE ROLE infralink_maintenance NOLOGIN NOSUPERUSER NOBYPASSRLS;
-ALTER ROLE infralink_app SET idle_in_transaction_session_timeout='60s';
-ALTER ROLE infralink_app SET statement_timeout='30s';
+\i /opt/infralink/recovery-roles.sql
 SQL
   export PGDATABASE=infralink
   if [[ "$source" == file ]]; then

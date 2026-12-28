@@ -7,7 +7,7 @@ export COMPOSE_DISABLE_ENV_FILE=1
 export APP_DOMAIN=app.ilqa.localhost API_DOMAIN=api.ilqa.localhost ACME_EMAIL=test@example.test
 export SMTP_HOST=mail SMTP_PORT=1025 SMTP_USER="" SMTP_PASSWORD="" SMTP_FROM=infra@example.test
 export ALERT_TO=ops@example.test MICROSOFT_CLIENT_ID="" MICROSOFT_CLIENT_SECRET="" MICROSOFT_TENANT_ID=""
-export RESTIC_REPOSITORY=/repository
+export RESTIC_REPOSITORY=/repository PROBE_VOLUME=db-data
 export AWS_ACCESS_KEY_ID="" AWS_SECRET_ACCESS_KEY="" AWS_DEFAULT_REGION=""
 export INFRALINK_VERSION="${1:?Lokalen Image-Tag angeben}"
 project="ilprobe-$(openssl rand -hex 6)"
@@ -58,7 +58,9 @@ snapshot=$(backup save-id)
 if dc run -T --rm --no-deps -e RESTIC_PASSWORD=falsches-testpasswort backup list >/dev/null 2>&1; then
   echo "Falsches Repository-Passwort wurde akzeptiert" >&2; exit 1
 fi
-from=$(dc exec -T db psql -XAt -U infralink -d infralink -c "select lpad((count(*)-1)::text,4,'0') from drizzle.__drizzle_migrations")
+# Das gebaute Release gibt den Sollstand vor, unabhängig vom zu prüfenden Datenbankziel.
+from=$(dc exec -T api node -e 'process.stdout.write(require("./drizzle/meta/_journal.json").entries.at(-1).tag.split("_")[0])')
+[[ "$from" =~ ^[0-9]{4}$ ]]
 # T-31. Fehlbedienung muss vor dem Stopp des laufenden Dienstes auffallen.
 if update_stack 9999; then
   echo "Falscher Ausgangsstand wurde akzeptiert" >&2; exit 1
@@ -127,3 +129,5 @@ assert_mail 4
 echo "OK – Alarm und Entwarnung nach SMTP-Ausfall nachgeholt"
 runner node dist/monitor-cli.mjs report "$(TZ=Europe/Zurich date +%Y-%m)"
 echo "OK – Migration, HTTPS, Ausfall, genau ein Alarm und eine Entwarnung"
+
+source deploy/recovery-probe.sh

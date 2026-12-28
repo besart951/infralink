@@ -53,7 +53,7 @@ Die Sicherungen starten täglich um 00.20 und 12.20 Uhr, die Wiederherstellungsp
 ## Wiederanlauf und Rückfall
 
 1. Schreibzugriffe anhalten, Vorfallzeit und letzten freigegebenen Commit sichern. Die bestehende Datenbank unverändert lassen. Mit `bash deploy/operate.sh list` einen geeigneten Snapshot bestimmen. Alter, Ursache, Umfang und Freigabe der Wiederherstellung protokollieren.
-2. Einen getrennten, leeren Cluster derselben PostgreSQL-Hauptversion im freigegebenen Schweizer Speicher starten. Datenbank, Eigentümer, leere Rollen und deren Laufzeitgrenzen wie in [backup.sh](../deploy/backup.sh) initialisieren. Die beiden Rollen für Anwendung und Wartung als `infralink` erstellen. Nur so erhält die Eigentümerrolle beim Anlegen die für [ALTER ROLE](https://www.postgresql.org/docs/18/sql-alterrole.html) erforderliche Verwaltungsberechtigung. Die Rollenpasswörter stammen aus dem Tresor. Vor dem Restore keine Anwendungsmigrationen ausführen.
+2. Einen getrennten, leeren Cluster derselben PostgreSQL-Hauptversion im freigegebenen Schweizer Speicher starten. Datenbank, Eigentümer, leere Rollen und deren Laufzeitgrenzen wie in [backup.sh](../deploy/backup.sh) initialisieren. Für die beiden Rollen von Anwendung und Wartung als Eigentümer `infralink` das [SQL für den leeren Ersatzcluster](../deploy/recovery-roles.sql) ausführen. Nur so erhält die Eigentümerrolle beim Anlegen die für [ALTER ROLE](https://www.postgresql.org/docs/18/sql-alterrole.html) erforderliche Verwaltungsberechtigung. Die Rollenpasswörter stammen aus dem Tresor. Vor dem Restore keine Anwendungsmigrationen ausführen.
 3. In einer Bash mit `set -o pipefail` und geprüfter Verbindung zum **leeren Ersatzcluster** den Datenstrom übertragen. Der folgende Aufruf erwartet einen geprüften libpq-Service `infralink_recovery` mit den erforderlichen Rechten. Keine Zugangsdaten in der Kommandozeile verwenden.
 
    ```sh
@@ -61,6 +61,18 @@ Die Sicherungen starten täglich um 00.20 und 12.20 Uhr, die Wiederherstellungsp
    ```
 
 4. Eigentümer, RLS, Rechte, Migrationen, Konten, Objektzahlen und letzte Revision anhand des Kontrollstands prüfen. Rollenpasswörter beim Start des passenden Releases setzen. Ausstehende Hintergrundaufträge und aktive Sitzungen prüfen. Web, API, Anmeldung und Projektzugriffe testen. Erst nach Freigabe umschalten. Datenverlust ab dem letzten gesicherten Commit der Datenbank und Zeit bis zur vollständigen Wiederaufnahme messen. Ziele sind höchstens 24 Stunden bzw. acht Stunden.
+
+## Gesamtausfall isoliert prüfen (#93, T-37)
+
+`bash deploy/probe.sh <lokaler-Image-Tag>` startet die Betriebsprobe mit synthetischen Daten im privaten Netz des Probeprojekts. Für den Docker-Aufbau gelten dieselben drei Images wie im CI-Job `operations`. Die Schritte zum Wiederanlauf laufen im selben Weg nach den Alarmtests. Das Skript wählt weder die Entwicklungsdatenbank noch ein externes Sicherungsziel. Es veröffentlicht keine Ports. Die internen Prüfkonten, das Postfach und die zufälligen Kennwörter bleiben auf die Laufzeit der Probe begrenzt.
+
+1. Die Testkonten der Bauherrschaft und der Planung mit Lesezugriff melden sich über HTTPS und je einen neu zugestellten Magic Link an. Die Bauherrschaft erfasst einen Kommentar. Ein Schreibversuch mit Lesezugriff muss mit HTTP 403 scheitern. Die Probe liest eine benannte Revision und ermittelt die gemeinsame SHA-256-Prüfsumme von Revisionsmetadaten, Dateiname und vollständigem CSV-Inhalt.
+2. Der erste Kommentar liegt im verschlüsselten Restic-Snapshot. Erst danach schreibt die Bauherrschaft einen weiteren Kommentar. Vor dem Ausfall muss dieser über die Anwendung nachweisbar sein.
+3. Die Uhr läuft ab dem Stopp von Web, API, Wartungsdienst und Datenbank. Erst die erfolgreich verifizierte Sicherung darf in den leeren Ersatzcluster eingespielt werden. Den erwarteten Migrationsstand liefert das Journal des gebauten API-Images. Die Probe prüft Snapshot-ID, Migrationsstand und Dateninhalt. Vor dem Start der API müssen die zwei gesicherten Sitzungen und null offene Exportaufträge vorliegen. Die dritte Sitzung entstand erst nach der Sicherung. Das bisherige Volume bleibt bis zum Ende der Probe unangetastet.
+4. Nach dem Start müssen HTTPS, Bereitschaft und der Schutz bei fehlender Anmeldung funktionieren. Zwei neue Anmeldelinks, das Lesen der Revision, der unveränderte Export, verweigerte und erlaubte Schreibversuche sowie die Sichtbarkeit der Änderung beim Lesekonto gehören zur gemessenen Dauer. Nach der Rücksicherung darf nur der ältere Kommentar vorhanden sein. Nach dem erneuten Schreiben müssen beim Lesekonto genau der ältere und der neue Kommentar mit ihrem jeweiligen Wortlaut ankommen.
+5. Im Protokoll stehen Sicherungszeit, Ausfallbeginn, vollständige Wiederaufnahme, das konservative Verlustfenster ab Sicherungsbeginn und die Gesamtdauer in Millisekunden. Es gelten höchstens 86’400’000 ms Datenverlust und 28’800’000 ms bis zur Wiederaufnahme. Jede fehlende Funktionsprüfung beendet den Lauf ohne Erfolgsmeldung.
+
+Bei der lokalen Probe mit der getrennten Pilotkopie zusätzlich den Excel-Kontrollstand, Rollen, Objektzahlen, Revisionen, konkrete verlorene Änderungen und alle geprüften Exportarten protokollieren. Die fachliche Freigabe für das erneute Erfassen verlorener Änderungen liegt bei den Verantwortlichen für die Quelldaten. Die lokale Probe belegt weder den täglichen Sicherungslauf im Betrieb noch die getrennte Aufbewahrung am freigegebenen Standort. Der Betriebsnachweis bleibt offen.
 
 ## Lokale Migration (#92, T-31)
 

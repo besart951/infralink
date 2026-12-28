@@ -1,7 +1,7 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "workspaces": {
-    ".": {},
+    ".": { "entry": ["deploy/recovery-probe.mjs"] },
     "apps/web": {
       "entry": ["src/main.tsx", "src/design-system/index.ts", "src/**/*.test.{ts,tsx}"],
       "project": ["src/**/*.{ts,tsx}"]
