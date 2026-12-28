@@ -108,11 +108,11 @@ export function ReviewBar({
             value: statusLabel(state.controller.status),
             tone: statusTone(state.controller.status),
           },
-          { label: "Revisionen", value: String(state.revisions.length) },
-          { label: "Kommentare offen", value: String(state.openComments) },
+          { label: "Revisionen", value: state.revisions.length.toLocaleString("de-CH") },
+          { label: "Kommentare offen", value: state.openComments.toLocaleString("de-CH") },
           {
             label: "Abweichungen offen",
-            value: `${openDeviations} (${details})`,
+            value: `${openDeviations.toLocaleString("de-CH")} (${details})`,
             tone: openDeviations > 0 ? "accent" : undefined,
           },
         ]}
@@ -336,7 +336,8 @@ function ActionDialog({
       {check === undefined ? null : blocking.length > 0 ? (
         <>
           <p role="alert">
-            Einreichen ist erst möglich, wenn diese {blocking.length} Fehler behoben sind (FA-702):
+            Einreichen ist erst möglich, wenn diese {blocking.length.toLocaleString("de-CH")} Fehler
+            behoben sind (FA-702):
           </p>
           <div role="region" tabIndex={0} aria-label="Blockierende Prüffehler">
             <FindingList findings={blocking} />
@@ -346,7 +347,7 @@ function ActionDialog({
         <p>
           Keine blockierenden Prüffehler.{" "}
           {state.findings.length > 0
-            ? `${state.findings.length} Hinweise und Warnungen bleiben sichtbar.`
+            ? `${state.findings.length.toLocaleString("de-CH")} Hinweise und Warnungen bleiben sichtbar.`
             : ""}
         </p>
       )}
@@ -371,14 +372,15 @@ function ActionDialog({
           />
           {openDeviations > 0 ? (
             <p className="app-review-warning">
-              {openDeviations} Abweichung{openDeviations === 1 ? " ist" : "en sind"} noch nicht
-              bestätigt (PR-18). {details}. Diese Abweichungen blockieren den Übergang nicht.
+              {openDeviations.toLocaleString("de-CH")} Abweichung
+              {openDeviations === 1 ? " ist" : "en sind"} noch nicht bestätigt (PR-18). {details}.
+              Diese Abweichungen blockieren den Übergang nicht.
             </p>
           ) : null}
           {state.openComments > 0 ? (
             <p className="app-review-warning">
-              {state.openComments} Kommentar{state.openComments === 1 ? " ist" : "e sind"} noch
-              offen.
+              {state.openComments.toLocaleString("de-CH")} Kommentar
+              {state.openComments === 1 ? " ist" : "e sind"} noch offen.
             </p>
           ) : null}
         </>

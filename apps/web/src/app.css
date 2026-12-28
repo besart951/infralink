@@ -905,7 +905,8 @@ body {
   opacity: 0.5;
 }
 
-.app-object-scroll:focus-visible {
+.app-object-scroll:focus-visible,
+.app-table-scroll:has(> .app-review-table):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
@@ -1567,7 +1568,8 @@ body {
 }
 
 /* FA-552: Kopfzeile und Object Name bleiben beim Scrollen sichtbar. */
-.app-object-scroll {
+.app-object-scroll,
+.app-table-scroll:has(> .app-review-table) {
   container-type: inline-size;
   max-block-size: 60dvh;
   scroll-padding-block-start: 3rem;
@@ -1598,6 +1600,70 @@ body {
   }
   .app-objects th.app-name-heading {
     z-index: 3;
+  }
+}
+/* PR-18, FA-703 · Pro Tabelle scrollen. Schmale Spalten behalten Feld und Wert zusammen. */
+.app-review .app-review-table td {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.app-table-scroll:has(> .app-review-table) {
+  border-block-end: 1px solid var(--line);
+}
+.app-review-table td:last-child .app-actions {
+  gap: var(--space-1);
+}
+@container (width >= 34rem) {
+  .app-review-table :is(.il-td-name, .app-name-heading) {
+    min-inline-size: min(36ch, 43cqi);
+    max-inline-size: 43cqi;
+  }
+  .app-review .app-review-table td.app-review-field {
+    overflow-wrap: normal;
+    hyphens: auto;
+  }
+  .app-review .app-review-table td:first-child:not(.il-td-name) {
+    min-inline-size: 18ch;
+  }
+}
+@container (width < 34rem) {
+  .app-review-table thead {
+    position: absolute;
+    clip-path: inset(50%);
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+  }
+  .app-review-table,
+  .app-review-table :is(tbody, tr, td) {
+    display: block;
+  }
+  .app-review-table tr {
+    padding-block: var(--space-2);
+    border-block-end: 1px solid var(--line);
+  }
+  .app-review-table td,
+  .app-review-table td:first-child {
+    padding: var(--space-1) var(--space-2);
+    border: 0;
+    white-space: normal;
+  }
+  .app-review-table td:first-child {
+    position: static;
+    min-inline-size: 0;
+    max-inline-size: none;
+    font-weight: 600;
+  }
+  .app-review-table td[data-label] {
+    display: grid;
+    grid-template-columns: min(12ch, 33cqi) minmax(0, 1fr);
+    justify-items: start;
+    gap: var(--space-2);
+  }
+  .app-review-table td[data-label]::before {
+    content: attr(data-label);
+    color: var(--ink-muted);
+    font-weight: 500;
   }
 }
 .app-table a {

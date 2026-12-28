@@ -605,6 +605,7 @@ Die Zielwerte sind von der MTE bestätigt. Lizenz- und Hostingmodell sind entsch
 
 - Fachliche Regeln (Namensschema, Kataloge, Nummernvorschläge, Pflichtfelder pro Phase) sind konfigurierbar statt fest programmiert
 - Dokumentierte Programmierschnittstelle für alle Funktionen der Oberfläche
+- Die Prüfansicht lädt Objektabweichungen und Revisionsunterschiede seitenweise mit höchstens 200 Einträgen. Die Gesamtzahlen bleiben sichtbar. Bei einer Sammelbestätigung sendet sie nur die angezeigten offenen Felder mit ihrer geprüften Objektversion. Hat sich der Stand geändert oder wurde ein Feld bereits bestätigt, wird die gesamte Auswahl zurückgewiesen. Eine vorhandene Bestätigung für denselben Wert bleibt erhalten (PR-18, FA-703, FA-704, #295).
 - Datenbankänderungen versioniert und automatisiert
 - Automatisierte Tests mit dem Referenzprojekt 228 1111 00 als Testdatensatz
 - Frontend mit React und TypeScript, Toolchain Vite+ (vp: dev, check, test, build)

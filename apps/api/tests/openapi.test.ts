@@ -11,6 +11,27 @@ describe("OpenAPI-Beschreibung im API-Client ist aktuell (ADR 0002)", () => {
     await app.close();
     expect(document.paths["/dev/auth/sign-in"]).toBeUndefined();
   });
+  test("PR-18, FA-703 · Seitenparameter sind ganze Zahlen in den Grenzen der Schnittstelle", async () => {
+    const app = await createDocumentationApp();
+    const document = createOpenApiDocument(app);
+    await app.close();
+    for (const path of ["/controllers/{id}/deviations", "/revisions/{id}/compare"]) {
+      expect(document.paths[path]?.get?.parameters).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            name: "offset",
+            in: "query",
+            schema: expect.objectContaining({ type: "integer", minimum: 0 }),
+          }),
+          expect.objectContaining({
+            name: "limit",
+            in: "query",
+            schema: expect.objectContaining({ type: "integer", minimum: 1, maximum: 200 }),
+          }),
+        ]),
+      );
+    }
+  });
   test("FA-801 · PDF und Planstand sind Pflichtfelder in OpenAPI", async () => {
     const app = await createDocumentationApp();
     const document = createOpenApiDocument(app);

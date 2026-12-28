@@ -1,10 +1,13 @@
 import type { SnapshotObject } from "@infralink/domain";
 import {
+  applyDecorators,
   Body,
   Controller,
   Get,
   HttpCode,
   Param,
+  ParseBoolPipe,
+  ParseIntPipe,
   ParseUUIDPipe,
   Patch,
   Post,
@@ -31,6 +34,7 @@ import {
   confirmBody,
   confirmResultSchema,
   csvExportSchema,
+  deviationPageSchema,
   historySchema,
   reviewStateSchema,
   revisionListSchema,
@@ -175,6 +179,44 @@ function fileNameOf(name: string): string {
 }
 
 const optionalUuid = new ParseUUIDPipe({ optional: true });
+const optionalNumber = new ParseIntPipe({ optional: true });
+const optionalFlag = new ParseBoolPipe({ optional: true });
+
+const PAGE_LIMIT = 200;
+function PageParameters() {
+  return applyDecorators(
+    ApiQuery({ name: "offset", required: false, schema: { type: "integer", minimum: 0 } }),
+    ApiQuery({
+      name: "limit",
+      required: false,
+      schema: { type: "integer", minimum: 1, maximum: PAGE_LIMIT },
+    }),
+  );
+}
+function pageBounds(offset = 0, limit = PAGE_LIMIT) {
+  if (
+    !Number.isSafeInteger(offset) ||
+    offset < 0 ||
+    !Number.isInteger(limit) ||
+    limit < 1 ||
+    limit > PAGE_LIMIT
+  ) {
+    throw apiError(400, "VALIDATION", "Start ab 0 und Seitengrösse von 1 bis 200 angeben.");
+  }
+  return { offset, limit };
+}
+
+function deviationRow(entry: Dto<typeof reviewStateSchema>["deviations"][number]) {
+  return {
+    objectId: entry.objectId,
+    objectVersion: entry.objectVersion,
+    objectName: entry.objectName,
+    fieldDevice: entry.fieldDevice,
+    field: entry.field,
+    display: entry.display,
+    confirmed: entry.confirmed,
+  };
+}
 
 /** Ältere Revisionen haben keine Grösse pro Objekt: als leer ausgeben. */
 function snapshotObject(object: SnapshotObject): SnapshotObject & { readonly size: string | null } {
@@ -191,24 +233,28 @@ export class ReviewController {
 
   /** Stand der Prüfung: Aktionen, Befunde, Abweichungen, Revisionen (FA-701 bis FA-703, PR-18). */
   @Get("controllers/:id/review")
+  @ApiQuery({
+    name: "summary",
+    required: false,
+    type: Boolean,
+    description: "Bei true nur die Anzahlen der Objektabweichungen liefern.",
+  })
   @ZodResponse(200, reviewStateSchema)
   async state(
     @CurrentTenant() context: TenantContext,
     @Param("id", ParseUUIDPipe) id: string,
+    @Query("summary", optionalFlag) summary: boolean | undefined,
   ): Promise<Dto<typeof reviewStateSchema>> {
     const state = unwrap(await this.reviews.state(context, id));
     return {
       controller: state.controller,
       actions: [...state.actions],
       findings: [...state.findings],
-      deviations: state.deviations.map((entry) => ({
-        objectId: entry.objectId,
-        objectName: entry.objectName,
-        fieldDevice: entry.fieldDevice,
-        field: entry.field,
-        display: entry.display,
-        confirmed: entry.confirmed,
-      })),
+      deviationCounts: {
+        total: state.deviations.length,
+        open: state.deviations.filter((entry) => !entry.confirmed).length,
+      },
+      deviations: summary ? [] : state.deviations.map(deviationRow),
       canConfirm: state.canConfirm,
       canComment: state.canComment,
       canReadHistory: state.canReadHistory,
@@ -245,6 +291,30 @@ export class ReviewController {
     };
   }
 
+  /** Objektabweichungen einer SPS seitenweise lesen (PR-18, NFA-102). */
+  @Get("controllers/:id/deviations")
+  @PageParameters()
+  @ApiQuery({ name: "onlyOpen", type: Boolean, required: false })
+  @ZodResponse(200, deviationPageSchema)
+  async deviations(
+    @CurrentTenant() context: TenantContext,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Query("offset", optionalNumber) offset: number | undefined,
+    @Query("limit", optionalNumber) limit: number | undefined,
+    @Query("onlyOpen", optionalFlag) onlyOpen: boolean | undefined,
+  ): Promise<Dto<typeof deviationPageSchema>> {
+    const entries = unwrap(
+      await this.reviews.deviationPage(context, id, {
+        ...pageBounds(offset, limit),
+        onlyOpen: onlyOpen ?? false,
+      }),
+    );
+    return {
+      counts: entries.counts,
+      rows: entries.rows.map(deviationRow),
+    };
+  }
+
   /** Abweichungen bestätigen (PR-18). */
   @Post("controllers/:id/deviation-confirmations")
   @HttpCode(200)
@@ -269,22 +339,41 @@ export class ReviewController {
   /** Vergleich mit einer anderen Revision oder ohne `to` mit dem aktuellen Stand (FA-703). */
   @Get("revisions/:id/compare")
   @ApiQuery({ name: "to", required: false })
+  @PageParameters()
   @ZodResponse(200, comparisonSchema)
   async compare(
     @CurrentTenant() context: TenantContext,
     @Param("id", ParseUUIDPipe) id: string,
     @Query("to", optionalUuid) to: string | undefined,
+    @Query("offset", optionalNumber) offset: number | undefined,
+    @Query("limit", optionalNumber) limit: number | undefined,
   ): Promise<Dto<typeof comparisonSchema>> {
+    // Ohne Seitenauswahl bleibt der bisherige vollständige Vergleich verfügbar.
+    const page =
+      offset === undefined && limit === undefined ? undefined : pageBounds(offset, limit);
     const result = unwrap(await this.reviews.compare(context, id, to));
+    const totals = {
+      added: result.added.length,
+      removed: result.removed.length,
+      changed: result.changed.length,
+    };
+    function segment<T>(items: ReadonlyArray<T>, preceding = 0) {
+      if (!page) {
+        return items;
+      }
+      const start = page.offset - preceding;
+      return items.slice(Math.max(0, start), Math.max(0, start + page.limit));
+    }
     return {
       from: { id: result.from.id, name: result.from.name },
       to:
         result.to === undefined
           ? { id: null, name: "Aktueller Stand" }
           : { id: result.to.id, name: result.to.name },
-      added: result.added.map(snapshotObject),
-      removed: result.removed.map(snapshotObject),
-      changed: result.changed.map((entry) => ({
+      totals,
+      added: segment(result.added).map(snapshotObject),
+      removed: segment(result.removed, totals.added).map(snapshotObject),
+      changed: segment(result.changed, totals.added + totals.removed).map((entry) => ({
         before: snapshotObject(entry.before),
         after: snapshotObject(entry.after),
         changes: [...entry.changes],

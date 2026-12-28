@@ -1,5 +1,6 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useIsFetching, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useState } from "react";
+import type { ReactNode } from "react";
 import { api, tenantHeader, unwrap } from "../../api/client.ts";
 import type { DeviceSummaryDto } from "../../api/device-queries.ts";
 import { deviceDetailQuery } from "../../api/device-queries.ts";
@@ -14,11 +15,14 @@ import type {
 import {
   commentsQuery,
   comparisonQuery,
+  deviationPageQuery,
+  REVIEW_PAGE_SIZE,
   historyQuery,
   reviewKey,
   reviewsKey,
 } from "../../api/review-queries.ts";
 import { Button, Chip, EmptyState, Field, Flag, Tag } from "../../design-system/index.ts";
+import { usePageRange } from "../../shell/use-table-page.tsx";
 import { TableScroll } from "../../shell/TableScroll.tsx";
 import { changeDetails } from "../project-templates/ProjectTemplatesDialog.tsx";
 import { LoadError } from "../../feedback/LoadError.tsx";
@@ -46,8 +50,6 @@ type CommentTarget = {
 };
 
 type HistoryView = { readonly target: HistoryTarget; readonly label: string };
-
-const ROW_LIMIT = 200;
 
 function failure(error: unknown): string {
   return problemOf(error)?.message ?? "Keine Verbindung. Bitte erneut versuchen.";
@@ -79,10 +81,10 @@ export function ReviewPanel({
   const [history, setHistory] = useState<HistoryView>();
   const { total: openDeviations, details } = openDeviationSummary(state);
   const sections: ReadonlyArray<readonly [Section, string]> = [
-    ["findings", `Prüfbericht (${state.findings.length})`],
-    ["deviations", `Abweichungen (${openDeviations} offen)`],
-    ["comments", `Kommentare (${state.openComments} offen)`],
-    ["revisions", `Revisionen (${state.revisions.length})`],
+    ["findings", `Prüfbericht (${state.findings.length.toLocaleString("de-CH")})`],
+    ["deviations", `Abweichungen (${openDeviations.toLocaleString("de-CH")} offen)`],
+    ["comments", `Kommentare (${state.openComments.toLocaleString("de-CH")} offen)`],
+    ["revisions", `Revisionen (${state.revisions.length.toLocaleString("de-CH")})`],
     ...(state.canReadHistory ? [["history", "Historie"] as const] : []),
   ];
   return (
@@ -185,7 +187,7 @@ function ProjectTemplateDeviations({
   });
   return (
     <TableScroll label="Projektvorlagen">
-      <table className="il-table app-table">
+      <table className="il-table app-table app-objects app-review-table">
         <caption className="il-panel-label">Projektvorlagen</caption>
         <thead>
           <tr>
@@ -206,16 +208,18 @@ function ProjectTemplateDeviations({
               <td>
                 <span className="il-mono">{template.label}</span> {template.title}
               </td>
-              <td>{changeDetails(template.changes) || "wie Katalog"}</td>
-              <td>
-                {template.deviceCount}
-                {template.olderDeviceCount === 0 ? null : (
-                  <span className="app-row-issue il-field-hint">
-                    {template.olderDeviceCount} auf älterer Revision: Update übernehmen (FA-405)
-                  </span>
-                )}
+              <td data-label="Unterschied">{changeDetails(template.changes) || "wie Katalog"}</td>
+              <td data-label="Geräte">
+                <div>
+                  {template.deviceCount}
+                  {template.olderDeviceCount === 0 ? null : (
+                    <span className="app-row-issue il-field-hint">
+                      {template.olderDeviceCount} auf älterer Revision: Update übernehmen (FA-405)
+                    </span>
+                  )}
+                </div>
               </td>
-              <td>
+              <td data-label="Status">
                 <Tag>
                   {template.status === "confirmed"
                     ? `bestätigt (Rev. ${template.confirmedRevision ?? template.revision})`
@@ -245,6 +249,65 @@ function ProjectTemplateDeviations({
   );
 }
 
+const OBJECT_DIFFERENCES = "Objektabweichungen";
+const REVISION_COMPARISON = "Revisionsvergleich";
+
+function ReviewTable({
+  label,
+  headings,
+  children,
+}: {
+  readonly label: string;
+  readonly headings: ReactNode;
+  readonly children: ReactNode;
+}) {
+  return (
+    <TableScroll label={label}>
+      <table className="il-table app-table app-objects app-review-table">
+        <caption className="il-visually-hidden">{label}</caption>
+        <thead>
+          <tr>
+            <th scope="col" className="app-name-heading">
+              Object Name
+            </th>
+            {headings}
+          </tr>
+        </thead>
+        <tbody>{children}</tbody>
+      </table>
+    </TableScroll>
+  );
+}
+
+// Zwischen Übersicht und Seitenabruf kann z. B. ein zweiter Prüfer bestätigen.
+// Nur beim Wechsel auf widersprüchliche Summen neu laden, laufende Abrufe beibehalten.
+function ChangedReview({
+  tenantId,
+  controllerId,
+}: {
+  readonly tenantId: string;
+  readonly controllerId: string;
+}) {
+  const client = useQueryClient();
+  const pending = useIsFetching({ queryKey: reviewKey(tenantId, controllerId) });
+  const reload = useCallback(() => {
+    void client.invalidateQueries(
+      { queryKey: reviewKey(tenantId, controllerId) },
+      { cancelRefetch: false },
+    );
+  }, [client, tenantId, controllerId]);
+  useEffect(reload, [reload]);
+  return pending > 0 ? (
+    <progress aria-label="Prüfstand wird aktualisiert" />
+  ) : (
+    <EmptyState
+      title="Prüfstand hat sich geändert"
+      text="Übersicht und Seite haben unterschiedliche Stände. Bitte laden Sie die Prüfung erneut."
+      action={<Button onClick={reload}>Prüfstand erneut laden</Button>}
+    />
+  );
+}
+
 function Deviations({
   tenantId,
   controllerId,
@@ -261,43 +324,76 @@ function Deviations({
   const queryClient = useQueryClient();
   const notify = useNotify();
   const [onlyOpen, setOnlyOpen] = useState(true);
-  const rows = state.deviations.filter((entry) => !onlyOpen || !entry.confirmed);
-  const open = state.deviations.filter((entry) => !entry.confirmed);
+  const { open, total } = state.deviationCounts;
+  const count = onlyOpen ? open : total;
+  const page = usePageRange(count, OBJECT_DIFFERENCES, REVIEW_PAGE_SIZE);
+  const entries = useQuery({
+    ...deviationPageQuery(tenantId, controllerId, onlyOpen, page.offset),
+    enabled: count > 0,
+    placeholderData: undefined,
+  });
+  const counts = entries.data?.counts;
+  const mismatch =
+    count > 0 && counts !== undefined && (counts.total !== total || counts.open !== open);
+  const rows = count === 0 || mismatch ? [] : (entries.data?.rows ?? []);
+  function selectFilter(next: boolean) {
+    if (next !== onlyOpen) {
+      setOnlyOpen(next);
+      page.reset();
+    }
+  }
   // Bestätigt wird nur, was angezeigt ist: jede Abweichung einzeln gesehen (PR-18).
-  const visibleOpen = rows.slice(0, ROW_LIMIT).filter((entry) => !entry.confirmed);
+  const visibleOpen = rows.filter((entry) => !entry.confirmed);
   const confirm = useMutation({
     mutationFn: async (items: ReadonlyArray<DeviationDto>) =>
       unwrap(
         await api.POST("/controllers/{id}/deviation-confirmations", {
           params: { path: { id: controllerId }, header: tenantHeader(tenantId) },
-          body: { items: items.map((entry) => ({ objectId: entry.objectId, field: entry.field })) },
+          body: {
+            items: items.map(({ objectId, field, objectVersion }) => ({
+              objectId,
+              field,
+              objectVersion,
+            })),
+          },
         }),
       ),
     onSuccess: async (result) => {
       await queryClient.invalidateQueries({ queryKey: reviewKey(tenantId, controllerId) });
       notify(`${result.confirmed} Abweichung${result.confirmed === 1 ? "" : "en"} bestätigt`, "ok");
     },
-    onError: (error: unknown) => notify(failure(error), "bad"),
+    onError: async (error: unknown) => {
+      if (
+        problemOf(error)?.code === "VERSION_CONFLICT" ||
+        problemOf(error)?.code === "UNKNOWN_DEVIATION"
+      ) {
+        await queryClient.invalidateQueries({ queryKey: reviewKey(tenantId, controllerId) });
+      }
+      notify(failure(error), "bad");
+    },
   });
-  if (state.deviations.length === 0) {
-    return <EmptyState title="Keine Abweichungen" text="Alle Objekte entsprechen ihrer Vorlage." />;
+  if (total === 0) {
+    return state.projectTemplates.length === 0 ? (
+      <EmptyState title="Keine Abweichungen" text="Alle Objekte entsprechen ihrer Vorlage." />
+    ) : null;
   }
   return (
     <>
       <div className="app-list-toolbar">
-        <div className="app-chips" role="group" aria-label="Abweichungen filtern">
-          <Chip active={onlyOpen} onClick={() => setOnlyOpen(true)}>
-            Offen ({open.length})
+        <span className="il-panel-label">{OBJECT_DIFFERENCES}</span>
+        <div className="app-chips" role="group" aria-label="Objektabweichungen filtern">
+          <Chip active={onlyOpen} onClick={() => selectFilter(true)}>
+            Offen ({open.toLocaleString("de-CH")})
           </Chip>
-          <Chip active={!onlyOpen} onClick={() => setOnlyOpen(false)}>
-            Alle ({state.deviations.length})
+          <Chip active={!onlyOpen} onClick={() => selectFilter(false)}>
+            Alle ({total.toLocaleString("de-CH")})
           </Chip>
         </div>
-        {state.canConfirm && visibleOpen.length > 0 ? (
+        {state.canConfirm && !entries.isError && visibleOpen.length > 0 ? (
           <Button
             variant="primary"
             size="sm"
-            disabled={confirm.isPending}
+            disabled={confirm.isPending || entries.isFetching}
             onClick={() => confirm.mutate(visibleOpen)}
           >
             {visibleOpen.length === 1
@@ -311,71 +407,80 @@ function Deviations({
           Bestätigen kann die Bauherrschaft, solange der Controller in Prüfung ist (PR-18).
         </p>
       )}
-      <div className="app-table-scroll">
-        <table className="il-table app-table">
-          <thead>
-            <tr>
-              <th scope="col">Object Name</th>
+      {page.navigation}
+      {count === 0 ? (
+        <p className="app-review-note" role="status">
+          Alle Objektabweichungen sind bestätigt.
+        </p>
+      ) : entries.isError ? (
+        <LoadError error={entries.error} onRetry={() => void entries.refetch()} />
+      ) : mismatch ? (
+        <ChangedReview tenantId={tenantId} controllerId={controllerId} />
+      ) : entries.data === undefined ? (
+        <progress aria-label="Objektabweichungen werden geladen" />
+      ) : (
+        <ReviewTable
+          key={`${onlyOpen}-${page.offset}`}
+          label={OBJECT_DIFFERENCES}
+          headings={
+            <>
               <th scope="col">Feld</th>
               <th scope="col">Wert</th>
               <th scope="col">Stand</th>
               <th scope="col">
                 <span className="il-visually-hidden">Aktionen</span>
               </th>
+            </>
+          }
+        >
+          {rows.map((entry) => (
+            <tr key={`${entry.objectId}:${entry.field}`}>
+              <td className="il-mono il-td-name">{entry.objectName}</td>
+              <td className="app-review-field" data-label="Feld">
+                {fieldLabel(entry.field)}
+              </td>
+              <td data-label="Wert">{valueText(entry.display)}</td>
+              <td data-label="Stand">
+                {entry.confirmed ? "bestätigt" : <Flag kind="deviation">offen</Flag>}
+              </td>
+              <td>
+                <div className="app-actions">
+                  {state.canConfirm && !entry.confirmed ? (
+                    <Button
+                      size="sm"
+                      disabled={confirm.isPending || entries.isFetching}
+                      aria-label={`${fieldLabel(entry.field)} von ${entry.objectName} bestätigen`}
+                      onClick={() => confirm.mutate([entry])}
+                    >
+                      Bestätigen
+                    </Button>
+                  ) : null}
+                  {state.canComment ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`${entry.objectName} kommentieren`}
+                      onClick={() => onComment(entry)}
+                    >
+                      Kommentieren
+                    </Button>
+                  ) : null}
+                  {state.canReadHistory ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`Historie von ${entry.objectName}`}
+                      onClick={() => onHistory(entry)}
+                    >
+                      Historie
+                    </Button>
+                  ) : null}
+                </div>
+              </td>
             </tr>
-          </thead>
-          <tbody>
-            {rows.slice(0, ROW_LIMIT).map((entry) => (
-              <tr key={`${entry.objectId}:${entry.field}`}>
-                <td className="il-mono">{entry.objectName}</td>
-                <td>{fieldLabel(entry.field)}</td>
-                <td>{valueText(entry.display)}</td>
-                <td>{entry.confirmed ? "bestätigt" : <Flag kind="deviation">offen</Flag>}</td>
-                <td>
-                  <div className="app-actions">
-                    {state.canConfirm && !entry.confirmed ? (
-                      <Button
-                        size="sm"
-                        disabled={confirm.isPending}
-                        aria-label={`${fieldLabel(entry.field)} von ${entry.objectName} bestätigen`}
-                        onClick={() => confirm.mutate([entry])}
-                      >
-                        Bestätigen
-                      </Button>
-                    ) : null}
-                    {state.canComment ? (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        aria-label={`${entry.objectName} kommentieren`}
-                        onClick={() => onComment(entry)}
-                      >
-                        Kommentieren
-                      </Button>
-                    ) : null}
-                    {state.canReadHistory ? (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        aria-label={`Historie von ${entry.objectName}`}
-                        onClick={() => onHistory(entry)}
-                      >
-                        Historie
-                      </Button>
-                    ) : null}
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {rows.length > ROW_LIMIT ? (
-        <p className="app-review-note">
-          {ROW_LIMIT} von {rows.length} angezeigt. Bestätigen Sie zuerst diese, dann erscheinen die
-          nächsten.
-        </p>
-      ) : null}
+          ))}
+        </ReviewTable>
+      )}
     </>
   );
 }
@@ -627,7 +732,7 @@ function Revisions({
                 <td>{revision.name}</td>
                 <td>{statusLabel(revision.status)}</td>
                 <td>{dateTimeText(revision.createdAt)}</td>
-                <td>{revision.objectCount}</td>
+                <td>{revision.objectCount.toLocaleString("de-CH")}</td>
                 <td>
                   <div className="app-actions">
                     {revision.b5Exportable ? (
@@ -682,7 +787,12 @@ function Revisions({
       {comparison.isError ? (
         <LoadError error={comparison.error} onRetry={() => void comparison.refetch()} />
       ) : comparison.data === undefined ? null : (
-        <ComparisonView comparison={comparison.data} />
+        <ComparisonView
+          key={`${fromId}-${to}`}
+          tenantId={tenantId}
+          controllerId={controllerId}
+          comparison={comparison.data}
+        />
       )}
     </>
   );
@@ -724,41 +834,68 @@ function comparisonRows(comparison: ComparisonDto): ReadonlyArray<ComparisonRow>
 }
 
 /** Hinzugefügte, entfernte und geänderte Objekte (FA-703). */
-function ComparisonView({ comparison }: { readonly comparison: ComparisonDto }) {
-  const rows = comparisonRows(comparison);
+function ComparisonView({
+  tenantId,
+  controllerId,
+  comparison,
+}: {
+  readonly tenantId: string;
+  readonly controllerId: string;
+  readonly comparison: ComparisonDto;
+}) {
+  const { added, removed, changed } = comparison.totals;
+  const total = added + removed + changed;
+  const page = usePageRange(total, REVISION_COMPARISON, REVIEW_PAGE_SIZE);
+  const later = useQuery({
+    ...comparisonQuery(
+      tenantId,
+      controllerId,
+      comparison.from.id,
+      comparison.to.id ?? undefined,
+      page.offset,
+    ),
+    enabled: page.offset > 0,
+    placeholderData: undefined,
+  });
+  const loaded = later.data?.totals;
+  const mismatch =
+    page.offset > 0 &&
+    loaded !== undefined &&
+    (loaded.added !== added || loaded.removed !== removed || loaded.changed !== changed);
+  const current = page.offset === 0 ? comparison : later.data;
   return (
     <>
       <p className="app-review-summary" role="status">
-        {comparison.from.name} → {comparison.to.name}: {comparison.added.length} hinzugefügt,{" "}
-        {comparison.removed.length} entfernt, {comparison.changed.length} geändert
+        {comparison.from.name} → {comparison.to.name}: {added.toLocaleString("de-CH")} hinzugefügt,{" "}
+        {removed.toLocaleString("de-CH")} entfernt, {changed.toLocaleString("de-CH")} geändert
       </p>
-      {rows.length === 0 ? null : (
-        <div className="app-table-scroll">
-          <table className="il-table app-table">
-            <thead>
-              <tr>
-                <th scope="col">Object Name</th>
-                <th scope="col">Änderung</th>
-                <th scope="col">Einzelheiten</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.slice(0, ROW_LIMIT).map((row) => (
-                <tr key={row.key} data-kind={row.kind}>
-                  <td className="il-mono">{row.name}</td>
-                  <td>{row.kind}</td>
-                  <td>{row.detail}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+      {page.navigation}
+      {total === 0 ? null : page.offset > 0 && later.isError ? (
+        <LoadError error={later.error} onRetry={() => void later.refetch()} />
+      ) : mismatch ? (
+        <ChangedReview tenantId={tenantId} controllerId={controllerId} />
+      ) : current === undefined ? (
+        <progress aria-label="Revisionsvergleich wird geladen" />
+      ) : (
+        <ReviewTable
+          key={page.offset}
+          label={REVISION_COMPARISON}
+          headings={
+            <>
+              <th scope="col">Änderung</th>
+              <th scope="col">Einzelheiten</th>
+            </>
+          }
+        >
+          {comparisonRows(current).map((row) => (
+            <tr key={row.key} data-kind={row.kind}>
+              <td className="il-mono il-td-name">{row.name}</td>
+              <td data-label="Änderung">{row.kind}</td>
+              <td data-label="Details">{row.detail}</td>
+            </tr>
+          ))}
+        </ReviewTable>
       )}
-      {rows.length > ROW_LIMIT ? (
-        <p className="app-review-note">
-          {ROW_LIMIT} von {rows.length} angezeigt; die CSV-Exporte enthalten alle Objekte.
-        </p>
-      ) : null}
     </>
   );
 }

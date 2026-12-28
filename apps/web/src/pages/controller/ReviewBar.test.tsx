@@ -1,14 +1,23 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { acceptanceQuery } from "../../api/acceptance-queries.ts";
-import { cleanup, fireEvent, render, screen, within, act } from "@testing-library/react";
-import { afterEach, beforeAll, describe, expect, test } from "vite-plus/test";
+import { cleanup, fireEvent, render, screen, within, act, waitFor } from "@testing-library/react";
+import { afterEach, beforeAll, describe, expect, test, vi } from "vite-plus/test";
+import {
+  comparisonQuery,
+  deviationPageQuery,
+  reviewStateQuery,
+  REVIEW_PAGE_SIZE,
+} from "../../api/review-queries.ts";
 import type { ReviewStateDto } from "../../api/review-queries.ts";
 import { Toaster } from "../../feedback/toaster.tsx";
 import { expectAccessible } from "../../test/accessibility.ts";
 import { ReviewBar } from "./ReviewBar.tsx";
 import { ReviewPanel } from "./ReviewPanel.tsx";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 function showModal(this: HTMLDialogElement) {
   this.setAttribute("open", "");
@@ -32,6 +41,10 @@ function state(values: Partial<ReviewStateDto> = {}): ReviewStateDto {
     actions: ["submit-phase-3"],
     findings: [],
     deviations: [],
+    deviationCounts: {
+      total: values.deviations?.length ?? 0,
+      open: values.deviations?.filter((entry) => !entry.confirmed).length ?? 0,
+    },
     canConfirm: false,
     canComment: true,
     canReadHistory: false,
@@ -67,6 +80,31 @@ function reviewView(review: ReviewStateDto, client: QueryClient, panelOpen = tru
 function show(review: ReviewStateDto) {
   return render(reviewView(review, new QueryClient(), false));
 }
+
+const variant: ReviewStateDto["projectTemplates"][number] = {
+  id: "pt1",
+  version: 1,
+  projectId: "p1",
+  pattern: "AaaVerNN",
+  variant: 2,
+  label: "AaaVerNN · Variante 2",
+  title: "Anlageteil Verzögerung",
+  category: "Verzögerung",
+  systemPart: "Aaa",
+  apparatus: "Ver",
+  position: "NN",
+  revision: 1,
+  baseVersion: 1,
+  status: "open",
+  confirmedAt: null,
+  confirmedRevision: null,
+  b4RequestId: null,
+  deviceCount: 2,
+  olderDeviceCount: 0,
+  objects: [],
+  changes: [{ kind: "removed", address: "AV01", fields: [] }],
+  latestBase: null,
+};
 
 describe("Status und Übergänge (FA-701, FA-702)", () => {
   test("6.6 / T-12 – Zweck und Grenzen der EDE-Prüfausgabe vor dem Start erklären", async () => {
@@ -131,35 +169,11 @@ describe("Status und Übergänge (FA-701, FA-702)", () => {
     const review = state({
       controller: { id: "c1", status: "review-phase-3", version: 4 },
       actions: ["release-phase-3", "reject-phase-3"],
-      projectTemplates: [
-        {
-          id: "pt1",
-          version: 1,
-          projectId: "p1",
-          pattern: "AaaVtlNN",
-          variant: 2,
-          label: "Variante 2",
-          title: "Ventil",
-          category: "Ventil",
-          systemPart: "Aaa",
-          apparatus: "Vtl",
-          position: "NN",
-          revision: 1,
-          baseVersion: 1,
-          status: "open",
-          confirmedAt: null,
-          confirmedRevision: null,
-          b4RequestId: null,
-          deviceCount: 5,
-          olderDeviceCount: 0,
-          objects: [],
-          changes: [],
-          latestBase: null,
-        },
-      ],
+      projectTemplates: [variant],
       deviations: [
         {
           objectId: "o1",
+          objectVersion: 4,
           objectName: "B015_228_2111_BAA_R03Vtl14_AO01",
           fieldDevice: "B015_228_2111_BAA_R03Vtl14",
           field: "gmsVisible",
@@ -168,7 +182,7 @@ describe("Status und Übergänge (FA-701, FA-702)", () => {
         },
       ],
     });
-    const client = new QueryClient();
+    const client = pagedClient(review.deviations);
     const view = render(reviewView(review, client));
     fireEvent.click(screen.getByRole("button", { name: "Abweichungen (2 offen)" }));
     expect(screen.getByText("Offen · Objektabweichungen: 1 · Varianten: 1")).toBeDefined();
@@ -256,4 +270,277 @@ test("FA-822 · Abnahmedialog bindet Bestätigung an die angezeigte Prüfbasis",
     ),
   );
   expect(screen.queryByRole("button", { name: "Abnehmen" })).toBeNull();
+});
+
+function pagedClient(entries: ReviewStateDto["deviations"]) {
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  for (const onlyOpen of [true, false]) {
+    const filtered = entries.filter((entry) => !onlyOpen || !entry.confirmed);
+    for (let offset = 0; offset < filtered.length; offset += REVIEW_PAGE_SIZE) {
+      client.setQueryData(deviationPageQuery("t1", "c1", onlyOpen, offset).queryKey, {
+        counts: { total: entries.length, open: entries.filter((entry) => !entry.confirmed).length },
+        rows: filtered.slice(offset, offset + REVIEW_PAGE_SIZE),
+      });
+    }
+  }
+  return client;
+}
+
+function objectDifferences(total: number): ReviewStateDto["deviations"] {
+  return Array.from({ length: total }, (_, index) => {
+    const fieldDevice = "B015_228_2111_BAA_R03Ver" + (21 + Math.floor(index / 99));
+    return {
+      objectId: "object-" + (index + 1),
+      objectVersion: 4,
+      objectName: fieldDevice + "_AV" + String((index % 99) + 1).padStart(2, "0"),
+      fieldDevice,
+      field: "gmsVisible" as const,
+      display: "false",
+      confirmed: false,
+    };
+  });
+}
+
+test("PR-18, T-16 · eine offene Variante bleibt trotz null Objektabweichungen sichtbar", () => {
+  const client = new QueryClient();
+  render(reviewView(state({ projectTemplates: [variant], canConfirmTemplates: true }), client));
+  fireEvent.click(screen.getByRole("button", { name: "Abweichungen (1 offen)" }));
+  expect(screen.getByText("Offen · Objektabweichungen: 0 · Varianten: 1")).toBeDefined();
+  const row = within(screen.getByRole("row", { name: /AaaVerNN · Variante 2/ }));
+  expect(row.getByText("AV01 entfernt")).toBeDefined();
+  expect(row.getByText("2")).toBeDefined();
+  expect(row.getByRole("button", { name: "AaaVerNN · Variante 2 bestätigen" })).toBeDefined();
+  expect(screen.queryByText("Keine Abweichungen")).toBeNull();
+});
+
+test("PR-18 · lesend alle 277 Einträge erreichen und nach Live-Änderung auf der letzten verfügbaren Seite bleiben", () => {
+  const entries = objectDifferences(277);
+  const client = pagedClient(entries);
+  const review = state({ deviations: entries, canReadHistory: false, canComment: false });
+  const view = render(reviewView(review, client));
+  fireEvent.click(screen.getByRole("button", { name: "Abweichungen (277 offen)" }));
+  expect(screen.queryByText(/zuerst diese/)).toBeNull();
+  const page = () => within(view.getByRole("navigation", { name: "Objektabweichungen" }));
+  expect(page().getByText("1–200 von 277")).toBeDefined();
+  const table = () => within(view.getByRole("table", { name: "Objektabweichungen" }));
+  expect(table().queryByText(/Ver23_AV03$/)).toBeNull();
+  fireEvent.click(page().getByRole("button", { name: "Weiter" }));
+  expect(page().getByText("201–277 von 277")).toBeDefined();
+  expect(table().getByText(/Ver23_AV79$/)).toBeDefined();
+  expect(table().queryByRole("button", { name: /bestätigen/i })).toBeNull();
+  fireEvent.click(page().getByRole("button", { name: "Zurück" }));
+  expect(table().getByText(/Ver21_AV01$/)).toBeDefined();
+  fireEvent.click(page().getByRole("button", { name: "Weiter" }));
+  fireEvent.click(screen.getByRole("button", { name: "Alle (277)" }));
+  expect(page().getByText("1–200 von 277")).toBeDefined();
+  const list = () => view.getByRole("region", { name: "Objektabweichungen" });
+  list().scrollTop = 480;
+  fireEvent.click(view.getByRole("button", { name: "Offen (277)" }));
+  expect(list().scrollTop).toBe(0);
+  fireEvent.click(page().getByRole("button", { name: "Weiter" }));
+  const shorter = entries.slice(0, 7);
+  client.setQueryData(deviationPageQuery("t1", "c1", true, 0).queryKey, {
+    counts: { total: 7, open: 7 },
+    rows: shorter,
+  });
+  view.rerender(
+    reviewView(
+      state({ ...review, deviations: shorter, deviationCounts: { open: 7, total: 7 } }),
+      client,
+    ),
+  );
+  expect(table().getByText(/Ver21_AV07$/)).toBeDefined();
+  expect(screen.queryByRole("navigation", { name: "Objektabweichungen" })).toBeNull();
+  client.setQueryData(deviationPageQuery("t1", "c1", true, 0).queryKey, {
+    counts: { total: 277, open: 277 },
+    rows: entries.slice(0, 200),
+  });
+  view.rerender(reviewView(review, client));
+  expect(page().getByText("1–200 von 277")).toBeDefined();
+});
+
+test("PR-18 · Sammelbestätigung schickt nur sichtbare offene Einträge der gewählten Seite", async () => {
+  const send = vi.fn(async (req: Request) =>
+    req.method === "POST"
+      ? Response.json({ confirmed: 2 })
+      : Response.json({ counts: { total: 203, open: 200 }, rows: [] }),
+  );
+  vi.stubGlobal("fetch", send);
+  const entries = objectDifferences(203).map((entry, index) => ({
+    ...entry,
+    confirmed: index === 201,
+  }));
+  const client = pagedClient(entries);
+  render(reviewView(state({ deviations: entries, canConfirm: true, canComment: false }), client));
+  fireEvent.click(screen.getByRole("button", { name: "Abweichungen (202 offen)" }));
+  fireEvent.click(screen.getByText("Alle (203)"));
+  fireEvent.click(
+    within(screen.getByRole("navigation", { name: "Objektabweichungen" })).getByRole("button", {
+      name: "Weiter",
+    }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Angezeigte 2 bestätigen" }));
+  const posts = () => send.mock.calls.filter(([req]) => req.method === "POST");
+  await waitFor(() => expect(posts()).toHaveLength(1));
+  const request = posts()[0]?.[0];
+  expect(request?.url).toContain("/controllers/c1/deviation-confirmations");
+  expect(request?.method).toBe("POST");
+  expect(await request?.json()).toEqual({
+    items: [
+      { objectId: "object-201", field: "gmsVisible", objectVersion: 4 },
+      { objectId: "object-203", field: "gmsVisible", objectVersion: 4 },
+    ],
+  });
+});
+
+test("FA-703 · Revisionsvergleich zeigt auch entfernte Objekte nach Zeile 200 und startet bei Wechsel vorn", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  const rev = {
+    id: "rev1",
+    name: "Freigabe",
+    number: 1,
+    status: "released-phase-3" as const,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    objectCount: 210,
+    b5Exportable: true,
+  };
+  const rev2 = { ...rev, id: "rev2", number: 2, name: "Abnahme" };
+  for (const from of [rev, rev2]) {
+    for (const offset of [0, 200]) {
+      client.setQueryData<unknown>(
+        [...comparisonQuery("t1", "c1", from.id, undefined, offset).queryKey],
+        {
+          totals: { added: 200, removed: 1, changed: 0 },
+          from,
+          to: { id: null, name: "Aktuell" },
+          added:
+            offset === 0
+              ? objectDifferences(200).map((row) => ({
+                  id: row.objectId,
+                  objectName: row.objectName,
+                  description: from.name,
+                }))
+              : [],
+          removed:
+            offset === 0
+              ? []
+              : [
+                  {
+                    id: "last",
+                    objectName: "B015_228_2111_BAA_R03Ver21_AI01",
+                    description: "Regler",
+                  },
+                ],
+          changed: [],
+        },
+      );
+    }
+  }
+  render(reviewView(state({ revisions: [rev, rev2] }), client));
+  fireEvent.click(screen.getByRole("button", { name: "Revisionen (2)" }));
+  const pages = within(screen.getByRole("navigation", { name: "Revisionsvergleich" }));
+  fireEvent.click(pages.getByRole("button", { name: "Weiter" }));
+  expect(pages.getByText("201 von 201")).toBeDefined();
+  expect(screen.getByText("entfernt")).toBeDefined();
+  expect(screen.getByText(/Ver21_AI01$/)).toBeDefined();
+  fireEvent.change(screen.getByLabelText("Vergleichen von"), { target: { value: rev.id } });
+  expect(await screen.findByText("1–200 von 201")).toBeDefined();
+  expect(screen.queryByText(/Ver21_AI01$/)).toBeNull();
+});
+
+test.each([false, true])(
+  "PR-18 · kürzere Serverantwort beim Blättern erneuert die Übersicht ohne Live-Ereignis (Netzfehler %s)",
+  async (interrupted) => {
+    const original = state({
+      deviationCounts: { total: 201, open: 201 },
+      canComment: false,
+      canConfirm: true,
+    });
+    const updated = state({ ...original, deviationCounts: { total: 201, open: 1 } });
+    const entries = objectDifferences(201);
+    const client = pagedClient(entries);
+    const options = reviewStateQuery("t1", "c1");
+    client.setQueryData(options.queryKey, original);
+    client.setQueryDefaults(options.queryKey, { retry: false });
+    let online = !interrupted;
+    client.removeQueries({ queryKey: deviationPageQuery("t1", "c1", true, 200).queryKey });
+    const send = vi.fn(async (req: Request) => {
+      const url = new URL(req.url);
+      if (!online && url.pathname.endsWith("/review")) {
+        return Response.json({ code: "SERVICE_UNAVAILABLE" }, { status: 503 });
+      }
+      return url.pathname.endsWith("/review")
+        ? Response.json(updated)
+        : Response.json({
+            counts: updated.deviationCounts,
+            rows: url.searchParams.get("offset") === "0" ? entries.slice(-1) : [],
+          });
+    });
+    vi.stubGlobal("fetch", send);
+    function LiveReview() {
+      const query = useQuery(options, client);
+      return reviewView(query.data ?? original, client);
+    }
+    render(<LiveReview />);
+    fireEvent.click(screen.getByRole("button", { name: "Abweichungen (201 offen)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Weiter" }));
+    if (interrupted) {
+      const retry = await screen.findByRole("button", { name: "Prüfstand erneut laden" });
+      expect(screen.queryByRole("button", { name: /Angezeigte/ })).toBeNull();
+      online = true;
+      fireEvent.click(retry);
+    }
+    await screen.findByText("Offen (1)");
+    expect(await screen.findByText(/Ver23_AV03$/)).toBeDefined();
+    expect(screen.getByText("Angezeigte Abweichung bestätigen")).toBeDefined();
+    expect(screen.queryByRole("navigation", { name: "Objektabweichungen" })).toBeNull();
+    expect(send.mock.calls.every(([request]) => request.method === "GET")).toBe(true);
+  },
+);
+
+test("FA-703 · Vergleich mit dem Arbeitsstand schrumpft beim Wechsel auf Seite 2", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  const rev = {
+    id: "rev1",
+    name: "Freigabe",
+    number: 1,
+    status: "released-phase-3" as const,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    objectCount: 210,
+    b5Exportable: true,
+  };
+  const entry = {
+    id: "last",
+    objectName: "B015_228_2111_BAA_R03Ver21_AI01",
+    description: "Regler",
+  };
+  const comparison = {
+    from: rev,
+    to: { id: null, name: "Aktuell" },
+    added: [],
+    removed: [],
+    changed: [],
+  };
+  client.setQueryData<unknown>([...comparisonQuery("t1", "c1", rev.id, undefined).queryKey], {
+    ...comparison,
+    totals: { added: 200, removed: 1, changed: 0 },
+    added: objectDifferences(200).map((row) => ({
+      id: row.objectId,
+      objectName: row.objectName,
+      description: rev.name,
+    })),
+  });
+  vi.stubGlobal("fetch", async (req: Request) =>
+    Response.json({
+      ...comparison,
+      totals: { added: 0, removed: 1, changed: 0 },
+      removed: new URL(req.url).searchParams.get("offset") === "0" ? [entry] : [],
+    }),
+  );
+  render(reviewView(state({ revisions: [rev] }), client));
+  fireEvent.click(screen.getByRole("button", { name: "Revisionen (1)" }));
+  fireEvent.click(screen.getByRole("button", { name: "Weiter" }));
+  expect(await screen.findByText(entry.objectName)).toBeDefined();
+  expect(screen.getByText(/0 hinzugefügt, 1 entfernt/)).toBeDefined();
+  expect(screen.queryByRole("navigation", { name: "Revisionsvergleich" })).toBeNull();
 });

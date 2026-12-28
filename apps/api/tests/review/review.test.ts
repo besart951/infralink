@@ -28,6 +28,9 @@ import { master } from "../support/reference-master.ts";
 
 let h: Harness;
 let owner: TestAgent;
+let otherOwner: TestAgent;
+let ownerId = "";
+let otherOwnerId = "";
 let planner: TestAgent;
 let contractor: TestAgent;
 let reader: TestAgent;
@@ -127,7 +130,9 @@ function saveBody(
 
 beforeAll(async () => {
   h = await startHarness();
-  await h.member("owner", "mte@fzag.example");
+  ownerId = await h.member("owner", "mte@fzag.example");
+  otherOwnerId = await h.member("owner", "zweite-pruefung@fzag.example");
+  otherOwner = await h.signIn("zweite-pruefung@fzag.example");
   const plannerId = await h.member("planner", "planer@planer.example");
   const contractorId = await h.member("contractor", "unternehmer@bau.example");
   owner = await h.signIn("mte@fzag.example");
@@ -401,6 +406,40 @@ describe("Prüfen, Freigeben, Abnehmen (M9)", () => {
     expect(edit.status).toBe(403);
   });
 
+  test("PR-18, NFA-102 · Zusammenfassung und erste Seite für Lesende, unveränderte Freigabe nur im geprüften Stand", async () => {
+    const path = `/controllers/${ids.controllerB}`;
+    const all = (await state(reader)).deviations;
+    expect(all.length).toBeGreaterThan(0);
+    const summary = await h.call(reader, "get", path + "/review?summary=true");
+    expect(summary.body).toMatchObject({
+      deviations: [],
+      deviationCounts: { total: all.length, open: all.filter((row) => !row.confirmed).length },
+    });
+    const page = await h.call(reader, "get", path + "/deviations?offset=0&limit=1&onlyOpen=true");
+    expect(page.status).toBe(200);
+    expect(page.body).toMatchObject({ rows: [{ ...all[0], objectVersion: expect.any(Number) }] });
+    expect(page.body.rows[0]).not.toHaveProperty("value");
+    const later = await h.call(
+      reader,
+      "get",
+      path + "/deviations?offset=" + all.length + "&limit=1",
+    );
+    expect(later.body).toMatchObject({ rows: [] });
+    for (const invalid of ["offset=-1", "limit=0", "limit=201", "onlyOpen=nein", "offset=x"]) {
+      expect((await h.call(reader, "get", path + "/deviations?" + invalid)).status).toBe(400);
+    }
+    const unversioned = await h.call(owner, "post", path + "/deviation-confirmations", {
+      items: [{ objectId: ao01, field: "gmsVisible" }],
+    });
+    expect(unversioned.status).toBe(400);
+    const stale = await h.call(owner, "post", path + "/deviation-confirmations", {
+      items: [{ objectId: ao01, field: "gmsVisible", objectVersion: 999_999 }],
+    });
+    expect(stale.status).toBe(409);
+    expect(stale.body).toMatchObject({ code: "VERSION_CONFLICT" });
+    expect((await state(owner)).deviations).toEqual(all);
+  });
+
   test("nicht bestätigte Abweichungen sind sichtbar; nur die Bauherrschaft bestätigt (PR-18)", async () => {
     const plannerView = await state(planner);
     expect(plannerView.canConfirm).toBe(false);
@@ -408,7 +447,10 @@ describe("Prüfen, Freigeben, Abnehmen (M9)", () => {
     expect(view.canConfirm).toBe(true);
     const open = view.deviations.find((entry) => entry.objectId === ao01);
     expect(open).toMatchObject({ field: "gmsVisible", confirmed: false });
-    const items = [{ objectId: ao01, field: "gmsVisible" }];
+    if (!open) {
+      throw Error("Offene Abweichung fehlt");
+    }
+    const items = [{ objectId: ao01, field: "gmsVisible", objectVersion: open.objectVersion }];
     expect(
       (
         await h.call(planner, "post", `/controllers/${ids.controllerB}/deviation-confirmations`, {
@@ -416,20 +458,43 @@ describe("Prüfen, Freigeben, Abnehmen (M9)", () => {
         })
       ).status,
     ).toBe(403);
-    const confirmed = await h.call(
-      owner,
-      "post",
-      `/controllers/${ids.controllerB}/deviation-confirmations`,
-      { items },
-    );
+    // PR-18 · Bei zwei gleichzeitigen Entscheiden bleibt die erste Bestätigung erhalten.
+    const path = `/controllers/${ids.controllerB}/deviation-confirmations`;
+    const [first, second] = await Promise.all([
+      h.call(owner, "post", path, { items }),
+      h.call(otherOwner, "post", path, { items }),
+    ]);
+    expect([first.status, second.status].toSorted((a, b) => a - b)).toEqual([200, 409]);
+    const confirmed = first.status === 200 ? first : second;
     expect(confirmed.body).toEqual({ confirmed: 1 });
+    const rejected = first.status === 200 ? second : first;
+    expect(rejected.body).toMatchObject({ code: "VERSION_CONFLICT" });
+    const snapshot = async () =>
+      (
+        await h.database.admin.query<{ actor: string; time: Date }>(
+          "select confirmed_by as actor,confirmed_at as time from deviation_confirmation where tenant_id=$1 and bacnet_object_id=$2 and field='gmsVisible'",
+          [h.tenant, ao01],
+        )
+      ).rows;
+    const original = await snapshot();
+    expect(original[0]?.actor).toBe(first.status === 200 ? ownerId : otherOwnerId);
+    expect((await h.call(owner, "post", path, { items })).status).toBe(409);
+    expect(await snapshot()).toEqual(original);
     const after = await state(owner);
     expect(after.deviations.find((entry) => entry.objectId === ao01)?.confirmed).toBe(true);
+    const endpoint = `/controllers/${ids.controllerB}/deviations?limit=200`;
+    const onlyOpen = await h.call(reader, "get", endpoint + "&onlyOpen=true");
+    expect(onlyOpen.body).toMatchObject({
+      counts: after.deviationCounts,
+      rows: after.deviations.filter((row) => !row.confirmed),
+    });
+    const all = await h.call(reader, "get", endpoint + "&onlyOpen=false");
+    expect(all.body).toMatchObject({ rows: after.deviations });
     const unknown = await h.call(
       owner,
       "post",
       `/controllers/${ids.controllerB}/deviation-confirmations`,
-      { items: [{ objectId: ao01, field: "stateText" }] },
+      { items: [{ objectId: ao01, field: "stateText", objectVersion: open.objectVersion }] },
     );
     expect(unknown.body).toMatchObject({ code: "UNKNOWN_DEVIATION" });
   });
@@ -437,6 +502,7 @@ describe("Prüfen, Freigeben, Abnehmen (M9)", () => {
   test("ohne Projektzugriff nichts sichtbar, Lesende kommentieren und schalten nicht (FA-104)", async () => {
     for (const path of [
       `/controllers/${ids.controllerB}/review`,
+      `/controllers/${ids.controllerB}/deviations`,
       `/controllers/${ids.controllerB}/comments`,
       `/controllers/${ids.controllerB}/revisions`,
       `/controllers/${ids.controllerB}/history`,
@@ -555,6 +621,12 @@ describe("Prüfen, Freigeben, Abnehmen (M9)", () => {
     expect(comparison.changed.map((entry) => entry.after.objectName)).toEqual([
       "B015_228_2111_BAA_ZulTem01_AI01",
     ]);
+    const firstPage = await h.call(
+      reader,
+      "get",
+      `/revisions/${revisions.a}/compare?to=${revisions.b}&offset=0&limit=1`,
+    );
+    expect(firstPage.body).toEqual(comparison);
     expect(comparison.changed[0]?.changes.map((change) => change.field)).toEqual([
       "alarmDefinition",
     ]);
@@ -647,6 +719,26 @@ describe("Prüfen, Freigeben, Abnehmen (M9)", () => {
     expect(comparison.removed.map((object) => object.objectName)).toEqual([
       "B015_228_2111_BAA_ZulTem01_AI01",
     ]);
+    // FA-703, NFA-102 · Alle drei Gruppen teilen sich eine Seitengrenze.
+    const url = `/revisions/${revisions.b}/compare`;
+    const totals = {
+      added: comparison.added.length,
+      removed: comparison.removed.length,
+      changed: comparison.changed.length,
+    };
+    const first = await h.call(reader, "get", url + "?limit=1&offset=0");
+    expect(first.body).toMatchObject({ totals, added: comparison.added, removed: [], changed: [] });
+    const second = await h.call(reader, "get", url + "?limit=1&offset=1");
+    expect(second.body).toMatchObject({
+      totals,
+      added: [],
+      removed: comparison.removed,
+      changed: [],
+    });
+    for (const invalid of ["limit=0", "limit=201", "offset=-1", "offset=1.5"]) {
+      expect((await h.call(reader, "get", url + "?" + invalid)).status).toBe(400);
+    }
+    expect((await h.call(outsider, "get", url + "?limit=1")).status).toBe(404);
     // Ein gelöschtes Feldgerät bleibt in der Historie des Controllers, mit Vorlage und Anzahl Objekte (FA-513, FA-704).
     const history = historySchema.parse(
       (await h.call(owner, "get", `/controllers/${ids.controllerB}/history`)).body,
