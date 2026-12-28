@@ -137,6 +137,11 @@ const costRoute = createRoute({
   path: "/projekte/$projectId/kalkulation",
   component: lazyRouteComponent(() => import("./pages/costing/CostPage.tsx"), "CostPage"),
 });
+const pilotRoute = createRoute({
+  getParentRoute: () => tenantRoute,
+  path: "/projekte/$projectId/pilot",
+  component: lazyRouteComponent(() => import("./pages/pilot/PilotPage.tsx"), "PilotPage"),
+});
 const materialRoute = createRoute({
   getParentRoute: () => tenantRoute,
   path: "/projekte/$projectId/material",
@@ -221,6 +226,7 @@ export const routeTree = rootRoute.addChildren([
     administrationRoute,
     structureRoute,
     projectsRoute,
+    pilotRoute,
     materialRoute,
     costRoute,
     schematicsRoute,

@@ -23,6 +23,7 @@ export * from "./b5.ts";
 export * from "./ede.ts";
 export * from "./gms.ts";
 export * from "./evidence.ts";
+export * from "./pilot.ts";
 export * from "./instance-match.ts";
 export * from "./b5-reference.ts";
 export * from "./b5-counters.ts";

@@ -35,6 +35,7 @@ import {
   instanceImports,
   edeApprovals,
   edeComparisons,
+  pilotEntries,
   edeDeliveries,
   projectSchematics,
   projects,
@@ -89,6 +90,7 @@ export type TenantData = {
   >;
   readonly edeApprovals: ReadonlyArray<Row<typeof edeApprovals>>;
   readonly edeComparisons: ReadonlyArray<Row<typeof edeComparisons>>;
+  readonly pilotEntries: ReadonlyArray<Row<typeof pilotEntries>>;
   readonly projectSchematics: ReadonlyArray<
     Omit<Row<typeof projectSchematics>, "original"> & { readonly originalBase64: string }
   >;
@@ -249,6 +251,7 @@ export class ExportDataRepository {
       catalogs.push({ ...version, content: await catalogContent(version.id) });
     }
     const review = {
+      pilotEntries: await tx.select().from(pilotEntries).where(eq(pilotEntries.tenantId, tenantId)),
       instanceImports: await tx
         .select()
         .from(instanceImports)

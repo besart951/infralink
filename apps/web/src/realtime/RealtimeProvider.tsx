@@ -35,6 +35,7 @@ export function RealtimeProvider({
       if (status === "offline" && connection.accessLost) {
         void queryClient.resetQueries({ queryKey: ["tenant", tenantId, "structure", "costing"] });
         void queryClient.resetQueries({ queryKey: ["tenant", tenantId, "structure", "handovers"] });
+        void queryClient.resetQueries({ queryKey: ["tenant", tenantId, "structure", "pilots"] });
         void queryClient.invalidateQueries({ queryKey: ["me", "tenants"] });
         void queryClient.invalidateQueries({ queryKey: ["session"] });
       }

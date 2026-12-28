@@ -613,6 +613,8 @@ describe("Metatest: jede Tabelle ist mandantengetrennt", () => {
       ["ede_approval", "S,I"],
       // FA-825 · GMS-Vergleiche bleiben unveränderlich.
       ["ede_comparison", "S,I"],
+      // FA-826 · Pilotaufträge und Folgeeinträge bleiben unveränderlich.
+      ["pilot_entry", "S,I"],
       ["acceptance_entry", "S,I"],
       ["inspection_photo", "S,I"],
       ["inspection_round", "S,I"],

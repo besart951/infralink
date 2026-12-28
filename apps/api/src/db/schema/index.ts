@@ -24,6 +24,8 @@ import { inspectionPhotos } from "./inspection-photos.ts";
 export * from "./inspection-photos.ts";
 import { edeComparisons } from "./gms.ts";
 export * from "./gms.ts";
+import { pilotEntries } from "./pilot.ts";
+export * from "./pilot.ts";
 import { edeApprovals, edeDeliveries } from "./ede.ts";
 export * from "./ede.ts";
 import { instanceImports } from "./instance-imports.ts";
@@ -122,6 +124,7 @@ export const schema = {
   edeDeliveries,
   edeApprovals,
   edeComparisons,
+  pilotEntries,
   labelProfiles,
   projectControlCabinets,
   projectTemplates,

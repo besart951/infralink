@@ -22,6 +22,19 @@ function event(entity: string, operation = "update"): LiveEvent {
 }
 
 describe("Live-Ereignisse aktualisieren den Cache (FA-707)", () => {
+  test("FA-826 · Nur Pilotprotokolle neu laden", () => {
+    expect(invalidationsFor(T, event("pilot_entry", "create"))).toEqual([
+      { kind: "prefix", key: ["tenant", T, "structure", "pilots"] },
+    ]);
+  });
+  test("FA-826 · geänderte Zugehörigkeit prüft den Zugriff auf Pilotprotokolle neu", () => {
+    for (const name of ["tenant_member", "company"]) {
+      expect(invalidationsFor(T, event(name))).toContainEqual({
+        kind: "prefix",
+        key: ["tenant", T, "structure", "pilots"],
+      });
+    }
+  });
   test("Gruppenname lädt den Strukturbaum, Description nur Feldgeräte, Kataloge den Katalog", () => {
     expect(invalidationsFor(T, event("building_group"))).toEqual([
       { kind: "prefix", key: ["tenant", T, "structure"] },

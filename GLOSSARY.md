@@ -67,3 +67,5 @@ Eine **bestätigte Instanzzuordnung** belegt ein konkretes Objekt mit vollständ
 Ein **EDE-Prüfstand** ist die von der Bauherrschaft zur Übergabe freigegebene, nummerierte Lieferung einer SPS. Die unveränderte Lieferung kann auch nach weiteren Änderungen im Projekt mit dem GMS-Auszug verglichen werden. Ein **Formatvorschlag** benennt die konkrete, versionierte Ausprägung von EDE. Die Freigabe einer Lieferung enthält keine Zusage des Integrators zum Zielformat.
 
 **GMS-Rückvergleich** · Der unabhängige Auszug aus dem Gebäudeleitsystem wird gegen den freigegebenen EDE-Prüfstand geprüft. Die Übereinstimmung der Felder ist ein Teil des Importtests. Der geschützte Nachweisverweis bezeichnet das Protokoll in der zugriffsgeschützten Ablage der Fachstelle.
+
+**Pilotprotokoll** (FA-826) · Projektbezogener Auftrag mit einer unveränderlichen Folge von Einträgen zu Quellen, Verantwortlichkeiten, Konflikten und Rückfall. Lokaler Testlauf und echter Pilot sind verschiedene Aufträge. Die Kontrollkopie bleibt ausserhalb der Arbeitsdaten.
