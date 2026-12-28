@@ -17,14 +17,48 @@ export function reviewKey(tenantId: string, controllerId: string) {
 async function fetchState(tenantId: string, controllerId: string) {
   return unwrap(
     await api.GET("/controllers/{id}/review", {
-      params: { path: { id: controllerId }, header: tenantHeader(tenantId) },
+      params: {
+        path: { id: controllerId },
+        header: tenantHeader(tenantId),
+        query: { summary: true },
+      },
     }),
   );
 }
 
 export type ReviewStateDto = Awaited<ReturnType<typeof fetchState>>;
 export type FindingDto = ReviewStateDto["findings"][number];
-export type DeviationDto = ReviewStateDto["deviations"][number];
+export const REVIEW_PAGE_SIZE = 200;
+
+async function fetchDeviations(
+  tenantId: string,
+  controllerId: string,
+  onlyOpen: boolean,
+  offset: number,
+) {
+  return unwrap(
+    await api.GET("/controllers/{id}/deviations", {
+      params: {
+        path: { id: controllerId },
+        header: tenantHeader(tenantId),
+        query: { onlyOpen, offset, limit: REVIEW_PAGE_SIZE },
+      },
+    }),
+  );
+}
+
+export type DeviationDto = Awaited<ReturnType<typeof fetchDeviations>>["rows"][number];
+
+export const deviationPageQuery = (
+  tenantId: string,
+  controllerId: string,
+  onlyOpen: boolean,
+  offset: number,
+) =>
+  queryOptions({
+    queryKey: [...reviewKey(tenantId, controllerId), "deviations", onlyOpen, offset],
+    queryFn: async () => fetchDeviations(tenantId, controllerId, onlyOpen, offset),
+  });
 
 export const reviewStateQuery = (tenantId: string, controllerId: string) =>
   queryOptions({
@@ -73,10 +107,19 @@ export const historyQuery = (tenantId: string, controllerId: string, target: His
     queryFn: async () => fetchHistory(tenantId, target),
   });
 
-async function fetchComparison(tenantId: string, from: string, to: string | undefined) {
+async function fetchComparison(
+  tenantId: string,
+  from: string,
+  to: string | undefined,
+  offset: number,
+) {
   return unwrap(
     await api.GET("/revisions/{id}/compare", {
-      params: { path: { id: from }, header: tenantHeader(tenantId), query: { to } },
+      params: {
+        path: { id: from },
+        header: tenantHeader(tenantId),
+        query: { to, offset, limit: REVIEW_PAGE_SIZE },
+      },
     }),
   );
 }
@@ -89,8 +132,9 @@ export const comparisonQuery = (
   controllerId: string,
   from: string,
   to: string | undefined,
+  offset = 0,
 ) =>
   queryOptions({
-    queryKey: [...reviewKey(tenantId, controllerId), "compare", from, to ?? "current"],
-    queryFn: async () => fetchComparison(tenantId, from, to),
+    queryKey: [...reviewKey(tenantId, controllerId), "compare", from, to ?? "current", offset],
+    queryFn: async () => fetchComparison(tenantId, from, to, offset),
   });

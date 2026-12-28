@@ -35,7 +35,13 @@ const deviationField = z.enum([...OVERRIDABLE_FIELDS, "custom"]);
 
 export const confirmBody = z.strictObject({
   items: z
-    .array(z.strictObject({ objectId: z.uuid(), field: deviationField }))
+    .array(
+      z.strictObject({
+        objectId: z.uuid(),
+        field: deviationField,
+        objectVersion: version,
+      }),
+    )
     .min(1)
     .max(5000),
 });
@@ -73,11 +79,19 @@ const findingSchema = z.object({
 
 const deviationSchema = z.object({
   objectId: z.uuid(),
+  objectVersion: version,
   objectName: z.string(),
   fieldDevice: z.string(),
   field: deviationField,
   display: z.string(),
   confirmed: z.boolean(),
+});
+
+const deviationCounts = z.object({ total: z.int(), open: z.int() });
+
+export const deviationPageSchema = z.object({
+  counts: deviationCounts,
+  rows: z.array(deviationSchema),
 });
 
 const revisionSchema = z.object({
@@ -99,6 +113,7 @@ export const reviewStateSchema = z.object({
   actions: z.array(z.enum(CONTROLLER_ACTIONS)),
   findings: z.array(findingSchema),
   deviations: z.array(deviationSchema),
+  deviationCounts,
   canConfirm: z.boolean(),
   canComment: z.boolean(),
   canReadHistory: z.boolean(),
@@ -150,6 +165,7 @@ const snapshotObjectSchema = z.object({
 const changeValue = z.union([z.string(), z.number(), z.boolean(), hwPoints, z.null()]);
 
 export const comparisonSchema = z.object({
+  totals: z.object({ added: z.int(), removed: z.int(), changed: z.int() }),
   from: z.object({ id: z.uuid(), name: z.string() }),
   to: z.object({ id: z.uuid().nullable(), name: z.string() }),
   added: z.array(snapshotObjectSchema),

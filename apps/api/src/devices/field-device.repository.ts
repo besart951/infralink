@@ -570,6 +570,18 @@ export class FieldDeviceRepository {
       .orderBy(asc(o.objectName));
   }
 
+  /** PR-18 · Nur Objekte mit eigenen Werten in derselben Reihenfolge wie die Gesamtprüfung. */
+  async deviatingObjects(
+    tx: TenantTx,
+    controller: ControllerRef,
+  ): Promise<ReadonlyArray<BacnetObjectRow>> {
+    return tx
+      .select()
+      .from(bacnetObjects)
+      .where(and(this.belongsTo(controller), isDeviation()))
+      .orderBy(asc(bacnetObjects.objectName));
+  }
+
   /** Belegte Positionen pro Apparat, Anlage und Controller (FA-502). */
   async positions(
     tx: TenantTx,

@@ -3,14 +3,14 @@ import { CONTROLLER_STATUSES, isOneOf } from "@infralink/domain";
 
 /** PR-18: Die API liefert jede Projektvariante einmal, unabhängig von der Gerätezahl. */
 export function openDeviationSummary(state: {
-  readonly deviations: ReadonlyArray<{ readonly confirmed: boolean }>;
+  readonly deviationCounts: { readonly open: number };
   readonly projectTemplates: ReadonlyArray<{ readonly status: "open" | "confirmed" }>;
 }) {
-  const objects = state.deviations.filter((entry) => !entry.confirmed).length;
+  const objects = state.deviationCounts.open;
   const variants = state.projectTemplates.filter((entry) => entry.status === "open").length;
   return {
     total: objects + variants,
-    details: `Objektabweichungen: ${objects} · Varianten: ${variants}`,
+    details: `Objektabweichungen: ${objects.toLocaleString("de-CH")} · Varianten: ${variants.toLocaleString("de-CH")}`,
   };
 }
 

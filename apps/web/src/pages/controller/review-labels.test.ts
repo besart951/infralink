@@ -11,17 +11,24 @@ import {
 
 describe("Texte für Prüfen und Freigeben (Pflichtenheft 2.4)", () => {
   test("PR-18 und T-16 zählen nur offene Objektabweichungen und Varianten", () => {
-    expect(openDeviationSummary({ deviations: [], projectTemplates: [] }).total).toBe(0);
+    expect(openDeviationSummary({ deviationCounts: { open: 0 }, projectTemplates: [] }).total).toBe(
+      0,
+    );
+    expect(
+      openDeviationSummary({ deviationCounts: { open: 10_234 }, projectTemplates: [] }).details,
+    ).toMatch(/^Objektabweichungen: 10['’]234 · Varianten: 0$/);
     const open = { status: "open" } as const;
     const confirmed = { status: "confirmed" } as const;
-    expect(openDeviationSummary({ deviations: [], projectTemplates: [open] }).total).toBe(1);
-    const deviations = [{ confirmed: false }, { confirmed: true }];
-    expect(openDeviationSummary({ deviations, projectTemplates: [open, confirmed] })).toEqual({
+    expect(
+      openDeviationSummary({ deviationCounts: { open: 0 }, projectTemplates: [open] }).total,
+    ).toBe(1);
+    const deviationCounts = { open: 1, total: 2 };
+    expect(openDeviationSummary({ deviationCounts, projectTemplates: [open, confirmed] })).toEqual({
       total: 2,
       details: "Objektabweichungen: 1 · Varianten: 1",
     });
     expect(
-      openDeviationSummary({ deviations, projectTemplates: [confirmed, confirmed] }).total,
+      openDeviationSummary({ deviationCounts, projectTemplates: [confirmed, confirmed] }).total,
     ).toBe(1);
   });
 

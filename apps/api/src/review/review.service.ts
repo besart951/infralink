@@ -72,7 +72,7 @@ export type ReviewState = {
   };
   readonly actions: ReadonlyArray<ControllerAction>;
   readonly findings: ReadonlyArray<Finding>;
-  readonly deviations: ReadonlyArray<ObjectDeviation>;
+  readonly deviations: ReadonlyArray<CheckedDeviation>;
   readonly canConfirm: boolean;
   readonly canComment: boolean;
   readonly canReadHistory: boolean;
@@ -147,17 +147,29 @@ function snapshotOf(review: ControllerReview): RevisionSnapshot {
   };
 }
 
+type CheckedDeviation = ObjectDeviation & { readonly objectVersion: number };
+
 function deviationsOf(
-  review: ControllerReview,
+  objects: ControllerReview["objects"],
   confirmations: ReadonlyArray<DeviationConfirmation>,
-): ReadonlyArray<ObjectDeviation> {
-  return review.objects.flatMap((entry) =>
+): ReadonlyArray<CheckedDeviation> {
+  // PR-18 · Nicht für jedes einzelne Feld die Bestätigungen aller Geräte durchlaufen.
+  const byObject = new Map<string, Array<DeviationConfirmation>>();
+  for (const confirmation of confirmations) {
+    const matches = byObject.get(confirmation.objectId);
+    if (matches) {
+      matches.push(confirmation);
+    } else {
+      byObject.set(confirmation.objectId, [confirmation]);
+    }
+  }
+  return objects.flatMap((entry) =>
     objectDeviations(
       entry.row.id,
       entry.deviceName,
       { ...toBacnetObject(entry.row), overrides: entry.row.overrides },
-      confirmations,
-    ),
+      byObject.get(entry.row.id) ?? [],
+    ).map((deviation) => ({ ...deviation, objectVersion: entry.row.version })),
   );
 }
 
@@ -205,7 +217,7 @@ export class ReviewService {
         controller: { id: controller.id, status: controller.status, version: controller.version },
         actions: availableActions(controller.status, role),
         findings: review.value.findings,
-        deviations: deviationsOf(review.value, confirmations),
+        deviations: deviationsOf(review.value.objects, confirmations),
         canConfirm: mayConfirmDeviations(controller.status, role),
         canComment: mayComment(role),
         canReadHistory: mayReadHistory(role),
@@ -335,13 +347,65 @@ export class ReviewService {
     });
   }
 
+  /** PR-18, NFA-102 · Erst die Bestätigungen für den aktuellen Wert abgleichen, dann die Seite bilden. */
+  async deviationPage(
+    context: TenantContext,
+    controllerId: string,
+    page: { readonly offset: number; readonly limit: number; readonly onlyOpen: boolean },
+  ): Promise<
+    Result<
+      {
+        readonly rows: ReadonlyArray<CheckedDeviation>;
+        readonly counts: { readonly total: number; readonly open: number };
+      },
+      ReviewError
+    >
+  > {
+    return this.run(context, async (tx) => {
+      const access = await this.devices.controllerAccess(tx, context, controllerId);
+      if (!access.ok) {
+        return err(fromDevices(access.error));
+      }
+      const { controller, deviceNames } = access.value;
+      const rows = await this.deviceRows.deviatingObjects(tx, controller);
+      const confirmations = await this.reviews.confirmations(
+        tx,
+        rows.map((row) => row.id),
+      );
+      const entries = deviationsOf(
+        rows.map((row) => ({ row, deviceName: deviceNames.get(row.fieldDeviceId) ?? "" })),
+        confirmations,
+      );
+      const open = entries.filter((entry) => !entry.confirmed);
+      const selected = page.onlyOpen ? open : entries;
+      return ok({
+        counts: { total: entries.length, open: open.length },
+        rows: selected.slice(page.offset, page.offset + page.limit),
+      });
+    });
+  }
+
   /** Abweichungen einzeln bestätigen (PR-18); gilt nur für den aktuell gezeigten Wert. */
   async confirm(
     context: TenantContext,
     controllerId: string,
-    items: ReadonlyArray<{ readonly objectId: string; readonly field: string }>,
+    items: ReadonlyArray<{
+      readonly objectId: string;
+      readonly field: string;
+      readonly objectVersion: number;
+    }>,
   ): Promise<Result<number, ReviewError>> {
     return this.run(context, async (tx) => {
+      const access = await this.devices.controllerAccess(tx, context, controllerId);
+      if (!access.ok) {
+        return err(fromDevices(access.error));
+      }
+      if (!mayConfirmDeviations(access.value.controller.status, access.value.role)) {
+        return err(FORBIDDEN);
+      }
+      // PR-18 · Wie beim Statuswechsel erst nach der Rechteprüfung sperren. Ein zweiter
+      // Prüfer sieht so den ersten Entscheid auch vor dem nächsten Live-Ereignis.
+      await this.controllers.findLocked(tx, controllerId, context.tenantId, "update");
       const review = await this.devices.controllerReview(tx, context, controllerId);
       if (!review.ok) {
         return err(fromDevices(review.error));
@@ -349,15 +413,26 @@ export class ReviewService {
       if (!mayConfirmDeviations(review.value.controller.status, review.value.role)) {
         return err(FORBIDDEN);
       }
+      const selectedIds = new Set(items.map((item) => item.objectId));
+      const objects = review.value.objects.filter(({ row }) => selectedIds.has(row.id));
+      const previous = await this.reviews.confirmations(
+        tx,
+        objects.map(({ row }) => row.id),
+      );
       const current = new Map(
-        deviationsOf(review.value, []).map((entry) => [`${entry.objectId}:${entry.field}`, entry]),
+        deviationsOf(objects, previous).map((entry) => [`${entry.objectId}:${entry.field}`, entry]),
       );
       const confirmations: Array<DeviationConfirmation> = [];
       for (const item of items) {
-        const deviation = current.get(`${item.objectId}:${item.field}`);
+        const key = `${item.objectId}:${item.field}`;
+        const deviation = current.get(key);
         if (deviation === undefined) {
           return err({ code: "UNKNOWN_DEVIATION" });
         }
+        if (deviation.confirmed || item.objectVersion !== deviation.objectVersion) {
+          return err({ code: "VERSION_CONFLICT" });
+        }
+        current.delete(key);
         confirmations.push({ objectId: item.objectId, field: item.field, value: deviation.value });
       }
       await this.reviews.confirm(

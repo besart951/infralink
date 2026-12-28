@@ -22324,6 +22324,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "summary",
+            "required": false,
+            "in": "query",
+            "description": "Bei true nur die Anzahlen der Objektabweichungen liefern.",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -22476,6 +22485,11 @@
                             "format": "uuid",
                             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                           },
+                          "objectVersion": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                          },
                           "objectName": {
                             "type": "string"
                           },
@@ -22503,6 +22517,7 @@
                         },
                         "required": [
                           "objectId",
+                          "objectVersion",
                           "objectName",
                           "fieldDevice",
                           "field",
@@ -22511,6 +22526,26 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "deviationCounts": {
+                      "type": "object",
+                      "properties": {
+                        "total": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "open": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "total",
+                        "open"
+                      ],
+                      "additionalProperties": false
                     },
                     "canConfirm": {
                       "type": "boolean"
@@ -22901,6 +22936,7 @@
                     "actions",
                     "findings",
                     "deviations",
+                    "deviationCounts",
                     "canConfirm",
                     "canComment",
                     "canReadHistory",
@@ -23091,6 +23127,156 @@
         ]
       }
     },
+    "/controllers/{id}/deviations": {
+      "get": {
+        "operationId": "ReviewController_deviations",
+        "parameters": [
+          {
+            "name": "x-tenant-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "onlyOpen",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "offset",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "counts": {
+                      "type": "object",
+                      "properties": {
+                        "total": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "open": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "total",
+                        "open"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "rows": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "objectId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "objectVersion": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                          },
+                          "objectName": {
+                            "type": "string"
+                          },
+                          "fieldDevice": {
+                            "type": "string"
+                          },
+                          "field": {
+                            "type": "string",
+                            "enum": [
+                              "textFix",
+                              "textIndividual",
+                              "stateText",
+                              "notificationClass",
+                              "alarmDefinition",
+                              "gmsVisible",
+                              "custom"
+                            ]
+                          },
+                          "display": {
+                            "type": "string"
+                          },
+                          "confirmed": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "objectId",
+                          "objectVersion",
+                          "objectName",
+                          "fieldDevice",
+                          "field",
+                          "display",
+                          "confirmed"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "counts",
+                    "rows"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "Prüfen und Freigeben"
+        ]
+      }
+    },
     "/controllers/{id}/deviation-confirmations": {
       "post": {
         "operationId": "ReviewController_confirm",
@@ -23143,11 +23329,17 @@
                             "gmsVisible",
                             "custom"
                           ]
+                        },
+                        "objectVersion": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
                         }
                       },
                       "required": [
                         "objectId",
-                        "field"
+                        "field",
+                        "objectVersion"
                       ],
                       "additionalProperties": false
                     }
@@ -23312,6 +23504,25 @@
             }
           },
           {
+            "name": "offset",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          },
+          {
             "name": "to",
             "required": false,
             "in": "query",
@@ -23326,6 +23537,32 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "totals": {
+                      "type": "object",
+                      "properties": {
+                        "added": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "removed": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "changed": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "added",
+                        "removed",
+                        "changed"
+                      ],
+                      "additionalProperties": false
+                    },
                     "from": {
                       "type": "object",
                       "properties": {
@@ -23990,6 +24227,7 @@
                     }
                   },
                   "required": [
+                    "totals",
                     "from",
                     "to",
                     "added",
