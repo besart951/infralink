@@ -32,6 +32,7 @@ const REVIEW = new Set([
   "deviation_confirmation",
   "ede_delivery",
   "ede_approval",
+  "ede_comparison",
 ]);
 const CATALOG = new Set([
   "catalog_version",

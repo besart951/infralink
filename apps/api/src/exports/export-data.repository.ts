@@ -32,6 +32,10 @@ import {
   inspectionRounds,
   inspectionPhotos,
   acceptanceEntries,
+  instanceImports,
+  edeApprovals,
+  edeComparisons,
+  edeDeliveries,
   projectSchematics,
   projects,
   rooms,
@@ -79,6 +83,12 @@ export type TenantData = {
   >;
   readonly inspectionRounds: ReadonlyArray<Row<typeof inspectionRounds>>;
   readonly acceptanceEntries: ReadonlyArray<Row<typeof acceptanceEntries>>;
+  readonly instanceImports: ReadonlyArray<Row<typeof instanceImports>>;
+  readonly edeDeliveries: ReadonlyArray<
+    Omit<Row<typeof edeDeliveries>, "archive"> & { readonly archiveBase64: string }
+  >;
+  readonly edeApprovals: ReadonlyArray<Row<typeof edeApprovals>>;
+  readonly edeComparisons: ReadonlyArray<Row<typeof edeComparisons>>;
   readonly projectSchematics: ReadonlyArray<
     Omit<Row<typeof projectSchematics>, "original"> & { readonly originalBase64: string }
   >;
@@ -239,6 +249,21 @@ export class ExportDataRepository {
       catalogs.push({ ...version, content: await catalogContent(version.id) });
     }
     const review = {
+      instanceImports: await tx
+        .select()
+        .from(instanceImports)
+        .where(eq(instanceImports.tenantId, tenantId)),
+      edeDeliveries: (
+        await tx.select().from(edeDeliveries).where(eq(edeDeliveries.tenantId, tenantId))
+      ).map(({ archive, ...delivery }) => ({
+        ...delivery,
+        archiveBase64: archive.toString("base64"),
+      })),
+      edeApprovals: await tx.select().from(edeApprovals).where(eq(edeApprovals.tenantId, tenantId)),
+      edeComparisons: await tx
+        .select()
+        .from(edeComparisons)
+        .where(eq(edeComparisons.tenantId, tenantId)),
       controllerRevisions: await tx
         .select()
         .from(controllerRevisions)

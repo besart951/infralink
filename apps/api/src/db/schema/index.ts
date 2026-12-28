@@ -22,6 +22,8 @@ import { inspectionRounds } from "./inspection-rounds.ts";
 export * from "./inspection-rounds.ts";
 import { inspectionPhotos } from "./inspection-photos.ts";
 export * from "./inspection-photos.ts";
+import { edeComparisons } from "./gms.ts";
+export * from "./gms.ts";
 import { edeApprovals, edeDeliveries } from "./ede.ts";
 export * from "./ede.ts";
 import { instanceImports } from "./instance-imports.ts";
@@ -119,6 +121,7 @@ export const schema = {
   instanceImports,
   edeDeliveries,
   edeApprovals,
+  edeComparisons,
   labelProfiles,
   projectControlCabinets,
   projectTemplates,

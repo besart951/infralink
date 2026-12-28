@@ -97,6 +97,7 @@ und Ziel. Es ist unabhängig vom vereinbarten EDE-Dateilayout.
 ```
 
 Für eine lokale Probe zwei separate Dateien ausserhalb des Repositorys anlegen.
+Bei leerer Objektliste im Zielauszug müssen alle Sollobjekte als fehlend gemeldet werden. Eine leere Soll-Liste ist ungültig.
 Die Objektreihenfolge im zweiten Auszug umkehren. Der Vergleich muss übereinstimmen.
 Danach nur im zweiten Auszug die Zustände «Heizen» und «Kühlen» vertauschen.
 Der Vergleich muss mit `stateTexts=1` und Exitcode 1 enden. Die automatisierten
@@ -227,3 +228,11 @@ Die drei Begleittabellen beginnen jeweils mit zwei Kopfzeilen. Die erste hat nur
 | 16–17 | Herstellerspezifische Adresse bleibt leer, danach Meldeklasse |
 
 Zur lokalen Kontrolle den synthetischen Fall aus Abschnitt 2 verwenden. In der Controlleransicht «Instanzen» öffnen und alle programmierten Nummern belegen. Unter «Lieferungen» den gespeicherten Arbeitsstand vorbereiten. Version, Quellen und vier Dateisummen prüfen. Als Bauherrschaft den gewählten Stand ausdrücklich zur Übergabe freigeben. Nach einer Änderung im Arbeitsstand das Archiv derselben Nummer erneut öffnen und die Prüfsummen vergleichen. Bei Änderungen am Zielformat eine neue Version des Vorschlags anlegen. Das bisherige Archiv und die Referenz für T-12 bleiben erhalten.
+
+## 4 · Rückauszug in InfraLink prüfen (FA-825)
+
+1. Als MTE im Controller «Lieferungen» öffnen und den für den Import freigegebenen Stand auswählen. Paketprüfsumme und Stand mit dem Importprotokoll abgleichen.
+2. «GMS vergleichen» öffnen. Den unabhängigen JSON-Auszug nach Abschnitt 2 wählen. Jede Zeile enthält auch die Einheit und die geordnete Zustandsliste. Bei einem leeren Zielbestand meldet die Vorschau alle Sollobjekte als fehlend.
+3. Bei Abweichungen im Dialog die betroffenen Objekte prüfen. Beispiel für T-34 ist eine Vertauschung von «Kühlen» und «Heizen» bei identischen Anzahlen. Der Vergleich ändert weder die Liste noch die Lieferung.
+4. Für die lokale Probe eine Testkennung verwenden. Einen Integratornachweis erst bei vorliegendem externem Importprotokoll mit Verweis in der zugriffsgeschützten Ablage erfassen. Nur die Kennung angeben, etwa `PRUEFUNG-2026-17`. Punkte nur vor numerischen Kennungsteilen wie `Nachweis.17` verwenden. Keine Namen, URLs, Passwörter oder Zugriffstoken eintragen.
+5. Die Detailzeilen bleiben nur für diesen Vergleich sichtbar. Für einen Nachtest die Datei erneut auswählen. Die früheren Läufe mit Summen und Prüfsummen bleiben erhalten. Die Prüfungen und die externe Bestätigung gemäss Abschnitt 3 sind weiterhin erforderlich.

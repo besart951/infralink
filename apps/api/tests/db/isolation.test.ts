@@ -611,6 +611,8 @@ describe("Metatest: jede Tabelle ist mandantengetrennt", () => {
       ["ede_delivery", "S,I"],
       // FA-824 · Freigaben bleiben unveränderlich.
       ["ede_approval", "S,I"],
+      // FA-825 · GMS-Vergleiche bleiben unveränderlich.
+      ["ede_comparison", "S,I"],
       ["acceptance_entry", "S,I"],
       ["inspection_photo", "S,I"],
       ["inspection_round", "S,I"],

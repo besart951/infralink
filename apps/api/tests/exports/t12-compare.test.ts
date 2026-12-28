@@ -74,8 +74,20 @@ test("T-12: Texte in Zustandsreihenfolge, Namen und Einheit exakt und anonym ver
 });
 
 test("T-12, PR-12: Ungültige oder mehrdeutige Auszüge auf beiden Seiten ablehnen", () => {
+  const empty = { ...source, objects: [] };
+  expect(compareT12(empty, source)).toEqual({ ok: false, error: "INVALID_SOURCE" });
+  // FA-825 · Ein leerer, identifizierter GMS-Bestand ist ein vollständiger Fehlbestand.
+  expect(compareT12(source, empty)).toEqual({
+    ok: false,
+    expected: 2,
+    actual: 0,
+    missing: 2,
+    extra: 0,
+    names: 0,
+    units: 0,
+    stateTexts: 0,
+  });
   for (const objects of [
-    [],
     [sensor, { ...sensor, objectName: "Anderer Name" }],
     [sensor, { ...mode, objectName: sensor.objectName }],
     [{ ...sensor, instanceNumber: null }],
@@ -114,6 +126,10 @@ test("T-12: CLI meldet Vergleich, Abweichung und dieselbe Datei mit korrektem Ex
     const mismatch = run(output);
     expect(mismatch.status).toBe(1);
     expect(mismatch.stdout).toContain('"missing":1');
+    await writeFile(output, JSON.stringify({ ...source, objects: [] }));
+    const empty = run(output);
+    expect(empty.status).toBe(1);
+    expect(empty.stdout).toContain('"missing":2');
     const same = run(input);
     expect(same.status).toBe(1);
     expect(same.stdout).toContain("SAME_FILE");

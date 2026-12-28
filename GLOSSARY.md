@@ -65,3 +65,5 @@ Ein **Bestandsabgleich** (FA-823) vergleicht die BACnet-Objekte einer SPS einsch
 Eine **bestätigte Instanzzuordnung** belegt ein konkretes Objekt mit vollständigem Namen, Typ und Nummer auf der SPS. Eine frühere Zuordnung bleibt in der Historie erhalten, wenn sich der Name geändert hat. Eine lokale EDE-Prüfausgabe liefert keinen solchen Beleg.
 
 Ein **EDE-Prüfstand** ist die von der Bauherrschaft zur Übergabe freigegebene, nummerierte Lieferung einer SPS. Die unveränderte Lieferung kann auch nach weiteren Änderungen im Projekt mit dem GMS-Auszug verglichen werden. Ein **Formatvorschlag** benennt die konkrete, versionierte Ausprägung von EDE. Die Freigabe einer Lieferung enthält keine Zusage des Integrators zum Zielformat.
+
+**GMS-Rückvergleich** · Der unabhängige Auszug aus dem Gebäudeleitsystem wird gegen den freigegebenen EDE-Prüfstand geprüft. Die Übereinstimmung der Felder ist ein Teil des Importtests. Der geschützte Nachweisverweis bezeichnet das Protokoll in der zugriffsgeschützten Ablage der Fachstelle.
