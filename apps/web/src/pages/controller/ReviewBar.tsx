@@ -336,8 +336,10 @@ function ActionDialog({
       {check === undefined ? null : blocking.length > 0 ? (
         <>
           <p role="alert">
-            Einreichen ist erst möglich, wenn diese {blocking.length.toLocaleString("de-CH")} Fehler
-            behoben sind (FA-702):
+            {blocking.length === 1
+              ? "1 Fehler blockiert"
+              : `${blocking.length.toLocaleString("de-CH")} Fehler blockieren`}{" "}
+            <span className="app-nowrap">die Einreichung (FA-702).</span>
           </p>
           <div role="region" tabIndex={0} aria-label="Blockierende Prüffehler">
             <FindingList findings={blocking} />
@@ -346,9 +348,10 @@ function ActionDialog({
       ) : (
         <p>
           Keine blockierenden Prüffehler.{" "}
-          {state.findings.length > 0
-            ? `${state.findings.length.toLocaleString("de-CH")} Hinweise und Warnungen bleiben sichtbar.`
-            : ""}
+          {state.findings.length === 1 ? "1 weiterer Prüfbefund bleibt sichtbar." : null}
+          {state.findings.length > 1
+            ? `${state.findings.length.toLocaleString("de-CH")} weitere Prüfbefunde bleiben sichtbar.`
+            : null}
         </p>
       )}
       {action === "accept" ? (

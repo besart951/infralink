@@ -130,8 +130,12 @@
   color: var(--ink);
   font-weight: 500;
 }
-.app-controller .app-review-bar .il-meta > span:first-child .il-meta-value {
+/* PR-18 · Bei wenig Platz die Zählung mit beiden Teilmengen in die nächste Zeile nehmen. */
+.app-controller .app-review-bar .il-meta-value {
   display: inline-block;
+  max-inline-size: 100%;
+}
+.app-controller .app-review-bar .il-meta > span:first-child .il-meta-value {
   background: var(--bg-hover);
   border-radius: var(--radius-pill);
   padding-inline: var(--space-2);
