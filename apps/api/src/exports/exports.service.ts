@@ -17,7 +17,7 @@ import {
   ok,
 } from "@infralink/domain";
 import { Injectable, Logger } from "@nestjs/common";
-import { strToU8, zipSync } from "fflate";
+import { edeArchive, swissDay } from "./ede-archive.ts";
 import { sql } from "drizzle-orm";
 import { CatalogRepository } from "../catalog/catalog.repository.ts";
 import { DatabaseClient } from "../db/database.client.ts";
@@ -65,11 +65,6 @@ const BOM = "﻿";
 
 function fromDevices(error: FieldDeviceError): ExportError {
   return error.code === "NOT_FOUND" ? NOT_FOUND : { code: "FORBIDDEN" };
-}
-
-/** Heutiges Datum in der Schweiz als «YYYY-MM-DD», für Dateinamen (Pflichtenheft 6.4). */
-function swissDay(date: Date): string {
-  return new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Zurich" }).format(date);
 }
 
 /** Mandanten-Admins: Admins des Bauherrn (ADR 0003). */
@@ -429,14 +424,11 @@ async function render(data: ExportData): Promise<Result<ExportFile, EdeError>> {
         return result;
       }
       const { files, proposed } = result.value;
-      const archive = zipSync(
-        Object.fromEntries(Object.entries(files).map(([name, text]) => [name, strToU8(text)])),
-        { mtime: new Date(2000, 0, 1) },
-      );
+      const archive = edeArchive(files);
       return ok({
         fileName: `EDE_Pruefausgabe_${gaDevice}_${day.replaceAll("-", "_")}_${proposed}_Vorschlaege.zip`,
         contentType: "application/zip",
-        content: Buffer.from(archive),
+        content: archive,
       });
     }
     case "controller-csv": {

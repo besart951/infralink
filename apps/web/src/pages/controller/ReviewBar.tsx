@@ -1,5 +1,6 @@
 import type { ControllerAction } from "@infralink/domain";
 import { blockingFindings, suggestRevisionName } from "@infralink/domain";
+import { Deliveries } from "../ede/Deliveries.tsx";
 import { Instances } from "../ede/Instances.tsx";
 import { AcceptanceCheck } from "../acceptance/AcceptanceCheck.tsx";
 import { acceptanceQuery } from "../../api/acceptance-queries.ts";
@@ -140,7 +141,14 @@ export function ReviewBar({
       </div>
       <div className="app-controller-exports" role="group" aria-label="Instanzen und Export">
         {state.canReadHistory ? (
-          <Instances key={controllerId} tenantId={tenantId} controllerId={controllerId} />
+          <>
+            <Instances key={controllerId} tenantId={tenantId} controllerId={controllerId} />
+            <Deliveries
+              key={"ede-" + controllerId}
+              tenantId={tenantId}
+              controllerId={controllerId}
+            />
+          </>
         ) : null}
         <ExportButton
           tenantId={tenantId}

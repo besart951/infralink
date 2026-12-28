@@ -54,6 +54,16 @@ export class MemberRepository {
     return filtered.orderBy(asc(tenantMembers.displayName));
   }
 
+  async displayName(tx: TenantTx, member: { readonly tenantId: string; readonly userId: string }) {
+    const [row] = await tx
+      .select({ name: tenantMembers.displayName })
+      .from(tenantMembers)
+      .where(
+        and(eq(tenantMembers.tenantId, member.tenantId), eq(tenantMembers.userId, member.userId)),
+      );
+    return row?.name;
+  }
+
   async find(tx: TenantTx, userId: string): Promise<MemberView | undefined> {
     const [row] = await this.query(tx).where(eq(tenantMembers.userId, userId));
     return row;

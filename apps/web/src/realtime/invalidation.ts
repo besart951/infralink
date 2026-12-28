@@ -26,7 +26,13 @@ const STRUCTURE = new Set([
 ]);
 const DEVICES = new Set(["field_device", "bacnet_object", "field_device_lock"]);
 /** Prüfansicht (M9): Kommentare, Revisionen, Bestätigungen. */
-const REVIEW = new Set(["comment", "controller_revision", "deviation_confirmation"]);
+const REVIEW = new Set([
+  "comment",
+  "controller_revision",
+  "deviation_confirmation",
+  "ede_delivery",
+  "ede_approval",
+]);
 const CATALOG = new Set([
   "catalog_version",
   "object_data_template",

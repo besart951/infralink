@@ -1,4 +1,9 @@
 import { Module } from "@nestjs/common";
+import { DeliveriesController } from "./deliveries.controller.ts";
+import { DeliveriesService } from "./deliveries.service.ts";
+import { DeliveryRepository } from "./deliveries.repository.ts";
+import { MemberRepository } from "../tenancy/member.repository.ts";
+import { ReviewModule } from "../review/review.module.ts";
 import { DevicesModule } from "../devices/devices.module.ts";
 import { FieldDeviceRepository } from "../devices/field-device.repository.ts";
 import { LockRepository } from "../realtime/lock.repository.ts";
@@ -9,9 +14,12 @@ import { InstancesService } from "./instances.service.ts";
 import { InstancesController } from "./instances.controller.ts";
 
 @Module({
-  imports: [DevicesModule, TenancyModule],
-  controllers: [InstancesController],
+  imports: [DevicesModule, TenancyModule, ReviewModule],
+  controllers: [InstancesController, DeliveriesController],
   providers: [
+    DeliveriesService,
+    DeliveryRepository,
+    MemberRepository,
     InstanceRepository,
     InstancesService,
     ControllerRepository,

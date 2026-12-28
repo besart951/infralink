@@ -58,6 +58,21 @@ export type HistoryEntry = {
 /** Revisionen, Bestätigungen von Abweichungen, Kommentare und Historie (Pflichtenheft 4.7). */
 @Injectable()
 export class ReviewRepository {
+  async latestRevision(tx: TenantTx, tenantId: string, controllerId: string) {
+    const [revision] = await tx
+      .select({ number: controllerRevisions.number, name: controllerRevisions.name })
+      .from(controllerRevisions)
+      .where(
+        and(
+          eq(controllerRevisions.tenantId, tenantId),
+          eq(controllerRevisions.controllerId, controllerId),
+        ),
+      )
+      .orderBy(desc(controllerRevisions.number))
+      .limit(1);
+    return revision ?? null;
+  }
+
   async revisions(tx: TenantTx, controllerId: string): Promise<ReadonlyArray<RevisionSummary>> {
     return tx
       .select({

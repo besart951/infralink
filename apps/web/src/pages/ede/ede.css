@@ -21,6 +21,13 @@
 .app-ede :where(p, ul) {
   margin-block: var(--space-1);
 }
+.app-ede-assignments[inert],
+.app-ede .app-pager .il-btn[aria-disabled="true"] {
+  opacity: 0.5;
+}
+.app-ede .app-pager .il-btn[aria-disabled="true"] {
+  cursor: not-allowed;
+}
 .app-ede .app-table-scroll {
   max-block-size: 46dvh;
 }
@@ -76,6 +83,23 @@
 }
 .app-ede [role="status"]:empty {
   display: none;
+}
+
+.app-ede-files dl {
+  display: grid;
+  gap: var(--space-2);
+  margin-block: var(--space-1);
+}
+.app-ede-files dd {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: var(--text-note);
+}
+.app-ede .app-ede-submit {
+  padding: var(--space-3);
+}
+.app-ede .app-actions .il-chip[aria-pressed="true"] {
+  color: var(--on-accent);
 }
 
 /* Gleiche Tabelle und Reihenfolge. In schmalen Dialogen steht die Beschriftung

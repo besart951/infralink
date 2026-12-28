@@ -174,3 +174,56 @@ Das interne Austauschformat ist eine UTF-8-JSON-Datei. Beispiel für ein Ventil 
 ```
 
 Pro Datei eine SPS samt allfälligen MS/TP-Objekten. Die zulässigen Nummern reichen von 0 bis 4’194’302. Die Reihenfolge ist für die Zuordnung unerheblich. Das Format darf zusätzlich die Felder `unitCode` und `stateTexts` des internen T-12-Vergleichs enthalten. Sie ändern keine B5-Daten. Die GMS-Zielvorgabe bleibt offen.
+
+## EDE 2.3 · InfraLink 1 (FA-824)
+
+Dieser Formatstand ist der lokale Vorschlag zu OP-02. Die Freigabe einer einzelnen Lieferung durch die Bauherrschaft ist unabhängig von der Vereinbarung zum Zielformat. Das Zielsystem und der reale Import sind weiter offen.
+
+| Datei je SPS am Beispiel AAA | Inhalt der ersten Version |
+| --- | --- |
+| `AAA_EDE.csv` | 17 Spalten, pro Objekt eine Zeile. Der Keyname und der Object Name sind der vollständige B5-Arbeitsname. Die ersten fünf Felder sind im Vorschlag Pflichtfelder. |
+| `AAA_StateTexts.csv` | B2-Referenz und die verwendeten Zustandstexte in Reihenfolge. Das erste und zweite Feld dienen auch als Inaktiv- und Aktivtext. |
+| `AAA_Units.csv` | BACnet Engineering Units als Code und Bezeichnung, beispielsweise Code 62 für °C. |
+| `AAA_ObjTypes.csv` | Verwendete BACnet-Objekttypen mit Code und Bezeichnung. |
+
+Die Dateien werden mit UTF-8 ohne BOM, Semikolon und CRLF erzeugt. Ein ZIP enthält genau diese vier CSV-Dateien. Die bei der Vorbereitung angezeigten SHA-256-Prüfsummen beziehen sich auf die einzelnen unveränderten Dateiinhalte und das ZIP. Für das Archiv braucht es keine fünfte Datei.
+
+### Kopfzeilen des lokalen Vorschlags
+
+Jede Zeile hat die Breite ihrer Tabelle. Rechts fehlende Felder bleiben leer. Die acht Kopfzeilen der Datei `AAA_EDE.csv` stehen vor dem ersten Objekt. Die folgende Übersicht zeigt die belegten Felder einer Lieferung vom 28. Dezember 2026 mit vollständig bestätigten Instanzen. Zeile 2 zählt für die separate Prüfausgabe allfällige Vorschläge mit.
+
+| Zeile | Feld 1 | Weitere Felder |
+| --- | --- | --- |
+| 1 | `# Engineering-Data-Exchange - B.I.G.-EU` | leer |
+| 2 | `PROJECT_NAME` | `AAA – Prüfausgabe (0 Instanzvorschläge)` |
+| 3 | `VERSION_OF_REFERENCEFILE` | `1` |
+| 4 | `TIMESTAMP_OF_LAST_CHANGE` | `2026-12-28` (Schweizer Kalendertag der Erstellung) |
+| 5 | `AUTHOR_OF_LAST_CHANGE` | `InfraLink` |
+| 6 | `VERSION_OF_LAYOUT` | `2.3` |
+| 7 | `#mandatory` | Feld 2 bis 5 jeweils `mandatory`, Feld 6 bis 17 jeweils `optional` |
+| 8 | `# keyname` | siehe vollständige Feldfolge unten |
+
+```csv
+# keyname;device obj.-instance;object-name;object-type;object-instance;description;present-value-default;min-present-value;max-present-value;settable;supports COV;hi-limit;low-limit;state-text-reference;unit-code;vendor-specific-address;notification-class
+```
+
+Die drei Begleittabellen beginnen jeweils mit zwei Kopfzeilen. Die erste hat nur ein belegtes Feld. In der zweiten stehen folgende Bezeichnungen.
+
+| Datei | Zeile 1 | Zeile 2 | Breite |
+| --- | --- | --- | --- |
+| `AAA_StateTexts.csv` | `#State Text Reference` | `#Reference Number;Text 1 or Inactive-Text;Text 2 or Active-Text` | Mindestens drei Felder. Für längere Listen folgen `Text 3`, `Text 4` usw. bis zur grössten Anzahl Zustände. |
+| `AAA_Units.csv` | `#Encoding of BACnet Engineering Units` | `#Code;Unit Text` | Zwei Felder |
+| `AAA_ObjTypes.csv` | `#Encoding of BACnet Object Types` | `#Code;Object Type;;` | Vier Felder. Feld 3 und 4 bleiben auch in den Datenzeilen leer. |
+
+### Zuordnung der Datenfelder
+
+| Position in EDE | Feld des Vorschlags |
+| --- | --- |
+| 1–5 | Keyname, Device Instance, Object Name, numerischer BACnet-Objekttyp, programmierte Objektinstanz |
+| 6 | Description |
+| 7–11 | Vorgabewert, Minimum, Maximum, Schreibbarkeit, COV-Unterstützung bleiben leer |
+| 12–13 | Hi-Limit und Low-Limit |
+| 14–15 | Referenz auf Zustandstexte und Einheitencode |
+| 16–17 | Herstellerspezifische Adresse bleibt leer, danach Meldeklasse |
+
+Zur lokalen Kontrolle den synthetischen Fall aus Abschnitt 2 verwenden. In der Controlleransicht «Instanzen» öffnen und alle programmierten Nummern belegen. Unter «Lieferungen» den gespeicherten Arbeitsstand vorbereiten. Version, Quellen und vier Dateisummen prüfen. Als Bauherrschaft den gewählten Stand ausdrücklich zur Übergabe freigeben. Nach einer Änderung im Arbeitsstand das Archiv derselben Nummer erneut öffnen und die Prüfsummen vergleichen. Bei Änderungen am Zielformat eine neue Version des Vorschlags anlegen. Das bisherige Archiv und die Referenz für T-12 bleiben erhalten.

@@ -53,11 +53,15 @@ export class InstanceRepository {
       .from(imports)
       .where(and(eq(imports.tenantId, tenantId), eq(imports.controllerId, controllerId)))
       .orderBy(desc(imports.version));
-    const proofs = new Map<string, InstanceProof>();
+    const proofs = new Map<string, InstanceProof & { readonly version: number }>();
     for (const entry of history) {
       for (const assignment of entry.assignments) {
         if (!proofs.has(assignment.objectId)) {
-          proofs.set(assignment.objectId, { deviceInstance: entry.deviceInstance, assignment });
+          proofs.set(assignment.objectId, {
+            deviceInstance: entry.deviceInstance,
+            assignment,
+            version: entry.version,
+          });
         }
       }
     }

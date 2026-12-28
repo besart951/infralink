@@ -53,7 +53,7 @@ export class InstancesService {
     private readonly locks: LockRepository,
   ) {}
 
-  private async readAccess(tx: TenantTx, ctx: TenantContext, id: string) {
+  async readAccess(tx: TenantTx, ctx: TenantContext, id: string) {
     const result = await this.access.controllerAccess(tx, ctx, id);
     if (!result.ok) {
       return err("NOT_FOUND" as const);

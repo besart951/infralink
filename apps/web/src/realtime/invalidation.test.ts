@@ -48,7 +48,13 @@ describe("Live-Ereignisse aktualisieren den Cache (FA-707)", () => {
   });
 
   test("Kommentare, Revisionen und Bestätigungen laden die Prüfansicht, Sperren nicht (M9)", () => {
-    for (const entity of ["comment", "controller_revision", "deviation_confirmation"]) {
+    for (const entity of [
+      "comment",
+      "controller_revision",
+      "deviation_confirmation",
+      "ede_delivery",
+      "ede_approval",
+    ]) {
       expect(invalidationsFor(T, event(entity, "create"))).toEqual([
         { kind: "prefix", key: ["tenant", T, "review"] },
         ...(entity === "comment"
